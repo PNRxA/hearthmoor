@@ -86,8 +86,11 @@ fi
 if [ -n "$reason" ]; then
     pattern='^error|^ *(SCRIPT |SHADER |USER )?ERROR|panicked|FAILED|Parse Error|[Ff]ailed to|[Cc]annot|fatal|not found|No such file|denied|[Cc]rash'
     [ -z "$forbidden" ] || pattern="$pattern|$forbidden"
-    grep -E -A 10 "$pattern" "$plain" | head -n 200 | annotate error "$title: $reason" 6
-    tail -n 60 "$plain" | annotate error "$title: last lines" 3
+    # Tests that passed are of no interest now.
+    passed='^test .* \.\.\. (ok|ignored)|^test result: ok|^running [0-9]+ test|^ *(Compiling|Downloaded|Downloading) |^ *$'
+    grep -vE "$passed" "$plain" >"$dir/rest"
+    grep -E -A 10 "$pattern" "$dir/rest" | head -n 200 | annotate error "$title: $reason" 6
+    tail -n 60 "$dir/rest" | annotate error "$title: last lines" 3
     [ -s "$plain" ] || echo "no output" | annotate error "$title: $reason" 1
     exit 1
 fi

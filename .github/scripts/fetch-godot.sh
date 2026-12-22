@@ -17,11 +17,26 @@ fetch() { # file name
     fi
 }
 
+# Unpacks all of it or, without their folders, only the files named. Git Bash on the runners has no unzip.
+unpack() { # directory, files
+    local dir=$1
+    shift
+    mkdir -p "$dir"
+    if [ "$RUNNER_OS" = Windows ]; then
+        local how=x
+        [ $# -eq 0 ] || how=e
+        7z "$how" -y -bd -o"$(cygpath -m "$dir")" "$(cygpath -m "$zip")" "$@"
+    elif [ $# -eq 0 ]; then
+        unzip -q -o "$zip" -d "$dir"
+    else
+        unzip -q -o -j "$zip" "$@" -d "$dir"
+    fi
+}
+
 case $1 in
     editor)
         fetch "Godot_v$VERSION-stable_$EDITOR_NAME.zip"
-        mkdir -p ~/godot
-        unzip -q -o "$zip" -d ~/godot
+        unpack "$HOME/godot"
         if [ "$RUNNER_OS" = Linux ]; then
             mv ~/godot/"Godot_v$VERSION-stable_linux.x86_64" ~/godot/godot
         fi
@@ -30,10 +45,13 @@ case $1 in
     templates)
         fetch "Godot_v$VERSION-stable_export_templates.tpz"
         dir=$HOME/${TEMPLATES#"~/"}/$VERSION.stable
-        mkdir -p "$dir"
         names=(templates/version.txt)
         for file in $FILES; do names+=("templates/$file"); done
-        unzip -q -o -j "$zip" "${names[@]}" -d "$dir"
+        unpack "$dir" "${names[@]}"
+        # 7z says nothing about a file that is not in there.
+        for name in "${names[@]}"; do
+            [ -s "$dir/${name#templates/}" ] || { echo "error: $name is missing"; exit 1; }
+        done
         ls -l "$dir"
         ;;
 esac

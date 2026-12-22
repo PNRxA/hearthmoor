@@ -340,19 +340,25 @@ async fn hung_up(outgoing: &mut UnboundedReceiver<ClientMsg>) {
 }
 
 async fn dial(address: &Address) -> Result<Socket, String> {
-    let tcp = TcpStream::connect((address.host.as_str(), address.port))
-        .await
-        .map_err(|e| match e.kind() {
-            io::ErrorKind::ConnectionRefused => {
-                format!("Nothing is running at {address}. Check the address, and that the game is open.")
-            }
-            io::ErrorKind::TimedOut => format!("{address} did not answer in time"),
-            io::ErrorKind::HostUnreachable | io::ErrorKind::NetworkUnreachable => {
-                format!("{address} cannot be reached from here. Are you online?")
-            }
-            _ if e.raw_os_error().is_none() => format!("There is no server called \"{}\"", address.host),
-            _ => format!("Could not connect to {address}: {e}"),
-        })?;
+    // A step of its own, because every system reports an unknown name in its own way, some with a code and some without.
+    let found = tokio::net::lookup_host((address.host.as_str(), address.port)).await;
+    let found: Vec<_> = found.map(Iterator::collect).unwrap_or_default();
+    if found.is_empty() {
+        return Err(format!(
+            "There is no server called \"{}\". Check the address, and that you are online.",
+            address.host
+        ));
+    }
+    let tcp = TcpStream::connect(&found[..]).await.map_err(|e| match e.kind() {
+        io::ErrorKind::ConnectionRefused => {
+            format!("Nothing is running at {address}. Check the address, and that the game is open.")
+        }
+        io::ErrorKind::TimedOut => format!("{address} did not answer in time"),
+        io::ErrorKind::HostUnreachable | io::ErrorKind::NetworkUnreachable => {
+            format!("{address} cannot be reached from here. Are you online?")
+        }
+        _ => format!("Could not connect to {address}: {e}"),
+    })?;
     let _ = tcp.set_nodelay(true);
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_SERVER_FRAME))
