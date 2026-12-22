@@ -1,7 +1,9 @@
 extends Node
 ## Music and sound effects from res://assets/audio/manifest.json. Autoload `Sound`. Missing files are silent.
+## What res://assets/audio_studio has takes the place of the synthesised sound of the same id. It may be missing.
 
-const MANIFEST := "res://assets/audio/manifest.json"
+const FOLDER := "res://assets/audio/"
+const STUDIO := "res://assets/audio_studio/"
 const FADE := 3.0
 const VOICES := 12
 
@@ -20,17 +22,42 @@ var _stinger: AudioStreamPlayer
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	if FileAccess.file_exists(MANIFEST):
-		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(MANIFEST))
-		if data is Dictionary:
-			_sfx = (data as Dictionary).get("sfx", {})
-			_music = (data as Dictionary).get("music", {})
+	var base := _manifest(FOLDER)
+	_sfx = base.get("sfx", {})
+	_music = base.get("music", {})
+	_add_studio()
 	for i in VOICES:
 		_voices.append(_player("Sfx"))
 	for i in 2:
 		_decks.append(_player("Music"))
 		_decks[i].finished.connect(_on_track_finished.bind(i))
 	_stinger = _player("Music")
+
+
+func _manifest(folder: String) -> Dictionary:
+	var path := folder + "manifest.json"
+	if not FileAccess.file_exists(path):
+		return {}
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return data if data is Dictionary else {}
+
+
+## Lays the studio recordings over the synthesised set. An entry whose files are gone leaves the old one in place.
+func _add_studio() -> void:
+	var studio := _manifest(STUDIO)
+	var music: Dictionary = studio.get("music", {})
+	for id: String in music:
+		var def: Dictionary = music[id]
+		def["file"] = STUDIO + str(def.get("file", ""))
+		if ResourceLoader.exists(str(def["file"])):
+			_music[id] = def
+	var sfx: Dictionary = studio.get("sfx", {})
+	for id: String in sfx:
+		var def: Dictionary = sfx[id]
+		var files: Array = (def.get("files", []) as Array).map(func(f: String) -> String: return STUDIO + f)
+		def["files"] = files.filter(func(f: String) -> bool: return ResourceLoader.exists(f))
+		if not (def["files"] as Array).is_empty():
+			_sfx[id] = def
 
 
 func _player(bus: String) -> AudioStreamPlayer:
@@ -104,8 +131,11 @@ func _choose(force_new: bool) -> void:
 
 
 func _start(id: String) -> void:
-	_track = id
 	var old := _decks[_deck]
+	var same := old.playing and not id.is_empty() and _file(id) == _file(_track)
+	_track = id
+	if same:  # Two ids share this recording, so it simply plays on.
+		return
 	_deck = 1 - _deck
 	var new := _decks[_deck]
 	if _tween != null:
@@ -123,6 +153,10 @@ func _start(id: String) -> void:
 	new.volume_db = -40.0
 	new.play()
 	_tween.parallel().tween_property(new, "volume_db", float(def.get("volume_db", 0.0)), FADE)
+
+
+func _file(id: String) -> String:
+	return str((_music.get(id, {}) as Dictionary).get("file", ""))
 
 
 ## A short piece of music on top of the current track, which steps back for it.
@@ -184,6 +218,8 @@ func _music_stream(id: String) -> AudioStream:
 	var stream := _load(str(def.get("file", "")), "music")
 	if stream is AudioStreamOggVorbis:
 		(stream as AudioStreamOggVorbis).loop = bool(def.get("loop", false))
+		# Past an opening that is heard only once.
+		(stream as AudioStreamOggVorbis).loop_offset = float(def.get("loop_from", 0.0))
 	return stream
 
 

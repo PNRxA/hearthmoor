@@ -171,7 +171,7 @@ jobs:
           mv dist/windows "$name-windows-x86_64"
           zip -qr "packages/$name-windows-x86_64.zip" "$name-windows-x86_64"
           # Already an archive with the app inside.
-          (cd dist/macos && zip -q hearthmoor.zip LICENSE)
+          (cd dist/macos && zip -q hearthmoor.zip LICENSE*)
           mv dist/macos/hearthmoor.zip "packages/$name-macos-universal.zip"
       - uses: actions/upload-artifact@v7
         with:

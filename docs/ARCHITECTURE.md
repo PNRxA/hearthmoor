@@ -191,3 +191,4 @@ Team colour: pixels in the four `TEAM` key colours are recoloured by shader to t
 ## Audio
 
 `game/assets/audio/music/*.ogg`, `game/assets/audio/sfx/*.wav`, listed with volumes in `game/assets/audio/manifest.json`.
+`game/assets/audio_studio` replaces some of them by id, and may be missing: see [AUDIO.md](AUDIO.md).

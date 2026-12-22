@@ -1,6 +1,8 @@
 # Audio
 
-All of Hearthmoor's music and sound is synthesised here, so it is original and free of licences.
+Hearthmoor's own music and sound is synthesised here, so it is original and free of licences. `studio.py`,
+`studio_prompts.py` and `looping.py` make a second, optional set with ElevenLabs, which has a licence of its own: see
+[docs/AUDIO.md](../../docs/AUDIO.md).
 
 ```sh
 python3 tools/audio/build.py                 # everything, then verify (about two minutes)

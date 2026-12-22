@@ -66,5 +66,10 @@ if [ ! -s "dist/$platform/$out" ] || grep -E '^(SCRIPT )?ERROR' "$log" | grep -q
     exit 1
 fi
 cp LICENSE "dist/$platform/"
+# The studio audio is not under the MIT licence, so its own note goes along with it.
+studio=game/assets/audio_studio
+if [ -f "$studio/manifest.json" ]; then
+    cp "$studio/LICENSE.md" "dist/$platform/LICENSE-AUDIO.md"
+fi
 echo "dist/$platform:"
 ls -l "dist/$platform"
