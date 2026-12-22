@@ -322,6 +322,10 @@ func _late(hud: Node) -> void:
 	_check(await _until(func() -> bool: return own.call().towns[0].focus == "arts"), "a town gets a focus")
 	game.command("start_project", {"town": town, "project": "village_green"})
 	_check(await _until(func() -> bool: return own.call().towns[0].work != null), "the hall gets to work")
+	# From here on some of the news is made up. While the world stands still, none from the server replaces it.
+	game.set_speed(0)
+	await _until(func() -> bool: return int(game.world().speed) == 0)
+	await create_timer(0.5).timeout
 	hud.open_realm("towns")
 	await _frames(4)
 	await _steady_towns(hud, town)
