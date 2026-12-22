@@ -68,6 +68,7 @@ func _ready() -> void:
 	Ui.scale_changed.connect(_fit_goods)
 	refresh()
 	_refresh_crest()
+	_fit_goods()
 
 
 func _chip(icon_id: String, tip: Callable, small: bool, panel: String) -> Chip:
@@ -176,7 +177,7 @@ func _refresh_crest() -> void:
 func _crest_tip() -> String:
 	var me := _hud.civ(Game.my_civ())
 	return "" if me.is_empty() else "%s\n%s, %s\n%s" % [Ui.plain(str(me["name"])), Db.label("cultures", str(me["culture"])),
-		Db.label("ages", str(me["age"])), Ui.colored("Open the realm (R)", Ui.MUTED)]
+		Db.label("ages", str(me["age"])), Ui.colored(Ui.keyed("Open the realm ({panel_realm})"), Ui.MUTED)]
 
 
 func _people_tip() -> String:

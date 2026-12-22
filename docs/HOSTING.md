@@ -5,9 +5,9 @@ One process, one port, one save file. The world keeps running while nobody is co
 ## Docker
 
 ```sh
-docker compose up -d        # builds the server and listens on port 7777
+docker compose up -d --build   # builds the server and listens on port 7777
 docker compose logs -f
-docker compose down         # says goodbye to everyone and saves
+docker compose down            # says goodbye to everyone and saves
 ```
 
 Settings go in a `.env` file next to `docker-compose.yml`:
@@ -17,7 +17,17 @@ HEARTHMOOR_NAME=The Old Country
 HEARTHMOOR_PASSWORD=something long
 ```
 
+All variables [below](#settings) work there, except `HEARTHMOOR_BIND` and `HEARTHMOOR_SAVE`, which are fixed inside the
+container. To listen on another port, set `HEARTHMOOR_PORT`.
+
 The world lives in the `saves` volume.
+
+To update the server, get the new version and build it again. The world is saved and carries on:
+
+```sh
+git pull
+docker compose up -d --build
+```
 
 ## Without Docker
 
@@ -67,12 +77,36 @@ hearthmoor.example.com {
 
 Caddy fetches the certificate and passes WebSockets through by itself. Players then connect to `wss://hearthmoor.example.com`.
 
+With nginx, pass the upgrade and the address on yourself:
+
+```
+location / {
+    proxy_pass http://127.0.0.1:7777;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+}
+```
+
 Run the server with `--trust-proxy --bind 127.0.0.1:7777` in this setup. Without `--trust-proxy` all players seem to come
 from the proxy's address and share one connection limit. Never use it when players can also reach the port directly: they could
-then claim any address.
+then claim any address. If the proxy sends no `X-Forwarded-For`, the server warns once and all players share one limit; the
+same goes for tunnels such as `ssh -R`.
 
-In Compose, add Caddy as a second service, use `reverse_proxy hearthmoor:7777`, set `HEARTHMOOR_TRUST_PROXY: "true"` on the
-server and remove its `ports`.
+In Compose, add Caddy as a second service, use `reverse_proxy hearthmoor:7777`, put `HEARTHMOOR_TRUST_PROXY=true` in
+`.env` and remove the `ports` of the server.
+
+## Players and addresses
+
+Each player's game has a secret that proves who they are. It is different for every server address, so nobody who runs a
+server can use it to pose as one of their players elsewhere. This also means that a server reached through another address
+(host name instead of IP, another port, `wss://` instead of `ws://`) takes a returning player for a stranger. Give everyone
+one address and keep it.
+
+Upgrading: older versions sent the same secret to every server. Players who update their game are therefore new to servers
+they played on before, and start afresh there. Solo worlds are not affected.
 
 ## When the world fills up
 

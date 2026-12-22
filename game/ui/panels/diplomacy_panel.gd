@@ -173,11 +173,12 @@ func _actions(c: Dictionary, relation: String) -> Control:
 		var b := Ui.button(str(spec[0]), str(spec[1]), func() -> void: _propose(id, {"type": d}))
 		Ui.tip(b, "%s\n%s" % [spec[0], spec[2]])
 		flow.add_child(b)
-	if relation in ["allied", "non_aggression"]:
-		var b := Ui.button("Break pact", "cross", func() -> void: Game.command("break_pact", {"with": id}))
-		Ui.tip(b, "Break the pact\nOthers will remember that your word is worth less.")
+	var trade_only := relation == "neutral" and bool(c["trade_pact"])
+	if relation in ["allied", "non_aggression"] or trade_only:
+		var b := Ui.button("End trade pact" if trade_only else "Break pact", "cross", func() -> void: Game.command("break_pact", {"with": id}))
+		Ui.tip(b, "%s\nOthers will remember that your word is worth less." % ("End the trade pact" if trade_only else "Break the pact"))
 		flow.add_child(b)
-	elif relation == "neutral":
+	if relation == "neutral":
 		var b := Ui.button("Really declare war?" if _war_armed else "Declare war", "war", Callable())
 		b.pressed.connect(func() -> void:
 			if _war_armed:
@@ -299,9 +300,11 @@ func _offer(o: Dictionary) -> Control:
 		row.add_child(Ui.img(Ui.icon(str((DEALS[type] as Array)[1])), 16))
 		row.add_child(Ui.label(str((DEALS[type] as Array)[0])))
 	row.add_child(Ui.spacer())
+	var id := int(o["id"])
 	if incoming:
-		var id := int(o["id"])
 		row.add_child(Ui.button("Accept", "", func() -> void: Game.command("respond", {"offer": id, "accept": true}), "SmallButton"))
 		row.add_child(Ui.button("Refuse", "", func() -> void: Game.command("respond", {"offer": id, "accept": false}), "SmallButton"))
+	else:
+		row.add_child(Ui.button("Withdraw", "", func() -> void: Game.command("respond", {"offer": id, "accept": false}), "SmallButton"))
 	v.add_child(row)
 	return Ui.box("CardOnPanel" if incoming else "CardPanel", v)

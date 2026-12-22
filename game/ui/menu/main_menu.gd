@@ -8,6 +8,8 @@ signal join_server(address: String, password: String)
 var _column: VBoxContainer
 var _logo: TextureRect
 var _win: Win
+## The saves the column was made for.
+var _saves: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -20,8 +22,24 @@ func _ready() -> void:
 	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	add_child(_logo)
+	_fill_column(_list_saves())
+	Ui.scale_changed.connect(_layout)
+	_layout()
+	Sound.set_mood(["title"] as Array[String])
+	Sound.set_ambience({"crickets_night": -4.0})
+
+
+func _list_saves() -> Array[Dictionary]:
 	var saves: Array[Dictionary] = Game.list_saves()
 	saves.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["modified"]) > int(b["modified"]))
+	return saves
+
+
+func _fill_column(saves: Array[Dictionary]) -> void:
+	_saves = saves
+	for b in _column.get_children():
+		_column.remove_child(b)
+		b.queue_free()
 	if not saves.is_empty():
 		var latest := str(saves[0]["name"])
 		var b := _add("Continue", "play", func() -> void: start_solo.emit(latest, {}), "PrimaryButton")
@@ -33,10 +51,6 @@ func _ready() -> void:
 	_add("Settings", "settings", func() -> void: _open(SettingsWin.new()))
 	_add("Credits", "score", func() -> void: _open(CreditsWin.new()))
 	_add("Quit", "exit", func() -> void: get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST); get_tree().quit())
-	Ui.scale_changed.connect(_layout)
-	_layout()
-	Sound.set_mood(["title"] as Array[String])
-	Sound.set_ambience({"crickets_night": -4.0})
 
 
 func _add(text: String, icon_id: String, action: Callable, variation := "") -> Button:
@@ -83,6 +97,11 @@ func close_window() -> bool:
 		return false
 	_win.queue_free()
 	_win = null
+	# The window may have deleted some.
+	var saves := _list_saves()
+	if saves != _saves:
+		_fill_column(saves)
+		_layout()
 	_make_room()
 	return true
 

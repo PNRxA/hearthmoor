@@ -386,7 +386,7 @@ impl Ground {
     fn ease_sight(&mut self, m: &Mirror, dt: f32) {
         let step = (dt * 480.0).clamp(1.0, 255.0) as u8;
         self.sight_moving = false;
-        for (i, px) in self.sight.data.chunks_exact_mut(2).enumerate() {
+        for (i, px) in self.sight.data.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let s = m.sight.get(i).copied().unwrap_or_default();
             let want = [
                 if s == Sight::Unknown { 0 } else { 255 },
@@ -447,6 +447,22 @@ impl Ground {
             self.minimap.data[i * 3..i * 3 + 3].copy_from_slice(&px);
         }
         self.minimap.dirty = true;
+    }
+
+    pub fn clear_overlay(&mut self) {
+        self.overlay.data.fill(0);
+        self.overlay.dirty = true;
+    }
+
+    /// Paints some tiles of the overlay. Those off the map are skipped.
+    pub fn paint_tiles(&mut self, tiles: impl IntoIterator<Item = (i32, i32)>, c: [u8; 4]) {
+        for (x, y) in tiles {
+            if x >= 0 && y >= 0 && (x as usize) < self.w && (y as usize) < self.h {
+                let i = (y as usize * self.w + x as usize) * 4;
+                self.overlay.data[i..i + 4].copy_from_slice(&c);
+            }
+        }
+        self.overlay.dirty = true;
     }
 
     /// Repaints the overlay from a function of each tile. `None` leaves it clear.

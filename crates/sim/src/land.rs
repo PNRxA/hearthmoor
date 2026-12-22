@@ -67,6 +67,41 @@ impl Land {
             && self.region[self.idx(a)] != 0
             && self.region[self.idx(a)] == self.region[self.idx(b)]
     }
+    /// Steps along the sides of tiles to `goal` over walkable ground, ignoring buildings. `u32::MAX` where unknown: the
+    /// search ends once it reaches `from`.
+    pub fn steps_to(&self, goal: TilePos, from: TilePos) -> Vec<u32> {
+        let mut steps = vec![u32::MAX; self.tiles.len()];
+        let (start, end) = (self.idx(goal), self.idx(from));
+        steps[start] = 0;
+        let mut open = std::collections::VecDeque::from([start]);
+        while let Some(i) = open.pop_front() {
+            if i == end {
+                break;
+            }
+            for q in self.edge(self.pos_of(i), 1) {
+                let j = self.idx(q);
+                if steps[j] == u32::MAX && self.region[j] != 0 {
+                    steps[j] = steps[i] + 1;
+                    open.push_back(j);
+                }
+            }
+        }
+        steps
+    }
+    /// The tile `n` steps further along a shortest way found by [`Self::steps_to`], or its end if that is nearer.
+    pub fn downhill(&self, steps: &[u32], from: TilePos, goal: TilePos, n: usize) -> TilePos {
+        let next = |p: &TilePos| {
+            let here = steps[self.idx(*p)];
+            // Many ways are equally short in steps; the one closest to the straight line is shortest on foot.
+            self.edge(*p, 1)
+                .filter(|q| steps[self.idx(*q)] < here)
+                .min_by_key(|q| u32::from(q.x.abs_diff(goal.x)).pow(2) + u32::from(q.y.abs_diff(goal.y)).pow(2))
+        };
+        std::iter::successors(Some(from), next)
+            .take(n + 1)
+            .last()
+            .unwrap_or(from)
+    }
     pub fn rebuild_occupancy(&mut self, buildings: &Table<Building>) {
         self.occ = vec![0; self.tiles.len()];
         for b in buildings.iter() {

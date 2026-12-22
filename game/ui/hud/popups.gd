@@ -2,8 +2,15 @@ class_name Popups
 extends VBoxContainer
 ## Requests that wait for an answer without stopping the game: co-rulers and postponed decisions.
 
+## As long as the server keeps a request open.
+const REQUEST_SECS := 60.0
+## More would cover the view; whoever is left out can ask again.
+const MAX_REQUESTS := 3
+
 var _hud: Hud
 var _dilemma: Button
+## Open requests: the panel of each player who wants to rule with us.
+var _requests: Dictionary = {}
 
 
 func _init(hud: Hud) -> void:
@@ -30,6 +37,10 @@ func refresh() -> void:
 
 
 func _on_request(player: int, name: String) -> void:
+	if _requests.has(player):
+		_close_request(player, _requests[player])
+	elif _requests.size() >= MAX_REQUESTS:
+		return
 	Sound.play("notice_info")
 	var text := Ui.para("%s would like to rule alongside you." % name, "")
 	text.custom_minimum_size.x = 300
@@ -37,10 +48,20 @@ func _on_request(player: int, name: String) -> void:
 	var p := Ui.box("TipPanel")
 	var answer := func(yes: bool) -> void:
 		Game.answer_co_rule(player, yes)
-		p.queue_free()
+		_close_request(player, p)
 	var row := Ui.hbox(8, [Ui.button("Welcome them", "check", answer.bind(true)), Ui.button("Not now", "cross", answer.bind(false))])
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	p.add_child(Ui.vbox(8, [text, row]))
 	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_requests[player] = p
 	add_child(p)
 	Ui.pop_in(p)
+	var t := p.create_tween()
+	t.tween_interval(REQUEST_SECS)
+	t.tween_callback(_close_request.bind(player, p))
+
+
+func _close_request(player: int, panel: Control) -> void:
+	if _requests.get(player) == panel:
+		_requests.erase(player)
+	panel.queue_free()

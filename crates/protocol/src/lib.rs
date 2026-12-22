@@ -13,13 +13,15 @@ pub use message::*;
 pub use view::*;
 
 /// Bump on any change to the types in this crate or the enums in `hm-content`.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Frames bigger than this from a client are a protocol violation.
 pub const MAX_CLIENT_FRAME: usize = 64 * 1024;
 pub const MAX_SERVER_FRAME: usize = 4 * 1024 * 1024;
 pub const MAX_CHAT_LEN: usize = 240;
 pub const MAX_NAME_LEN: usize = 24;
+/// No world is wider or higher than this. Clients refuse a server that claims otherwise.
+pub const MAX_MAP_SIDE: u16 = 512;
 
 use serde::{Deserialize, Serialize};
 

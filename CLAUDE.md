@@ -23,6 +23,8 @@ cargo test --release -p hm-sim <name>         # one test
 scripts/build.sh --release                    # library into game/bin, needed before Godot sees Rust changes
 godot --headless --path game --import         # after a fresh clone, new assets or a new class_name
 godot --headless --path game --script res://tests/smoke.gd
+godot --headless --path game --script res://tests/ui.gd    # opens every window, fails on script errors
+python3 tools/licences/build.py               # after any change to Cargo.lock
 python3 tools/art/build.py [atlas ...]
 scripts/export.sh                             # to dist/, needs export templates
 ```
@@ -44,7 +46,7 @@ Run the game without a screen: `xvfb-run -a -s "-screen 0 1280x720x24" godot --p
 ## Gotchas
 
 - `Game` is an autoload scene, so GDScript sees its methods as untyped. Write `var n: int = Game.my_civ()`, not `:=`.
-- GDScript errors only show at run time. After touching the interface, run the game and look for `SCRIPT ERROR`.
+- GDScript errors only show at run time. After touching the interface, run `tests/ui.gd`, and add new windows to it.
 - Fonts are crisp only at their own sizes and whole multiples: Body 16, 32; Heading 24, 48; Display 40, 80. Never 20.
 - Interface art is exported at 2x: one art pixel is two screen pixels. Colours come only from `tools/art/palette.py`.
 - Art must match its scripts: run `tools/art/check.py`. Content without an icon stops the `ui` build.

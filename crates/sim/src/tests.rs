@@ -329,6 +329,7 @@ fn an_army_takes_the_last_town_and_the_realm_falls() {
     assert!(sim.civs[0].pop > pop && sim.capital(Z).is_none());
     assert_eq!(sim.command(Z, &Command::HoldFestival), Err(Er::NotYours));
     assert!(sim.lobby().len() == 1);
+    assert_eq!(sim.realm(Z).unwrap().ruler, Ruler::Fallen, "still known by name");
 }
 
 #[test]
@@ -817,4 +818,415 @@ fn recruits_gather_around_their_building() {
     assert_eq!(squads.len(), 6);
     assert!(squads.iter().all(|u| u.pos.dist(home) < 10.0));
     assert!(closest(&sim, A) > 1.1, "{}", closest(&sim, A));
+}
+
+/// A closed ring of walls around Zinc's hall, gap-free on the diagonal too.
+fn wall_in(sim: &mut Sim, r: i32) {
+    let c = sim.capital(Z).unwrap();
+    for y in -r..=r {
+        for x in -r..=r {
+            let at = TilePos::new((i32::from(c.x) + x) as u16, (i32::from(c.y) + y) as u16);
+            if x.abs().max(y.abs()) == r && sim.step_cost(None, at).is_some() {
+                let id = sim.place(Z, B::Wall, at);
+                sim.finish(id, true);
+            }
+        }
+    }
+}
+
+#[test]
+fn walls_are_breached_on_the_way_to_a_hall() {
+    let mut sim = duel();
+    wall_in(&mut sim, 4);
+    let home = sim.capital(Z).unwrap().center();
+    let squad = army(&mut sim, A, UnitKind::Knight, 14, Pos::new(home.x + 12.0, home.y));
+    sim.command(A, &Command::DeclareWar { on: Z }).unwrap();
+    sim.reveal(0, home, 5.0);
+    let target = hall(&sim, Z);
+    let attack = Command::AttackBuilding { units: squad, target };
+    sim.command(A, &attack).unwrap();
+    run(&mut sim, 120);
+    assert_eq!(sim.buildings.get(target.0).unwrap().owner, A);
+}
+
+#[test]
+fn a_chase_without_a_way_is_given_up() {
+    let mut sim = duel();
+    let (mine, theirs) = (sim.capital(A).unwrap(), sim.capital(Z).unwrap().center());
+    // An island hall: deep water all around.
+    let ring: Vec<TilePos> = (sim.land.disc(theirs, 8.0))
+        .filter(|p| p.center().dist(theirs) > 5.0)
+        .collect();
+    for p in ring {
+        let i = sim.land.idx(p);
+        sim.land.tiles[i].terrain = Terrain::DeepWater;
+        sim.land.tiles[i].road = false;
+    }
+    sim.land.refresh_regions();
+    let squad = army(&mut sim, A, UnitKind::Knight, 3, mine.center());
+    sim.command(A, &Command::DeclareWar { on: Z }).unwrap();
+    sim.reveal(0, theirs, 5.0);
+    let (units, target) = (squad.clone(), hall(&sim, Z));
+    sim.command(A, &Command::AttackBuilding { units, target }).unwrap();
+    run(&mut sim, 120);
+    for id in squad {
+        assert_eq!(sim.units.get(id.0).unwrap().order, Order::Idle);
+    }
+}
+
+/// An empty plain, large enough that no single search crosses it.
+fn plain(side: u16) -> Sim {
+    let mut sim = Sim::new(SimConfig {
+        width: side,
+        height: side,
+        ai_civs: 0,
+        raiders: false,
+        protection_ticks: 0,
+        ..Default::default()
+    });
+    for name in ["Ash", "Zinc"] {
+        sim.spawn_civ(CivSpec {
+            name: name.into(),
+            culture: Culture::Aldermoor,
+            controller: Controller::Human,
+        })
+        .unwrap();
+    }
+    for t in &mut sim.land.tiles {
+        (t.terrain, t.feature, t.road) = (Terrain::Grass, Feature::None, false);
+    }
+    sim.land.refresh_regions();
+    sim
+}
+
+#[test]
+fn long_walks_arrive_even_around_a_bay() {
+    let mut sim = plain(384);
+    // A bay that opens towards the walker: the direct way is a dead end.
+    for i in 0..sim.land.tiles.len() {
+        let p = sim.land.pos_of(i);
+        let hook = (250..256).contains(&p.x) && (100..300).contains(&p.y)
+            || (150..256).contains(&p.x) && ((100..106).contains(&p.y) || (294..300).contains(&p.y));
+        if hook {
+            sim.land.tiles[i].terrain = Terrain::DeepWater;
+        }
+    }
+    sim.land.refresh_regions();
+    let scout = sim.add_unit(UnitKind::Scout, Some(A), Pos::new(200.5, 200.5));
+    let to = Pos::new(370.5, 200.5);
+    let go = Command::Move {
+        units: vec![scout],
+        to,
+        attack: false,
+    };
+    sim.command(A, &go).unwrap();
+    run(&mut sim, 200);
+    let u = sim.units.get(scout.0).unwrap();
+    assert!(u.pos.dist(to) < 1.0 && u.order == Order::Idle, "stopped at {:?}", u.pos);
+}
+
+#[test]
+fn a_walk_to_a_mountain_ends_at_its_foot() {
+    let mut sim = plain(256);
+    // A lake in between makes the search worth more than a glance.
+    for i in 0..sim.land.tiles.len() {
+        let p = sim.land.pos_of(i);
+        if (120..125).contains(&p.x) && (80..180).contains(&p.y) {
+            sim.land.tiles[i].terrain = Terrain::DeepWater;
+        }
+        if p.center().dist(Pos::new(150.0, 130.0)) < 4.0 {
+            sim.land.tiles[i].terrain = Terrain::Mountain;
+        }
+    }
+    sim.land.refresh_regions();
+    let scout = sim.add_unit(UnitKind::Scout, Some(A), Pos::new(100.5, 130.5));
+    let go = |to| Command::Move {
+        units: vec![scout],
+        to,
+        attack: false,
+    };
+    let peak = Pos::new(150.5, 130.5);
+    sim.command(A, &go(peak)).unwrap();
+    run(&mut sim, 120);
+    let at = sim.units.get(scout.0).unwrap().pos;
+    assert!(at.dist(peak) < 6.0, "stopped at {at:?}");
+}
+
+#[test]
+fn a_big_army_does_not_hold_up_a_neighbour() {
+    let mut sim = duel();
+    let (a, z) = (sim.capital(A).unwrap().center(), sim.capital(Z).unwrap().center());
+    let units = army(&mut sim, A, UnitKind::Spearman, 60, Pos::new(a.x, a.y + 5.0));
+    let lone = army(&mut sim, Z, UnitKind::Spearman, 1, Pos::new(z.x, z.y + 5.0));
+    let go = |units, to: Pos| Command::Move {
+        units,
+        to: Pos::new(to.x + 7.0, to.y),
+        attack: false,
+    };
+    sim.command(A, &go(units, a)).unwrap();
+    sim.step();
+    sim.command(Z, &go(lone.clone(), z)).unwrap();
+    sim.step();
+    assert!(!sim.units.get(lone[0].0).unwrap().path.is_empty());
+}
+
+#[test]
+fn a_new_order_keeps_the_place_in_the_queue() {
+    let mut sim = duel();
+    let home = sim.capital(A).unwrap().center();
+    let units = army(&mut sim, A, UnitKind::Spearman, 1, home);
+    let go = Command::Move {
+        units: units.clone(),
+        to: Pos::new(home.x + 7.0, home.y),
+        attack: false,
+    };
+    sim.command(A, &go).unwrap();
+    let first = sim.tick;
+    sim.tick += 5;
+    sim.command(A, &go).unwrap();
+    assert_eq!(sim.units.get(units[0].0).unwrap().want.unwrap().1, first);
+}
+
+#[test]
+fn losing_the_last_building_site_ends_a_realm() {
+    let mut sim = duel();
+    let home = sim.capital(Z).unwrap();
+    let site = sim.place(Z, B::TownCenter, TilePos::new(home.x + 6, home.y + 6));
+    let old = hall(&sim, Z);
+    sim.take_town(old, Some(A));
+    assert!(!sim.civs[1].fallen, "there is still a town to finish");
+    let demolish = |building| Command::Demolish { building };
+    assert_eq!(sim.command(Z, &demolish(site)), Err(Er::NotNow));
+    sim.destroy(site, Some(A));
+    assert!(sim.civs[1].fallen);
+    // With a finished hall, giving up a site is fine.
+    let home = sim.capital(A).unwrap();
+    let site = sim.place(A, B::TownCenter, TilePos::new(home.x + 6, home.y + 6));
+    sim.command(A, &demolish(site)).unwrap();
+}
+
+#[test]
+fn a_hall_defending_itself_does_not_end_its_protection() {
+    let mut sim = duel();
+    sim.civs[0].protected_until = u64::MAX;
+    let home = sim.capital(A).unwrap().center();
+    let near = Pos::new(home.x + 5.0, home.y);
+    let mut raider = army(&mut sim, A, UnitKind::Raider, 1, near)[0];
+    sim.units.get_mut(raider.0).unwrap().owner = None;
+    run(&mut sim, 4);
+    assert!(sim.units.get(raider.0).is_none_or(|u| u.hp < 1.0));
+    assert_eq!(sim.civs[0].provoked_until, 0);
+    // An order to attack is another matter.
+    raider = army(&mut sim, A, UnitKind::Raider, 1, near)[0];
+    sim.units.get_mut(raider.0).unwrap().owner = None;
+    let units = army(&mut sim, A, UnitKind::Knight, 1, near);
+    sim.look(0);
+    sim.command(A, &Command::AttackUnit { units, target: raider }).unwrap();
+    run(&mut sim, 4);
+    assert!(sim.civs[0].provoked_until > 0);
+}
+
+#[test]
+fn an_impossible_route_closes_without_searching_in_the_order() {
+    let mut sim = duel();
+    let home = sim.capital(A).unwrap().center();
+    let caravan = army(&mut sim, A, UnitKind::Caravan, 1, Pos::new(home.x + 9.0, home.y))[0];
+    wall_in(&mut sim, 4);
+    let (from, to) = (hall(&sim, A), hall(&sim, Z));
+    sim.command(A, &Command::CreateRoute { caravan, from, to }).unwrap();
+    run(&mut sim, 300);
+    assert!(sim.routes.is_empty());
+    // Across the sea there is not even a try.
+    let far = sim.capital(Z).unwrap().center();
+    for p in sim.land.disc(far, 8.0).filter(|p| p.center().dist(far) > 5.0) {
+        let i = sim.land.idx(p);
+        sim.land.tiles[i].terrain = Terrain::DeepWater;
+    }
+    sim.land.refresh_regions();
+    let route = Command::CreateRoute { caravan, from, to };
+    assert_eq!(sim.command(A, &route), Err(Er::Blocked));
+}
+
+#[test]
+fn longer_routes_pay_better() {
+    let income = |dist: u16| {
+        let mut sim = plain(128);
+        let home = sim.capital(A).unwrap();
+        let x = if home.x < 64 { home.x + dist } else { home.x - dist };
+        let to = sim.place(A, B::Market, TilePos::new(x - 1, home.y - 1));
+        sim.finish(to, true);
+        let caravan = army(&mut sim, A, UnitKind::Caravan, 1, home.center())[0];
+        let from = hall(&sim, A);
+        let route = Command::CreateRoute { caravan, from, to };
+        sim.command(A, &route)?;
+        run(&mut sim, 300);
+        Ok(sim.own(A).routes[0].gold_per_minute)
+    };
+    assert_eq!(income(8), Err(Er::BadSite));
+    let paid: Vec<f32> = [13, 25, 40, 55].map(|d| income(d).unwrap()).to_vec();
+    assert!(paid.is_sorted(), "{paid:?}");
+}
+
+#[test]
+fn repeated_proposals_do_not_ring_every_time() {
+    let mut sim = duel();
+    sim.drain_events();
+    for n in 0..100 {
+        let deal = Deal::Exchange {
+            give: vec![],
+            take: vec![(Resource::Gold, 1 + n % 2)],
+        };
+        sim.command(A, &Command::Propose { to: Z, deal }).unwrap();
+        let offer = sim.own(Z).offers[0].id;
+        if n % 3 == 0 {
+            sim.command(A, &Command::Respond { offer, accept: false }).unwrap();
+        }
+    }
+    assert_eq!(sim.drain_events().len(), 1);
+}
+
+#[test]
+fn goods_without_room_are_never_lost() {
+    let mut sim = duel();
+    sim.civs[0].stock[Resource::Wood.index()] = 0.0;
+    let room = sim.civs[0].storage as u32;
+    let deal = |n| Deal::Exchange {
+        give: vec![(Resource::Gold, 100)],
+        take: vec![(Resource::Wood, n)],
+    };
+    let propose = |n| Command::Propose { to: Z, deal: deal(n) };
+    assert_eq!(sim.command(A, &propose(room + 1)), Err(Er::NoRoom));
+    sim.command(A, &propose(room)).unwrap();
+    let offer = sim.own(Z).offers[0].id;
+    let yes = Command::Respond { offer, accept: true };
+    sim.civs[0].stock[Resource::Wood.index()] = 50.0;
+    assert_eq!(sim.command(Z, &yes), Err(Er::NoRoom));
+    assert_eq!(sim.own(Z).offers.len(), 1, "the offer stands");
+
+    let gift = Command::SendGift {
+        to: A,
+        resource: Resource::Wood,
+        amount: 1500,
+    };
+    sim.command(Z, &gift).unwrap();
+    assert_eq!(sim.civs[0].has(Resource::Wood), room as f32);
+    assert_eq!(sim.civs[1].has(Resource::Wood), 2050.0 - room as f32);
+    assert_eq!(sim.command(Z, &gift), Err(Er::NoRoom));
+}
+
+#[test]
+fn many_small_gifts_count_as_one() {
+    let warmth = |times: u32, amount: u32| {
+        let mut sim = duel();
+        for _ in 0..times {
+            let resource = Resource::Gold;
+            sim.command(
+                A,
+                &Command::SendGift {
+                    to: Z,
+                    resource,
+                    amount,
+                },
+            )
+            .unwrap();
+        }
+        sim.opinion(Z, A)
+    };
+    let (one, many) = (warmth(1, 100), warmth(100, 1));
+    assert!(one > 8.0 && many <= one, "{one} against {many}");
+}
+
+#[test]
+fn the_observatory_serves_whoever_holds_it() {
+    let mut sim = duel();
+    let home = sim.capital(Z).unwrap();
+    let id = sim.place(Z, B::SkyObservatory, TilePos::new(home.x + 4, home.y));
+    sim.finish(id, false);
+    run(&mut sim, 1);
+    assert!(sim.civs[1].all_seeing && !sim.civs[0].all_seeing);
+    let old = hall(&sim, Z);
+    sim.take_town(old, Some(A));
+    run(&mut sim, 2);
+    assert!(sim.civs[0].all_seeing);
+    assert!(sim.sight(A).iter().all(|s| *s != Sight::Unknown));
+}
+
+#[test]
+fn goals_out_of_reach_are_dropped() {
+    let mut sim = duel();
+    for p in sim.pois.iter_mut() {
+        p.spent = Some(0);
+    }
+    // Everything learned but "Beyond the hills".
+    assert!(objectives::LESSONS[9].goal == objectives::Goal::Sites);
+    sim.civs[0].goals.learned = !(1 << 9);
+    run(&mut sim, 3);
+    let own = sim.own(A).objectives;
+    assert!(own.len() == 3 && own.iter().all(|o| o.id != "first_sites" && o.id != "sites"));
+
+    let ambition = |goal, amount| objectives::Ambition {
+        goal,
+        amount,
+        reward: (Resource::Gold, 1.0),
+    };
+    teach_all(&mut sim, 0);
+    let home = sim.capital(Z).unwrap();
+    let id = sim.place(Z, B::Colossus, TilePos::new(home.x + 4, home.y));
+    sim.finish(id, true);
+    let dead = [objectives::Goal::Sites, objectives::Goal::Build(B::Colossus)];
+    sim.civs[0].goals.ambitions = dead.map(|g| ambition(g, 2)).to_vec();
+    run(&mut sim, 2);
+    let left = &sim.civs[0].goals.ambitions;
+    assert!(
+        left.len() == 3 && left.iter().all(|a| !dead.contains(&a.goal)),
+        "{left:?}"
+    );
+}
+
+#[test]
+fn knowledge_from_a_scholar_is_kept() {
+    let mut sim = duel();
+    sim.add_knowledge(0, 60.0);
+    run(&mut sim, 3);
+    assert_eq!(sim.civs[0].spare_points, 60.0);
+}
+
+#[test]
+fn a_fire_that_went_out_costs_no_house() {
+    let houses = |sim: &Sim| sim.buildings.iter().filter(|b| b.kind == B::House).count();
+    for burning in [0, 30] {
+        let mut sim = duel();
+        let ids: Vec<_> = (0..5).map(|_| raise(&mut sim, A, B::House)).collect();
+        sim.buildings.get_mut(ids[2].0).unwrap().burning = burning;
+        sim.civs[0].dilemma = Some((Dilemma::Fire, sim.tick + 5));
+        run(&mut sim, 3);
+        assert_eq!(houses(&sim), if burning > 0 { 4 } else { 5 });
+        assert_eq!(sim.buildings.get(ids[2].0).is_none(), burning > 0);
+    }
+}
+
+#[test]
+fn a_crowd_gets_through_a_narrow_pass() {
+    let mut sim = plain(128);
+    for i in 0..sim.land.tiles.len() {
+        let p = sim.land.pos_of(i);
+        if (60..64).contains(&p.x) {
+            sim.land.tiles[i].terrain = if p.y == 64 { Terrain::Marsh } else { Terrain::DeepWater };
+        }
+    }
+    sim.land.refresh_regions();
+    // Nobody deserts for want of pay.
+    fill(&mut sim, 0);
+    let units = army(&mut sim, A, UnitKind::Knight, 16, Pos::new(50.5, 80.5));
+    let go = Command::Move {
+        units: units.clone(),
+        to: Pos::new(75.5, 80.5),
+        attack: false,
+    };
+    sim.command(A, &go).unwrap();
+    run(&mut sim, 120);
+    for id in units {
+        let u = sim.units.get(id.0).unwrap();
+        assert!(u.pos.x > 64.0 && u.order == Order::Idle, "left behind at {:?}", u.pos);
+    }
 }

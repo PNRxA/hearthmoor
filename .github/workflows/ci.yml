@@ -27,11 +27,21 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: rustup update --no-self-update stable && rustup component add rustfmt clippy
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo clippy -p hm-client --all-targets --features fixture --locked -- -D warnings
+      - name: Licence notices are up to date
+        run: python3 tools/licences/build.py --check
+      - name: Every server setting is documented and reaches the container
+        run: |
+          # The image itself fixes these two.
+          for name in $(grep -o 'env = "HEARTHMOOR_[A-Z_]*' crates/server/src/main.rs | cut -d'"' -f2); do
+            grep -q "\`$name\`" docs/HOSTING.md || { echo "::error::$name is not in docs/HOSTING.md"; exit 1; }
+            case $name in HEARTHMOOR_BIND | HEARTHMOOR_SAVE) continue ;; esac
+            grep -q "^      $name:" docker-compose.yml || { echo "::error::$name is not in docker-compose.yml"; exit 1; }
+          done
 
   test:
     name: Tests
@@ -44,7 +54,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: rustup update --no-self-update stable
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --release --workspace --locked
 
@@ -62,7 +72,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: rustup update --no-self-update stable
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - uses: ./.github/actions/setup-godot
       - run: scripts/build.sh --release
@@ -70,6 +80,10 @@ jobs:
         run: godot --headless --path game --import
       - name: Smoke test
         run: timeout 600 godot --headless --path game --script res://tests/smoke.gd
+      - name: Every window opens without script errors
+        run: |
+          timeout 600 godot --headless --path game --script res://tests/ui.gd 2>&1 | tee ui.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load' ui.log
       - name: Title screen without script errors
         run: |
           timeout 120 godot --headless --path game --quit-after 120 2>&1 | tee title.log

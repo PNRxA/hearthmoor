@@ -71,7 +71,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: rustup update --no-self-update stable
+      - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
 
       - name: Build
@@ -107,6 +107,7 @@ jobs:
       - name: Pack the server
         run: |
           cp LICENSE docs/HOSTING.md server/
+          cp tools/licences/server.txt server/LICENSE-THIRD-PARTY.txt
           name="hearthmoor-server-$VERSION-${{ matrix.name }}"
           mkdir packages
           mv server "$name"
@@ -162,6 +163,15 @@ jobs:
           timeout 120 dist/linux/hearthmoor.x86_64 --headless --quit-after 120 2>&1 | tee start.log
           grep -q 'Initialize godot-rust' start.log
           ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load' start.log
+      - name: Every window of the exported game opens
+        run: |
+          # Release builds cannot run test scripts, but the editor can run the exported pack.
+          pack="$PWD/dist/linux/hearthmoor.pck" test="$PWD/game/tests/ui.gd"
+          mkdir -p "$RUNNER_TEMP/exported/bin"
+          cp game/bin/libhm_client.so "$RUNNER_TEMP/exported/bin/"
+          cd "$RUNNER_TEMP/exported"
+          timeout 600 godot --headless --main-pack "$pack" --script "$test" 2>&1 | tee ui.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load' ui.log
       - name: Pack
         run: |
           name="hearthmoor-$VERSION"

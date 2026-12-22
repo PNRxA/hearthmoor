@@ -31,6 +31,7 @@ pub(crate) enum Nag {
     Fire,
     RaidSighted,
     CaravanLost,
+    NoWay,
     Winter,
     Meeting,
 }
@@ -103,6 +104,10 @@ pub(crate) struct Civ {
     pub next_dilemma: u64,
 
     pub opinions: BTreeMap<u16, f32>,
+    /// Worth of recent gifts from each realm, fading with time. Each further one impresses less.
+    pub gifts: BTreeMap<u16, f32>,
+    /// Until when further proposals from each realm arrive without a notice.
+    pub heralds: BTreeMap<u16, u64>,
     pub met: BTreeSet<u16>,
     pub nags: BTreeMap<Nag, u64>,
     /// Kinds of building ever completed, as a bit mask.
@@ -141,6 +146,14 @@ impl Civ {
             *s = (*s + amount).max(0.0);
         } else {
             *s = (*s + amount).min(s.max(self.storage)).max(0.0);
+        }
+    }
+    /// How much more of something fits in the stores. There is no limit to gold.
+    pub fn room(&self, r: Resource) -> f32 {
+        if r == Resource::Gold {
+            f32::INFINITY
+        } else {
+            (self.storage - self.has(r)).max(0.0)
         }
     }
     /// Takes up to `amount`, returning what was actually there.
@@ -380,6 +393,8 @@ pub(crate) struct Unit {
     pub last_fight: u64,
     /// Not looking for new targets until this tick.
     pub calm_until: u64,
+    /// After a chase that got no closer: no further search for a way to the target until this tick.
+    pub balked_until: u64,
     pub explore: bool,
     pub route: Option<RouteId>,
     pub raider: Option<Raider>,

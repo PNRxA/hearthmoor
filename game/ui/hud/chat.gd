@@ -40,6 +40,8 @@ func _ready() -> void:
 	_input.keep_editing_on_text_submit = false
 	_input.text_submitted.connect(_send)
 	_input.gui_input.connect(_keys)
+	# Whoever takes the keyboard away also ends the chat, or hotkeys would stay off with nobody typing.
+	_input.focus_exited.connect(close)
 	_row = Ui.hbox(4, [_chip, _input])
 	_row.visible = false
 	add_child(_row)
@@ -61,6 +63,8 @@ func open() -> void:
 
 
 func close() -> void:
+	if not is_open:
+		return
 	is_open = false
 	_row.visible = false
 	_input.release_focus()

@@ -198,6 +198,8 @@ impl Sim {
             dilemma: None,
             next_dilemma: first_dilemma,
             opinions: BTreeMap::new(),
+            gifts: BTreeMap::new(),
+            heralds: BTreeMap::new(),
             met: BTreeSet::new(),
             nags: BTreeMap::new(),
             built: 0,

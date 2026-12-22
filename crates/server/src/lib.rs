@@ -77,9 +77,11 @@ pub struct Tuning {
     pub refusal_delay: Duration,
     /// How long a request to co-rule stays open.
     pub co_rule_timeout: Duration,
-    /// Does not apply to this machine itself.
+    /// How often one address may ask the rulers of the same realm. Does not apply to the machine that runs a solo game.
+    pub co_rule_cooldown: Duration,
+    /// Does not apply to the machine that runs a solo game.
     pub connections_per_ip: u32,
-    /// Realms one address may found or take over per ten minutes. Does not apply to this machine itself.
+    /// Realms one address may found or take over per ten minutes. Does not apply to the machine that runs a solo game.
     pub claims_per_ip: usize,
     /// Believe `X-Forwarded-For`. Only for servers reachable solely through a reverse proxy.
     pub trust_proxy: bool,
@@ -96,6 +98,7 @@ impl Default for Tuning {
             handshake_timeout: Duration::from_secs(10),
             refusal_delay: Duration::from_millis(750),
             co_rule_timeout: Duration::from_secs(60),
+            co_rule_cooldown: Duration::from_secs(20),
             connections_per_ip: 8,
             claims_per_ip: 5,
             trust_proxy: false,
@@ -140,6 +143,7 @@ impl Stats {
 /// What the connection tasks need to know.
 struct Shared {
     password: Option<[u8; 32]>,
+    solo: bool,
     /// Can grow while the server runs, see [`Door`].
     max_players: AtomicU32,
     tuning: Tuning,
@@ -242,6 +246,7 @@ pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
     let stop = CancellationToken::new();
     let shared = Arc::new(Shared {
         password: cfg.password.as_ref().map(|p| Sha256::digest(p).into()),
+        solo: cfg.solo,
         max_players: cfg.max_players.into(),
         tuning,
         ips: net::IpCounts::default(),

@@ -1,6 +1,5 @@
 //! The world market and caravans on the road.
 
-use crate::land::gap;
 use crate::mods::mult;
 use crate::*;
 use CommandError as Er;
@@ -10,10 +9,20 @@ const DEPTH: f32 = 2600.0;
 /// Prices stay within e^±LIMIT of their base value.
 const LIMIT: f32 = 1.3;
 const HISTORY: usize = 30;
-/// Gold per tile between the two ends, per leg.
-const GOLD_PER_TILE: f32 = 0.085;
+/// Gold per tile between the two ends beyond `STOPS`, per leg.
+const GOLD_PER_TILE: f32 = 0.16;
+/// Tiles taken up by the stops themselves, which no caravan has to walk.
+const STOPS: f32 = 6.0;
+/// Trade stops closer together than this are not worth a route.
+pub(crate) const MIN_ROUTE: f32 = 12.0;
 /// Ticks a caravan spends loading at each end.
 const LOADING: u64 = 30;
+
+/// Gold for one leg between two stops this far apart, before any bonus. Pays for distance and nothing else, so that a
+/// longer route always earns more per minute than a shorter one over the same ground.
+pub(crate) fn leg_worth(dist: f32) -> f32 {
+    GOLD_PER_TILE * (dist - STOPS).max(0.0)
+}
 
 impl Market {
     pub fn new() -> Self {
@@ -93,10 +102,9 @@ impl Sim {
         let c = usize::from(civ.0);
         if amount > 0 {
             // Buy no more than fits in the stores.
-            let room = (self.civs[c].storage - self.civs[c].has(r)).floor();
-            let n = (amount as f32).min(room);
+            let n = (amount as f32).min(self.civs[c].room(r).floor());
             if n < 1.0 {
-                return Err(Er::LimitReached);
+                return Err(Er::NoRoom);
             }
             let (gold, after) = self.market.quote(r, n);
             self.civs[c].pay(&[(Resource::Gold, gold * (1.0 + fee))])?;
@@ -140,15 +148,12 @@ impl Sim {
         if b.owner != civ {
             self.neighbour_trade(civ, b.owner)?;
         }
-        if a.center().dist(b.center()) < 6.0 {
-            return Err(Er::BadSite);
+        if a.center().dist(b.center()) < MIN_ROUTE {
+            return Err(Er::TooClose);
         }
-        // Make sure there is a way before sending anyone off.
-        let doors = self.path_for(Some(civ), u.pos, a.center(), units::PATH_NODES);
-        let start = doors.and_then(|p| p.last().copied()).unwrap_or(u.pos);
-        let end = self.path_for(Some(civ), start, b.center(), units::PATH_NODES);
-        let end = end.and_then(|p| p.last().copied()).unwrap_or(start);
-        if gap(start, a.at, a.size()) > 1.7 || gap(end, b.at, b.size()) > 1.7 {
+        // Searching for a way is far too much work for an order. If walls are in it, the route closes by itself.
+        let start = a.center().tile();
+        if !self.land.joined(u.pos.tile(), start) || !self.land.joined(start, b.center().tile()) {
             return Err(Er::Blocked);
         }
         let old = u.route;
@@ -209,7 +214,7 @@ impl Sim {
             return 0.0;
         };
         let mods = &self.civs[usize::from(civ.0)].mods;
-        let mut gold = 1.0 + GOLD_PER_TILE * a.center().dist(b.center());
+        let mut gold = leg_worth(a.center().dist(b.center()));
         if a.owner != b.owner {
             // Foreign goods are worth more, and more still among friends.
             gold *= if self.pact(a.owner, b.owner).trade {

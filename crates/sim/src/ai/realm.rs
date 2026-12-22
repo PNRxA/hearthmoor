@@ -515,13 +515,13 @@ impl Mind<'_> {
         let mut best: Option<(f32, BuildingId, BuildingId)> = None;
         let mut consider = |a: (BuildingId, Pos), b: (BuildingId, Pos), favour: f32| {
             let d = a.1.dist(b.1);
-            if !(9.0..=95.0).contains(&d) || !self.mem.due(Chore::Route(a.0, b.0), self.now) {
+            if !(crate::trade::MIN_ROUTE..=95.0).contains(&d) || !self.mem.due(Chore::Route(a.0, b.0), self.now) {
                 return;
             }
             // Gold per second, with some respect for the dangers of long roads.
             let used = self.own.routes.iter().filter(|r| r.to == b.0 || r.from == b.0).count() as f32;
-            let v =
-                (1.0 + 0.085 * d) * favour / (d / 2.4 + 3.0) / (1.0 + used * 0.25) * if d > 60.0 { 0.7 } else { 1.0 };
+            let v = crate::trade::leg_worth(d) * favour / (d / 2.4 + 3.0) / (1.0 + used * 0.25)
+                * if d > 60.0 { 0.7 } else { 1.0 };
             if best.is_none_or(|x| v > x.0) {
                 best = Some((v, a.0, b.0));
             }

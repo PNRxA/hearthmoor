@@ -173,9 +173,6 @@ impl Sim {
             format!("{name} has completed {}!", kind.name())
         };
         self.notice(Audience::All, NoticeKind::Epic, text, Some(at));
-        if kind == BuildingKind::SkyObservatory {
-            self.civs[usize::from(civ.0)].all_seeing = true;
-        }
         // Everyone else still building it gets their materials back.
         let losers: Vec<_> = (self.buildings.iter())
             .filter(|b| b.kind == kind && !b.done)
@@ -211,10 +208,11 @@ impl Sim {
     pub(crate) fn demolish(&mut self, civ: CivId, id: BuildingId) -> Result<(), CommandError> {
         let b = self.own_building(civ, id)?;
         if b.is_town() {
-            let towns = (self.buildings.iter())
-                .filter(|o| o.is_town() && o.owner == civ && o.done)
-                .count();
-            if b.done && towns <= 1 {
+            // A realm needs a town hall, and a finished one if it has any.
+            let others = |done: bool| {
+                (self.buildings.iter()).any(|o| o.is_town() && o.owner == civ && o.id != id && (o.done || !done))
+            };
+            if !others(b.done) {
                 return Err(Er::NotNow);
             }
         }

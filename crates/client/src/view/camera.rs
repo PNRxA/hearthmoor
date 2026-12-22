@@ -81,11 +81,13 @@ impl Camera {
         self.pos = to;
         self.vel = Vector2::ZERO;
         self.glide = None;
+        self.anchor = None;
     }
 
     /// Glides to a point, or cuts there if it is far away.
     pub fn go_to(&mut self, to: Vector2) {
         self.vel = Vector2::ZERO;
+        self.anchor = None;
         if (to - self.pos).length() * self.zoom > self.screen.x * 2.5 {
             self.jump(to);
         } else {
@@ -96,6 +98,7 @@ impl Camera {
     pub fn drag(&mut self, by: Vector2, dt: f32) {
         self.dragging = true;
         self.glide = None;
+        self.anchor = None;
         let d = -by / self.zoom;
         self.pos += d;
         self.vel = self.vel * 0.6 + d / dt.max(0.004) * 0.4;
@@ -178,10 +181,6 @@ impl Camera {
         (screen - self.transform().origin) / self.zoom
     }
 
-    pub fn to_screen(&self, world: Vector2) -> Vector2 {
-        world * self.zoom + self.transform().origin
-    }
-
     /// Visible area in art pixels.
     pub fn view(&self) -> Rect2 {
         Rect2::new(self.to_world(Vector2::ZERO), self.screen / self.zoom)
@@ -219,6 +218,30 @@ mod tests {
             assert!(((c.zoom * stretch).round() - c.zoom * stretch).abs() < 1e-3);
             assert!((c.to_world(at) - before).length() < 1.0);
             c.zoom_by(-1, at);
+        }
+    }
+
+    #[test]
+    fn moving_the_camera_interrupts_a_zoom() {
+        let screen = Vector2::new(1280.0, 720.0);
+        let moves: [fn(&mut Camera, Vector2); 3] = [
+            |c, to| c.jump(to),
+            |c, to| c.go_to(to),
+            |c, to| c.drag((c.pos - to) * c.zoom, 0.016),
+        ];
+        for go in moves {
+            let mut c = Camera::default();
+            c.jump(Vector2::new(1000.0, 1000.0));
+            c.update(0.016, screen, 1.0, Vector2::ZERO);
+            c.zoom_by(1, Vector2::new(300.0, 200.0));
+            c.update(0.016, screen, 1.0, Vector2::ZERO);
+            let to = Vector2::new(3000.0, 3000.0);
+            go(&mut c, to);
+            c.vel = Vector2::ZERO;
+            for _ in 0..60 {
+                c.update(0.016, screen, 1.0, Vector2::ZERO);
+            }
+            assert!((c.pos - to).length() < 1.0, "{}", c.pos);
         }
     }
 

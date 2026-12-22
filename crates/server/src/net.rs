@@ -11,7 +11,7 @@ use std::{
     io::Cursor,
     net::{IpAddr, Ipv6Addr, SocketAddr},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Once,
         atomic::{AtomicU16, AtomicUsize, Ordering::Relaxed},
     },
     time::{Duration, Instant},
@@ -62,7 +62,8 @@ pub struct Greeting {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Peer {
     pub ip: IpAddr,
-    /// On this very machine and not through a proxy.
+    /// The player whose own game runs this server, or someone else on their machine. Never on a dedicated server:
+    /// there a tunnel or a proxy that does not say so would make strangers look local.
     pub local: bool,
 }
 
@@ -75,7 +76,7 @@ pub struct Outbox {
 }
 
 impl Outbox {
-    fn new() -> (Self, mpsc::Receiver<Message>) {
+    pub fn new() -> (Self, mpsc::Receiver<Message>) {
         let (tx, rx) = mpsc::channel(QUEUE_MESSAGES);
         let out = Self {
             tx,
@@ -246,12 +247,18 @@ async fn connection(
         anyhow::bail!("refused a web page");
     }
 
-    let peer = match request.forwarded_for {
-        Some(ip) if tuning.trust_proxy => Peer { ip, local: false },
-        _ => Peer {
-            ip: peer,
-            local: peer.is_loopback() && !request.forwarded,
-        },
+    if tuning.trust_proxy && request.forwarded_for.is_none() {
+        static WARNING: Once = Once::new();
+        WARNING.call_once(|| {
+            tracing::warn!(
+                "the proxy does not send X-Forwarded-For, so all players share the limits of one address; \
+                 see docs/HOSTING.md"
+            );
+        });
+    }
+    let peer = Peer {
+        ip: request.forwarded_for.filter(|_| tuning.trust_proxy).unwrap_or(peer),
+        local: shared.solo && !tuning.trust_proxy && peer.is_loopback() && !request.forwarded,
     };
     let _seat = match peer.local || _direct.is_some() {
         true => None,

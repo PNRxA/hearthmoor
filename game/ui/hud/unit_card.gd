@@ -68,7 +68,7 @@ func _ready() -> void:
 	var stop := Ui.button("", "stop", func() -> void: Game.command("stop", {"units": _ids}), "SmallButton")
 	Ui.tip(stop, "Stop")
 	_disband = Ui.button("", "disband", _do_disband, "SmallButton")
-	Ui.tip(_disband, "Disband\nThey hang up their gear and go home as citizens.")
+	Ui.tip(_disband, "Disband\nOn your own land they hang up their gear and go home as citizens. Anywhere else they scatter, and you lose them.")
 	_orders.add_child(Ui.hbox(4, [_attack, stop, _stances, Ui.spacer(), _disband]))
 	_explore = Ui.button("Explore", "explore", func() -> void:
 		Game.command("auto_explore", {"units": _ids, "on": not _exploring()}), "SmallButton")

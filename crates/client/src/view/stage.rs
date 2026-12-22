@@ -193,6 +193,7 @@ impl Stage {
         }
 
         self.controls.mouse = w.mouse;
+        self.pan();
         let mut push = w.push;
         if self.options.edge_scroll && w.focused {
             push += edge_push(w);
@@ -296,7 +297,9 @@ impl Stage {
         let want = if self.overlay.paints() { 0.75 } else { 0.0 };
         self.ground.overlay_alpha += (want - self.ground.overlay_alpha) * (1.0 - (-dt * 12.0).exp());
         self.overlay_wait -= dt;
-        if self.overlay.paints() && self.overlay_stale && self.overlay_wait <= 0.0 {
+        // Workers come and go without anything on the map changing.
+        let stale = self.overlay_stale || self.overlay == Overlay::Workers;
+        if self.overlay.paints() && stale && self.overlay_wait <= 0.0 {
             self.overlay_stale = false;
             self.overlay_wait = 0.4;
             self.marks = self.overlay.paint(m, &mut self.ground);

@@ -55,7 +55,10 @@ impl Overlay {
                     .map(|b| (placement::center(b.at, b.kind.def().size), b.kind.def().radius))
                     .collect();
                 let served = |p: Pos| givers.iter().any(|(c, r)| c.dist(p) <= *r);
-                let mut homes = HashMap::new();
+                ground.clear_overlay();
+                for (c, r) in &givers {
+                    ground.paint_tiles(within(*c, *r), BLUE);
+                }
                 for b in mine().filter(|b| b.kind == BuildingKind::House) {
                     let size = b.kind.def().size;
                     let (c, mark) = if served(placement::center(b.at, size)) {
@@ -64,15 +67,11 @@ impl Overlay {
                         (RED, Tint::Bad)
                     };
                     marks.insert(b.id, mark);
-                    homes.extend(placement::footprint(b.at, size).map(|t| (t, c)));
+                    ground.paint_tiles(placement::footprint(b.at, size), c);
                 }
-                ground.paint_overlay(|p| {
-                    let home = homes.get(&(p.x as i32, p.y as i32)).copied();
-                    home.or_else(|| served(p.center()).then_some(BLUE))
-                });
             }
             Overlay::Workers => {
-                let mut spots = HashMap::new();
+                ground.clear_overlay();
                 for b in mine().filter(|b| b.kind.def().workers > 0) {
                     let have = b.detail.as_ref().map_or(0, |d| d.workers as u32);
                     let (c, mark) = match have {
@@ -81,14 +80,20 @@ impl Overlay {
                         _ => (GREEN, Tint::Good),
                     };
                     marks.insert(b.id, mark);
-                    spots.extend(placement::footprint(b.at, b.kind.def().size).map(|t| (t, c)));
+                    ground.paint_tiles(placement::footprint(b.at, b.kind.def().size), c);
                 }
-                ground.paint_overlay(|p| spots.get(&(p.x as i32, p.y as i32)).copied());
             }
             Overlay::None | Overlay::Borders => {}
         }
         marks
     }
+}
+
+/// Tiles whose middle is at most `r` tiles from `c`.
+fn within(c: Pos, r: f32) -> impl Iterator<Item = (i32, i32)> {
+    let span = move |v: f32| (v - r).floor() as i32..=(v + r).ceil() as i32;
+    let near = move |x: i32, y: i32| c.dist(Pos::new(x as f32 + 0.5, y as f32 + 0.5)) <= r;
+    span(c.y).flat_map(move |y| span(c.x).filter(move |x| near(*x, y)).map(move |x| (x, y)))
 }
 
 /// From barren red through gold to rich green.
@@ -102,4 +107,24 @@ fn fertility(t: Terrain) -> Option<[u8; 4]> {
         81..=110 => [0x98, 0xc7, 0x63, 210],
         _ => [0x2f, 0x9a, 0x55, 230],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn within_finds_every_tile_in_reach() {
+        for (x, y, r) in [(10.5, 10.5, 0.0), (10.0, 11.0, 4.0), (2.5, 3.0, 7.5)] {
+            let c = Pos::new(x, y);
+            let mut found: Vec<_> = within(c, r).collect();
+            let all = (-20..40).flat_map(|x| (-20..40).map(move |y| (x, y)));
+            let mut want: Vec<_> = all
+                .filter(|(x, y)| c.dist(Pos::new(*x as f32 + 0.5, *y as f32 + 0.5)) <= r)
+                .collect();
+            found.sort();
+            want.sort();
+            assert_eq!(found, want);
+        }
+    }
 }

@@ -53,7 +53,7 @@ func refresh() -> void:
 		_name.text = "Choose a technology"
 		_name.theme_type_variation = "Amber"
 		_bar.set_value(0.0)
-		_bar.caption = "Press T"
+		_bar.caption = Ui.keyed("Press {panel_tech}")
 	else:
 		var d := Db.tech(str(id))
 		var cost := float(d["cost"])
@@ -101,4 +101,4 @@ func _tip() -> String:
 	t += "\n---\n%s" % Db.label("ages", str(at["age"]))
 	if int(at["goal"]) > 0:
 		t += "\n%d more technologies until the %s" % [int(at["goal"]) - int(at["known"]), at["next"]]
-	return t + "\n" + Ui.colored("Open technologies (T)", Ui.MUTED)
+	return t + "\n" + Ui.colored(Ui.keyed("Open technologies ({panel_tech})"), Ui.MUTED)

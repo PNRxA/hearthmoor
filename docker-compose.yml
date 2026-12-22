@@ -1,9 +1,11 @@
-# docker compose up -d
+# docker compose up -d --build
 # Settings are explained in docs/HOSTING.md. Put your own in a .env file next to this one.
 services:
   hearthmoor:
     build: .
     image: hearthmoor-server
+    # Otherwise an updated checkout would go on running the old image.
+    pull_policy: build
     restart: unless-stopped
     ports:
       - "${HEARTHMOOR_PORT:-7777}:7777"
@@ -14,6 +16,13 @@ services:
       HEARTHMOOR_ABANDON_AFTER: ${HEARTHMOOR_ABANDON_AFTER:-7}
       HEARTHMOOR_AI_CIVS: ${HEARTHMOOR_AI_CIVS:-5}
       HEARTHMOOR_SIZE: ${HEARTHMOOR_SIZE:-256}
+      # Without a value here they are passed on if they are set, and left to the server's defaults if not.
+      HEARTHMOOR_AUTOSAVE:
+      HEARTHMOOR_GRACE:
+      HEARTHMOOR_CONNECTIONS_PER_IP:
+      HEARTHMOOR_TRUST_PROXY:
+      HEARTHMOOR_SEED:
+      HEARTHMOOR_NO_RAIDERS:
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - saves:/saves

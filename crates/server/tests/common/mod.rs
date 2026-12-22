@@ -75,6 +75,10 @@ pub fn quick() -> Tuning {
         grace: Duration::from_millis(600),
         refusal_delay: Duration::from_millis(10),
         ping_interval: Duration::from_millis(300),
+        // Everyone in the tests comes from the same address.
+        connections_per_ip: 1000,
+        claims_per_ip: 1000,
+        co_rule_cooldown: Duration::ZERO,
         ..Tuning::default()
     }
 }

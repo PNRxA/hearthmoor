@@ -9,6 +9,10 @@ const DT: f32 = 1.0 / TICKS_PER_SECOND as f32;
 /// Path searches per tick, and how many tiles each may visit.
 const PATHS_PER_TICK: usize = 4;
 pub(crate) const PATH_NODES: usize = 14_000;
+/// Beyond this many tiles as the crow flies a single search has little hope, so longer walks are planned in legs of
+/// this many steps.
+const ONE_GO: f32 = 160.0;
+const LEG: usize = 80;
 /// Elbow room between squads that share a side, in tiles, so that each can be told apart even on the march.
 const PERSONAL_SPACE: f32 = 1.35;
 /// The same between strangers, who may want to come within arm's reach.
@@ -216,6 +220,15 @@ impl Sim {
         };
         let step = speed / cost;
         let d = pos.dist(next);
+        // In a crowd nobody gets to stand on a corner exactly, and all would push for it for ever in a narrow pass.
+        if step < d
+            && d < PERSONAL_SPACE
+            && let Some(&after) = self.units[i].path.get(1)
+            && self.clear_line(owner, pos, after)
+        {
+            self.units[i].path.remove(0);
+            return self.follow_path(i);
+        }
         let to = if d <= step {
             next
         } else {
@@ -247,8 +260,27 @@ impl Sim {
                     u.want = Some((goal, tick));
                 } else {
                     u.stuck = 0;
+                    self.halt(i);
                 }
             }
+        }
+    }
+
+    /// Gives up on a walk that leads nowhere.
+    fn halt(&mut self, i: usize) {
+        let u = &mut self.units[i];
+        if let Order::Move { to, .. } = u.order {
+            u.order = Order::Idle;
+            u.post = u.pos;
+            u.target = None;
+            // Stopping just short needs no explanation.
+            if let Some(o) = u.owner.filter(|_| u.pos.dist(to) > 8.0) {
+                let (at, text) = (u.pos.tile(), format!("Your {} found no way there.", u.kind.name()));
+                self.nag(o, Nag::NoWay, 10, NoticeKind::Info, text, Some(at));
+            }
+        } else if u.order == Order::Return {
+            u.order = Order::Idle;
+            u.post = u.pos;
         }
     }
 
@@ -265,6 +297,18 @@ impl Sim {
         {
             self.units[i].pos = p;
         }
+        // Only at the end of a leg of a longer walk?
+        let goal = match self.units[i].order {
+            Order::Move { to, .. } => Some(to),
+            Order::Return => Some(self.units[i].post),
+            Order::Idle | Order::Attack(_) => None,
+        };
+        if let Some(to) = goal
+            && self.way_left(owner, self.units[i].pos, to).is_some()
+        {
+            self.send(i, to);
+            return;
+        }
         let u = &mut self.units[i];
         match u.order {
             Order::Move { .. } => {
@@ -280,37 +324,123 @@ impl Sim {
     pub(crate) fn send(&mut self, i: usize, to: Pos) {
         let tick = self.tick;
         let u = &mut self.units[i];
-        u.want = Some((to, tick));
+        // Changing its mind does not cost a unit its place in the queue.
+        u.want = Some((to, u.want.map_or(tick, |w| w.1)));
         u.heading = to;
         u.stuck = 0;
     }
 
-    /// Serves the longest-waiting path requests, a few per tick.
+    /// Serves path requests, a few per tick: every realm's oldest first, then every realm's second, and so on, so that
+    /// nobody's army keeps the others waiting.
     fn find_paths(&mut self) {
-        let mut waiting: Vec<(u64, usize)> = (self.units.iter().enumerate())
-            .filter_map(|(i, u)| u.want.map(|(_, t)| (t, i)))
+        let mut waiting: Vec<(usize, u64, usize)> = (self.units.iter().enumerate())
+            .filter_map(|(i, u)| u.want.map(|(_, t)| (0, t, i)))
             .collect();
         waiting.sort_unstable();
-        for (_, i) in waiting.into_iter().take(PATHS_PER_TICK) {
-            let u = &self.units[i];
-            let Some((to, _)) = u.want else { continue };
-            // Casual chases give up sooner than deliberate orders.
-            let casual = u.explore || u.target.is_some() && !matches!(u.order, Order::Attack(_));
-            let nodes = match (self.land.joined(u.pos.tile(), to.tile()), casual) {
-                // Across the water: just walk to the near shore.
-                (false, _) => 1200,
-                (true, true) => 3500,
-                (true, false) => PATH_NODES,
-            };
-            let path = self.path_for(u.owner, u.pos, to, nodes);
-            let u = &mut self.units[i];
-            u.want = None;
-            if path.is_none() && u.explore {
+        // One place for each realm and one for all raiders.
+        let mut asked = vec![0; self.civs.len() + 1];
+        for (rank, _, i) in &mut waiting {
+            let n = &mut asked[self.units[*i].owner.map_or(self.civs.len(), |o| usize::from(o.0))];
+            *rank = *n;
+            *n += 1;
+        }
+        waiting.sort_unstable();
+        let mut searches = 0;
+        for (_, _, i) in waiting {
+            if searches >= PATHS_PER_TICK {
+                break;
+            }
+            searches += self.serve_path(i);
+        }
+    }
+
+    /// Finds the way a unit asked for, or decides what to do if there is none. Returns the number of searches it took.
+    fn serve_path(&mut self, i: usize) -> usize {
+        let u = &mut self.units[i];
+        let Some((to, _)) = u.want.take() else { return 0 };
+        let u = &self.units[i];
+        let (owner, pos) = (u.owner, u.pos);
+        // Casual chases give up sooner than deliberate orders.
+        let casual = u.explore || u.target.is_some() && !matches!(u.order, Order::Attack(_));
+        let short = |s: &Self, p: Option<&Vec<Pos>>| {
+            let end = p.and_then(|p| p.last().copied()).unwrap_or(pos);
+            s.way_left(owner, end, to)
+        };
+        let goal = self.foothold(owner, to);
+        let joined = goal.is_some_and(|g| self.land.joined(pos.tile(), g.tile()));
+        let nodes = match (joined, casual) {
+            // Across the water: just walk to the near shore.
+            (false, _) => 1200,
+            (true, true) => 3500,
+            (true, false) => PATH_NODES,
+        };
+        let in_legs = joined && !casual;
+        let mut searches = 1;
+        let mut leg = false;
+        let mut path = if in_legs && pos.dist(to) > ONE_GO {
+            None
+        } else {
+            self.path_for(owner, pos, to, nodes)
+        };
+        if in_legs && let Some(goal) = short(self, path.as_ref()) {
+            // Too far or too winding for one search.
+            searches += 1;
+            path = self.next_leg(owner, pos, goal, path);
+            leg = path.is_some();
+        }
+        let end = path.as_ref().and_then(|p| p.last().copied()).unwrap_or(pos);
+        let no_closer =
+            !leg && end.dist(pos) <= 1.0 && end.dist(to) > 1.5 && (!joined || short(self, path.as_ref()).is_some());
+        let lost = path.is_none();
+        let u = &mut self.units[i];
+        u.path = path.unwrap_or_default();
+        if u.explore {
+            if lost {
                 // A scout with nowhere to go catches its breath before trying elsewhere.
                 u.calm_until = self.tick + 50;
             }
-            u.path = path.unwrap_or_default();
+        } else if let Some(r) = u.route {
+            // Progress on a long road is no failure.
+            if leg && let Some(r) = self.routes.get_mut(r.0) {
+                r.failures = 0;
+            }
+        } else if no_closer {
+            u.path.clear();
+            if u.target.is_some() {
+                self.break_through(i);
+            } else {
+                self.halt(i);
+            }
         }
+        searches
+    }
+
+    /// Where to stand to be at `to`: right there, or on the nearest open ground.
+    fn foothold(&self, owner: Option<CivId>, to: Pos) -> Option<Pos> {
+        match self.step_cost(owner, to.tile()) {
+            Some(_) => Some(to),
+            None => self.open_spot(owner, to),
+        }
+    }
+
+    /// The spot still to be reached if someone at `from` is on the same landmass as `to` but not there yet.
+    fn way_left(&self, owner: Option<CivId>, from: Pos, to: Pos) -> Option<Pos> {
+        if from.dist(to) <= 2.0 {
+            return None;
+        }
+        self.foothold(owner, to)
+            .filter(|g| from.dist(to) > g.dist(to) + 2.0 && self.land.joined(from.tile(), g.tile()))
+    }
+
+    /// The next stretch of a walk that no single search can cover. `direct` is as far as a search for `goal` itself
+    /// came. Every leg ends closer to the goal as the land lies, so a walk in legs always comes to an end.
+    fn next_leg(&self, owner: Option<CivId>, from: Pos, goal: Pos, direct: Option<Vec<Pos>>) -> Option<Vec<Pos>> {
+        let steps = self.land.steps_to(goal.tile(), from.tile());
+        let here = steps[self.land.idx(from.tile())];
+        let closer =
+            |p: &Vec<Pos>| (p.last()).is_some_and(|l| steps[self.land.idx(l.tile())].saturating_add(2) <= here);
+        let via = self.land.downhill(&steps, from.tile(), goal.tile(), LEG);
+        (self.path_for(owner, from, via.center(), PATH_NODES).filter(closer)).or_else(|| direct.filter(closer))
     }
 
     pub(crate) fn path_for(&self, owner: Option<CivId>, from: Pos, to: Pos, nodes: usize) -> Option<Vec<Pos>> {
@@ -518,6 +648,7 @@ impl Sim {
             run: 0,
             last_fight: 0,
             calm_until: 0,
+            balked_until: 0,
             explore: false,
             route: None,
             raider: None,
@@ -551,6 +682,7 @@ impl Sim {
         u.want = None;
         u.explore = false;
         u.calm_until = 0;
+        u.balked_until = 0;
         u.order = Order::Idle;
         u.post = u.pos;
         if let Some(r) = u.route.take() {
@@ -561,10 +693,10 @@ impl Sim {
     pub(crate) fn order_move(&mut self, civ: CivId, ids: &[UnitId], to: Pos, attack: bool) -> Result<(), CommandError> {
         let units = self.own_units(civ, ids)?;
         let to = self.on_map(to).ok_or(Er::Invalid)?;
-        for i in &units {
-            self.free_unit(*i);
-        }
         for (i, spot) in self.formation(civ, units, to) {
+            let waiting = self.units[i].want;
+            self.free_unit(i);
+            self.units[i].want = waiting;
             self.units[i].order = Order::Move { to: spot, attack };
             self.send(i, spot);
         }

@@ -279,6 +279,10 @@ impl Connection {
                         return End::Final("This server speaks a different version of Hearthmoor".into());
                     };
                     match msg {
+                        // We make room for the whole map at once, so do not take a stranger's word for its size.
+                        ServerMsg::Welcome { map_w, map_h, start, .. } if !is_map(map_w, map_h, start) => {
+                            return End::Final("The server sent something this game does not understand".into());
+                        }
                         // Later refusals leave us in the lobby to choose something else.
                         ServerMsg::Refused { reason } if self.auto_join || !in_lobby => return End::Refused(reason),
                         ServerMsg::Goodbye { reason, back_soon: true } => return End::Closed(reason),
@@ -323,6 +327,11 @@ impl Connection {
             }
         }
     }
+}
+
+fn is_map(w: u16, h: u16, start: TilePos) -> bool {
+    let side = 1..=MAX_MAP_SIDE;
+    side.contains(&w) && side.contains(&h) && start.x < w && start.y < h
 }
 
 /// Resolves when the main thread lets go. Drops messages meant for a connection that is not there.
@@ -509,6 +518,34 @@ mod tests {
         // The listener is gone now.
         let link = Link::open(session(port));
         assert!(matches!(next(&link), Event::Ended(r) if r.starts_with("Nothing is running")));
+    }
+
+    #[test]
+    fn impossible_maps_end_the_connection() {
+        let at = TilePos::new;
+        assert!(is_map(MAX_MAP_SIDE, 1, at(MAX_MAP_SIDE - 1, 0)));
+        assert!(!is_map(MAX_MAP_SIDE + 1, 1, at(0, 0)) && !is_map(1, 0, at(0, 0)) && !is_map(9, 9, at(0, 9)));
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let listener = rt.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+        let link = Link::open(session(listener.local_addr().unwrap().port()));
+        rt.spawn(async move {
+            let mut peer = Peer::accept(&listener).await;
+            let (player, civ, start) = Default::default();
+            peer.send(ServerMsg::Welcome {
+                player,
+                civ,
+                map_w: u16::MAX,
+                map_h: u16::MAX,
+                start,
+                host: false,
+                resumed: false,
+            })
+            .await;
+            while let Some(Ok(_)) = peer.0.next().await {}
+        });
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Lobby(_))));
+        assert!(matches!(next(&link), Event::Ended(r) if r.contains("does not understand")));
     }
 
     #[test]

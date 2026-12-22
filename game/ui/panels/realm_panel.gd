@@ -219,7 +219,7 @@ func _tax_row() -> Control:
 func _laws() -> void:
 	var slots := Ui.hbox(8)
 	_page.add_child(slots)
-	_page.add_child(Ui.para("One law for every age your people have reached. Choose one below to pass it, or click a passed law to repeal it."))
+	_page.add_child(Ui.para("One law for every age your people have reached. Choose one below to pass it, or click a passed law to repeal it. A law for a free slot costs nothing, but repealing one costs gold."))
 	var grid := GridContainer.new()
 	grid.columns = 3 if Ui.screen().x >= 1000.0 else 2
 	grid.add_theme_constant_override("h_separation", 8)
@@ -233,6 +233,8 @@ func _laws() -> void:
 	var state := [""]
 	_update = func() -> void:
 		var passed: Array = Db.own()["policies"]
+		for id: String in cards:
+			(cards[id] as Button).set_pressed_no_signal(passed.has(id))
 		var key := str(passed)
 		if key == state[0]:
 			return
@@ -249,7 +251,6 @@ func _laws() -> void:
 		for id: String in cards:
 			var b: Button = cards[id]
 			b.disabled = Db.age_index(str(Db.entry("policies", id)["age"])) > age
-			b.set_pressed_no_signal(passed.has(id))
 
 
 func _slot(i: int, law: Variant) -> Control:
@@ -261,13 +262,16 @@ func _slot(i: int, law: Variant) -> Control:
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	if not empty:
 		Ui.tip(b, "%s\n%s\n%s" % [Db.label("policies", str(law)), Tips.effects(Db.entry("policies", str(law))["effects"] as Array),
-			Ui.colored("Click to repeal", Ui.MUTED)])
+			Ui.colored("Click to repeal, for a fee in gold", Ui.MUTED)])
 	return b
 
 
 func _law_card(p: Dictionary) -> Button:
 	var id := str(p["id"])
-	var b := Ui.button("", "", func() -> void: _pass_law(id), "CardButton")
+	var b := Ui.button("", "", func() -> void:
+		_pass_law(id)
+		# The card shows what is law, not what was clicked. The server may refuse.
+		refresh.call_deferred(), "CardButton")
 	b.toggle_mode = true
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.custom_minimum_size = Vector2(230, 104)
@@ -300,6 +304,5 @@ func _pass_law(id: String) -> void:
 	at = laws.find(null)
 	if at < 0:
 		hud.toast("Every slot is taken. Repeal a law first.")
-		(func() -> void: refresh()).call_deferred()
 		return
 	Game.command("set_policy", {"slot": at, "policy": id})

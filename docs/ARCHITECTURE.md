@@ -85,8 +85,11 @@ Coming and going:
   world, camera and selection, and the first update after `Welcome` corrects it. That first look always ends with `Market`;
   whatever it did not mention is gone (`Mirror::confirm`).
 - `Join(Auto)` from someone who already plays is ignored, and clients answer only the first `Lobby` of a connection.
-- When the last ruler of a realm goes, `away` takes a census and collects bad news. When they return they get a few notices:
-  days passed, people, buildings, a new age, and trouble. It is kept in the save.
+- When the last ruler of a realm goes or loses their connection, `away` takes a census and collects bad news. When they
+  return they get a few notices: days passed, people, buildings, a new age, and trouble. It is kept in the save.
+- Clients never send the same token to two servers: it is derived from `user://identity` and the address dialled
+  (`files::identity_for`). Only the embedded server gets the identity itself, so solo saves do not depend on an address.
+- Only the server of a solo game knows a `host`, who may change the speed and is exempt from the limits per address.
 - `Tuning::time_lapse` runs the world faster than real time, for soak tests and for ageing worlds (`examples/bots.rs`).
 
 ## Client bridge (Rust <-> GDScript)
@@ -98,7 +101,8 @@ Two Rust classes. GDScript never touches the network or world state directly.
 State: `connect_state() -> String` ("offline", "connecting", "lobby", "joining", "playing").
 
 Methods
-- `start_solo(save_name: String, opts: Dictionary)` opts: `seed:int, size:int, ai_civs:int, raiders:bool, open:bool` (open = as if `open_to_friends()` was called at once)
+- `start_solo(save_name: String, opts: Dictionary)` opts: `seed:int, size:int, ai_civs:int, raiders:bool, open:bool, new:bool`
+  (open = as if `open_to_friends()` was called at once, new = fail if a world of that name exists instead of continuing it)
 - `is_hosting() -> bool` this world runs inside our own game; `is_open() -> bool` friends can join it
 - `open_to_friends() -> String` opens the running solo game without interrupting it and returns the address friends type in.
   Prefers port 7777, takes any free one otherwise. "" on failure, with a warning `notice`. The pause menu shows it as "Open to
@@ -108,7 +112,8 @@ Methods
 - `set_profile(name: String, culture_id: String)` call before connecting
 - `join(mode: String, civ_id: int)` mode: "auto" | "new" | "take_over" | "co_rule"
 - `leave()`
-- `list_saves() -> Array[Dictionary]` `{name, modified:int}`; `delete_save(name)`
+- `list_saves() -> Array[Dictionary]` `{name, modified:int}`; `delete_save(name)`; `save_exists(name) -> bool` also true if a similar
+  name would be kept in the same file
 - `host_address() -> String` when hosting an open game, the LAN address friends type in
 - `command(name: String, args: Dictionary) -> int` returns seq. `name` is the snake_case `Command` variant; args are its fields:
   enums by string id, tiles as `Vector2i` / `Array[Vector2i]`, positions as `Vector2` in tiles, ids as int, `null` for None.
@@ -133,12 +138,14 @@ Signals
 `own_updated()`, `civs_updated()`, `world_updated()`, `market_updated()`, `players_updated()`,
 `notice(kind: String, text: String, tile: Vector2i)` (tile (-1,-1) = none), `command_failed(seq: int, name: String, reason: String)`,
 `chat_received(from: String, color: int, channel: String, text: String)`, `co_rule_request(player: int, name: String)`,
-`map_ping(from: String, color: int, at: Vector2)`, `fx(name: String, at: Vector2, data: Dictionary)` ("built", "destroyed", "unit_died", "shot", "house_upgraded", "town_founded", "coins")
-`dilemma_received(id: String)`, `age_reached(age_id: String)`, `tech_completed(tech_id: String)`
+`map_ping(from: String, color: int, at: Vector2)`, `fx(name: String, at: Vector2, data: Dictionary)` ("built", "destroyed", "unit_died", "shot", "house_upgraded", "town_founded", "coins"),
+`dilemma_received(id: String)`, `age_reached(age_id: String)`, `tech_completed(tech_id: String)`: always after the
+`own_updated` or `civs_updated` that shows them.
+After a drop, orders without an answer get `command_failed` too, although the server may have carried them out.
 
 ### `WorldView` (Node2D in `res://scenes/world.tscn`)
 
-Draws the whole world and handles world input: camera pan (WASD, edges, middle drag), wheel zoom in whole steps, selection, box select, right-click orders, placement.
+Draws the whole world and handles world input: camera pan (WASD, edges, middle drag), wheel and trackpad zoom in whole steps, selection, box select, right-click orders, placement.
 
 Methods
 - `begin_placement(kind_id: String)`; `begin_road(remove: bool)`; `begin_wall()`; `begin_demolish()`; `cancel_mode()`

@@ -7,7 +7,7 @@ the client only shows and predicts looks.
 
 | Tool | Version | For |
 |---|---|---|
-| Rust | stable, 1.90 or newer | everything; `rust-toolchain.toml` picks the channel, rustfmt and clippy |
+| Rust | 1.100.1 | everything; `rust-toolchain.toml` pins it and rustup installs it by itself. Keep the version in `Dockerfile` the same |
 | Godot | 4.7, standard build | running the game; continuous integration uses 4.7.2 |
 | Python | 3.13 with `tools/art/requirements.txt` | drawing art |
 | ffmpeg, plus numpy for Python | | composing sound, see [tools/audio/README.md](tools/audio/README.md) |
@@ -27,16 +27,18 @@ cargo clippy --workspace --all-targets -- -D warnings
 scripts/build.sh --release
 godot --headless --path game --import
 godot --headless --path game --script res://tests/smoke.gd
+godot --headless --path game --script res://tests/ui.gd      # opens every window of the interface
 
 python3 tools/art/build.py                   # draw every atlas, or name some: build.py ui title
 python3 tools/art/check.py                   # is the committed art up to date?
+python3 tools/licences/build.py              # licence notices to ship, after any change to Cargo.lock
 
 cargo run --release -p hm-sim --example balance -- 1 60 5       # seed, minutes, computer realms
 cargo run --release -p hm-sim --example stress                  # how long a tick takes
 cargo run --release -p hm-server --example bots -- --bots 16    # load test, starts its own server
 ```
 
-Please make sure that the formatter, clippy, the tests and the smoke test pass before opening a pull request. The same
+Please make sure that the formatter, clippy, the tests, the smoke test and the interface test pass before opening a pull request. The same
 checks run there.
 
 ## Adding content

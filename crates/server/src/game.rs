@@ -39,10 +39,13 @@ const CLAIMS_WINDOW: Duration = Duration::from_secs(600);
 const MAX_LAG: Duration = Duration::from_millis(500);
 /// Messages handled between two looks at the clock.
 const MESSAGES_PER_TURN: u32 = 256;
+/// The same in time, so that costly orders cannot hold up the world.
+const MESSAGE_TIME: Duration = Duration::from_millis(20);
 /// Effects per civ and update; more would only be noise.
 const MAX_FX: usize = 128;
 /// The world is beyond repair when this many steps in a row fail.
 const MAX_FAILED_STEPS: u32 = 20;
+const SERVER_FULL: &str = "The server is full";
 
 /// Someone who has said hello, whether in the lobby or in the game.
 struct Conn {
@@ -125,6 +128,8 @@ pub struct Game {
     events: HashMap<CivId, Pending>,
     /// Recent foundings and takeovers by address.
     claims: HashMap<IpAddr, VecDeque<Instant>>,
+    /// Recent requests to co-rule. Kept here because reconnecting must not reset it.
+    asked: HashMap<(IpAddr, CivId), Instant>,
     /// As chosen by the player; see [`Game::speed`].
     chosen_speed: u8,
     world: WorldInfo,
@@ -155,7 +160,8 @@ impl Game {
                 for c in sim.lobby().iter().filter(|c| c.ruler == Ruler::Human) {
                     sim.set_controller(c.id, Controller::Steward);
                     if let Some(away) = Away::new(&sim, c.id) {
-                        sessions.away.insert(c.id, away);
+                        // Saved while their ruler was out of touch: that is when the absence began.
+                        sessions.away.entry(c.id).or_insert(away);
                     }
                 }
                 tracing::info!(
@@ -186,6 +192,7 @@ impl Game {
             views: HashMap::new(),
             events: HashMap::new(),
             claims: HashMap::new(),
+            asked: HashMap::new(),
             chosen_speed: 1,
             players_changed: false,
             civs_due: true,
@@ -215,6 +222,7 @@ impl Game {
         let mut next_step = Instant::now();
         let mut next_update = Instant::now();
         let mut allowance = MESSAGES_PER_TURN;
+        let mut spent = Duration::ZERO;
         while self.failed_steps < MAX_FAILED_STEPS {
             let speed = self.speed();
             let wake = if speed > 0 {
@@ -225,12 +233,14 @@ impl Game {
             tokio::select! {
                 biased;
                 () = stop.cancelled() => break,
-                Some(msg) = inbox.recv(), if allowance > 0 => {
+                Some(msg) = inbox.recv(), if allowance > 0 && spent < MESSAGE_TIME => {
                     allowance -= 1;
+                    let start = Instant::now();
                     self.handle(msg);
+                    spent += start.elapsed();
                     continue;
                 }
-                () = sleep_until(wake) => allowance = MESSAGES_PER_TURN,
+                () = sleep_until(wake) => (allowance, spent) = (MESSAGES_PER_TURN, Duration::ZERO),
             }
             let now = Instant::now();
             let rate = TICKS_PER_SECOND * u32::from(speed.max(1)) * self.shared.tuning.time_lapse.max(1);
@@ -551,7 +561,7 @@ impl Game {
     }
 
     fn civ_info(&self, civ: CivId) -> Option<LobbyCiv> {
-        self.sim.lobby().into_iter().find(|c| c.id == civ)
+        self.sim.realm(civ)
     }
 
     fn civ_name(&self, civ: CivId) -> String {
@@ -658,9 +668,22 @@ impl Game {
             ClientMsg::AnswerCoRule { player: asker, accept } => {
                 let asks = |c: &Conn| c.player == asker && matches!(c.stage, Stage::Asking(to, _) if to == civ);
                 let Some((&asking, _)) = self.conns.iter().find(|(_, c)| asks(c)) else {
+                    // A co-ruler may have been quicker to let them in.
+                    if accept && self.players.get(&asker).is_none_or(|p| p.civ != civ) {
+                        let text = "They are no longer waiting to share your throne".into();
+                        let notice = Notice {
+                            kind: NoticeKind::Info,
+                            text,
+                            at: None,
+                        };
+                        self.conns[&conn].hello.out.send(&ServerMsg::Notices(vec![notice]));
+                    }
                     return;
                 };
-                if accept {
+                if accept && self.is_full_for(asker) {
+                    // Others may have taken the free seats since they asked.
+                    self.refuse_join(asking, SERVER_FULL);
+                } else if accept {
                     self.admit(asking, civ, Entry::CoRules);
                 } else {
                     self.refuse_join(asking, "Your request to share the throne was declined");
@@ -727,9 +750,8 @@ impl Game {
     fn try_join(&mut self, conn: ConnId, mode: JoinMode) -> Result<(), String> {
         let c = &self.conns[&conn];
         let (me, peer, culture) = (c.player, c.hello.peer, c.hello.culture);
-        // Rulers in their grace period still count: their seat is waiting for them.
-        if self.players.keys().filter(|id| **id != me).count() >= self.max_players() as usize {
-            return Err("The server is full".into());
+        if self.is_full_for(me) {
+            return Err(SERVER_FULL.into());
         }
         let account = self.sessions.accounts.get(&c.hello.token).cloned().unwrap_or_default();
         let living = |civ: CivId| {
@@ -780,8 +802,7 @@ impl Game {
                 if account.civ == Some(civ) || !anyone_home && account.ruled.contains(&civ) {
                     (civ, Entry::Returned)
                 } else if anyone_home {
-                    self.ask_to_co_rule(conn, civ);
-                    return Ok(());
+                    return self.ask_to_co_rule(conn, civ);
                 } else if info.ruler == Ruler::Ai {
                     return Err("Nobody rules there yet. You can take it over".into());
                 } else {
@@ -819,6 +840,11 @@ impl Game {
                 .send(&ServerMsg::Notices(news.into_iter().map(notice).collect()));
         }
         Ok(())
+    }
+
+    /// Rulers in their grace period still count: their seat is waiting for them.
+    fn is_full_for(&self, id: PlayerId) -> bool {
+        self.players.keys().filter(|other| **other != id).count() >= self.max_players() as usize
     }
 
     /// The AI realm that suits a newcomer best.
@@ -866,6 +892,10 @@ impl Game {
         // We announce newcomers ourselves, by the name of their ruler.
         let mut events = self.sim.drain_events();
         events.retain(|e| !matches!(e, SimEvent::Notice(Audience::All, _)));
+        if let Some(civ) = civ {
+            // Only realms with a view hear anything, and the first words are for the newcomer.
+            self.refresh_view(civ, false);
+        }
         self.pass_on(events);
         if let (None, Some(times)) = (civ, self.claims.get_mut(&subnet(peer.ip))) {
             times.pop_back();
@@ -873,14 +903,26 @@ impl Game {
         Ok(civ)
     }
 
-    fn ask_to_co_rule(&mut self, conn: ConnId, civ: CivId) {
-        let Some(c) = self.conns.get_mut(&conn) else { return };
+    fn ask_to_co_rule(&mut self, conn: ConnId, civ: CivId) -> Result<(), String> {
+        let Some(c) = self.conns.get_mut(&conn) else {
+            return Ok(());
+        };
         if matches!(c.stage, Stage::Asking(to, _) if to == civ) {
-            return;
+            return Ok(());
         }
         if c.stage == Stage::Playing {
             // Asking means letting go of the old throne first would be a trap; keep it and send them to the lobby.
-            return self.refuse_join(conn, "Leave your realm before asking to share another");
+            return Err("Leave your realm before asking to share another".into());
+        }
+        if !c.hello.peer.local {
+            let now = Instant::now();
+            let cooldown = self.shared.tuning.co_rule_cooldown;
+            self.asked.retain(|_, at| now.duration_since(*at) < cooldown);
+            let key = (subnet(c.hello.peer.ip), civ);
+            if self.asked.contains_key(&key) {
+                return Err("They were asked only a moment ago. Give them a little time".into());
+            }
+            self.asked.insert(key, now);
         }
         let taken = names(&self.players);
         c.stage = Stage::Asking(civ, Instant::now());
@@ -890,6 +932,7 @@ impl Game {
             name: player_name(&c.hello.name, &taken),
         };
         self.tell_civ(civ, &request);
+        Ok(())
     }
 
     /// Puts a player on a throne and starts streaming.
@@ -1040,6 +1083,8 @@ impl Game {
             tracing::info!("{} lost connection", p.name);
             p.link = Link::Down { since: Instant::now() };
             p.cursor = None;
+            let civ = p.civ;
+            self.note_absence(civ);
             self.after_departure();
         }
         self.forget_stranger(&c);
@@ -1053,9 +1098,20 @@ impl Game {
         }
     }
 
+    /// From when no ruler is connected, bad news is kept for their return.
+    fn note_absence(&mut self, civ: CivId) {
+        if self.outs_of(civ).next().is_none()
+            && !self.sessions.away.contains_key(&civ)
+            && let Some(away) = Away::new(&self.sim, civ)
+        {
+            self.sessions.away.insert(civ, away);
+        }
+    }
+
     /// Ends a player's rule. The realm goes to a steward unless others still rule it.
     fn dethrone(&mut self, id: PlayerId) {
         let Some(p) = self.players.remove(&id) else { return };
+        self.note_absence(p.civ);
         let realm = self.civ_name(p.civ);
         if self.civ_info(p.civ).is_none_or(|c| c.ruler == Ruler::Fallen) {
             self.announce(id, format!("{} has left the ruins of {realm}", p.name));
@@ -1063,9 +1119,6 @@ impl Game {
             self.announce(id, format!("{} has left {realm}", p.name));
         } else {
             self.sim.set_controller(p.civ, Controller::Steward);
-            if let Some(away) = Away::new(&self.sim, p.civ) {
-                self.sessions.away.insert(p.civ, away);
-            }
             self.announce(id, format!("{} has left {realm} in the hands of a steward", p.name));
         }
     }
@@ -1266,7 +1319,182 @@ fn is_diplomacy(cmd: &Command) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Tuning, net::IpCounts};
     use hm_content::Age;
+    use tokio_tungstenite::tungstenite::Message;
+
+    /// A game without sockets, driven by hand.
+    fn game(max_players: u32) -> Game {
+        let cfg = ServerConfig {
+            max_players,
+            sim: hm_sim::SimConfig {
+                width: 128,
+                height: 128,
+                ai_civs: 0,
+                raiders: false,
+                ..Default::default()
+            },
+            ..ServerConfig::default()
+        };
+        let shared = Shared {
+            password: None,
+            solo: cfg.solo,
+            max_players: max_players.into(),
+            tuning: Tuning::default(),
+            ips: IpCounts::default(),
+            stats: Arc::default(),
+        };
+        Game::new(&cfg, Arc::new(shared)).unwrap()
+    }
+
+    struct Seat {
+        conn: ConnId,
+        queue: mpsc::Receiver<Message>,
+    }
+
+    impl Seat {
+        /// Player `n` says hello over a new connection, from an address of their own.
+        fn new(game: &mut Game, conn: ConnId, n: u8) -> Self {
+            let (out, queue) = Outbox::new();
+            let hello = Greeting {
+                token: [n; 32],
+                name: format!("P{n}"),
+                culture: Culture::Aldermoor,
+                peer: Peer {
+                    ip: [10, 0, 0, n].into(),
+                    local: false,
+                },
+                out,
+                ping_ms: Arc::default(),
+            };
+            game.handle(ToGame::Hello { conn, hello });
+            Self { conn, queue }
+        }
+
+        fn send(&self, game: &mut Game, msg: ClientMsg) {
+            game.handle(ToGame::Msg(self.conn, msg));
+        }
+
+        fn join(&mut self, game: &mut Game, mode: JoinMode) -> CivId {
+            self.send(game, ClientMsg::Join(mode));
+            let civ = |m| match m {
+                ServerMsg::Welcome { civ, .. } => Some(civ),
+                _ => None,
+            };
+            self.heard().into_iter().find_map(civ).expect("welcome")
+        }
+
+        fn heard(&mut self) -> Vec<ServerMsg> {
+            std::iter::from_fn(|| self.queue.try_recv().ok())
+                .filter_map(|m| decode(&m.into_data()).ok())
+                .collect()
+        }
+
+        /// Notices and refusals since the last look.
+        fn told(&mut self) -> Vec<String> {
+            let texts = |m| match m {
+                ServerMsg::Notices(n) => n.into_iter().map(|n| n.text).collect(),
+                ServerMsg::Refused { reason } => vec![reason],
+                _ => vec![],
+            };
+            self.heard().into_iter().flat_map(texts).collect()
+        }
+    }
+
+    #[tokio::test]
+    async fn heirs_of_a_fallen_realm_are_told() {
+        let mut g = game(9);
+        let mut ana = Seat::new(&mut g, 1, 1);
+        let mut bob = Seat::new(&mut g, 2, 2);
+        bob.join(&mut g, JoinMode::Auto);
+        let old = ana.join(&mut g, JoinMode::Auto);
+        let name = g.civ_name(old);
+        g.handle(ToGame::Gone(1));
+        g.sim.fall(old);
+        g.update();
+        bob.told();
+
+        let mut ana = Seat::new(&mut g, 3, 1);
+        ana.send(&mut g, ClientMsg::Join(JoinMode::TakeOver(old)));
+        assert_eq!(ana.told(), ["That realm has fallen"]);
+        ana.send(&mut g, ClientMsg::Join(JoinMode::Auto));
+        let told = ana.told();
+        assert!(
+            told.contains(&format!("{name} has fallen, so you start afresh.")),
+            "{told:?}"
+        );
+        let told = bob.told();
+        assert!(told.contains(&format!("P1 has left the ruins of {name}")), "{told:?}");
+    }
+
+    #[tokio::test]
+    async fn being_let_in_needs_a_free_seat() {
+        let mut g = game(2);
+        let mut ana = Seat::new(&mut g, 1, 1);
+        let civ = ana.join(&mut g, JoinMode::Auto);
+        let mut asking: Vec<_> = (2..=4).map(|n| Seat::new(&mut g, n.into(), n)).collect();
+        for s in &asking {
+            s.send(&mut g, ClientMsg::Join(JoinMode::CoRule(civ)));
+        }
+        for m in ana.heard() {
+            if let ServerMsg::CoRuleRequest { player, .. } = m {
+                ana.send(&mut g, ClientMsg::AnswerCoRule { player, accept: true });
+            }
+        }
+        assert_eq!(g.players.len(), 2);
+        assert!(!asking[0].told().contains(&SERVER_FULL.into()));
+        assert_eq!(asking[1].told(), [SERVER_FULL]);
+        assert_eq!(asking[2].told(), [SERVER_FULL]);
+    }
+
+    #[tokio::test]
+    async fn rulers_are_not_pestered() {
+        let mut g = game(9);
+        let mut ana = Seat::new(&mut g, 1, 1);
+        let civ = ana.join(&mut g, JoinMode::Auto);
+        let mut asker = PlayerId(0);
+        for conn in 2..6 {
+            let mut eve = Seat::new(&mut g, conn, 2);
+            eve.send(&mut g, ClientMsg::Join(JoinMode::CoRule(civ)));
+            assert_eq!(
+                eve.told().len(),
+                usize::from(conn > 2),
+                "refused from the second time on"
+            );
+            asker = g.conns[&conn].player;
+            g.handle(ToGame::Gone(conn));
+        }
+        let requests = |m: &ServerMsg| matches!(m, ServerMsg::CoRuleRequest { .. });
+        assert_eq!(ana.heard().iter().filter(|m| requests(m)).count(), 1);
+        // Eve has left meanwhile.
+        let player = asker;
+        ana.send(&mut g, ClientMsg::AnswerCoRule { player, accept: true });
+        assert_eq!(ana.told(), ["They are no longer waiting to share your throne"]);
+    }
+
+    #[tokio::test]
+    async fn trouble_while_out_of_touch_is_remembered() {
+        let mut g = game(9);
+        let mut ana = Seat::new(&mut g, 1, 1);
+        let civ = ana.join(&mut g, JoinMode::Auto);
+        g.handle(ToGame::Gone(1));
+        g.update();
+        let raid = Notice {
+            kind: NoticeKind::Danger,
+            text: "Raiders!".into(),
+            at: None,
+        };
+        g.pass_on(vec![SimEvent::Notice(Audience::Civ(civ), raid)]);
+        // Still within the grace period.
+        assert_eq!(g.players.len(), 1);
+        let mut ana = Seat::new(&mut g, 2, 1);
+        ana.send(&mut g, ClientMsg::Join(JoinMode::Auto));
+        let told = ana.told();
+        assert!(
+            told.iter().any(|t| t == "Trouble while you were away: Raiders!"),
+            "{told:?}"
+        );
+    }
 
     #[test]
     fn newcomers_get_a_middling_realm_at_peace() {

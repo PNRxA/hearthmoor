@@ -131,7 +131,7 @@ func _edge(from: String, to: String, lit: bool) -> void:
 
 
 ## `id` and everything it builds on.
-func _ancestors(id: String) -> Dictionary:
+static func _ancestors(id: String) -> Dictionary:
 	var out: Dictionary = {}
 	var todo: Array[String] = [id]
 	while not todo.is_empty():
@@ -187,10 +187,8 @@ func _refresh_plan(own: Dictionary, now: String, queue: Array) -> void:
 		_plan.add_child(Ui.label("then", "Muted"))
 	for q: String in queue:
 		var b := Ui.button(Db.label("techs", q) if queue.size() < 5 else "", "tech/" + q, func() -> void:
-			var rest := queue.duplicate()
-			rest.erase(q)
-			Game.command("queue_research", {"techs": rest}), "SmallButton")
-		Ui.tip(b, "%s\nClick to take it off the plan." % Db.label("techs", q))
+			Game.command("queue_research", {"techs": plan(without(queue, q), own.get("known", []) as Array, now)}), "SmallButton")
+		Ui.tip(b, "%s\nClick to take it off the plan, with all that builds on it." % Db.label("techs", q))
 		_plan.add_child(b)
 	_plan.add_child(Ui.spacer())
 	if Ui.screen().x >= 1000.0:
@@ -204,16 +202,11 @@ func _choose(id: String) -> void:
 	if known.has(id) or id == now:
 		return
 	var path := _path(id, known)
-	var queue: Array = (own.get("research_queue", []) as Array).duplicate()
+	var queue: Array = own.get("research_queue", [])
 	var busy := not Db.tech(now).is_empty()
 	if Input.is_key_pressed(KEY_SHIFT) and busy:
-		if queue.has(id):
-			queue.erase(id)
-		else:
-			for t in path:
-				if t != now and not queue.has(t):
-					queue.append(t)
-		Game.command("queue_research", {"techs": queue})
+		var wanted := without(queue, id) if queue.has(id) else queue + [id]
+		Game.command("queue_research", {"techs": plan(wanted, known, now)})
 		return
 	# Technologies of a later age can be planned but not studied yet.
 	var first := ""
@@ -221,18 +214,29 @@ func _choose(id: String) -> void:
 		if _age_reached(t) and (Db.tech(t)["requires"] as Array).all(func(r: Variant) -> bool: return known.has(r)):
 			first = t
 			break
-	path.erase(first)
-	path.erase(now)
-	if first == now:
-		first = ""
-	if not first.is_empty():
+	if not first.is_empty() and first != now:
 		Game.command("research", {"tech": first})
-	elif path.has(id):
+		now = first
+	elif not _age_reached(id):
 		hud.toast("Planned. It has to wait for the %s." % Db.label("ages", str(Db.tech(id)["age"])), false)
-	for t in path:
-		queue.erase(t)
-	queue.erase(first)
-	Game.command("queue_research", {"techs": path + queue})
+	elif path.size() > 1:
+		hud.toast("Planned. It follows %s." % Db.label("techs", path[path.size() - 2]), false)
+	Game.command("queue_research", {"techs": plan([id] + queue, known, now)})
+
+
+## A queue the server accepts: everything in `wanted`, each after whatever it still needs. `now` is being studied.
+static func plan(wanted: Array, known: Array, now: String) -> Array[String]:
+	var out: Array[String] = []
+	for id: String in wanted:
+		for t in _path(id, known):
+			if t != now and not out.has(t):
+				out.append(t)
+	return out
+
+
+## The queue less `id` and all that builds on it.
+static func without(queue: Array, id: String) -> Array:
+	return queue.filter(func(t: String) -> bool: return not _ancestors(t).has(id))
 
 
 static func _age_reached(id: String) -> bool:
@@ -240,14 +244,15 @@ static func _age_reached(id: String) -> bool:
 
 
 ## What is still missing for `id`, in an order that works.
-func _path(id: String, known: Array) -> Array[String]:
+static func _path(id: String, known: Array) -> Array[String]:
 	var out: Array[String] = []
+	if known.has(id):
+		return out
 	for r: String in Db.tech(id)["requires"]:
 		for t in _path(r, known):
 			if not out.has(t):
 				out.append(t)
-	if not known.has(id):
-		out.append(id)
+	out.append(id)
 	return out
 
 

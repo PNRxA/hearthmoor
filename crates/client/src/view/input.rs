@@ -8,7 +8,10 @@ use super::{
 };
 use crate::mirror::Mirror;
 use godot::{
-    classes::{InputEvent, InputEventKey, InputEventMouseButton, InputEventMouseMotion},
+    classes::{
+        InputEvent, InputEventKey, InputEventMagnifyGesture, InputEventMouseButton, InputEventMouseMotion,
+        InputEventPanGesture,
+    },
     global::{Key, MouseButton},
     prelude::*,
 };
@@ -18,6 +21,9 @@ use hm_protocol::*;
 /// Mouse travel, in canvas units, that turns a click into a drag.
 const DRAG: f32 = 6.0;
 const DOUBLE_CLICK: f32 = 0.32;
+/// How far two fingers slide on a trackpad, or spread (as a logarithm), for one step of zoom.
+const SLIDE_STEP: f32 = 2.5;
+const SPREAD_STEP: f32 = 0.3;
 const DIGITS: [Key; 9] = [
     Key::KEY_1,
     Key::KEY_2,
@@ -107,7 +113,10 @@ pub struct Controls {
     pub mouse: Vector2,
     /// Left button went down here (screen), over this tile.
     press: Option<(Vector2, TilePos)>,
-    panning: bool,
+    /// Middle button held: where the pointer was when the camera last followed it.
+    panning: Option<Vector2>,
+    /// Part of a zoom step made with a trackpad so far.
+    zooming: f32,
     /// Pan keys that reached the world rather than a text field.
     pub held: Vec<Key>,
     groups: [Vec<UnitId>; 9],
@@ -125,6 +134,17 @@ impl Controls {
         let (from, _) = self.press?;
         let dragging = self.mode == Mode::Select && (self.mouse - from).length() > DRAG;
         dragging.then(|| Rect2::from_position_end(from.coord_min(self.mouse), from.coord_max(self.mouse)))
+    }
+
+    /// Adds up small trackpad movements, and returns the whole zoom steps they make.
+    fn zoom_steps(&mut self, by: f32) -> i32 {
+        if self.zooming * by < 0.0 {
+            self.zooming = 0.0;
+        }
+        self.zooming += by;
+        let steps = self.zooming.trunc();
+        self.zooming -= steps;
+        steps as i32
     }
 
     pub fn set_mode(&mut self, mode: Mode) {
@@ -255,11 +275,15 @@ impl Stage {
     pub fn input(&mut self, m: &mut Mirror, event: &Gd<InputEvent>) -> bool {
         if let Ok(e) = event.clone().try_cast::<InputEventMouseMotion>() {
             self.controls.mouse = e.get_position();
-            if self.controls.panning {
-                self.camera.drag(e.get_relative(), self.frame_time);
-                return true;
-            }
-            return false;
+            return self.controls.panning.is_some();
+        }
+        if let Ok(e) = event.clone().try_cast::<InputEventPanGesture>() {
+            self.pinch(e.get_position(), -e.get_delta().y / SLIDE_STEP);
+            return true;
+        }
+        if let Ok(e) = event.clone().try_cast::<InputEventMagnifyGesture>() {
+            self.pinch(e.get_position(), e.get_factor().max(0.01).ln() / SPREAD_STEP);
+            return true;
         }
         if let Ok(e) = event.clone().try_cast::<InputEventMouseButton>() {
             self.controls.mouse = e.get_position();
@@ -274,10 +298,27 @@ impl Stage {
         false
     }
 
+    fn pinch(&mut self, at: Vector2, by: f32) {
+        self.controls.mouse = at;
+        let steps = self.controls.zoom_steps(by);
+        self.camera.zoom_by(steps, at);
+    }
+
+    /// Follows the pointer while the middle button is held. Done once a frame rather than for each event, because
+    /// events that cross a panel never get here.
+    pub fn pan(&mut self) {
+        let mouse = self.controls.mouse;
+        if let Some(last) = &mut self.controls.panning {
+            let by = mouse - std::mem::replace(last, mouse);
+            if by != Vector2::ZERO {
+                self.camera.drag(by, self.frame_time);
+            }
+        }
+    }
+
     /// The interface can swallow a release; polling notices.
     pub fn check_buttons(&mut self, left: bool, middle: bool) {
-        if !middle && self.controls.panning {
-            self.controls.panning = false;
+        if !middle && self.controls.panning.take().is_some() {
             self.camera.end_drag();
         }
         if !left {
@@ -290,8 +331,11 @@ impl Stage {
             MouseButton::WHEEL_UP if down => self.camera.zoom_by(1, self.controls.mouse),
             MouseButton::WHEEL_DOWN if down => self.camera.zoom_by(-1, self.controls.mouse),
             MouseButton::MIDDLE => {
-                self.controls.panning = down;
-                if !down {
+                if down {
+                    self.controls.panning = Some(self.controls.mouse);
+                } else {
+                    self.pan();
+                    self.controls.panning = None;
                     self.camera.end_drag();
                 }
             }
@@ -609,5 +653,20 @@ impl Stage {
         }
         self.controls.select(Selection::Units(ids));
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trackpad_movements_add_up_to_whole_zoom_steps() {
+        let mut c = Controls::default();
+        let mut feed = |by: &[f32]| by.iter().map(|b| c.zoom_steps(*b)).collect::<Vec<_>>();
+        assert_eq!(feed(&[0.4, 0.4, 0.4]), [0, 0, 1]);
+        assert_eq!(feed(&[2.5]), [2]);
+        // Turning around starts afresh.
+        assert_eq!(feed(&[-0.6, -0.6, 0.5]), [0, -1, 0]);
     }
 }

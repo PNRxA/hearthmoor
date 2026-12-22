@@ -6,12 +6,14 @@ signal leave_requested
 ## The realm has fallen and its ruler wants another go in the same world.
 signal afresh_requested
 
+## Stops closer than this cannot trade; the same as MIN_ROUTE in the simulation.
+const MIN_ROUTE := 12.0
 const PANELS := {
-	"tech": ["research", "panel_tech", "Technologies (T)\nPlan what your scholars study."],
-	"realm": ["crown", "panel_realm", "Realm (R)\nEconomy, laws, taxes and festivals."],
-	"market": ["market", "panel_market", "Market (M)\nBuy, sell and run trade routes."],
-	"diplomacy": ["diplomacy", "panel_diplomacy", "Diplomacy (F)\nNeighbours, deals and wars."],
-	"chronicle": ["score", "panel_chronicle", "Chronicle (L)\nWho leads, and the wonders of the world."],
+	"tech": ["research", "panel_tech", "Technologies ({panel_tech})\nPlan what your scholars study."],
+	"realm": ["crown", "panel_realm", "Realm ({panel_realm})\nEconomy, laws, taxes and festivals."],
+	"market": ["market", "panel_market", "Market ({panel_market})\nBuy, sell and run trade routes."],
+	"diplomacy": ["diplomacy", "panel_diplomacy", "Diplomacy ({panel_diplomacy})\nNeighbours, deals and wars."],
+	"chronicle": ["score", "panel_chronicle", "Chronicle ({panel_chronicle})\nWho leads, and the wonders of the world."],
 	"help": ["help", "panel_help", "Help (F1)\nHow everything works."],
 }
 const FX_SOUNDS := {
@@ -53,7 +55,7 @@ var _mode := ""
 var _target: Callable
 var _speed_before := 1
 var _idle_at := 0
-## Control groups live in the WorldView; this only remembers which keys are taken by one.
+## Control groups live in the WorldView; this only remembers who was put into each, by key.
 var _group_keys: Dictionary = {}
 var _spot_ok := false
 var _player_count := 0
@@ -144,7 +146,7 @@ func _build_right() -> void:
 	for id: String in PANELS:
 		var spec: Array = PANELS[id]
 		var b := Ui.button("", str(spec[0]), toggle_panel.bind(id), "IconButton")
-		Ui.tip(b, spec[2])
+		Ui.tip(b, Ui.keyed(str(spec[2])))
 		row.add_child(b)
 		_shortcuts[id] = b
 		var dot := Ui.img(Ui.icon("info"), 16)
@@ -167,15 +169,15 @@ func _build_right() -> void:
 	var tools := Ui.hbox(2)
 	tools.alignment = BoxContainer.ALIGNMENT_END
 	for t: Array in [
-		["home", "Home (H)\nFly to your capital.", func() -> void: view.focus_home()],
+		["home", "Home ({home})\nFly to your capital.", func() -> void: view.focus_home()],
 		["zoom_out", "Map size\nSwitch between nearby land and the whole world. The wheel zooms too.", func() -> void: _map.toggle_zoom()],
-		["overlay", "Overlays (O)\nColour the map by fertility, borders or services.", func() -> void: _overlays.visible = not _overlays.visible],
+		["overlay", "Overlays ({overlay})\nColour the map by fertility, borders or services.", func() -> void: _overlays.visible = not _overlays.visible],
 		["ping", "Ping (Alt + click)\nPoint something out to allies and co-rulers.", _ping],
-		["chat", "Chat (Enter)", func() -> void: _chat.open()],
+		["chat", "Chat (Enter)", _open_chat],
 		["players", "Players (hold Tab)", _toggle_players],
 	]:
 		var b := Ui.button("", str(t[0]), t[2] as Callable, "SmallButton")
-		Ui.tip(b, t[1])
+		Ui.tip(b, Ui.keyed(str(t[1])))
 		tools.add_child(b)
 	_right.add_child(tools)
 	_map = Minimap.new(self)
@@ -244,6 +246,8 @@ func free_width() -> float:
 # --- Windows ----------------------------------------------------------------
 
 func toggle_panel(id: String) -> void:
+	if _must_answer():
+		return
 	if _panel_id == id:
 		_windows[0].close()
 		return
@@ -298,6 +302,11 @@ func _close_all() -> void:
 	_panel_id = ""
 
 
+## A window without a way out but its own buttons is open. Nothing may close or cover it.
+func _must_answer() -> bool:
+	return _windows.any(func(w: Win) -> bool: return not w.closable)
+
+
 ## Closes the big panels but not a decision that is waiting.
 func close_panels() -> void:
 	for w: Win in _windows.duplicate():
@@ -306,6 +315,8 @@ func close_panels() -> void:
 
 
 func open_menu() -> void:
+	if _must_answer():
+		return
 	_close_all()
 	var m := PauseMenu.new(self)
 	m.leave.connect(func() -> void: leave_requested.emit())
@@ -425,14 +436,21 @@ func pick_route(caravan: int) -> void:
 			Game.command("create_route", {"caravan": caravan, "from": start, "to": building}))
 
 
-func _nearest_trade_place(caravan: int, except: int) -> int:
+## Our trade stop closest to the caravan. Stops too close to `goal` for a route count only if there is no other.
+func _nearest_trade_place(caravan: int, goal: int) -> int:
 	var at: Vector2 = Game.unit(caravan).get("pos", Vector2.ZERO)
+	var goal_at := Vector2(Game.building(goal)["at"] as Vector2i)
 	var best := -1
 	var best_d := INF
 	for kind: String in ["town_center", "market", "dock", "trading_post"]:
 		for id: int in Game.my_buildings(kind):
-			var d := at.distance_to(Vector2(Game.building(id)["at"] as Vector2i))
-			if id != except and d < best_d:
+			if id == goal:
+				continue
+			var stop := Vector2(Game.building(id)["at"] as Vector2i)
+			var d := at.distance_to(stop)
+			if stop.distance_to(goal_at) < MIN_ROUTE:
+				d += 10000.0
+			if d < best_d:
 				best = id
 				best_d = d
 	return best
@@ -475,9 +493,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action("back"):
 		_back()
 	elif event.is_action("chat"):
-		_chat.open()
+		_open_chat()
 	elif event.is_action("home"):
 		view.focus_home()
+	elif event.is_action("zoom_in"):
+		view.set_zoom_level(view.zoom_level() + 1)
+	elif event.is_action("zoom_out"):
+		view.set_zoom_level(view.zoom_level() - 1)
 	elif event.is_action("overlay"):
 		_overlays.visible = not _overlays.visible
 	elif event.is_action("next_idle"):
@@ -511,17 +533,22 @@ func _number_key(k: InputEventKey) -> bool:
 		return false
 	var n := int(k.keycode) - KEY_0
 	if k.ctrl_pressed:
-		_group_keys[n] = _selection.has_units()
-		if n > 0 and _group_keys[n]:
+		_group_keys[n] = _selection.selected() if _selection.has_units() else PackedInt32Array()
+		if n > 0 and _group_lives(n):
 			toast("Group %d set. Press %d to select it." % [n, n], false)
 		return false
-	if _build.open_category.is_empty() and _group_keys.get(n, false):
+	if _build.open_category.is_empty() and _group_lives(n):
 		return false
 	if not _build.open_category.is_empty():
 		_build.pick(10 if n == 0 else n)
 	elif n >= 1 and n <= BuildBar.CATEGORIES.size():
 		_build.open(str(BuildBar.CATEGORIES.keys()[n - 1]))
 	return true
+
+
+func _group_lives(n: int) -> bool:
+	var ours: PackedInt32Array = Game.my_units("")
+	return Array(_group_keys.get(n, PackedInt32Array()) as PackedInt32Array).any(func(id: int) -> bool: return ours.has(id))
 
 
 ## Sounds for clicks on the world. The WorldView does the actual work.
@@ -543,6 +570,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Closes the top-most thing, or opens the menu when nothing is left.
 func _back() -> void:
+	if _must_answer():
+		return
 	if not _windows.is_empty():
 		_windows[_windows.size() - 1].close()
 	elif not _mode.is_empty():
@@ -562,6 +591,12 @@ func _toggle_pause() -> void:
 	if now > 0:
 		_speed_before = now
 	Game.set_speed(0 if now > 0 else _speed_before)
+
+
+## The chat shares the left column with things that panels hide.
+func _open_chat() -> void:
+	close_panels()
+	_chat.open()
 
 
 func _toggle_players() -> void:

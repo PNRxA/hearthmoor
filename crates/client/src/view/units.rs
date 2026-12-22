@@ -26,6 +26,8 @@ pub struct Squad {
     /// Interpolated centre, in art pixels.
     pub pos: Vector2,
     figures: [Figure; MAX_FIGURES],
+    /// How many of them are drawn. The rest stand wherever they were last seen.
+    shown: usize,
     hp: f32,
     flash: f32,
     /// Seconds since the last shot, so releases line up with projectiles.
@@ -78,8 +80,8 @@ pub fn figure_count(u: &UnitView) -> usize {
 }
 
 impl Squad {
-    /// Figures drawn: a crowded squad shows no more than three, or neighbours would run together.
-    fn shown(&self, u: &UnitView) -> usize {
+    /// Figures to draw: a crowded squad shows no more than three, or neighbours would run together.
+    fn room(&self, u: &UnitView) -> usize {
         figure_count(u).min(if self.tight < 0.8 { 3 } else { MAX_FIGURES })
     }
 }
@@ -102,15 +104,15 @@ impl Squads {
                 .fold(f32::MAX, f32::min);
             let at = track.at(now);
             let pos = Vector2::new(at.x, at.y) * T;
-            let n = figure_count(u);
             let s = self.map.entry(*id).or_insert_with(|| Squad {
                 pos,
                 figures: std::array::from_fn(|i| Figure {
-                    pos: pos + place(u.kind, *id, i.min(n - 1), n),
+                    pos,
                     dir: Dir::South,
                     left: hash(id.0 as i32, i as i32, 72) & 1 == 0,
                     moving: false,
                 }),
+                shown: 0,
                 hp: u.hp,
                 flash: 0.0,
                 swing: 99.0,
@@ -120,7 +122,8 @@ impl Squads {
             s.seen = self.frame;
             let tight = if near < 1.9 { 0.66 } else { 1.0 };
             s.tight += (tight - s.tight) * (1.0 - (-dt * 3.0).exp());
-            let n = s.shown(u);
+            let n = s.room(u);
+            let before = std::mem::replace(&mut s.shown, n);
             s.pos = pos;
             if u.hp < s.hp - 0.01 {
                 s.flash = 0.13;
@@ -136,7 +139,8 @@ impl Squads {
             for (i, f) in s.figures.iter_mut().enumerate().take(n) {
                 let goal = pos + place(u.kind, *id, i, n) * s.tight;
                 let off = goal - f.pos;
-                if off.length() > 5.0 * T {
+                // Newcomers and those left far behind take their place at once.
+                if i >= before || off.length() > 5.0 * T {
                     f.pos = goal;
                     continue;
                 }
@@ -188,7 +192,7 @@ impl Squads {
             }
             let u = &track.view;
             let def = u.kind.def();
-            let n = s.shown(u);
+            let n = s.shown;
             let team = team_of(c.m, u.owner);
             let chosen = c.chosen.contains(id);
             let hovered = c.hovered_unit == Some(*id);
@@ -269,6 +273,7 @@ impl Squads {
             .filter_map(|(id, s)| {
                 s.figures
                     .iter()
+                    .take(s.shown)
                     .filter(|f| (p.x - f.pos.x).abs() < 7.0 && (-3.0..15.0).contains(&(f.pos.y - p.y)))
                     .map(|f| f.pos.y)
                     .reduce(f32::max)
@@ -276,5 +281,55 @@ impl Squads {
             })
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(id, _)| id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mirror::Mirror;
+
+    fn unit(kind: UnitKind, x: f32, hp: f32) -> UnitView {
+        UnitView {
+            id: UnitId(1),
+            kind,
+            owner: None,
+            pos: Pos::new(x, 5.0),
+            hp,
+            max_hp: 1.0,
+            activity: UnitActivity::Idle,
+            target: None,
+            stance: Stance::Defensive,
+            rank: 0,
+        }
+    }
+
+    /// Whether the squad can be picked anywhere around tile `x`.
+    fn found(s: &Squads, x: f32) -> bool {
+        (-20..=20).any(|dx| (-20..=20).any(|dy| s.pick(Vector2::new(x * T + dx as f32, 5.0 * T + dy as f32)).is_some()))
+    }
+
+    #[test]
+    fn squads_are_picked_only_where_they_are_drawn() {
+        let military = UnitKind::ALL.iter().find(|k| k.def().figures > 3).unwrap();
+        for kind in [UnitKind::Scout, *military] {
+            let (mut m, mut s) = (Mirror::default(), Squads::default());
+            m.apply_units(vec![unit(kind, 5.0, 1.0)], vec![], Instant::now());
+            s.update(&m, 0.016);
+            assert!(found(&s, 5.0));
+            // Losses leave nobody behind, and those who recover appear with the others.
+            for (x, hp) in [(40.0, 0.1), (42.0, 1.0)] {
+                m.apply_units(vec![unit(kind, x, hp)], vec![], Instant::now());
+                m.units.values_mut().for_each(|t| t.prev = t.view.pos);
+                s.update(&m, 0.016);
+                let squad = &s.map[&UnitId(1)];
+                let newest = squad.figures[squad.shown - 1].pos;
+                assert!(squad.shown == 1 || (newest - squad.pos).length() < T);
+                (0..60).for_each(|_| s.update(&m, 0.016));
+                assert!(found(&s, x));
+                assert!(!found(&s, 5.0));
+            }
+            assert_eq!(s.map[&UnitId(1)].shown, kind.def().figures as usize);
+        }
     }
 }

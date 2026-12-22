@@ -1,7 +1,7 @@
 use crate::*;
 use CommandError as Er;
 
-/// Knowledge that can be banked while nothing is being researched.
+/// How much knowledge idle scholars bank by themselves while nothing is being researched.
 const SPARE_CAP: f32 = 40.0;
 
 impl Sim {
@@ -54,7 +54,8 @@ impl Sim {
         let gain = self.civs[c].knowledge_rate / 60.0;
         let civ = &mut self.civs[c];
         let Some(t) = civ.researching else {
-            civ.spare_points = (civ.spare_points + gain).min(SPARE_CAP);
+            // The cap is for idle scholars; points from elsewhere are never lost.
+            civ.spare_points = civ.spare_points.max((civ.spare_points + gain).min(SPARE_CAP));
             let (id, waiting) = (civ.id, civ.spare_points > 4.0 && civ.tech_count() < Tech::COUNT as u32);
             if waiting {
                 let text = "Your scholars have nothing to study. Pick something to research.";
@@ -66,7 +67,7 @@ impl Sim {
         *points += gain + std::mem::take(&mut civ.spare_points);
         let over = *points - t.def().cost;
         if over >= 0.0 {
-            civ.spare_points = over.min(SPARE_CAP);
+            civ.spare_points = over;
             civ.researching = None;
             self.learn(c, t, false);
         }

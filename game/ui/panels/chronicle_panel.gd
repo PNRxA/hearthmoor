@@ -42,7 +42,7 @@ func refresh() -> void:
 		civs.append(c)
 	civs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["score"]) > int(b["score"]))
 	var card: Dictionary = Db.own().get("score", {})
-	var key := str(card) + str(civs.map(func(c: Dictionary) -> String: return "%s%s%s%s" % [c["id"], c["score"], c["ruler"], c["age"]]))
+	var key := str(card) + str(civs.map(func(c: Dictionary) -> String: return "%s%s%s%s%s" % [c["id"], c["score"], c["ruler"], c["age"], c["wonders"]]))
 	if key == _key or card.is_empty():
 		return
 	_key = key

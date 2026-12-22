@@ -42,11 +42,11 @@ pub(crate) struct Goals {
     pub fulfilled: u32,
 }
 
-struct Lesson {
+pub(crate) struct Lesson {
     id: &'static str,
     title: &'static str,
     hint: &'static str,
-    goal: Goal,
+    pub goal: Goal,
     amount: u32,
     reward: (Resource, f32),
 }
@@ -69,7 +69,7 @@ const fn lesson(
     }
 }
 
-const LESSONS: &[Lesson] = &[
+pub(crate) const LESSONS: &[Lesson] = &[
     lesson(
         "first_lumber",
         "Gather wood",
@@ -267,6 +267,25 @@ impl Sim {
         }
     }
 
+    /// Whether a goal can still be reached. Sites never come back, and there is only one of each wonder.
+    fn achievable(&self, c: usize, goal: Goal, amount: u32) -> bool {
+        let open = |camp: bool| {
+            (self.pois.iter())
+                .filter(|p| p.camp.is_some() == camp && p.spent.is_none())
+                .count() as u32
+        };
+        match goal {
+            Goal::Build(k) => {
+                let taken = k.is_wonder()
+                    && (self.buildings.iter()).any(|b| b.kind == k && b.done && usize::from(b.owner.0) != c);
+                !taken && k.def().tech.is_none_or(|t| t.def().age <= self.civs[c].age)
+            }
+            Goal::Sites => self.goal_progress(c, goal) + open(false) >= amount,
+            Goal::Camps => self.cfg.raiders || self.goal_progress(c, goal) + open(true) >= amount,
+            _ => true,
+        }
+    }
+
     /// Checks goals off and thinks up new ones.
     pub(crate) fn goals_step(&mut self, c: usize) {
         if !self.civs[c].goals.active {
@@ -279,6 +298,9 @@ impl Sim {
             if self.goal_progress(c, l.goal) >= l.amount {
                 self.civs[c].goals.learned |= 1 << i;
                 self.grant(c, l.title, l.reward);
+            } else if l.goal == Goal::Sites && !self.achievable(c, l.goal, l.amount) {
+                // Others searched everything first; that must not hold up the rest.
+                self.civs[c].goals.learned |= 1 << i;
             }
         }
         if !open.is_empty() {
@@ -294,11 +316,9 @@ impl Sim {
             }
         }
         // Realms change; an ambition that no longer makes sense is quietly dropped.
-        let age = self.civs[c].age;
-        self.civs[c]
-            .goals
-            .ambitions
-            .retain(|a| !matches!(a.goal, Goal::Build(k) if k.def().tech.is_some_and(|t| t.def().age > age)));
+        let mut ambitions = std::mem::take(&mut self.civs[c].goals.ambitions);
+        ambitions.retain(|a| self.achievable(c, a.goal, a.amount));
+        self.civs[c].goals.ambitions = ambitions;
         while self.civs[c].goals.ambitions.len() < SHOWN {
             let Some(a) = self.invent(c) else { break };
             self.civs[c].goals.ambitions.push(a);
@@ -329,7 +349,6 @@ impl Sim {
 
     /// Picks something worthwhile that is neither done nor already on the list.
     fn invent(&mut self, c: usize) -> Option<Ambition> {
-        let id = CivId(c as u16);
         let age = self.civs[c].age.index() as u32;
         let now = |g| self.goal_progress(c, g);
         let step = |v: u32, by: u32| (v / by + 1) * by + if v % by > by / 2 { by } else { 0 };
@@ -346,9 +365,7 @@ impl Sim {
         if let Some(next) = Age::from_index(age as usize + 1) {
             pool.push((Goal::Reach(next), 1));
         }
-        if self.pois.iter().any(|p| p.camp.is_none() && p.spent.is_none()) {
-            pool.push((Goal::Sites, now(Goal::Sites) + 2));
-        }
+        pool.push((Goal::Sites, now(Goal::Sites) + 2));
         if self.pois.iter().any(|p| p.camp.is_some() && p.spent.is_none()) && age >= 1 {
             pool.push((Goal::Camps, now(Goal::Camps) + 1));
         }
@@ -371,15 +388,14 @@ impl Sim {
             let def = k.def();
             let known = def.tech.is_none_or(|t| self.civs[c].knows(t));
             let fresh = self.civs[c].built >> k.index() & 1 == 0;
-            let taken = k.is_wonder() && self.buildings.iter().any(|b| b.kind == *k && b.done && b.owner != id);
-            if known && fresh && !taken && *k != B::TownCenter {
+            if known && fresh && *k != B::TownCenter {
                 pool.push((Goal::Build(*k), 1));
             }
         }
         let current: Vec<_> = (self.civs[c].goals.ambitions.iter())
             .map(|a| std::mem::discriminant(&a.goal))
             .collect();
-        pool.retain(|(g, _)| !current.contains(&std::mem::discriminant(g)));
+        pool.retain(|(g, n)| !current.contains(&std::mem::discriminant(g)) && self.achievable(c, *g, *n));
         if pool.is_empty() {
             return None;
         }

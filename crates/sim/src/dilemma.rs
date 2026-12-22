@@ -185,18 +185,20 @@ impl Sim {
                 "Hand to hand, bucket to bucket. The fire is out.".into()
             }
             (Dilemma::Fire, _) => {
-                let mut row: Vec<(bool, u8, BuildingId)> = (self.buildings.iter())
-                    .filter(|b| b.owner == id && b.done && b.kind == BuildingKind::House)
-                    .map(|b| (b.burning == 0, b.tier, b.id))
-                    .collect();
-                row.sort();
-                for b in self.buildings.iter_mut().filter(|b| b.owner == id) {
-                    b.burning = 0;
+                let row = (self.buildings.iter())
+                    .filter(|b| b.owner == id && b.done && b.kind == BuildingKind::House && b.burning > 0)
+                    .min_by_key(|b| (b.tier, b.id))
+                    .map(|b| b.id);
+                if let Some(b) = row {
+                    for b in self.buildings.iter_mut().filter(|b| b.owner == id) {
+                        b.burning = 0;
+                    }
+                    self.destroy(b, None);
+                    "One house pulled down, the rest of the row saved.".into()
+                } else {
+                    // The fire does not wait for an answer.
+                    "Before anyone fetched a rope, the fire had burned itself out.".into()
                 }
-                if let Some((_, _, b)) = row.first() {
-                    self.destroy(*b, None);
-                }
-                "One house pulled down, the rest of the row saved.".into()
             }
             (Dilemma::BanditToll, 0) => "The rope comes down. The bandits even wave.".into(),
             (Dilemma::BanditToll, 1) => {

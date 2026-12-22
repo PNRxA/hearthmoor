@@ -39,7 +39,7 @@ impl Census {
 }
 
 impl Away {
-    /// Call when the last ruler goes.
+    /// Call when the last ruler goes or loses their connection.
     pub fn new(sim: &Sim, civ: CivId) -> Option<Self> {
         Some(Self {
             since: sim.tick(),

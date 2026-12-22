@@ -73,13 +73,12 @@ func _set_rivals(dir: int) -> void:
 
 
 func _world_name() -> String:
-	var taken: Array = Game.list_saves().map(func(s: Dictionary) -> String: return str(s["name"]))
 	var names: Array = []
 	for c: Dictionary in Db.list("cultures"):
 		names.append_array(c["town_names"] as Array)
 	names.shuffle()
 	for n: Variant in names:
-		if not taken.has(str(n)):
+		if not Game.save_exists(str(n)):
 			return str(n)
 	return "World %d" % (randi() % 1000)
 
@@ -91,8 +90,7 @@ func _start() -> void:
 	var world := _world.text.strip_edges()
 	if world.is_empty():
 		world = _world_name()
-	var taken: bool = Game.list_saves().any(func(s: Dictionary) -> bool: return str(s["name"]) == world)
-	if taken:
+	if Game.save_exists(world):
 		_world.grab_focus()
 		_world.select_all()
 		Ui.flash(_world, Color(1.6, 0.8, 0.8))
@@ -102,6 +100,6 @@ func _start() -> void:
 	var text := _seed.text.strip_edges()
 	var number := randi() if text.is_empty() else (text.to_int() if text.is_valid_int() else absi(text.hash()))
 	_menu.start_solo.emit(world, {
-		"seed": number, "size": int(SIZES[_size.selected]), "ai_civs": _rival_count,
+		"new": true, "seed": number, "size": int(SIZES[_size.selected]), "ai_civs": _rival_count,
 		"raiders": _raiders.button_pressed, "open": _open.button_pressed,
 	})

@@ -15,6 +15,9 @@ pub(crate) struct Hit {
     melee: bool,
 }
 
+/// Ticks between searches for a way to a target that could not be reached.
+const BALK: u64 = 20;
+
 /// How far defenders stray from their post before turning back.
 fn leash(s: Stance) -> f32 {
     match s {
@@ -251,32 +254,30 @@ impl Sim {
             u.path.push(at);
             u.heading = at;
         } else if u.want.is_none() && (u.path.is_empty() || u.heading.dist(at) > 2.0) {
-            if u.path.is_empty() && u.heading == at && u.stuck == 0 && tick < u.last_fight + 20 {
+            if u.path.is_empty() && tick < u.balked_until {
                 return true;
             }
             self.send(i, at);
         }
-        if self.units[i].path.is_empty() {
-            if self.units[i].want.is_none() {
-                self.break_through(i);
-            }
-            return true;
+        // Out of path, a search is under way; if it leads no closer, `break_through` decides.
+        if !self.units[i].path.is_empty() {
+            self.follow_path(i);
         }
-        self.follow_path(i);
         true
     }
 
     /// As close to the target as the ground allows: strike whatever stands in the way, or give up for a while.
-    fn break_through(&mut self, i: usize) {
+    pub(crate) fn break_through(&mut self, i: usize) {
         let u = &self.units[i];
-        let (owner, pos, order) = (u.owner, u.pos, u.order);
+        let (owner, pos, order, beyond) = (u.owner, u.pos, u.order, u.target);
         let obstacle = (self.buildings.iter())
             .filter(|b| u.def().class.versus_buildings() > 0.0 && self.hostile(owner, Some(b.owner)))
             .map(|b| (gap(pos, b.at, b.size()), b.id))
-            .filter(|(d, _)| *d < 2.5)
+            .filter(|(d, id)| *d < 2.5 && Some(Target::Building(*id)) != beyond)
             .min_by(|a, b| a.0.total_cmp(&b.0));
         let u = &mut self.units[i];
         u.calm_until = self.tick + if obstacle.is_some() { 100 } else { 40 };
+        u.balked_until = self.tick + BALK;
         u.target = obstacle.map(|(_, b)| Target::Building(b));
         match order {
             _ if u.target.is_some() => {}
@@ -398,6 +399,7 @@ impl Sim {
         self.reward(h.attacker, damage.min(full));
         if owner.is_none()
             && let Some(c) = h.owner
+            && self.picked_a_fight(h.attacker, c)
         {
             self.civs[usize::from(c.0)].provoked_until = tick + 300;
         }
@@ -408,6 +410,15 @@ impl Sim {
             let text = format!("Your {} under attack.", with_verb(kind, "is", "are"));
             self.nag(o, Nag::UnderAttack, 30, NoticeKind::Danger, text, Some(pos.tile()));
         }
+    }
+
+    /// Towers, and soldiers defending their own land unbidden, do not count as provoking raiders.
+    fn picked_a_fight(&self, attacker: Option<UnitId>, civ: CivId) -> bool {
+        let Some(u) = attacker.and_then(|a| self.units.get(a.0)) else {
+            return false;
+        };
+        let ordered = matches!(u.order, Order::Attack(_) | Order::Move { attack: true, .. });
+        ordered || self.tile(u.pos.tile()).owner != Some(civ)
     }
 
     fn kill_unit(&mut self, id: UnitId, by: Option<CivId>) {
@@ -516,10 +527,21 @@ impl Sim {
             let loot = b.def().cost.iter().map(|(r, a)| a * r.base_price()).sum::<f32>() * 0.2;
             self.civs[usize::from(by.0)].gain(Resource::Gold, loot);
         }
+        if b.is_town() {
+            self.fall_if_homeless(b.owner);
+        }
+    }
+
+    /// Ends a realm without a single town hall, not even an unfinished one. Settlers on the road do not save it.
+    fn fall_if_homeless(&mut self, civ: CivId) {
+        let home = self.buildings.iter().any(|b| b.owner == civ && b.is_town());
+        if !home && self.living(civ).is_some() {
+            self.fall(civ);
+        }
     }
 
     /// The town hall fell to soldiers on foot: a realm takes it over, raiders sack it.
-    fn take_town(&mut self, id: BuildingId, by: Option<CivId>) {
+    pub(crate) fn take_town(&mut self, id: BuildingId, by: Option<CivId>) {
         let Some(b) = self.buildings.get(id.0) else { return };
         let (loser, at, pos) = (b.owner, b.at, b.center());
         let town = b.name.clone().unwrap_or_default();
@@ -595,14 +617,12 @@ impl Sim {
         let text = format!("{victor} has captured {town} from {victim}!");
         self.notice(Audience::All, NoticeKind::Epic, text, Some(at));
         self.shift_opinion(loser, winner, -30.0);
-        let left = self.buildings.iter().any(|b| b.owner == loser && b.is_town());
-        if !left {
-            self.fall(loser);
-        }
+        self.fall_if_homeless(loser);
     }
 
-    /// The end of a realm. What is left of it scatters to the winds.
-    pub(crate) fn fall(&mut self, civ: CivId) {
+    /// The end of a realm. What is left of it scatters to the winds. Public only for the server's tests.
+    #[doc(hidden)]
+    pub fn fall(&mut self, civ: CivId) {
         let c = usize::from(civ.0);
         self.civs[c].fallen = true;
         self.civs[c].pop = 0;

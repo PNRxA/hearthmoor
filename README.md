@@ -34,7 +34,7 @@ a dedicated server that never sleeps.
 
 There are no downloads yet, so build it from source. You need:
 
-- [Rust](https://rustup.rs) 1.90 or newer, and the C compiler it asks for on your system
+- [Rust](https://rustup.rs) 1.94 or newer (`rustup update stable` gets it), and the C compiler it asks for on your system
 - [Godot 4.7](https://godotengine.org/download), the standard version, as `godot` on your `PATH`
 - on Windows, Git Bash to run the scripts
 
@@ -58,7 +58,7 @@ Everybody needs the same version of the game.
 ### Host a server
 
 ```sh
-docker compose up -d
+docker compose up -d --build
 ```
 
 or without Docker:
@@ -75,7 +75,7 @@ setting.
 | Input | Does |
 |---|---|
 | `W` `A` `S` `D`, arrow keys, screen edges or middle drag | Move the camera |
-| Mouse wheel | Zoom |
+| Mouse wheel, trackpad, `Page Up` and `Page Down` | Zoom |
 | Left click, left drag | Select, or select many squads |
 | `Shift` + click | Add a squad to the selection, or take it out |
 | Double click | Select all of one kind on screen |
@@ -126,6 +126,8 @@ game then plays the MIT-licensed audio instead. See its [licence note](game/asse
 The fonts in `game/assets/fonts` are under the SIL Open Font License, with its text beside each of them. Hearthmoor Body,
 Heading and Display are Jersey 10, Jersey 15 and Jacquard 24 by the Soft Type Project Authors, refitted to whole pixel
 sizes and renamed. Pixelify Sans is included unchanged.
+
+Released builds come with a `LICENSE-THIRD-PARTY.txt`, which holds the notices of all software inside them.
 
 Made with [Godot Engine](https://godotengine.org), [godot-rust](https://godot-rust.github.io) and
 [Tokio](https://tokio.rs).

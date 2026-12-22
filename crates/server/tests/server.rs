@@ -59,7 +59,12 @@ async fn first_player_founds_a_realm_quickly() {
     let start = Instant::now();
     c.join(JoinMode::Auto).await;
     assert!(start.elapsed() < Duration::from_secs(1), "took {:?}", start.elapsed());
-    assert!(c.host && !c.resumed);
+    assert!(
+        !c.host && !c.resumed,
+        "nobody runs a dedicated server from inside the game"
+    );
+    c.until(|c, _| c.notices.iter().any(|n| n.starts_with("Welcome to ")))
+        .await;
     let civ = c.civ;
     c.until(|c, _| c.ruler_of(civ).is_some_and(|r| r == (Ruler::Human, vec!["Ana".into()])))
         .await;
@@ -77,7 +82,7 @@ async fn first_player_founds_a_realm_quickly() {
 
 #[tokio::test]
 async fn second_player_drops_in_and_both_know() {
-    let s = server();
+    let s = spawn_with(ServerConfig { solo: true, ..config() }, quick()).unwrap();
     let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
     ana.send(ClientMsg::SetSpeed(3)).await;
     ana.until(|c, _| c.world.speed == 3).await;
@@ -737,6 +742,42 @@ async fn realms_are_never_abandoned_in_solo_games_or_when_turned_off() {
 }
 
 #[tokio::test]
+async fn a_proxy_that_hides_addresses_makes_nobody_local() {
+    let solo = ServerConfig {
+        solo: true,
+        max_players: 9,
+        ..config()
+    };
+    let behind_proxy = Tuning {
+        trust_proxy: true,
+        claims_per_ip: 1,
+        connections_per_ip: 2,
+        ..quick()
+    };
+    let tunnelled = Tuning {
+        trust_proxy: false,
+        ..behind_proxy.clone()
+    };
+    for (cfg, tuning) in [(solo, behind_proxy), (config(), tunnelled)] {
+        let s = spawn_with(cfg, tuning).unwrap();
+        let ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+        assert!(!ana.host);
+        let mut bob = Client::lobby(s.addr, hello(2, "Bob")).await;
+        bob.send(ClientMsg::Join(JoinMode::Auto)).await;
+        assert!(bob.refused().await.contains("claimed several"));
+        let mut third = TcpStream::connect(s.addr).await.unwrap();
+        third
+            .write_all(b"GET / HTTP/1.1\r\nUpgrade: websocket\r\n\r\n")
+            .await
+            .unwrap();
+        assert!(
+            !matches!(third.read(&mut [0; 9]).await, Ok(1..)),
+            "one connection too many"
+        );
+    }
+}
+
+#[tokio::test]
 async fn health_check() {
     let s = server();
     let addr = s.addr;
@@ -825,6 +866,7 @@ async fn returning_rulers_hear_what_happened() {
     };
     let fast = Tuning {
         time_lapse: 40,
+        grace: Duration::from_secs(300),
         ..quick()
     };
     let s = spawn_with(cfg.clone(), fast.clone()).unwrap();
@@ -855,6 +897,16 @@ async fn returning_rulers_hear_what_happened() {
         "{text}"
     );
     assert!(ana.world.tick > left_at + TICKS_PER_DAY);
+
+    // News is kept from the moment the connection drops, not only once a steward steps in.
+    drop(ana);
+    sleep(Duration::from_millis(200)).await;
+    let back_at = ticks(&s) + 800;
+    while ticks(&s) < back_at {
+        sleep(Duration::from_millis(20)).await;
+    }
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    ana.until(|c, _| told(c) == 1).await;
 
     // Neither a blip nor a stranger's first visit is worth a report.
     drop(ana);

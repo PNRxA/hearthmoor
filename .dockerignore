@@ -2,3 +2,5 @@
 !Cargo.toml
 !Cargo.lock
 !crates
+!LICENSE
+!tools/licences/server.txt

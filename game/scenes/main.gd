@@ -54,7 +54,10 @@ func _show_menu() -> void:
 func _start_solo(save_name: String, opts: Dictionary) -> void:
 	_address = ""
 	_leaving = false
-	_solo = [save_name, opts]
+	# Starting afresh returns to this world, which exists by then.
+	var again := opts.duplicate()
+	again.erase("new")
+	_solo = [save_name, again]
 	Game.set_profile(Settings.text("name"), Settings.text("culture"))
 	Game.start_solo(save_name, opts)
 

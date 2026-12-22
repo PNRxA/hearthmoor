@@ -169,6 +169,10 @@ async fn main() -> anyhow::Result<()> {
             cfg.save_path = args.save;
             let tuning = Tuning {
                 time_lapse: args.time_lapse,
+                // All bots come from this machine.
+                connections_per_ip: u32::MAX,
+                claims_per_ip: usize::MAX,
+                co_rule_cooldown: Duration::ZERO,
                 ..Tuning::default()
             };
             let s = spawn_with(cfg, tuning)?;

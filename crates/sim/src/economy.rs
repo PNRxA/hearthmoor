@@ -151,9 +151,11 @@ impl Sim {
             m.add_all(t.kind.effects());
             m.output += t.kind.output();
         }
+        civ.all_seeing = false;
         for b in self.buildings.iter() {
             if b.owner == civ.id && b.done {
                 m.add_all(wonder_effects(b.kind));
+                civ.all_seeing |= b.kind == BuildingKind::SkyObservatory;
             }
         }
         civ.mods = m;
@@ -790,14 +792,11 @@ impl Sim {
                 continue;
             }
             b.burning = b.burning.saturating_sub(quench);
-            b.hp -= 0.009;
-            let floor = if b.is_town() || b.kind.is_wonder() { 0.2 } else { 0.0 };
-            if b.hp <= floor {
-                if floor > 0.0 {
-                    b.hp = floor;
-                } else {
-                    burnt.push(b.id);
-                }
+            // Fire alone does not bring down a hall or a wonder, but it never mends one that is under siege either.
+            let floor: f32 = if b.is_town() || b.kind.is_wonder() { 0.2 } else { 0.0 };
+            b.hp = (b.hp - 0.009).max(floor.min(b.hp));
+            if b.hp <= 0.0 {
+                burnt.push(b.id);
             }
         }
         burnt

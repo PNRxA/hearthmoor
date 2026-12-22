@@ -16,6 +16,8 @@ var _pings: Array[Dictionary] = []
 var _timer: Timer
 ## The window when a drag began; empty when not dragging.
 var _grab := Rect2()
+## Part of a zoom step made with a trackpad so far.
+var _zooming := 0.0
 
 
 func _init(hud: Hud) -> void:
@@ -123,15 +125,33 @@ func _input_map(event: InputEvent) -> void:
 			return
 		var at := _to_tile(b.position)
 		if b.button_index == MOUSE_BUTTON_WHEEL_UP or b.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom = clampi(zoom + (1 if b.button_index == MOUSE_BUTTON_WHEEL_UP else -1), 1, 6)
-			_map.queue_redraw()
-			_map.accept_event()
+			_zoom_by(1 if b.button_index == MOUSE_BUTTON_WHEEL_UP else -1)
 		elif b.button_index == MOUSE_BUTTON_RIGHT or (b.button_index == MOUSE_BUTTON_LEFT and b.alt_pressed):
 			Game.ping_map(at)
 		elif b.button_index == MOUSE_BUTTON_LEFT:
 			# The window follows the camera, but holds still during a drag.
 			_grab = _window()
 			_hud.view.focus_tile(Vector2i(at))
+	elif event is InputEventPanGesture:
+		_pinch(-(event as InputEventPanGesture).delta.y / 2.5)
+	elif event is InputEventMagnifyGesture:
+		_pinch(log(maxf(0.01, (event as InputEventMagnifyGesture).factor)) / 0.3)
 	elif event is InputEventMouseMotion and _grab.has_area():
 		var at := _to_tile((event as InputEventMouseMotion).position)
 		_hud.view.focus_tile(Vector2i(at.clamp(Vector2.ZERO, _texture.get_size() - Vector2.ONE)))
+
+
+func _zoom_by(steps: int) -> void:
+	zoom = clampi(zoom + steps, 1, 6)
+	_map.queue_redraw()
+	_map.accept_event()
+
+
+## Trackpads zoom in many small movements, which add up to whole steps. The WorldView does the same.
+func _pinch(by: float) -> void:
+	if _zooming * by < 0.0:
+		_zooming = 0.0
+	_zooming += by
+	var steps := int(_zooming)
+	_zooming -= steps
+	_zoom_by(steps)

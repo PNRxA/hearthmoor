@@ -8,6 +8,8 @@ const TRUCE_TICKS: u64 = TICKS_PER_DAY;
 const NOTICE_TICKS: u64 = 60 * TICKS_PER_SECOND as u64;
 /// Most of one resource that can change hands in one deal or gift.
 const MAX_SWAP: u32 = 100_000;
+/// Proposals that follow another from the same realm sooner than this arrive without a notice.
+const HERALD_TICKS: u64 = 10 * TICKS_PER_SECOND as u64;
 
 fn key(a: CivId, b: CivId) -> (u16, u16) {
     (a.0.min(b.0), a.0.max(b.0))
@@ -82,8 +84,9 @@ impl Sim {
     pub(crate) fn propose(&mut self, from: CivId, to: CivId, deal: &Deal) -> Result<(), CommandError> {
         self.neighbour(from, to)?;
         self.check_deal(from, to, deal)?;
-        if let Deal::Exchange { give, .. } = deal {
+        if let Deal::Exchange { give, take } = deal {
             self.can_give(from, give)?;
+            self.can_store(from, take)?;
         }
         // If the other side already asked for the same thing, shake on it.
         let mirror = (self.offers.iter())
@@ -109,8 +112,24 @@ impl Sim {
             deal: deal.clone(),
             until: self.tick + OFFER_TICKS,
         });
-        let text = format!("{} proposes {}.", self.civs[usize::from(from.0)].name, deal_name(deal));
-        self.tell(to, NoticeKind::Info, text, None);
+        // Counted apart from the offers, which can be withdrawn and made again for nothing.
+        let heralds = &mut self.civs[usize::from(to.0)].heralds;
+        if heralds.get(&from.0).is_none_or(|t| *t <= self.tick) {
+            heralds.insert(from.0, self.tick + HERALD_TICKS);
+            let text = format!("{} proposes {}.", self.civs[usize::from(from.0)].name, deal_name(deal));
+            self.tell(to, NoticeKind::Info, text, None);
+        }
+        Ok(())
+    }
+
+    /// Whether all of these goods would fit in the stores, so that none are lost.
+    fn can_store(&self, civ: CivId, goods: &[(Resource, u32)]) -> Result<(), CommandError> {
+        for (r, _) in goods {
+            let total: f32 = goods.iter().filter(|g| g.0 == *r).map(|g| g.1 as f32).sum();
+            if self.civs[usize::from(civ.0)].room(*r) + 0.001 < total {
+                return Err(Er::NoRoom);
+            }
+        }
         Ok(())
     }
 
@@ -152,6 +171,9 @@ impl Sim {
                 self.offers.remove(id.0);
                 return Err(Er::Gone);
             }
+            // The offer stands; there may be room later.
+            self.can_store(civ, give)?;
+            self.can_store(o.from, take)?;
         }
         self.offers.remove(id.0);
         self.strike_deal(o.from, civ, &o.deal);
@@ -347,13 +369,20 @@ impl Sim {
         if self.relation(me, to) == Relation::War {
             return Err(Er::NotNow);
         }
-        self.civs[usize::from(me.0)].pay(&[(r, n as f32)])?;
+        // Send no more than fits in their stores.
         let to_c = usize::from(to.0);
-        let before = self.civs[to_c].has(r);
-        self.civs[to_c].gain(r, n as f32);
-        // Only what they could store counts, and each further gift impresses a little less.
-        let worth = (self.civs[to_c].has(r) - before) * r.base_price();
-        let warmth = (worth / 6.0).sqrt() * 2.2 * (1.0 - self.opinion(to, me).max(0.0) / 130.0);
+        let n = (n as f32).min(self.civs[to_c].room(r).floor());
+        if n < 1.0 {
+            return Err(Er::NoRoom);
+        }
+        self.civs[usize::from(me.0)].pay(&[(r, n)])?;
+        self.civs[to_c].gain(r, n);
+        // Many small gifts impress no more than one large one, and friends expect them.
+        let recent = self.civs[to_c].gifts.entry(me.0).or_insert(0.0);
+        let before = *recent;
+        *recent += n * r.base_price();
+        let thanks = |worth: f32| (worth / 6.0).sqrt() * 2.2;
+        let warmth = (thanks(*recent) - thanks(before)) * (1.0 - self.opinion(to, me).max(0.0) / 130.0);
         self.shift_opinion(to, me, warmth.min(25.0));
         let text = format!(
             "{} sends you a gift: {n} {}.",
@@ -379,6 +408,11 @@ impl Sim {
                 continue;
             }
             let me = CivId(a as u16);
+            // Half forgotten after three minutes.
+            self.civs[a].gifts.retain(|_, worth| {
+                *worth *= 0.98;
+                *worth > 1.0
+            });
             for b in 0..self.civs.len() {
                 if a == b || self.civs[b].fallen {
                     continue;

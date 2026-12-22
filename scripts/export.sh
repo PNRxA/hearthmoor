@@ -66,6 +66,15 @@ if [ ! -s "dist/$platform/$out" ] || grep -E '^(SCRIPT )?ERROR' "$log" | grep -q
     exit 1
 fi
 cp LICENSE "dist/$platform/"
+# Whoever gets the game must get the notices of everything inside it too.
+notices="$PWD/dist/$platform/LICENSE-THIRD-PARTY.txt"
+cp tools/licences/client.txt "$notices"
+"$godot" --headless --path tools/licences --script "$PWD/tools/licences/godot.gd" -- "$notices"
+rule=$(printf '=%.0s' {1..80})
+for font in game/assets/fonts/*-OFL.txt; do
+    printf '\n\n%s\n\nFont: %s\n\n' "$rule" "$(basename "$font" -OFL.txt)" >>"$notices"
+    cat "$font" >>"$notices"
+done
 # The studio audio is not under the MIT licence, so its own note goes along with it.
 studio=game/assets/audio_studio
 if [ -f "$studio/manifest.json" ]; then

@@ -1,5 +1,8 @@
 //! What the client keeps on disk: its identity and solo saves.
 
+use crate::address::Address;
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -9,7 +12,8 @@ use std::{
 const SAVE_EXT: &str = "hearth";
 const MAX_SAVE_NAME: usize = 40;
 
-/// The secret that proves to servers who we are, created on first use.
+/// The secret behind who we are everywhere, created on first use. Only our own embedded server may see it; others
+/// get [`identity_for`].
 pub fn identity(path: &Path) -> io::Result<[u8; 32]> {
     match fs::read(path) {
         Ok(bytes) => {
@@ -29,6 +33,16 @@ pub fn identity(path: &Path) -> io::Result<[u8; 32]> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     io::Write::write_all(&mut options.open(path)?, &token)?;
     Ok(token)
+}
+
+/// The secret that proves who we are to one server. Each gets its own, because whoever runs a server can read what we
+/// send and could otherwise pose as us elsewhere. It depends on the address we dialled and nothing the server says:
+/// a hostile one could claim to be any other.
+pub fn identity_for(root: &[u8; 32], server: &Address) -> [u8; 32] {
+    let mut mac = Hmac::<Sha256>::new_from_slice(root).expect("any key length will do");
+    mac.update(b"hearthmoor server identity\0");
+    mac.update(server.canonical().as_bytes());
+    mac.finalize().into_bytes().into()
 }
 
 /// Turns whatever the player typed into a name that is safe as a file name everywhere.
@@ -55,8 +69,12 @@ pub fn sanitise(name: &str) -> String {
     }
 }
 
+/// Where a save of this name is or would be. Files that somebody put there may have names we would not choose, so
+/// anything [`list_saves`] returns means exactly that file.
 pub fn save_path(dir: &Path, name: &str) -> PathBuf {
-    dir.join(format!("{}.{SAVE_EXT}", sanitise(name)))
+    let listed = list_saves(dir).iter().any(|(n, _)| n == name);
+    let stem = if listed { name.into() } else { sanitise(name) };
+    dir.join(format!("{stem}.{SAVE_EXT}"))
 }
 
 /// Name and modification time (Unix seconds) of every save, newest first.
@@ -82,7 +100,7 @@ pub fn list_saves(dir: &Path) -> Vec<(String, i64)> {
 pub fn delete_save(dir: &Path, name: &str) -> io::Result<()> {
     let path = save_path(dir, name);
     fs::remove_file(&path)?;
-    let prefix = format!("{}.{SAVE_EXT}.", sanitise(name));
+    let prefix = format!("{}.", path.file_name().unwrap_or_default().to_string_lossy());
     for entry in fs::read_dir(dir)?.flatten() {
         if entry.file_name().to_string_lossy().starts_with(&prefix) {
             fs::remove_file(entry.path())?;
@@ -110,6 +128,45 @@ mod tests {
         assert_eq!(identity(&path).unwrap(), first);
         fs::write(&path, "short").unwrap();
         assert_ne!(identity(&path).unwrap(), first);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn every_server_gets_its_own_identity() {
+        let root = [7; 32];
+        let to = |address: &str| identity_for(&root, &Address::parse(address).unwrap());
+        assert_eq!(to("Example.org"), to("ws://example.org:7777"));
+        assert_ne!(to("example.org"), to("example.org:7778"));
+        assert_ne!(to("example.org"), to("example.net"));
+        assert_ne!(to("example.org"), root);
+        assert_ne!(
+            to("example.org"),
+            identity_for(&[8; 32], &Address::parse("example.org").unwrap())
+        );
+        // Changing how this is derived would cost everyone their realms.
+        assert_eq!(to("example.org")[..4], [238, 155, 219, 176]);
+    }
+
+    #[test]
+    fn foreign_file_names_are_found_again() {
+        let dir = temp("foreign");
+        for f in [
+            "Alder (1).hearth",
+            "Alder _1_.hearth",
+            "Alder (1).hearth.bak1",
+            "World _1.hearth",
+        ] {
+            fs::write(dir.join(f), "").unwrap();
+        }
+        assert_eq!(save_path(&dir, "Alder (1)"), dir.join("Alder (1).hearth"));
+        delete_save(&dir, "Alder (1)").unwrap();
+        let mut left: Vec<_> = list_saves(&dir).into_iter().map(|s| s.0).collect();
+        left.sort();
+        assert_eq!(left, ["Alder _1_", "World _1"]);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2, "its backup is gone too");
+        // Different names, same file: a new game must not be started there.
+        assert!(save_path(&dir, "World #1").exists() && !save_path(&dir, "World 1").exists());
+        assert_eq!(save_path(&dir, "../x"), dir.join("___x.hearth"));
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -229,6 +229,33 @@ func _set_cursors() -> void:
 		Input.set_custom_mouse_cursor(ImageTexture.create_from_image(cut), shapes[id] as Input.CursorShape, hot)
 
 
+# --- Keys -----------------------------------------------------------------
+
+## The key of an action as printed on this keyboard. Letters are bound by place, so that they never collide with the
+## camera's keys on other layouts.
+func key(action: String) -> String:
+	if not InputMap.has_action(action):
+		return ""
+	for e in InputMap.action_get_events(action):
+		var k := e as InputEventKey
+		if k == null:
+			continue
+		var code := k.keycode
+		if code == KEY_NONE and DisplayServer.get_name() != "headless":
+			code = DisplayServer.keyboard_get_keycode_from_physical(k.physical_keycode)
+		return OS.get_keycode_string(code if code != KEY_NONE else k.physical_keycode)
+	return ""
+
+
+## Fills in keys: "Realm ({panel_realm})" becomes "Realm (R)".
+func keyed(text: String) -> String:
+	for action in InputMap.get_actions():
+		var mark := "{%s}" % action
+		if text.contains(mark):
+			text = text.replace(mark, key(action))
+	return text
+
+
 # --- Builders -------------------------------------------------------------
 
 func label(text: String, variation := "") -> Label:

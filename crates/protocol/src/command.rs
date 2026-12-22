@@ -210,4 +210,8 @@ pub enum CommandError {
     Invalid,
     #[error("They must have fair warning. War can begin in {0} seconds")]
     Truce(u32),
+    #[error("There is no room in the stores for that")]
+    NoRoom,
+    #[error("Those places are too close together to trade between")]
+    TooClose,
 }

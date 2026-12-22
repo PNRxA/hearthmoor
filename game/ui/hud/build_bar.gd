@@ -22,6 +22,8 @@ var _tools: Dictionary = {}
 var _last: Dictionary = {}
 ## Something was just built, so the cards need not come back when placing ends.
 var _done := false
+## What the WorldView is busy with.
+var _mode := ""
 
 
 func _init(hud: Hud) -> void:
@@ -56,13 +58,13 @@ func _ready() -> void:
 	gap.custom_minimum_size.x = 6
 	row.add_child(gap)
 	for t: Array in [
-		["road", "road", "G", "Road (G)\nDrag to lay a road. It bridges shallows too.\n%s" % Ui.colored("Hold Shift to remove roads.", Ui.MUTED)],
+		["road", "road", "tool_road", "Road ({tool_road})\nDrag to lay a road. It bridges shallows too.\n%s" % Ui.colored("Hold Shift to remove roads.", Ui.MUTED)],
 		["wall", "wall", "", "Walls\nDrag a line of stone walls. Place a gate to let your people through."],
-		["demolish", "demolish", "X", "Demolish (X)\nClick a building to tear it down. You get some of the materials back."],
+		["demolish", "demolish", "tool_demolish", "Demolish ({tool_demolish})\nClick a building to tear it down. You get some of the materials back."],
 	]:
-		var b := _tab(str(t[1]), str(t[2]))
+		var b := _tab(str(t[1]), Ui.key(str(t[2])))
 		b.pressed.connect(tool.bind(str(t[0])))
-		Ui.tip(b, t[3])
+		Ui.tip(b, Ui.keyed(str(t[3])))
 		_tools[str(t[0])] = b
 		row.add_child(b)
 	var bar := PanelContainer.new()
@@ -71,6 +73,7 @@ func _ready() -> void:
 	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	add_child(bar)
 	Game.own_updated.connect(_refresh)
+	Game.civs_updated.connect(_refresh)
 	_hud.view.mode_changed.connect(_on_mode)
 	Ui.scale_changed.connect(_fit)
 	_fit()
@@ -221,12 +224,16 @@ func _place(id: String) -> void:
 		Ui.colored("Click to build. Hold Shift to place more. Right click to stop.", Ui.MUTED)])
 
 
+## Takes up a tool, or puts it away when it is already in hand.
 func tool(id: String) -> void:
+	var remove := id == "road" and Input.is_key_pressed(KEY_SHIFT)
+	if _mode == ("remove_road" if remove else id):
+		_hud.view.cancel_mode()
+		return
 	_hud.close_panels()
 	open("")
 	match id:
 		"road":
-			var remove := Input.is_key_pressed(KEY_SHIFT)
 			_hud.view.begin_road(remove)
 			_hud.set_prompt("[i road] %s" % ("Drag over roads to remove them." if remove else "Drag to lay a road. Right click to stop."))
 		"wall":
@@ -238,6 +245,7 @@ func tool(id: String) -> void:
 
 
 func _on_mode(mode: String) -> void:
+	_mode = mode
 	# Get out of the way while something is being placed.
 	if mode.is_empty() and _done:
 		open("")

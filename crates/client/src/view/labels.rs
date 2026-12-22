@@ -1,4 +1,5 @@
-//! Text in the world: town names, other rulers' cursors, floating numbers. Drawn in screen space so it stays crisp.
+//! Text in the world: town names, other rulers' cursors, floating numbers. Drawn at the scale of the screen so it
+//! stays crisp.
 
 use super::{art::Art, camera::Camera, effects::Effects, ground::team_of, scene::T, util::ramp};
 use crate::mirror::Mirror;
@@ -80,7 +81,15 @@ impl Labels {
 
     pub fn draw(&mut self, m: &Mirror, cam: &Camera, fx: &Effects, art: &Art, hovered: Option<BuildingId>) {
         let Some(font) = self.font.clone() else { return };
-        self.node.set_transform(cam.transform().affine_inverse());
+        // Undo only the zoom. The renderer rounds a node's origin to whole art pixels, so one that cancelled the
+        // camera's position would make the text wobble against the map.
+        let k = 1.0 / cam.zoom;
+        self.node.set_transform(Transform2D::from_cols(
+            Vector2::new(k, 0.0),
+            Vector2::new(0.0, k),
+            Vector2::ZERO,
+        ));
+        let on_map = |at: Vector2| at * cam.zoom;
         let mut pen = Pen {
             rs: RenderingServer::singleton(),
             item: self.node.get_canvas_item(),
@@ -100,7 +109,7 @@ impl Labels {
                 continue;
             }
             let team = team_of(m, Some(b.owner));
-            let p = cam.to_screen(at + Vector2::new(0.0, 3.0 * T + 5.0));
+            let p = on_map(at + Vector2::new(0.0, 3.0 * T + 5.0));
             let (w, h) = ((pen.width(name) + 22.0).round(), self.size as f32 + 8.0);
             let (x, y) = ((p.x - w / 2.0).round(), p.y.round());
             let a = if hovered == Some(b.id) { 1.0 } else { 0.86 };
@@ -123,7 +132,7 @@ impl Labels {
         }
 
         for t in fx.texts.iter().filter(|t| view.contains_point(t.at)) {
-            let p = cam.to_screen(t.at);
+            let p = on_map(t.at);
             pen.text(
                 &t.text,
                 p.x,
@@ -135,7 +144,7 @@ impl Labels {
             );
         }
         for g in &fx.pings {
-            let p = cam.to_screen(g.at);
+            let p = on_map(g.at);
             pen.text(
                 &g.from,
                 p.x,
@@ -148,7 +157,7 @@ impl Labels {
         }
         let team = team_of(m, m.my_civ);
         for (_, name, at) in &m.cursors {
-            let p = cam.to_screen(Vector2::new(at.x, at.y) * T).round();
+            let p = on_map(Vector2::new(at.x, at.y) * T).round();
             // A little arrow in the realm's colour.
             for i in 0..8 {
                 pen.rect(p.x - 2.0, p.y + i as f32 * 2.0 - 2.0, i as f32 * 2.0 + 4.0, 6.0, INK);

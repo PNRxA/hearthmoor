@@ -75,6 +75,17 @@ enum Topic {
     Players,
 }
 
+impl Out {
+    /// What handlers of this signal look at, which must have been announced before it.
+    fn about(&self) -> Option<Topic> {
+        match self {
+            Out::Dilemma(_) | Out::Tech(_) => Some(Topic::Own),
+            Out::Age(_) => Some(Topic::Civs),
+            _ => None,
+        }
+    }
+}
+
 /// An `*_updated` signal that is sent when due rather than for every message.
 #[derive(Clone, Copy, Default)]
 struct Update {
@@ -264,6 +275,12 @@ impl GameClient {
                 .iter()
                 .map(|(name, modified)| dict::dict_of! { "name": *name, "modified": *modified }),
         )
+    }
+
+    /// Whether a world of this name exists, or one that would be kept in the same file.
+    #[func]
+    fn save_exists(&self, name: GString) -> bool {
+        files::save_path(&saves_dir(), &name.to_string()).exists()
     }
 
     #[func]
@@ -498,12 +515,6 @@ fn locked_reason(mirror: &Mirror, kind: BuildingKind) -> String {
     if let Some(tech) = def.tech.filter(|t| !mirror.own.known.contains(t)) {
         return CommandError::NeedsTech(tech).to_string();
     }
-    if kind.is_wonder() {
-        let mut standing = mirror.buildings.values().filter(|b| b.kind == kind);
-        if standing.any(|b| Some(b.owner) == mirror.my_civ || !matches!(b.state, BuildingState::Constructing(_))) {
-            return CommandError::WonderTaken.to_string();
-        }
-    }
     let mine = mirror
         .buildings
         .values()
@@ -511,6 +522,10 @@ fn locked_reason(mirror: &Mirror, kind: BuildingKind) -> String {
         .count();
     if def.limit > 0 && mine >= def.limit as usize {
         return CommandError::LimitReached.to_string();
+    }
+    // Not by the buildings we know: they may be out of sight, or long gone.
+    if mirror.civs.iter().any(|c| c.wonders.contains(&kind)) {
+        return CommandError::WonderTaken.to_string();
     }
     String::new()
 }
@@ -563,15 +578,19 @@ impl GameClient {
         let dir = saves_dir();
         std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make a place for saved games: {e}"))?;
         let defaults = SimConfig::default();
-        let size = opt::<i64>(opts, "size")?.map_or(defaults.width, |s| s.clamp(96, 512) as u16);
+        let size = opt::<i64>(opts, "size")?.map_or(defaults.width, |s| s.clamp(96, MAX_MAP_SIDE.into()) as u16);
         let open = opt(opts, "open")?.unwrap_or(false);
+        let save_path = files::save_path(&dir, name);
+        if opt(opts, "new")?.unwrap_or(false) && save_path.exists() {
+            return Err("That name is taken by another world".into());
+        }
         let config = ServerConfig {
             // Friends get a second way in, see `open_to_friends`.
             bind: (Ipv4Addr::LOCALHOST, 0).into(),
             name: format!("{}'s world", self.name),
             password: None,
             max_players: 1,
-            save_path: Some(files::save_path(&dir, name)),
+            save_path: Some(save_path),
             autosave_secs: AUTOSAVE_SECS,
             solo: true,
             sim: SimConfig {
@@ -591,6 +610,10 @@ impl GameClient {
         let token = match files::identity(&user_path("identity")) {
             Ok(token) => token,
             Err(e) => return self.fail(format!("Could not read or create your player identity: {e}")),
+        };
+        let token = match &target {
+            Target::Remote(address) => files::identity_for(&token, address),
+            Target::Solo { .. } => token,
         };
         let hello = Hello {
             version: PROTOCOL_VERSION,
@@ -698,7 +721,14 @@ impl GameClient {
                 Event::Msg(msg) => self.handle(msg),
                 Event::Reconnecting(reason) => {
                     self.dropped = reason;
-                    self.in_flight.clear();
+                    // The answers are lost, but the server may have carried some of them out.
+                    let mut lost: Vec<_> = self.in_flight.drain().collect();
+                    lost.sort_unstable();
+                    let reason = "The connection dropped, so your last orders may not have gone through";
+                    self.signals_out.extend(
+                        lost.into_iter()
+                            .map(|(seq, name)| Out::CommandFailed(seq, name, reason.into())),
+                    );
                     self.mirror.borrow_mut().drop_plans();
                     self.set_state(State::Connecting);
                 }
@@ -844,25 +874,36 @@ impl GameClient {
 
     /// Handlers may call any method here, including `leave`, which empties the queue.
     fn emit_signals(&mut self) {
-        while let Some(out) = self.signals_out.pop_front() {
-            self.emit(out);
-        }
-        let now = Instant::now();
-        for topic in [Topic::Own, Topic::Civs, Topic::World, Topic::Market, Topic::Players] {
-            let update = &mut self.updates[topic as usize];
-            if update.pending && update.sent.is_none_or(|t| now - t >= UPDATE_PERIOD) {
-                *update = Update {
-                    pending: false,
-                    sent: Some(now),
-                };
-                match topic {
-                    Topic::Own => self.signals().own_updated().emit(),
-                    Topic::Civs => self.signals().civs_updated().emit(),
-                    Topic::World => self.signals().world_updated().emit(),
-                    Topic::Market => self.signals().market_updated().emit(),
-                    Topic::Players => self.signals().players_updated().emit(),
-                }
+        while let Some(next) = self.signals_out.front() {
+            if let Some(topic) = next.about() {
+                self.emit_update(topic, Duration::ZERO);
             }
+            if let Some(out) = self.signals_out.pop_front() {
+                self.emit(out);
+            }
+        }
+        for topic in [Topic::Own, Topic::Civs, Topic::World, Topic::Market, Topic::Players] {
+            self.emit_update(topic, UPDATE_PERIOD);
+        }
+    }
+
+    /// Announces news on this topic, unless the last time was less than `period` ago.
+    fn emit_update(&mut self, topic: Topic, period: Duration) {
+        let now = Instant::now();
+        let update = &mut self.updates[topic as usize];
+        if !update.pending || update.sent.is_some_and(|t| now - t < period) {
+            return;
+        }
+        *update = Update {
+            pending: false,
+            sent: Some(now),
+        };
+        match topic {
+            Topic::Own => self.signals().own_updated().emit(),
+            Topic::Civs => self.signals().civs_updated().emit(),
+            Topic::World => self.signals().world_updated().emit(),
+            Topic::Market => self.signals().market_updated().emit(),
+            Topic::Players => self.signals().players_updated().emit(),
         }
     }
 
@@ -919,6 +960,44 @@ impl GameClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wonders_are_locked_by_word_of_them() {
+        let kind = BuildingKind::ALL.iter().copied().find(|k| k.is_wonder()).unwrap();
+        let realm = |id, wonders| CivPublic {
+            id: CivId(id),
+            name: String::new(),
+            culture: Culture::Aldermoor,
+            color: 0,
+            ruler: Ruler::Ai,
+            rulers: vec![],
+            age: Age::Hearth,
+            score: 0,
+            population: 0,
+            capital: None,
+            relation: Relation::Neutral,
+            trade_pact: false,
+            opinion: 0,
+            met: false,
+            wonders,
+        };
+        let mut mirror = Mirror::default();
+        mirror.begin(CivId(0), 1, 1, TilePos::default());
+        mirror.own.known = Tech::ALL.to_vec();
+        mirror.civs = vec![realm(0, vec![]), realm(1, vec![])];
+        assert_eq!(locked_reason(&mirror, kind), "");
+        // Our own building site is no other realm's doing.
+        mirror.plan(1, kind, TilePos::default());
+        assert_eq!(locked_reason(&mirror, kind), CommandError::LimitReached.to_string());
+        mirror.drop_plans();
+        // One we remember seeing abroad, but nobody holds any more.
+        mirror.my_civ = Some(CivId(1));
+        mirror.plan(2, kind, TilePos::default());
+        mirror.my_civ = Some(CivId(0));
+        assert_eq!(locked_reason(&mirror, kind), "");
+        mirror.civs[1].wonders.push(kind);
+        assert_eq!(locked_reason(&mirror, kind), CommandError::WonderTaken.to_string());
+    }
 
     #[test]
     fn clipping() {

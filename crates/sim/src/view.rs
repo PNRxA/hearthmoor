@@ -309,17 +309,26 @@ impl Sim {
     /// Living realms, for the join screen. `rulers` is left for the server to fill.
     pub fn lobby(&self) -> Vec<LobbyCiv> {
         (self.civs.iter().filter(|c| !c.fallen))
-            .map(|c| LobbyCiv {
-                id: c.id,
-                name: c.name.clone(),
-                culture: c.culture_kind,
-                color: c.color,
-                ruler: self.ruler(c),
-                rulers: Vec::new(),
-                age: c.age,
-                score: c.score.total(),
-                population: c.pop,
-            })
+            .map(|c| self.lobby_civ(c))
             .collect()
+    }
+
+    /// One realm as [`Self::lobby`] shows it, but also if it has fallen.
+    pub fn realm(&self, civ: CivId) -> Option<LobbyCiv> {
+        self.civs.get(usize::from(civ.0)).map(|c| self.lobby_civ(c))
+    }
+
+    fn lobby_civ(&self, c: &Civ) -> LobbyCiv {
+        LobbyCiv {
+            id: c.id,
+            name: c.name.clone(),
+            culture: c.culture_kind,
+            color: c.color,
+            ruler: self.ruler(c),
+            rulers: Vec::new(),
+            age: c.age,
+            score: c.score.total(),
+            population: c.pop,
+        }
     }
 }

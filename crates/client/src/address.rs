@@ -71,6 +71,15 @@ impl Address {
         let scheme = if self.secure { "wss" } else { "ws" };
         format!("{scheme}://{}{}", self, self.path)
     }
+
+    /// The same text for every spelling of this address.
+    pub fn canonical(&self) -> String {
+        let host = match self.host.parse::<Ipv6Addr>() {
+            Ok(ip) => ip.to_string(),
+            Err(_) => self.host.trim_end_matches('.').to_lowercase(),
+        };
+        Self { host, ..self.clone() }.url()
+    }
 }
 
 /// `host:port`, with brackets where needed.
@@ -102,6 +111,17 @@ mod tests {
             ("wss://a.b:8443/play/1", "wss://a.b:8443/play/1"),
         ] {
             assert_eq!(Address::parse(text).unwrap().url(), url, "{text}");
+        }
+    }
+
+    #[test]
+    fn spellings_of_one_address() {
+        let same = |a: &str, b: &str| Address::parse(a).unwrap().canonical() == Address::parse(b).unwrap().canonical();
+        assert!(same("Example.org.", "ws://example.org:7777/"));
+        assert!(same("[0:0::1]:7777", "::1"));
+        assert!(same("wss://a.b", "WSS://A.b:443"));
+        for other in ["a.b:7778", "wss://a.b:7777", "a.c", "ws://a.b/x"] {
+            assert!(!same("a.b", other), "{other}");
         }
     }
 
