@@ -5,7 +5,10 @@ extends Control
 signal start_solo(save_name: String, opts: Dictionary)
 signal join_server(address: String, password: String)
 
-var _column: VBoxContainer
+## Of each choice.
+const WIDTH := 270.0
+
+var _column: GridContainer
 var _logo: TextureRect
 var _win: Win
 ## The saves the column was made for.
@@ -15,7 +18,9 @@ var _saves: Array[Dictionary] = []
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_column = Ui.vbox(6)
+	_column = GridContainer.new()
+	_column.add_theme_constant_override("h_separation", 8)
+	_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_column)
 	_logo = TextureRect.new()
 	_logo.texture = Ui.sprite("ui", "logo")
@@ -27,6 +32,9 @@ func _ready() -> void:
 	_layout()
 	Sound.set_mood(["title"] as Array[String])
 	Sound.set_ambience({"crickets_night": -4.0})
+	if not Trials.again.is_empty():
+		_open(ScenarioWin.new(self, Trials.again))
+		Trials.again = ""
 
 
 func _list_saves() -> Array[Dictionary]:
@@ -44,7 +52,9 @@ func _fill_column(saves: Array[Dictionary]) -> void:
 		var latest := str(saves[0]["name"])
 		var b := _add("Continue", "play", func() -> void: start_solo.emit(latest, {}), "PrimaryButton")
 		Ui.tip(b, "%s\nLast played %s" % [Ui.plain(latest), ago(int(saves[0]["modified"]))])
-	_add("New Solo Game", "town", func() -> void: _open(NewGame.new(self)), "" if not saves.is_empty() else "PrimaryButton")
+	_add("Learn to play", "learn", func() -> void: _open(LearnWin.new(self)), "" if not saves.is_empty() else "PrimaryButton")
+	_add("New Solo Game", "town", func() -> void: _open(NewGame.new(self)))
+	_add("Scenarios", "scenarios", func() -> void: _open(ScenarioWin.new(self)))
 	if not saves.is_empty():
 		_add("Load Game", "save", func() -> void: _open(LoadGame.new(self)))
 	_add("Join Game", "players", func() -> void: _open(JoinGame.new(self)))
@@ -56,6 +66,7 @@ func _fill_column(saves: Array[Dictionary]) -> void:
 func _add(text: String, icon_id: String, action: Callable, variation := "") -> Button:
 	var b := Ui.button(text, icon_id, action, variation)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size.x = WIDTH
 	b.add_theme_font_override("font", ThemeBuilder.font(ThemeBuilder.FONT_HEADING))
 	b.add_theme_font_size_override("font_size", 24)
 	b.add_theme_constant_override("h_separation", 10)
@@ -69,13 +80,17 @@ func _layout() -> void:
 	var logo := Vector2(476, 148) if s.y >= 600.0 else Vector2(238, 74)
 	var x := roundf((s.x - logo.x) * 0.5)
 	_logo.size = logo
-	_column.add_theme_constant_override("separation", 2 if small else 8)
-	_column.custom_minimum_size.x = 270
+	_column.add_theme_constant_override("v_separation", 2 if small else 8)
+	_column.columns = 1
+	# On a low screen the choices stand two by two.
+	if logo.y + 28.0 + _column.get_combined_minimum_size().y > s.y:
+		_column.columns = 2
+		_column.add_theme_constant_override("v_separation", 8)
 	_column.reset_size()
 	var h := logo.y + 20.0 + _column.get_combined_minimum_size().y
 	var y := roundf(maxf(8.0, (s.y - h) * 0.42))
 	_logo.position = Vector2(x, y)
-	_column.position = Vector2(roundf((s.x - 270.0) * 0.5), y + logo.y + 20.0)
+	_column.position = Vector2(roundf((s.x - _column.get_combined_minimum_size().x) * 0.5), y + logo.y + 20.0)
 
 
 func _open(w: Win) -> void:

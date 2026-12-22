@@ -101,7 +101,7 @@ impl Sim {
         for _ in 0..1500 {
             let at = self.land.pos_of(self.rng.below(self.land.tiles.len()));
             // Nobody starts out marooned.
-            let marooned = self.starts.first().is_some_and(|s| !self.land.joined(*s, at));
+            let marooned = !self.starts.is_empty() && !self.starts.iter().any(|s| self.land.joined(*s, at));
             if marooned || !self.start_ok(at, 22.0) {
                 continue;
             }
@@ -146,10 +146,11 @@ impl Sim {
         let techs = (mid(&|c| c.tech_count() as f32) * 0.7) as usize;
         let mid_pop = mid(&|c| c.pop as f32);
         let stock: Vec<f32> = Resource::ALL.iter().map(|r| mid(&|c| c.has(*r)) * 0.5).collect();
-        let pop = START_POP.max((mid_pop * 0.35) as u32).min(35);
+        let human = spec.controller == Controller::Human;
+        let (least_techs, least_pop, extra) = self.head_start(human);
+        let pop = START_POP.max((mid_pop * 0.35) as u32).min(35).max(least_pop);
 
         let first_dilemma = self.tick + (self.rng.range(4.5, 7.0) * 600.0) as u64;
-        let human = spec.controller == Controller::Human;
         let mut civ = Civ {
             id,
             name: name.clone(),
@@ -190,7 +191,11 @@ impl Sim {
             mods_dirty: true,
             upkeep: 0.0,
             roadworks: Default::default(),
-            protected_until: self.tick + u64::from(self.cfg.protection_ticks),
+            // 0: there is no truce, so there is no end of it to announce either.
+            protected_until: match self.cfg.protection_ticks {
+                0 => 0,
+                n => self.tick + u64::from(n),
+            },
             provoked_until: 0,
             raids: 0,
             next_raid: self.tick + u64::from(self.cfg.protection_ticks) + raiders::GRACE,
@@ -229,9 +234,15 @@ impl Sim {
         for (s, half) in civ.stock.iter_mut().zip(stock) {
             *s = s.max(half.min(350.0));
         }
+        for (r, n) in extra {
+            civ.stock[r.index()] = civ.stock[r.index()].max(*n);
+        }
         self.civs.push(civ);
+        for t in self.lore() {
+            self.learn(c, *t, true);
+        }
         // Cheapest first, so prerequisites and earlier ages come before what builds on them.
-        for _ in 0..techs {
+        while (self.civs[c].tech_count() as usize) < techs.max(least_techs) {
             let next = (Tech::ALL.iter())
                 .filter(|t| {
                     let civ = &self.civs[c];
@@ -275,15 +286,22 @@ impl Sim {
             self.notice(Audience::All, NoticeKind::Info, text, None);
         }
         if human {
+            self.trial_founded(c, at);
+        }
+        if human && self.cfg.protection_ticks > 0 {
             let mins = self.cfg.protection_ticks / (60 * TICKS_PER_SECOND);
-            let text = format!("Welcome to {town_name}. For {mins} minutes no realm or raider will touch you.");
+            let text = if self.scenario().is_some_and(Scenario::is_lesson) {
+                format!("Welcome to {town_name}. It is a quiet valley, for now.")
+            } else {
+                format!("Welcome to {town_name}. For {mins} minutes no realm or raider will touch you.")
+            };
             self.tell(id, NoticeKind::Good, text, Some(at));
         }
         Some(id)
     }
 
     /// Finished huts for the extra families of a late joiner.
-    fn shelter(&mut self, id: CivId, at: TilePos, people: u32) {
+    pub(crate) fn shelter(&mut self, id: CivId, at: TilePos, people: u32) {
         let mut spots: Vec<TilePos> = self.land.disc(at.center(), 7.5).collect();
         spots.sort_by(|a, b| a.center().dist(at.center()).total_cmp(&b.center().dist(at.center())));
         let mut left = people.div_ceil(HOUSE_TIERS[0].capacity);
@@ -332,7 +350,7 @@ impl Sim {
     }
 
     /// Puts one finished workplace on the best spot near the town hall. Returns how good that spot is.
-    fn starter_work(&mut self, id: CivId, at: TilePos, kind: BuildingKind) -> Option<f32> {
+    pub(crate) fn starter_work(&mut self, id: CivId, at: TilePos, kind: BuildingKind) -> Option<f32> {
         let mut best: Option<(f32, f32, TilePos)> = None;
         for p in self.land.disc(at.center(), 9.5) {
             let size = kind.def().size;
@@ -375,12 +393,15 @@ impl Sim {
     /// Changes who gives the orders. Fallen civs cannot be controlled.
     pub fn set_controller(&mut self, civ: CivId, who: Controller) {
         let Some(c) = self.living(civ) else { return };
-        let me = &mut self.civs[c];
-        if me.controller == who {
+        if self.civs[c].controller == who {
             return;
         }
-        me.controller = who;
-        me.memory = ai::Memory::default();
+        self.civs[c].controller = who;
+        self.civs[c].memory = ai::Memory::default();
+        if who == Controller::Human && self.trial_joined(civ) {
+            return;
+        }
+        let me = &mut self.civs[c];
         if who == Controller::Human && !me.goals.active {
             // Taking over a running realm: skip the lessons it has outgrown.
             me.goals.active = true;

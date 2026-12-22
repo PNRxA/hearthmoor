@@ -6,6 +6,7 @@
 //! whatever did not work alone for a while.
 
 mod army;
+mod belief;
 mod life;
 mod plan;
 mod realm;
@@ -102,6 +103,13 @@ enum Chore {
     Policy,
     Life,
     Clear,
+    Faith,
+    Pilgrims,
+    Agents,
+    /// Sending an agent out.
+    Errand,
+    /// Sending one to this realm.
+    Bother(CivId),
     Repair(BuildingId),
     /// Joining this building to the road network.
     Road(BuildingId),
@@ -155,7 +163,7 @@ struct Persona {
 }
 
 impl Persona {
-    fn new(culture: Culture, civ: CivId) -> Self {
+    fn new(culture: Culture, civ: CivId, mood: Temperament) -> Self {
         let [war, trade, science, build, spread] = match culture {
             Culture::Aldermoor => [0.8, 0.9, 0.9, 1.4, 1.1],
             Culture::Sunhaven => [0.8, 1.6, 0.9, 1.0, 1.1],
@@ -167,7 +175,7 @@ impl Persona {
         // Two realms of the same culture still differ.
         let own = |salt: u64| 0.85 + 0.3 * chance(civ, salt);
         Self {
-            war: war * own(1),
+            war: war * own(1) * mood.war(),
             trade: trade * own(2),
             science: science * own(3),
             build: build * own(4),
@@ -266,6 +274,8 @@ pub fn think(sim: &Sim, civ: CivId, steward: bool, memory: &mut Memory) -> Vec<C
         2 if !steward => {
             mind.policies();
             mind.life();
+            mind.beliefs();
+            mind.shadows();
             mind.festival();
             mind.scouting();
             mind.sea();
@@ -345,7 +355,7 @@ impl<'a> Mind<'a> {
             .collect();
         Some(Self {
             now: sim.tick(),
-            persona: Persona::new(culture, me),
+            persona: Persona::new(culture, me, sim.cfg.rules.temperament),
             age: Age::from_index(own.policies.len().max(1) - 1).unwrap_or(Age::Hearth),
             season: sim.world_info().season,
             prices: sim.market().0,

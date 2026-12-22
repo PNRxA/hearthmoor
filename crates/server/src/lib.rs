@@ -10,7 +10,7 @@ mod save;
 mod text;
 mod view;
 
-pub use hm_sim::SimConfig;
+pub use hm_sim::{Rules, SimConfig};
 
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
@@ -148,6 +148,9 @@ struct Shared {
     max_players: AtomicU32,
     tuning: Tuning,
     ips: net::IpCounts,
+    /// The number of the last connection. One count for every door, or the first guest of an opened solo game would get the
+    /// host's number, and all the orders the host gives.
+    last_conn: AtomicU64,
     stats: Arc<Stats>,
 }
 
@@ -250,6 +253,7 @@ pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
         max_players: cfg.max_players.into(),
         tuning,
         ips: net::IpCounts::default(),
+        last_conn: AtomicU64::new(0),
         stats: stats.clone(),
     });
 

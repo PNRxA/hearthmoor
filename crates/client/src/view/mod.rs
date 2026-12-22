@@ -11,7 +11,9 @@
 //! | `sky` | time of day, season, weather |
 //! | `scene`, `units`, `ships`, `ambient`, `effects`, `labels` | what is drawn on top |
 //! | `camera`, `input`, `placement`, `preview`, `overlay` | what the player does |
+//! | `advice` | where a building would do well |
 
+mod advice;
 mod ambient;
 mod art;
 mod batch;
@@ -209,6 +211,12 @@ impl WorldView {
         }
     }
 
+    /// Whether the camera is where `focus_home` takes it, give or take a few tiles.
+    #[func]
+    fn is_home(&self) -> bool {
+        (self.stage.as_ref()).is_some_and(|s| s.camera.is_at(s.home(&mirror().borrow()), 7.0 * T))
+    }
+
     #[func]
     fn select_units(&mut self, ids: PackedInt32Array) {
         self.select(Selection::Units(
@@ -292,6 +300,33 @@ impl WorldView {
             .zip(goal)
             .and_then(|(u, b)| input::route_start(&m, u.pos, u.kind.is_ship(), b));
         start.map_or(-1, |b| i64::from(b.0))
+    }
+
+    /// A good place near our capital for a building of this kind, or (-1, -1): the north-west tile of its footprint.
+    #[func]
+    fn suggest_site(&self, kind_id: GString) -> Vector2i {
+        let m = mirror();
+        let m = m.borrow();
+        let kind = BuildingKind::from_id(&kind_id.to_string());
+        let found = kind.zip(self.stage.as_ref()).and_then(|(kind, s)| {
+            let home = s.home(&m) / T;
+            advice::site(&m, &s.ground, kind, Pos::new(home.x, home.y))
+        });
+        found.map_or(Vector2i::new(-1, -1), vec2i)
+    }
+
+    /// Raiders and pirates that are in sight, the nearest to our capital first.
+    #[func]
+    fn foes_in_sight(&self) -> PackedInt32Array {
+        let m = mirror();
+        let m = m.borrow();
+        let home = self.stage.as_ref().map_or(Vector2::ZERO, |s| s.home(&m)) / T;
+        let mut foes: Vec<_> = (m.units.values())
+            .filter(|u| u.view.owner.is_none())
+            .map(|u| (Pos::new(home.x, home.y).dist(u.view.pos), u.view.id.0 as i32))
+            .collect();
+        foes.sort_by(|a, b| a.0.total_cmp(&b.0));
+        foes.into_iter().map(|f| f.1).collect::<Vec<_>>().into()
     }
 
     /// Flashes a marker on the map. Connected to `GameClient.map_ping`.

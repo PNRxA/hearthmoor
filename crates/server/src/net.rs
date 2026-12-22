@@ -168,7 +168,6 @@ pub fn subnet(ip: IpAddr) -> IpAddr {
 
 pub async fn accept_loop(listener: TcpListener, shared: Arc<Shared>, game: mpsc::Sender<ToGame>) {
     let seats = Arc::new(Semaphore::new(shared.max_players.load(Relaxed) as usize * 2 + 64));
-    let mut next_id: ConnId = 0;
     loop {
         let Ok(seat) = seats.clone().acquire_owned().await else {
             return;
@@ -182,8 +181,8 @@ pub async fn accept_loop(listener: TcpListener, shared: Arc<Shared>, game: mpsc:
                 continue;
             }
         };
-        next_id += 1;
-        let (shared, game, id) = (shared.clone(), game.clone(), next_id);
+        let id: ConnId = shared.last_conn.fetch_add(1, Relaxed) + 1;
+        let (shared, game) = (shared.clone(), game.clone());
         tokio::spawn(async move {
             let _seat = seat;
             if let Err(e) = connection(id, stream, addr, &shared, &game).await {

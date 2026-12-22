@@ -4,6 +4,8 @@ extends SceneTree
 ## Run: godot --headless --path game --script res://tests/ui.gd
 
 const SAVE := "Interface Test"
+const LESSON := "Interface Lesson"
+const TRIAL := "Interface Trial"
 const TIMEOUT_MS := 60_000
 
 
@@ -33,6 +35,8 @@ var main: Node
 var errors := Errors.new()
 var failures: PackedStringArray = []
 var checks := 0
+## What these files of the player held before, which the tests write to.
+var notes: Dictionary = {}
 ## Why the server refused orders.
 var refusals: PackedStringArray = []
 
@@ -45,16 +49,25 @@ func _initialize() -> void:
 		_fail("GameClient is missing: run scripts/build.sh, then godot --headless --path game --import")
 		_finish()
 		return
+	for path: String in ["user://records.cfg", "user://learn.cfg"]:
+		notes[path] = FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()
 	_forget()
 	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	await _title()
 	await _world()
+	await _lesson()
+	await _scenario()
 	if main != null:
 		main.queue_free()
 	game.leave()
 	await _frames(3)
 	_forget()
+	for path: String in notes:
+		if (notes[path] as PackedByteArray).is_empty():
+			DirAccess.remove_absolute(path)
+		else:
+			FileAccess.open(path, FileAccess.WRITE).store_buffer(notes[path] as PackedByteArray)
 	_finish()
 
 
@@ -104,6 +117,7 @@ func _world() -> void:
 	await _research(hud)
 	await _laws(hud)
 	await _late(hud)
+	await _belief(hud)
 	hud._players.open()
 	hud._overlays.visible = true
 	await _frames(3)
@@ -388,7 +402,248 @@ func _late(hud: Node) -> void:
 	await _frames(2)
 
 
+## Faiths and agents. Neither comes about in the first minute of a realm, so the pages are shown made-up news.
+func _belief(hud: Node) -> void:
+	var db: Node = root.get_node("Db")
+	var ui: Node = root.get_node("Ui")
+	hud.open_realm("faith")
+	await _frames(4)
+	var page: Node = hud._windows[0]._page.get_child(0)
+	_check(page._found.visible and page._found.disabled and not page._why.text.is_empty(), "nobody founds a faith on the first day, and hears why")
+	var town: int = db.own().life.towns[0].town
+	var faith: Dictionary = db.own().faith
+	faith.refusal = ""
+	page.refresh()
+	hud.open_window(load("res://ui/belief/faith_win.gd").new())
+	await _frames(3)
+	var win: Node = hud._windows[1]
+	win._faith = "long_river"
+	for t: String in ["open_table", "deep_roots", "clean_hands"]:
+		win._pick(t)
+	_check(",".join(win._picked) == "deep_roots,clean_hands", "a third tenet takes the place of the first")
+	faith.creeds = [{"faith": "long_river", "tenets": ["open_table", "deep_roots"], "founder": 1, "keeper": 1, "cradle": "Somewhere", "towns": 1, "followers": 40}]
+	win.refresh()
+	_check(win._faith.is_empty() and win._faiths["long_river"].button.disabled, "a faith founded by somebody else is out of reach")
+	win.close()
+	faith.towns = [{"town": town, "keeps": "long_river", "shares": [{"faith": "long_river", "share": 44}], "voices": [{"faith": "long_river", "voice": 4.0}]}]
+	faith.ours = "long_river"
+	faith.abroad = 12
+	page.refresh()
+	var row: Control = page._rows[town].box
+	for i in 4:
+		faith.towns[0].shares[0].share = 40 + i
+		faith.creeds[0].followers = 40 + i
+		page.refresh()
+		await _frames(1)
+	_check(page._rows[town].box == row and page._letters.visible, "the rows of towns outlive what their people think")
+	hud._close_all()
+	await _frames(2)
+	hud._overlays.choose("faith")
+	await _frames(3)
+	_check(hud._overlays.current == "faith" and hud._overlays._faith_tip().contains("Long River"), "the map can be coloured by faith")
+	hud._overlays.choose("")
+
+	hud.toggle_panel("diplomacy")
+	hud._windows[0].show_tab("agents")
+	await _frames(3)
+	var agents: Dictionary = db.own().agents
+	var agent := {"id": 5, "name": "Wren Nobody", "face": 1, "quirk": "Owns nine hats.", "level": 1, "done": 0, "lessons": 2, "state": "home", "by": null,
+		"ransom": 0, "ticks_left": 0, "mission": null, "town": null, "place": ""}
+	var odds: Dictionary = {}
+	for m: Dictionary in db.list("missions"):
+		odds[m.id] = PackedInt32Array([60, 70, 80])
+		_check(ui.has_icon("mission/" + m.id), "%s has an icon" % m.name)
+	agents.agents = [agent]
+	agents.most = 2
+	agents.targets = [{"town": 900, "name": "Elsewhere", "owner": 1, "odds": odds, "risk": odds, "factors": [{"text": "Watchtowers", "value": -5}], "refusal": "", "harm_refusal": "Not now", "fresh": true, "wait": 0}]
+	agents.captives = [{"agent": 9, "name": "Mild Tamsin", "face": 2, "from": 1, "ransom": 60, "ticks_left": 900}]
+	var spies: Node = hud._windows[0]._agents
+	spies.refresh()
+	spies._places[900].pressed.emit()
+	await _frames(3)
+	_check(spies._town == 900 and spies._missions["borrow"].odds.text == "60%", "the odds are on the card")
+	_check(not spies._missions["borrow"].button.disabled and spies._missions["purse"].button.disabled, "harm waits, and watching does not")
+	var card: Control = spies._cards[5].box
+	agent.state = "working"
+	agent.mission = "borrow"
+	agent.place = "Elsewhere"
+	for i in 5:
+		agent.ticks_left = 100 - i
+		agents.captives[0].ticks_left = 900 - i
+		agents.targets[0].odds["borrow"] = PackedInt32Array([55 + i, 70, 80])
+		spies.refresh()
+	_check(spies._cards[5].box == card and spies._missions["borrow"].button.disabled, "an agent at work keeps the card, and cannot be sent twice")
+	_check(spies._cards[5].act.visible and spies._clocks[9].text.contains("1:30"), "clocks run on the cards: %s" % spies._clocks[9].text)
+	spies._places[town].pressed.emit()
+	_check(spies._missions["guard"].button.visible and not spies._missions["purse"].button.visible, "at home there is only guard duty")
+	hud._close_all()
+	for i in 8:
+		_check(ui.sprite("ui", "portrait/agent_%d" % i) != null, "agent %d has a face, more or less" % i)
+	game.set_speed(1)
+	await _frames(2)
+
+
+## The guided first game: every step can be said and shown, and none of them needs the ones before it.
+func _lesson() -> void:
+	main._start_solo(LESSON, {"new": true, "scenario": "first_hearth"})
+	if not await _until(func() -> bool: return main._hud != null and not root.get_node("Db").own().is_empty()):
+		_fail("the guided game never began")
+		return
+	await _frames(10)
+	var hud: Node = main._hud
+	var found := hud.get_children().filter(func(c: Node) -> bool: return c.get_script() == load("res://ui/learn/guide.gd"))
+	_check(found.size() == 1, "the adviser is there")
+	if found.is_empty():
+		return
+	var guide: Node = found[0]
+	_check(not hud._goals.visible, "one list of things to do is enough")
+	var said: Dictionary = {}
+	for i: int in guide.lesson.steps.size():
+		var s: Dictionary = guide.lesson.steps[i]
+		var id := str(s.id)
+		var say: Variant = s.say
+		var text := str((say as Callable).call()) if say is Callable else str(say)
+		_check(text.length() > 20 and not said.has(id), "%s has something to say" % id)
+		said[id] = true
+		_check((s.done as Callable).is_valid() or not str(s.button).is_empty(), "%s can be finished" % id)
+		if (s.done as Callable).is_valid():
+			_check((s.done as Callable).call() is bool, "%s knows when it is done" % id)
+		if (s.show as Callable).is_valid():
+			var what: Variant = (s.show as Callable).call()
+			_check(what == null or what is Control or what is Rect2i, "%s points at something: %s" % [id, what])
+		guide._go(i)
+		await _frames(3)
+	# Out of order: a well before anything else.
+	guide._go(4)
+	_check(guide.lesson.steps[guide._step].id == "lumber", "wood comes first")
+	hud._build.open("civic")
+	hud.view.begin_placement("house")
+	await _frames(2)
+	_check(guide.lesson._build("lumber_camp") is Button, "with the wrong thing in hand, she points at the right drawer")
+	hud.view.cancel_mode()
+	hud._build.open("gathering")
+	await _frames(2)
+	_check(guide.lesson._build("lumber_camp") == hud._build._cards["lumber_camp"], "then at the card")
+	hud.view.begin_placement("lumber_camp")
+	await _frames(2)
+	var spot: Variant = guide.lesson._build("lumber_camp")
+	_check(spot is Rect2i, "then at the ground")
+	if spot is Rect2i:
+		game.command("build", {"kind": "lumber_camp", "at": (spot as Rect2i).position})
+		_check(await _until(func() -> bool: return guide.lesson.steps[guide._step].id != "lumber"), "and goes on once it is built")
+	hud.view.cancel_mode()
+	# What cannot be done yet is explained, and she points at what comes first.
+	_check(not guide.lesson._farm_text().contains("nearly done"), "nobody is studying Agriculture, and she knows")
+	_check(guide.lesson._market_text().contains("neighbours"), "a market needs a teacher")
+	_check(guide.lesson._market() != hud._build._cards.get("market"), "she does not point at a locked card")
+	# Without a mouse, the pointer rests in the corner and pushes the view along.
+	hud.view.set_option("edge_scroll", false)
+	hud.view.focus_home()
+	_check(await _until(func() -> bool: return hud.view.is_home()), "home is where the camera goes")
+	hud.toggle_panel("tech")
+	await _frames(2)
+	_check(guide.lesson._build("well") is Button, "a window in the way is closed first")
+	hud.toggle_panel("tech")
+	guide.end()
+	await _frames(3)
+	_check(not is_instance_valid(guide) and hud._goals.visible, "she leaves when asked, and the goals are back")
+	main._leave()
+	await _frames(3)
+	main._start_solo(LESSON, {})
+	await _until(func() -> bool: return main._hud != null and not root.get_node("Db").own().is_empty())
+	await _frames(5)
+	_check(main._hud.get_children().all(func(c: Node) -> bool: return c.get_script() != load("res://ui/learn/guide.gd")), "and does not come back")
+	main._leave()
+	await _frames(3)
+
+
+func _scenario() -> void:
+	var trials: GDScript = load("res://ui/trial/trials.gd")
+	var db: Node = root.get_node("Db")
+	_check(trials.all().size() == 6, "there are six scenarios")
+	for d: Dictionary in db.list("scenarios"):
+		_check(root.get_node("Ui").sprite("ui", "scenario/" + d.id) != null, "%s has a picture" % d.id)
+	for list: String in ["scenarios", "medals", "maps", "temperaments", "raider_mights", "paces"]:
+		_check(db.list(list).size() >= 3, "the catalogue knows %s" % list)
+	main._start_solo(TRIAL, {"new": true, "scenario": "ploughless"})
+	if not await _until(func() -> bool: return main._hud != null and db.own().get("trial") is Dictionary):
+		_fail("the scenario never began")
+		return
+	await _frames(5)
+	var hud: Node = main._hud
+	var strip: Control = hud._left.get_child(1)
+	_check(strip.visible and strip._name.text == "The Ploughless", "the scenario is shown beside the map")
+	_check(game.building_locked_reason("farm").contains("sworn"), "an oath locks the farm: %s" % game.building_locked_reason("farm"))
+	_check(db.own().objectives.is_empty(), "there is one goal at a time")
+	hud.open_window(load("res://ui/trial/trial_rules.gd").new(db.own().trial))
+	await _frames(3)
+	hud._close_all()
+	# Every scenario, with every way it can end, and how it looks on the way there.
+	for d: Dictionary in trials.all():
+		for medal: Variant in [null, "bronze", "silver", "gold"]:
+			var t := {"scenario": d.id, "elapsed": 12345, "value": 3, "medal": medal, "world": "test", "over": true, "waves": 5, "next_wave": 90,
+				"other": {"name": "Sunhaven", "value": 12}, "beaten": medal == "silver"}
+			strip.refresh(t)
+			_check(not strip._tip().is_empty() and not trials.tally(d, 3).is_empty(), "%s can be told" % d.id)
+			var end: Control = load("res://ui/trial/result_win.gd").new(hud, t, medal == "gold", {} if medal == null else {"medal": 0, "value": 2, "ticks": 9000, "runs": 1})
+			hud.open_window(end)
+			await _frames(1)
+			_check(end.body.get_child_count() == 2, "%s has an ending" % d.id)
+			end.close()
+	# Best results.
+	var before: Dictionary = trials.best("two_hearths")
+	var won := {"world": "test %d" % Time.get_ticks_msec(), "scenario": "two_hearths", "elapsed": 21000, "value": 999, "medal": "gold"}
+	trials.record(won)
+	_check(trials.counted(won) and not trials.record(won), "a finished game counts once")
+	_check(int(trials.best("two_hearths").runs) == int(before.get("runs", 0)) + 1, "tries are counted")
+	var race: Dictionary = trials.def("golden_isles")
+	_check(trials.beats(race, {"medal": 1, "value": 1, "ticks": 5}, {"medal": 1, "value": 1, "ticks": 9}), "in a race, sooner is better")
+	_check(trials.beats(trials.def("last_ember"), {"medal": 0, "value": 3, "ticks": 5}, {"medal": 0, "value": 4, "ticks": 5}), "third beats fourth")
+	_check(not trials.counted(won.merged({"world": "another"}, true)), "the next game at the same address counts again")
+	_check(not trials.played(won), "who was not there has not played")
+	trials.play(won)
+	_check(trials.played(won), "who was there has")
+	_check(trials.played(db.own().trial) and not str(db.own().trial.world).is_empty(), "every world has a number of its own")
+	strip.refresh({"scenario": "golden_isles", "elapsed": 9000, "value": 3, "medal": "silver", "world": "test", "over": false, "waves": 0,
+		"next_wave": 0, "other": null, "beaten": true})
+	_check(strip._tip().contains("[i medal/silver] Within 26") and strip._tip().contains("[i medal/bronze] Within 50"), "silver is still there after a rival: %s" % strip._tip())
+	# The rules: one click opens them, the next puts them away.
+	var click := InputEventMouseButton.new()
+	click.pressed = true
+	click.button_index = MOUSE_BUTTON_LEFT
+	for n: int in [1, 0, 1, 0]:
+		strip._gui_input(click)
+		await _frames(1)
+		_check(hud._windows.size() == n, "clicking the strip leaves %d windows" % n)
+	# A realm that falls ends its scenario, and the result has the last word.
+	hud._close_all()
+	hud._fallen = true
+	_check(hud._desk.ends_with_us(), "the desk will tell how it went")
+	hud._desk.refresh.call_deferred()
+	hud._desk._finish(db.own().trial.merged({"over": true}, true))
+	await _until(func() -> bool: return not hud._windows.is_empty())
+	var last: Control = hud._windows.back() if not hud._windows.is_empty() else null
+	_check(last != null and last.get_script() == load("res://ui/trial/result_win.gd") and not last.closable, "the result is shown to the fallen")
+	hud._fallen = false
+	if last != null:
+		last.close()
+	# What the lobby says at every stage.
+	for d: Dictionary in db.list("scenarios"):
+		for stage: String in ["waiting", "open", "running", "over"]:
+			var door: Control = load("res://ui/menu/lobby.gd").new({"server_name": "Test", "scenario": d.id, "stage": stage, "civs": [
+				{"id": 0, "name": "Sunhaven", "culture": "aldermoor", "color": 1, "ruler": "ai", "rulers": [], "age": "bronze", "population": 9, "score": 8}]})
+			hud.open_window(door)
+			await _frames(1)
+			_check(door._buttons.size() == (1 if stage == "waiting" else 2), "%s, %s: nobody takes a throne before it starts" % [d.id, stage])
+			door.close()
+	main._leave()
+	await _frames(3)
+
+
 func _forget() -> void:
+	for name: String in [LESSON, TRIAL]:
+		if game.list_saves().any(func(s: Dictionary) -> bool: return s.name == name):
+			game.delete_save(name)
 	if game.list_saves().any(func(s: Dictionary) -> bool: return s.name == SAVE):
 		game.delete_save(SAVE)
 

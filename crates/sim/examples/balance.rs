@@ -51,7 +51,9 @@ fn main() {
                     t.0 += u32::from(n.text.contains("sighted"));
                     t.1 += u32::from(n.text.contains("have fallen"));
                 }
-                let show = n.kind == NoticeKind::Epic || matches!(who, Audience::All) && n.kind != NoticeKind::Info;
+                let show = n.kind == NoticeKind::Epic
+                    || n.text.contains("founded a faith")
+                    || matches!(who, Audience::All) && n.kind != NoticeKind::Info;
                 if show {
                     println!("{:>5.1} min  * {}", t as f64 / MINUTE as f64, n.text);
                 }
@@ -221,7 +223,8 @@ fn line(sim: &Sim, civ: CivId) {
     let s = |r: Resource| format!("{:.0}{:+.0}", o.stock[r.index()], o.rates[r.index()]);
     println!(
         "  {:<12} pop {:>3}/{:<3} jobs {:>3} hap {:>3.0} hea {:>3.0} tech {:>2} kn {:>5.1} cul {:>5.0} towns {towns} army {army:>2} ships {ships:?} routes {}+{by_sea} score {:>5} | \
-         gold {} food {} wood {} stone {} plank {} brick {} metal {} tools {} cloth {} cap {:.0}",
+         gold {} food {} wood {} stone {} plank {} brick {} metal {} tools {} cloth {} cap {:.0} | \
+         faith {} abroad {} agents {} errands {}",
         me.name,
         o.population,
         o.housing,
@@ -243,5 +246,9 @@ fn line(sim: &Sim, civ: CivId) {
         s(Resource::Tools),
         s(Resource::Cloth),
         o.storage,
+        o.faith.ours.map_or("-", |f| f.id()),
+        o.faith.abroad,
+        o.agents.agents.len(),
+        o.agents.agents.iter().map(|a| a.done).sum::<u32>(),
     );
 }

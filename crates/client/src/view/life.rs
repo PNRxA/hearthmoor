@@ -17,6 +17,8 @@ use hm_protocol::*;
 pub struct LifeArt {
     /// By focus; one frame for each rank from 0.
     sign: Vec<Option<Sprite>>,
+    /// By faith: the standard of a town that keeps it.
+    faith: Vec<Option<Sprite>>,
     /// Worn over the plain hall from level 2.
     hall: Vec<Option<Sprite>>,
     /// By season, for houses and halls.
@@ -31,6 +33,9 @@ impl LifeArt {
         Self {
             sign: (Focus::ALL.iter())
                 .map(|f| get(&format!("fx/sign/{}", f.id())))
+                .collect(),
+            faith: (Faith::ALL.iter())
+                .map(|f| get(&format!("fx/faith/{}", f.id())))
                 .collect(),
             hall: (2..=HALLS.len()).map(|n| get(&format!("fx/hall/{n}"))).collect(),
             garland: (Season::ALL.iter())
@@ -85,6 +90,9 @@ pub fn adorn(c: &Ctx, l: &mut Layers, b: &BuildingView, at: Vector2, team: u8, d
         && let Some(Some(s)) = art.sign.get(focus.index())
     {
         put(s.frame(usize::from(rank)), at.x + size + 3.0, foot + 1.0, true);
+    }
+    if town && let Some(Some(s)) = b.faith.and_then(|f| art.faith.get(f.index())) {
+        put(s.at(c.t), at.x - 4.0, foot + 1.0, true);
     }
 }
 

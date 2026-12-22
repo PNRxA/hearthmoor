@@ -436,6 +436,7 @@ mod tests {
                 season: Season::Spring,
                 civs: vec![],
                 yours: None,
+                scenario: None,
             }))
             .await;
             peer
@@ -663,6 +664,7 @@ mod tests {
                 season: Season::Spring,
                 civs: vec![],
                 yours: None,
+                scenario: None,
             })
         };
         let server = rt.spawn(async move {

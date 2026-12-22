@@ -41,7 +41,7 @@ impl Default for Annals {
 /// Small news makes room first when the book is full.
 fn minor(k: ChronicleKind) -> bool {
     use ChronicleKind::*;
-    matches!(k, Governor | Feast | Town | Peace)
+    matches!(k, Governor | Feast | Town | Peace | Agent)
 }
 
 impl Sim {
@@ -117,7 +117,7 @@ impl Sim {
         let known = |o: CivId| o == civ || me.is_some_and(|c| c.met.contains(&o.0));
         let public = |k: ChronicleKind| {
             use ChronicleKind::*;
-            matches!(k, Age | Wonder | War | Peace | Conquest | Fallen | Deed | Era)
+            matches!(k, Age | Wonder | War | Peace | Conquest | Fallen | Deed | Era | Faith)
         };
         let events = (a.events.iter())
             .filter(|e| open > 0 && e.tick <= open || public(e.kind) || e.civ.is_none_or(known))

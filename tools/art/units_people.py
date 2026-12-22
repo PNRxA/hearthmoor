@@ -534,6 +534,7 @@ def cast():
                          sleeve="3", rest=45),
         "crossbowman": Person(glyphs(0, BROWN, P.EARTH[1:5]), H.KETTLE, TABARD, legs="Ff", weapon=crossbow,
                               sleeve="v", hand="z"),
+        "pilgrim": Person(glyphs(0, GREY, P.PLASTER[1:5]), H.HOOD, ROBE, sleeve="v", skirt=True, weapon=staff, back=pack),
         "raider": Person(glyphs(0, BROWN, P.CLOTH_RED[0:4]), H.SKULL, FURS, legs="fa", weapon=axe(6), rest=60,
                          shield=PLANK_SHIELD, sleeve="r"),
         "raider_archer": Person(glyphs(1, BLACK, P.CLOTH_RED[0:4]), H.RAG, FURS, legs="fa", weapon=bow,

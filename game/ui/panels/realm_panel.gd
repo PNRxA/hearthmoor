@@ -1,6 +1,6 @@
 class_name RealmPanel
 extends HudWin
-## People, economy, laws, towns and governors of this realm.
+## People, economy, laws, towns, governors and beliefs of this realm.
 
 var _tabs: Segments
 var _page: VBoxContainer
@@ -19,7 +19,7 @@ func build() -> void:
 		set_title(str(me["name"]))
 	_tabs = tabs([PackedStringArray(["people", "People", "population"]), PackedStringArray(["economy", "Economy", "wealth"]),
 		PackedStringArray(["laws", "Laws", "policy"]), PackedStringArray(["towns", "Towns", "town"]),
-		PackedStringArray(["court", "Court", "governor"])], show_tab)
+		PackedStringArray(["court", "Court", "governor"]), PackedStringArray(["faith", "Faith", "faith"])], show_tab)
 	body.add_child(_tabs)
 	_page = Ui.vbox(8)
 	_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -46,8 +46,8 @@ func _open(id: String) -> void:
 			_economy()
 		"laws":
 			_laws()
-		"towns", "court":
-			var page: Control = TownsPage.new(hud) if id == "towns" else CourtPage.new(hud)
+		"towns", "court", "faith":
+			var page: Control = TownsPage.new(hud) if id == "towns" else (CourtPage.new(hud) if id == "court" else FaithPage.new(hud))
 			_page.add_child(page)
 			_update = page.refresh
 	refresh()

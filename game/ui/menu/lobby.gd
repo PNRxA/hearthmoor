@@ -23,11 +23,21 @@ func build() -> void:
 	var text := Ui.vbox(0)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.add_child(Ui.label("Year %d, %s" % [int(_info.get("year", 1)), Db.label("seasons", str(_info.get("season", "spring")))], "Head"))
+	if _info.get("scenario") != null:
+		var d := Db.entry("scenarios", str(_info["scenario"]))
+		var what := Ui.label("Playing %s" % d["name"], "Gold")
+		Ui.tip(what, "%s\n%s\n---\n%s" % [d["name"], d["goal"], d["twist"]])
+		text.add_child(what)
+		var note := Ui.para(_prospects(d), "Info")
+		text.add_child(note)
 	text.add_child(Ui.label("%d of %d players here now" % [int(_info.get("players", 0)), int(_info.get("max_players", 0))], "Muted"))
 	head.add_child(text)
 	var fresh := Ui.button("Found a new realm", "" if not mine.is_empty() else "flag", _choose.bind("new", -1), "" if not mine.is_empty() else "PrimaryButton")
 	fresh.icon = null
 	Ui.tip(fresh, "Found a new realm\nYou get a good site away from strong neighbours, supplies to match the age of the world, and a truce while you settle in.")
+	if mine.is_empty() and _info.get("stage") == "open" and _for_two(Db.entry("scenarios", str(_info["scenario"]))):
+		fresh.text = "Rule the other town"
+		Ui.tip(fresh, "Rule the other town\nIt has been kept for you, and it is damp. Your friend can send you what you need.")
 	head.add_child(_track(fresh))
 	if not mine.is_empty():
 		var back := Ui.button("Return to %s" % mine["name"], "", _choose.bind("auto", -1), "PrimaryButton")
@@ -68,6 +78,27 @@ func refresh(info: Dictionary) -> void:
 		show_message(message, bad)
 	await get_tree().process_frame
 	_scroll.scroll_vertical = at
+
+
+## What a scenario holds for somebody who comes in now.
+func _prospects(d: Dictionary) -> String:
+	if bool(d["lesson"]):
+		return "Somebody is learning to play here. Be nice."
+	if not _yours().is_empty() and str(_info["stage"]) != "over":
+		return "It is still going on."
+	var two := _for_two(d)
+	match str(_info["stage"]):
+		"waiting":
+			return "The clock starts when you found a realm." + (" The next player gets the other town." if two else " Others can take part if they come within two minutes.")
+		"open":
+			return "The other town is waiting for you. Its medal will be yours too." if two else "It has only just begun. Found a realm now and you take part."
+		"running":
+			return "It began without you. You can play along, but not for a medal, and you count in nobody's result."
+	return "It is over. The world goes on as an ordinary one."
+
+
+func _for_two(d: Dictionary) -> bool:
+	return str(d["tally"]) == "least_people"
 
 
 func _yours() -> Dictionary:
@@ -115,9 +146,13 @@ func _row(c: Dictionary) -> Control:
 		var b := Ui.button("Ask to co-rule", "", _choose.bind("co_rule", int(c["id"])), "SmallButton")
 		Ui.tip(b, "Rule alongside\nYou share one realm. Its rulers have to accept you first.")
 		action = _track(b)
+	elif kind == "ai" and _info.get("stage") == "waiting":
+		action = Ui.label("Not yet", "Muted")
+		Ui.tip(action, "The scenario begins with a new realm. Found one to start it.")
 	elif kind == "ai":
 		var b := Ui.button("Take over", "", _choose.bind("take_over", int(c["id"])), "SmallButton")
-		Ui.tip(b, "Take over this realm\nStep in for its AI ruler, with everything it has built.")
+		var rival: bool = _info.get("stage") in ["open", "running"] and not _for_two(Db.entry("scenarios", str(_info["scenario"])))
+		Ui.tip(b, "Take over this realm\nStep in for its AI ruler, with everything it has built." + (" It stays a rival in the scenario, so there is no medal in it for you." if rival else ""))
 		action = _track(b)
 	else:
 		action = Ui.label("Owner away", "Muted")

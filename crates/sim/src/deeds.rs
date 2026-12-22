@@ -62,6 +62,10 @@ impl Sim {
             SagaGoal::Wonders => count(&|b| b.kind.is_wonder()),
             SagaGoal::Manors => count(&|b| b.kind == BuildingKind::House && b.tier >= 4),
             SagaGoal::Techs => civ.tech_count(),
+            SagaGoal::Believers => (civ.life.towns.keys())
+                .filter(|t| self.faiths.kept_in(BuildingId(**t)).is_some())
+                .count() as u32,
+            SagaGoal::Agents => civ.life.cloak.agents.len() as u32,
         }
     }
 
@@ -140,6 +144,8 @@ impl Sim {
             Deed::ThreeWonders => self.wonders_of(id).count() as u32,
             Deed::CrownOfTowns => civ.life.towns.values().filter(|t| t.rank >= CROWN_RANK).count() as u32,
             Deed::EveryPageTurned => civ.tech_count(),
+            Deed::ASongEverywhere => self.faiths.letters(c).towns,
+            Deed::NobodySawAThing => civ.life.cloak.done,
         }
     }
 

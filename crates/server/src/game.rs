@@ -172,7 +172,8 @@ impl Game {
                 (sim, sessions)
             }
             None => {
-                let sim = Sim::new(cfg.sim.clone());
+                let mut sim = Sim::new(cfg.sim.clone());
+                sim.set_world_id(world_id());
                 tracing::info!("generated a new world with seed {}", cfg.sim.seed);
                 (sim, Sessions::default())
             }
@@ -264,9 +265,9 @@ impl Game {
         self.shut_down().await;
     }
 
-    /// Solo worlds stand still while nobody is there; shared ones never do.
+    /// Solo worlds stand still while nobody is there; shared ones only until somebody begins their scenario.
     fn speed(&self) -> u8 {
-        if self.cfg.solo && self.online().next().is_none() {
+        if self.cfg.solo && self.online().next().is_none() || self.sim.waiting() {
             0
         } else {
             self.chosen_speed
@@ -496,6 +497,7 @@ impl Game {
             season: info.season,
             civs,
             yours: None,
+            scenario: self.sim.scenario().zip(self.sim.stage()),
         }
     }
 
@@ -765,6 +767,7 @@ impl Game {
         let (civ, entry) = match mode {
             JoinMode::Auto => match account.civ.filter(|c| living(*c).is_ok()) {
                 Some(civ) => (civ, Entry::Returned),
+                None if self.sim.open_seat().is_some() => (self.take_seat(peer)?, Entry::TookOver),
                 None => match self.found(peer, culture)? {
                     Some(civ) => (civ, Entry::Founded),
                     None => {
@@ -776,10 +779,15 @@ impl Game {
                     }
                 },
             },
+            JoinMode::NewCiv if self.sim.open_seat().is_some() => (self.take_seat(peer)?, Entry::TookOver),
             JoinMode::NewCiv => {
                 let full =
                     "There is no room left for another realm. You can still take one over or rule alongside someone";
                 (self.found(peer, culture)?.ok_or(full)?, Entry::Founded)
+            }
+            // Its clock starts with a founder. On any other throne they would sit in a world that stands still.
+            JoinMode::TakeOver(_) if self.sim.waiting() => {
+                return Err("This scenario has not begun yet. Found a realm of your own to start it".into());
             }
             JoinMode::TakeOver(civ) => match living(civ)?.ruler {
                 // Theirs once, abandoned since, and still free.
@@ -873,6 +881,13 @@ impl Game {
         }
         times.push_back(now);
         Ok(())
+    }
+
+    /// The realm that a scenario keeps for the next one to come.
+    fn take_seat(&mut self, peer: Peer) -> Result<CivId, String> {
+        let seat = self.sim.open_seat().ok_or("Somebody else was quicker")?;
+        self.claim(peer)?;
+        Ok(seat)
     }
 
     /// `None` if the world is full, which does not count as a claim.
@@ -1304,6 +1319,12 @@ fn pick_vacant(civs: &[LobbyCiv], at_war: impl Fn(CivId) -> bool) -> Option<CivI
         .map(|c| c.id)
 }
 
+/// Different for every world, even when two of them grow from the same seed.
+fn world_id() -> u64 {
+    use std::hash::{BuildHasher, RandomState};
+    RandomState::new().hash_one(std::time::SystemTime::now())
+}
+
 fn on_map(sim: &Sim, at: Pos) -> Option<Pos> {
     let (w, h) = sim.size();
     (at.x.is_finite() && at.y.is_finite()).then(|| Pos::new(at.x.clamp(0.0, w as f32), at.y.clamp(0.0, h as f32)))
@@ -1342,6 +1363,7 @@ mod tests {
             max_players: max_players.into(),
             tuning: Tuning::default(),
             ips: IpCounts::default(),
+            last_conn: Default::default(),
             stats: Arc::default(),
         };
         Game::new(&cfg, Arc::new(shared)).unwrap()

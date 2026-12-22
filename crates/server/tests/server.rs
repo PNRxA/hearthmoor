@@ -816,11 +816,21 @@ async fn solo_games_can_be_opened_while_playing() {
     ana.send(ClientMsg::SetSpeed(0)).await;
     ana.watch(Duration::from_millis(500)).await;
     assert_eq!(ana.world.speed, 1);
+    // What the host orders is still done in her own realm, not in that of the guest who came through the new door.
+    let mut bob = bob;
+    ana.order(Command::Research {
+        tech: Tech::Agriculture,
+    })
+    .await
+    .unwrap();
+    ana.until(|c, _| c.own.as_ref().is_some_and(|o| o.researching == Some(Tech::Agriculture)))
+        .await;
+    bob.watch(Duration::from_millis(500)).await;
+    assert_eq!(bob.own.as_ref().and_then(|o| o.researching), None);
 
     // The host quits: her guests are told so, and not to wait for her.
     let door = s.door();
     let stopping = tokio::task::spawn_blocking(move || s.stop());
-    let mut bob = bob;
     let bye = bob.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
     assert!(matches!(bye, ServerMsg::Goodbye { reason, back_soon: false } if reason.contains("host has closed")));
     stopping.await.unwrap();
@@ -950,4 +960,63 @@ async fn co_rulers_run_the_same_towns_and_read_the_same_book() {
     ana.until(|c, _| c.buildings[&town].focus == Some((focus, 0))).await;
     bob.until(|c, _| known(c) && c.chronicle.is_some()).await;
     assert!(founded(&bob));
+}
+
+#[tokio::test]
+async fn a_scenario_waits_for_its_players_and_keeps_a_seat_for_a_friend() {
+    let s = spawn_with(
+        ServerConfig {
+            sim: SimConfig::scenario(Scenario::TwoHearths),
+            ..config()
+        },
+        quick(),
+    )
+    .unwrap();
+    sleep(Duration::from_millis(500)).await;
+    let mut a = Client::lobby(s.addr, hello(1, "Ana")).await;
+    assert_eq!(
+        a.lobby.as_ref().unwrap().scenario,
+        Some((Scenario::TwoHearths, Stage::Waiting))
+    );
+    assert_eq!(
+        s.stats().ticks.load(Relaxed),
+        0,
+        "the clock starts with the first founder"
+    );
+    // Nobody can start it from the throne of a rival, where the clock would never begin to run.
+    let mut z = Client::lobby(s.addr, hello(9, "Zed")).await;
+    let town = z.lobby.as_ref().unwrap().civs[0].id;
+    z.send(ClientMsg::Join(JoinMode::TakeOver(town))).await;
+    z.until(|_, m| matches!(m, ServerMsg::Refused { reason } if reason.contains("has not begun")))
+        .await;
+    drop(z);
+    a.join(JoinMode::Auto).await;
+    a.until(|c, _| {
+        c.own
+            .as_ref()
+            .is_some_and(|o| o.trial.as_ref().is_some_and(|t| t.elapsed > 0))
+    })
+    .await;
+    assert_eq!(a.world.speed, 1);
+
+    // Whoever comes next is given the other town, whichever way they ask.
+    let mut b = Client::play(s.addr, 2, "Bo", JoinMode::NewCiv).await;
+    assert_ne!(a.civ, b.civ);
+    assert!(
+        b.lobby.as_ref().unwrap().civs.iter().any(|c| c.id == b.civ),
+        "it was there before"
+    );
+    b.until(|c, _| c.own.as_ref().is_some_and(|o| o.trial.is_some())).await;
+    let trial = b.own.as_ref().unwrap().trial.clone().unwrap();
+    assert_eq!(trial.scenario, Scenario::TwoHearths);
+    b.until(|c, _| c.civs.iter().any(|x| x.id != c.civ && x.relation == Relation::Allied))
+        .await;
+    // The third founds a realm, and is told at the door that it is not part of this.
+    let mut c = Client::play(s.addr, 3, "Cy", JoinMode::Auto).await;
+    assert!(c.civ != a.civ && c.civ != b.civ);
+    let stage = c.lobby.as_ref().unwrap().scenario.map(|s| s.1);
+    assert_eq!(stage, Some(Stage::Running));
+    c.until(|c, _| c.own.is_some()).await;
+    assert!(c.own.as_ref().unwrap().trial.is_none());
+    assert_ne!(trial.world, 0, "every world has a number of its own");
 }

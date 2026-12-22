@@ -230,6 +230,10 @@ impl Sim {
                 warmth = 2.0;
                 self.shift_opinion(b, a, (edge / 12.0).clamp(-5.0, 10.0));
                 self.shift_opinion(a, b, (-edge / 12.0).clamp(-5.0, 10.0));
+                if edge != 0.0 {
+                    let (giver, taker) = if edge > 0.0 { (a, b) } else { (b, a) };
+                    self.owe_favour(taker, giver);
+                }
             }
         }
         for (x, y, n) in [(a, b, &bn), (b, a, &an)] {
@@ -387,6 +391,7 @@ impl Sim {
         }
         self.civs[usize::from(me.0)].pay(&[(r, n)])?;
         self.civs[to_c].gain(r, n);
+        self.owe_favour(to, me);
         // Many small gifts impress no more than one large one, and friends expect them.
         let recent = self.civs[to_c].gifts.entry(me.0).or_insert(0.0);
         let before = *recent;
@@ -446,6 +451,7 @@ impl Sim {
         if p.trade {
             o += 15.0;
         }
+        o += self.faith_feeling(me, you);
         if p.relation != Relation::Allied {
             o -= (p.friction as f32 * 0.7).min(28.0);
         }

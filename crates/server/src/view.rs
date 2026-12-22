@@ -135,12 +135,22 @@ fn round_own(o: &mut OwnCiv) {
         &mut o.festival_ticks,
         &mut o.festival_cooldown,
         &mut o.protected_ticks,
+        &mut o.agents.peace,
+        &mut o.faith.stance_wait,
     ];
     let ticks = ticks.into_iter().chain(o.modifiers.iter_mut().map(|m| &mut m.1));
     let ticks = ticks.chain(o.offers.iter_mut().map(|f| &mut f.ticks_left));
+    let ticks = ticks.chain(o.agents.agents.iter_mut().map(|a| &mut a.ticks_left));
+    let ticks = ticks.chain(o.agents.captives.iter_mut().map(|a| &mut a.ticks_left));
+    let ticks = ticks.chain(o.agents.targets.iter_mut().map(|t| &mut t.wait));
     // The client counts down by itself; a correction every five seconds is plenty.
     for t in ticks.chain(o.dilemma.iter_mut().map(|d| &mut d.ticks_left)) {
         *t = t.div_ceil(50);
+    }
+    for t in &mut o.agents.targets {
+        if let Some(CommandError::OnGuard(secs)) = &mut t.harm_refusal {
+            *secs = secs.div_ceil(5);
+        }
     }
 }
 
@@ -437,6 +447,54 @@ mod tests {
     const THEM: CivId = CivId(2);
     const W: usize = 100;
 
+    /// A clock that runs is no reason to send everything a realm knows with every update.
+    #[test]
+    fn running_clocks_are_not_news() {
+        let own = |tick: u32| {
+            let mut o = OwnCiv::default();
+            o.agents.peace = 4800 - tick;
+            o.faith.stance_wait = 3000 - tick;
+            o.agents.agents.push(AgentView {
+                id: 1,
+                name: String::new(),
+                face: 0,
+                quirk: String::new(),
+                level: 1,
+                done: 0,
+                lessons: 2,
+                state: AgentState::Working,
+                ticks_left: 600 - tick,
+                mission: None,
+                town: None,
+                place: String::new(),
+            });
+            o.agents.captives.push(CaptiveView {
+                agent: 2,
+                name: String::new(),
+                face: 0,
+                from: THEM,
+                ransom: 60,
+                ticks_left: 4800 - tick,
+            });
+            o.agents.targets.push(TargetView {
+                town: BuildingId(1),
+                name: String::new(),
+                owner: THEM,
+                odds: Vec::new(),
+                risk: Vec::new(),
+                factors: Vec::new(),
+                refusal: None,
+                harm_refusal: Some(CommandError::OnGuard((6000 - tick).div_ceil(10))),
+                fresh: true,
+                wait: 4800 - tick,
+            });
+            round_own(&mut o);
+            o
+        };
+        assert!((0..50).all(|t| own(t) == own(0)));
+        assert_ne!(own(50), own(0));
+    }
+
     fn land(owner: Option<CivId>) -> Tile {
         Tile {
             terrain: Terrain::Grass,
@@ -458,6 +516,7 @@ mod tests {
             state: BuildingState::Passive,
             name: None,
             focus: None,
+            faith: None,
             detail: None,
         }
     }

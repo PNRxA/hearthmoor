@@ -12,6 +12,10 @@ impl Sim {
                     NoticeKind::Warning,
                 ),
             };
+            let (text, kind) = match self.endless_winter() {
+                true => (self.late_spring(), NoticeKind::Info),
+                false => (text, kind),
+            };
             self.notice(Audience::All, kind, text, None);
             self.weather_until = self.tick;
         }
@@ -37,6 +41,16 @@ impl Sim {
         }
         if self.weather == Weather::Storm {
             self.lightning();
+        }
+    }
+
+    /// What the calendar says while the snow says otherwise.
+    fn late_spring(&self) -> &'static str {
+        match self.tick / TICKS_PER_SEASON % 4 {
+            0 => "By the calendar it is spring. The calendar is under the snow.",
+            1 => "Midsummer's Eve. The bonfire has been moved indoors and is now called a stove.",
+            2 => "Harvest home. The harvest was one parsnip, and it was carried in with honours.",
+            _ => "Winter begins. Several people laughed, then stopped.",
         }
     }
 

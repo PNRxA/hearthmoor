@@ -133,6 +133,9 @@ pub fn own(o: &OwnCiv) -> VarDictionary {
         "protected_ticks": o.protected_ticks,
         "modifiers": pairs(&o.modifiers),
         "life": crate::life::life(&o.life),
+        "faith": crate::belief::faith(&o.faith),
+        "agents": crate::belief::agents(&o.agents),
+        "trial": or_null(o.trial.as_ref().map(crate::trial::trial)),
     }
 }
 
@@ -170,6 +173,8 @@ pub fn civ(c: &CivPublic) -> VarDictionary {
         "wonders": strings(c.wonders.iter().map(|w| w.id())),
         "laurels": c.laurels,
         "feast": or_null(c.feast.map(Season::id)),
+        "faith": or_null(c.faith.map(Faith::id)),
+        "stance": c.stance.id(),
     }
 }
 
@@ -211,6 +216,7 @@ pub fn lobby(l: &Lobby) -> VarDictionary {
         "season": l.season.id(),
         "civs": dicts(civs),
         "yours": or_null(l.yours.map(|c| c.0)),
+        "scenario": or_null(l.scenario.map(|s| s.0.id())), "stage": or_null(l.scenario.map(|s| crate::trial::stage(s.1))),
     }
 }
 
@@ -258,6 +264,7 @@ pub fn building(b: &BuildingView) -> VarDictionary {
         "name": or_null(b.name.as_deref()),
         "focus": or_null(b.focus.map(|f| f.0.id())),
         "rank": b.focus.map_or(0, |f| f.1),
+        "faith": or_null(b.faith.map(Faith::id)),
         "detail": or_null(detail),
     }
 }

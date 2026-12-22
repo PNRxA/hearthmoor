@@ -69,3 +69,23 @@ fn ids_are_unique() {
     ids.dedup();
     assert_eq!(ids.len(), BuildingKind::COUNT);
 }
+
+#[test]
+fn every_tenet_has_two_sides() {
+    for t in Tenet::ALL {
+        let d = t.def();
+        let good = |e: &Effect| e.describe().starts_with('+') != matches!(e, Effect::Upkeep(_));
+        if d.effects.is_empty() {
+            assert!(d.rule.contains(", but "), "{t:?} is all good");
+        } else {
+            assert!(d.effects.iter().any(good) && !d.effects.iter().all(good), "{t:?}");
+        }
+    }
+}
+
+#[test]
+fn only_the_last_errand_is_done_at_home() {
+    let (last, abroad) = Mission::ALL.split_last().unwrap();
+    assert!(!last.abroad() && !last.def().harmful && abroad.iter().all(|m| m.abroad()));
+    assert!(AGENT_LESSONS.is_sorted() && AGENT_NAMES.len() <= 256 && AGENT_QUIRKS.len() <= 256);
+}

@@ -93,6 +93,22 @@ in `trains` (a test checks this). People are drawn in `cast()` in `tools/art/uni
 Tables in `governor.rs`, `focus.rs` and `legacy.rs` of `crates/content`, icons in `tools/art/ui_icons_life.py`. A trait also
 needs a value in `hire` in `crates/sim/src/ai/life.rs`, a deed a measure in `deed_progress` in `crates/sim/src/deeds.rs`.
 
+### A faith, a tenet or an errand
+
+Tables in `faith.rs` and `agent.rs` of `crates/content`, icons in `tools/art/ui_icons_belief.py`. A faith also needs a colour in
+`crates/client/src/belief.rs` and a standard in `tools/art/fx_faith.py`. A tenet with a rule beyond numbers is applied in
+`crates/sim/src/faith.rs`, and rulers weigh it in `tenets` in `crates/sim/src/ai/belief.rs`. An errand is carried out in `succeed` in
+`crates/sim/src/agents.rs`, and rulers weigh it in `errand` in the same `ai/belief.rs`. The errand done at home stays last.
+
+### A scenario
+
+1. `scenario.rs` in `crates/content`: add it to `Scenario`, before `FirstHearth`, and to the table in the same place. The table sets the
+   world, the marks and all texts. Try seeds and marks with `cargo run --release -p hm-sim --example scenario -- <id> 10`: the computer,
+   which is an attentive player, should earn bronze or silver.
+2. A rule that no field of the table covers goes into `scenario.rs` of `crates/sim`, with a test beside it.
+3. Vignette: a function named after the id in `tools/art/ui_scenes_trials.py`. Icon: `scenario` in `ui_icons_trials.py`. Build `ui`.
+4. `docs/HOSTING.md` and the help text of `--scenario` in `crates/server/src/main.rs` list the ids.
+
 ## Versions
 
 Data is stored and sent in a compact format without field names, so any change of shape breaks what came before. Three

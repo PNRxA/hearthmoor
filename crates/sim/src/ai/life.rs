@@ -203,7 +203,7 @@ impl Mind<'_> {
     }
 
     /// Whether this much could be spent and hardly missed.
-    fn plenty(&self, cost: &[Amount], times: f32) -> bool {
+    pub(super) fn plenty(&self, cost: &[Amount], times: f32) -> bool {
         let waits = |r: R| self.mem.waiting.is_some_and(|w| w.0 == r);
         (cost.iter()).all(|(r, a)| {
             let left = self.purse[r.index()] - self.reserve[r.index()];
@@ -256,6 +256,8 @@ impl Mind<'_> {
             D::Pamphlets if self.persona.science > 1.1 => &[0],
             D::Pamphlets => &[1, 0],
             D::TwoChairs => &[2],
+            D::TwoHymns if self.persona.spread > 1.1 => &[1],
+            D::FortyPilgrims if self.persona.trade > 1.2 => &[1, 0],
             _ => &[0, 1],
         };
         let quiet: &[u8] = match d {

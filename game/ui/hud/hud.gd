@@ -8,9 +8,9 @@ signal afresh_requested
 
 const PANELS := {
 	"tech": ["research", "panel_tech", "Technologies ({panel_tech})\nPlan what your scholars study."],
-	"realm": ["crown", "panel_realm", "Realm ({panel_realm})\nEconomy, laws, towns and governors."],
+	"realm": ["crown", "panel_realm", "Realm ({panel_realm})\nEconomy, laws, towns, governors and faith."],
 	"market": ["market", "panel_market", "Market ({panel_market})\nBuy, sell and run trade routes."],
-	"diplomacy": ["diplomacy", "panel_diplomacy", "Diplomacy ({panel_diplomacy})\nNeighbours, deals and wars."],
+	"diplomacy": ["diplomacy", "panel_diplomacy", "Diplomacy ({panel_diplomacy})\nNeighbours, deals, wars and agents."],
 	"chronicle": ["score", "panel_chronicle", "Chronicle ({panel_chronicle})\nWho leads, our saga, and the story of the world."],
 	"help": ["help", "panel_help", "Help (F1)\nHow everything works."],
 }
@@ -60,8 +60,10 @@ var _spot_ok := false
 var _player_count := 0
 var _dancing := true
 var _fallen := false
+var _desk: TrialDesk
 var _units_known := -1
 var _court_known := -1
+var _faith_known := true
 var _hover: Dictionary = {}
 ## What `Game.civs()` last said, by id.
 var _civs: Dictionary = {}
@@ -120,6 +122,8 @@ func _ready() -> void:
 	listen.autostart = true
 	listen.timeout.connect(_update_ambience)
 	add_child(listen)
+	_desk = TrialDesk.new(self)
+	add_child(_desk)
 	if Db.own().get("dilemma") is Dictionary:
 		open_dilemma.call_deferred()
 
@@ -172,7 +176,7 @@ func _build_right() -> void:
 	for t: Array in [
 		["home", "Home ({home})\nFly to your capital.", func() -> void: view.focus_home()],
 		["zoom_out", "Map size\nSwitch between nearby land and the whole world. The wheel zooms too.", func() -> void: _map.toggle_zoom()],
-		["overlay", "Overlays ({overlay})\nColour the map by fertility, borders or services.", func() -> void: _overlays.visible = not _overlays.visible],
+		["overlay", "Overlays ({overlay})\nColour the map by fertility, borders, faith or services.", func() -> void: _overlays.visible = not _overlays.visible],
 		["ping", "Ping (Alt + click)\nPoint something out to allies and co-rulers.", _ping],
 		["chat", "Chat (Enter)", _open_chat],
 		["players", "Players (hold Tab)", _toggle_players],
@@ -226,8 +230,10 @@ func layout() -> void:
 	_toasts.offset_bottom = -124.0
 	_players.reset_size()
 	_players.position = Vector2(roundf((s.x - _players.custom_minimum_size.x) * 0.5), TOP + 20.0)
-	# Goals, then research, give way when a selection needs the room.
+	# Goals, then research, give way when a selection needs the room. The strip of a scenario stays.
 	var need := _selection.get_combined_minimum_size().y if _selection.visible else 0.0
+	if _desk != null:
+		need += _desk.height()
 	_goals.crowded = s.y - TOP - need < 260.0
 	_research.visible = s.y - TOP - need > 90.0
 	_settle.call_deferred(Vector2(w, s.y - TOP - EDGE))
@@ -375,7 +381,7 @@ func _refresh_badges() -> void:
 	var own := Db.own()
 	_set_badge("tech", own.get("researching") == null)
 	_set_badge("diplomacy", (own.get("offers", []) as Array).any(func(o: Dictionary) -> bool: return int(o["to"]) == Game.my_civ()))
-	_set_badge("realm", (own.get("policies", []) as Array).has(null) or Life.waiting())
+	_set_badge("realm", (own.get("policies", []) as Array).has(null) or Life.waiting() or Creed.can_found())
 	if _dilemma != null and not own.get("dilemma") is Dictionary:
 		_dilemma.close()
 
@@ -668,6 +674,10 @@ func _listen_for_news() -> void:
 	if _court_known >= 0 and court > _court_known:
 		Sound.play("governor_arrives")
 	_court_known = court
+	var founded: bool = Creed.own().get("founded") != null
+	if founded and not _faith_known:
+		Sound.play("deed")
+	_faith_known = founded
 	var units: int = Game.my_units("").size()
 	# Going ashore is not the same as being trained.
 	for id: int in Game.my_units("transport_cog"):
@@ -710,6 +720,8 @@ func _check_fallen() -> void:
 	Sound.sting("defeat")
 	_close_all()
 	view.clear_selection()
+	if _desk.ends_with_us():
+		return
 	var end := NoticeWin.new("The hearth goes cold", "Your last town is gone and your people have taken to the roads. The world remembers, and there is still room in it for a new beginning.",
 		[["Start afresh", func() -> void: afresh_requested.emit(), true], ["Leave", func() -> void: leave_requested.emit(), false]])
 	open_window(end)

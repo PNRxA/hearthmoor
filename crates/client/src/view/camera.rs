@@ -69,6 +69,24 @@ impl Camera {
         self.zoom == self.goal()
     }
 
+    /// Where the camera ends up on its way to `to`: the map fills the view, or is centred when it is too small to.
+    fn fit(&self, to: Vector2) -> Vector2 {
+        let half = self.screen / 2.0 / self.zoom;
+        let fit = |v: f32, half: f32, size: f32| {
+            if size < half * 2.0 {
+                size / 2.0
+            } else {
+                v.clamp(half, size - half)
+            }
+        };
+        Vector2::new(fit(to.x, half.x, self.map.x), fit(to.y, half.y, self.map.y))
+    }
+
+    /// Whether `to` is in the middle of the view, or as near to it as the edge of the map allows.
+    pub fn is_at(&self, to: Vector2, slack: f32) -> bool {
+        (self.fit(to) - self.pos).length() < slack
+    }
+
     pub fn level(&self) -> i32 {
         self.level
     }
@@ -157,16 +175,7 @@ impl Camera {
         } else {
             self.anchor = None;
         }
-        // Keep the map filling the view; centre it when it is too small to.
-        let half = self.screen / 2.0 / self.zoom;
-        let fit = |v: f32, half: f32, size: f32| {
-            if size < half * 2.0 {
-                size / 2.0
-            } else {
-                v.clamp(half, size - half)
-            }
-        };
-        let kept = Vector2::new(fit(self.pos.x, half.x, self.map.x), fit(self.pos.y, half.y, self.map.y));
+        let kept = self.fit(self.pos);
         if kept.x != self.pos.x {
             self.vel.x = 0.0;
         }
@@ -263,5 +272,7 @@ mod tests {
         c.update(0.016, Vector2::new(1280.0, 720.0), 1.0, Vector2::ZERO);
         let v = c.view();
         assert!(v.position.x >= -1.0 && v.end().y <= 64.0 * T + 1.0);
+        // That is as close to the corner as it gets.
+        assert!(c.is_at(Vector2::new(0.0, 64.0 * T), T) && !c.is_at(Vector2::new(64.0 * T, 0.0), T));
     }
 }

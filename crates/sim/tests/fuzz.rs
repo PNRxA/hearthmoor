@@ -59,6 +59,7 @@ struct Known {
     units: Vec<u32>,
     offers: Vec<u32>,
     routes: Vec<u32>,
+    agents: Vec<u32>,
 }
 
 /// Orders about governors and towns.
@@ -90,6 +91,29 @@ fn court(d: &mut Dice, town: BuildingId) -> Command {
     }
 }
 
+/// Orders about faiths and agents.
+fn whisper(d: &mut Dice, k: &Known, town: BuildingId) -> Command {
+    let agent = if d.below(9) == 0 { u32::MAX } else { d.id(&k.agents) };
+    match d.below(9) {
+        0 => Command::FoundFaith {
+            faith: d.pick(Faith::ALL),
+            tenets: [d.pick(Tenet::ALL), d.pick(Tenet::ALL)],
+        },
+        1 => Command::SetFaithStance {
+            stance: d.pick(FaithStance::ALL),
+        },
+        2 => Command::HireAgent,
+        3 => Command::RecallAgent { agent },
+        4 => Command::RansomAgent { agent },
+        5 => Command::FreeCaptive { agent },
+        _ => Command::SendAgent {
+            agent,
+            town,
+            mission: d.pick(Mission::ALL),
+        },
+    }
+}
+
 fn random_command(d: &mut Dice, k: &Known, civs: usize) -> Command {
     let building = BuildingId(d.id(&k.buildings));
     let other = BuildingId(d.id(&k.buildings));
@@ -105,7 +129,7 @@ fn random_command(d: &mut Dice, k: &Known, civs: usize) -> Command {
         n => (0..n * 3).map(|_| d.tile(k.home)).collect(),
     };
     let at = d.pos(k.home);
-    match d.below(35) {
+    match d.below(37) {
         0..=3 => Command::Build {
             kind: d.pick(BuildingKind::ALL),
             at: d.tile(k.home),
@@ -221,6 +245,7 @@ fn random_command(d: &mut Dice, k: &Known, civs: usize) -> Command {
         },
         33 if d.flip() => Command::DeclareWar { on: to },
         33 => Command::BreakPact { with: to },
+        34 | 35 => whisper(d, k, building),
         _ => Command::SendGift {
             to,
             resource: d.pick(Resource::ALL),
@@ -259,6 +284,7 @@ fn mayhem(seed: u64) {
         ai_civs: 2,
         raiders: true,
         protection_ticks: 600,
+        ..Default::default()
     });
     for name in ["Chaos", "Chaos"] {
         sim.spawn_civ(CivSpec {
@@ -280,6 +306,9 @@ fn mayhem(seed: u64) {
                 units: sim.units_for(civ).iter().map(|u| u.id.0).collect(),
                 offers: own.offers.iter().map(|o| o.id.0).collect(),
                 routes: own.routes.iter().map(|r| r.id.0).collect(),
+                agents: (own.agents.agents.iter().map(|a| a.id))
+                    .chain(own.agents.captives.iter().map(|a| a.agent))
+                    .collect(),
             };
             for _ in 0..6 {
                 let cmd = random_command(&mut d, &known, 4);

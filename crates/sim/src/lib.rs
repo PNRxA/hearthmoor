@@ -7,6 +7,7 @@ pub mod ai;
 pub mod pathfind;
 pub mod worldgen;
 
+mod agents;
 mod chronicle;
 mod combat;
 mod command;
@@ -16,6 +17,7 @@ mod dilemma;
 mod diplomacy;
 mod economy;
 mod explore;
+mod faith;
 mod governors;
 mod land;
 mod life;
@@ -26,6 +28,7 @@ mod raiders;
 mod research;
 mod rng;
 mod save;
+mod scenario;
 mod spawn;
 mod state;
 mod stories;
@@ -39,6 +42,7 @@ mod vision;
 mod weather;
 
 pub use save::LoadError;
+pub use scenario::Rules;
 
 use hm_content::*;
 use hm_protocol::*;
@@ -65,6 +69,7 @@ pub struct SimConfig {
     pub ai_civs: u16,
     pub raiders: bool,
     pub protection_ticks: u32,
+    pub rules: Rules,
 }
 
 impl Default for SimConfig {
@@ -76,6 +81,7 @@ impl Default for SimConfig {
             ai_civs: 5,
             raiders: true,
             protection_ticks: 15 * 60 * TICKS_PER_SECOND,
+            rules: Rules::default(),
         }
     }
 }
@@ -128,6 +134,8 @@ pub struct Sim {
     weather: Weather,
     weather_until: u64,
     annals: chronicle::Annals,
+    faiths: faith::Faiths,
+    trial: Option<scenario::Trial>,
     next_camp: u64,
     next_id: u32,
     land_dirty: bool,
@@ -145,7 +153,8 @@ impl Sim {
     /// Generates the map and settles the AI civs.
     pub fn new(cfg: SimConfig) -> Self {
         // Keep the grid small enough for its indices and the protocol's frames.
-        let map = worldgen::generate(cfg.seed, cfg.width.min(MAX_SIDE), cfg.height.min(MAX_SIDE));
+        let (w, h) = (cfg.width.min(MAX_SIDE), cfg.height.min(MAX_SIDE));
+        let map = worldgen::generate_kind(cfg.seed, w, h, cfg.rules.map);
         let tiles = (map.terrain.iter().zip(&map.feature))
             .map(|(&terrain, &feature)| Tile {
                 terrain,
@@ -171,6 +180,8 @@ impl Sim {
             weather_until: TICKS_PER_DAY,
             next_camp: 5 * u64::from(TICKS_PER_SECOND) * 60,
             annals: chronicle::Annals::default(),
+            faiths: faith::Faiths::default(),
+            trial: cfg.rules.scenario.map(scenario::Trial::new),
             next_id: 1,
             land_dirty: false,
             roads_dirty: false,
@@ -200,7 +211,11 @@ impl Sim {
         self.market_step();
         for c in 0..self.civs.len() {
             if !self.civs[c].fallen && (self.tick + c as u64).is_multiple_of(ECON_TICKS) {
-                self.economy(c);
+                // Once, unless the world was made to run at another pace.
+                for _ in 0..self.cfg.rules.pace.beats(self.tick / ECON_TICKS) {
+                    self.economy(c);
+                }
+                self.shield_step(c);
             }
             if self.tick.is_multiple_of(ROAD_TICKS) {
                 self.roads_step(c);
@@ -209,8 +224,10 @@ impl Sim {
         self.units_step();
         self.naval_step();
         self.raiders_step();
+        self.trial_step();
         self.trade_step();
         self.diplomacy_step();
+        self.faith_step();
         if self.tick.is_multiple_of(ECON_TICKS) {
             self.explore_step();
             self.territory_step();
@@ -272,6 +289,9 @@ impl Sim {
         self.civs.get(c).is_some_and(|v| !v.fallen).then_some(c)
     }
     fn season(&self) -> Season {
+        if self.endless_winter() {
+            return Season::Winter;
+        }
         Season::ALL[(self.tick / TICKS_PER_SEASON % 4) as usize]
     }
 

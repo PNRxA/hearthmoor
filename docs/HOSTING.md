@@ -59,8 +59,27 @@ Every flag has an environment variable. Flags win.
 | `--size` | `HEARTHMOOR_SIZE` | `256` | New worlds only, 128 to 512 |
 | `--ai-civs` | `HEARTHMOOR_AI_CIVS` | `5` | New worlds only |
 | `--no-raiders` | `HEARTHMOOR_NO_RAIDERS` | `false` | New worlds only |
+| `--map` | `HEARTHMOOR_MAP` | `continent` | New worlds only: `continent`, `islands`, `two_lands`, `highlands` |
+| `--start-age` | `HEARTHMOOR_START_AGE` | `hearth` | New worlds only: `hearth`, `bronze`, `iron`, `crown`, `reason` |
+| `--temperament` | `HEARTHMOOR_TEMPERAMENT` | `mixed` | New worlds only. Mood of the computer's realms: `gentle`, `mixed`, `fierce` |
+| `--raider-might` | `HEARTHMOOR_RAIDER_MIGHT` | `usual` | New worlds only: `timid`, `usual`, `bold` |
+| `--pace` | `HEARTHMOOR_PACE` | `normal` | New worlds only. How fast realms work and grow: `relaxed`, `normal`, `brisk` |
+| `--protection` | `HEARTHMOOR_PROTECTION` | `15` | New worlds only. Minutes in which nobody may attack a newcomer, up to 240 |
+| `--scenario` | `HEARTHMOOR_SCENARIO` | none | New worlds only. See [Scenarios](#scenarios) |
 
 `RUST_LOG=hm_server=debug` shows more detail.
+
+## Scenarios
+
+`--scenario two_hearths` hosts one of the scenarios from the game's menu: `long_winter`, `golden_isles`, `high_walls`, `ploughless`,
+`two_hearths` or `last_ember`. A scenario brings its own map, rivals and rules, so the other settings for new worlds are ignored.
+Its clock starts when the first player founds a realm; until then the world stands still. Everybody who founds a realm within the
+next two minutes takes part and is measured on their own. `two_hearths` is for two: the second player is given the town that waits
+for them, however late they come, and both share one fate. Anyone else can join at any time and play along, without a medal and
+without a part in anybody's result. The lobby says which it will be.
+
+When it is over, the world goes on like any other and nothing starts by itself. To play again, stop the server and start it with a
+new save file (`--save`).
 
 ## Playing over the internet
 

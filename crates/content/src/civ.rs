@@ -274,6 +274,10 @@ kinds! {
         Wolves = "wolves", "Wolves at the Treeline";
         Pamphlets = "pamphlets", "Pamphlets";
         PaintersBill = "painters_bill", "The Painter's Bill";
+        TwoHymns = "two_hymns", "Two Hymns, One Hall";
+        FortyPilgrims = "forty_pilgrims", "Forty Pilgrims and One Kettle";
+        HonestSpy = "honest_spy", "The Honest Spy";
+        LooseTalk = "loose_talk", "Loose Talk";
         BlossomFair = "blossom_fair", "The Blossom Fair";
         MidsummerFires = "midsummer_fires", "Midsummer Fires";
         HarvestHome = "harvest_home", "Harvest Home";
@@ -545,6 +549,47 @@ impl Dilemma {
                     ("Pay, and hang it", "-120 gold, +110 culture"),
                     ("Ask for a smaller nose", "-60 gold, +40 culture, +2 happiness"),
                     ("Send it back", "The painter keeps it, and shows people"),
+                ],
+            },
+            DilemmaDef {
+                text: "Two congregations have booked the same hall for the same morning. Both have brought a choir.",
+                options: &[
+                    ("Build a second porch", "-60 wood, -40 gold, +6 happiness for a while"),
+                    ("Let them sing at once", "Even odds: +80 culture, or a headache"),
+                    ("Toss a coin", "-2 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "Forty pilgrims are at the gate. They would like to know which way is east, and whether that is soup.",
+                options: &[
+                    ("Soup for everyone", "-70 food, +70 culture"),
+                    ("Sell them the soup", "-30 food, +50 gold"),
+                    ("Point east", "Nothing happens"),
+                ],
+            },
+            DilemmaDef {
+                text: "A stranger has asked to see you, sat down, and explained that they have been spying on you since spring. They feel bad about it.",
+                options: &[
+                    ("Give them an honest job", "-60 gold, +110 knowledge"),
+                    (
+                        "Send them back with a letter",
+                        "Whoever sent them is embarrassed, and rather impressed",
+                    ),
+                    ("Thank them, and count the spoons", "Nothing is missing"),
+                ],
+            },
+            DilemmaDef {
+                text: "Everything said in your council is known in the tavern by supper. The landlord blames the acoustics.",
+                options: &[
+                    (
+                        "Pay the landlord to listen",
+                        "-50 gold, and you hear about a neighbour's land instead",
+                    ),
+                    (
+                        "Say something interesting",
+                        "Half the town now believes in a sea monster: +50 culture",
+                    ),
+                    ("Whisper", "-2 happiness for a while"),
                 ],
             },
             DilemmaDef {

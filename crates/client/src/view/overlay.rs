@@ -10,6 +10,7 @@ const RED: [u8; 4] = [0xdd, 0x4a, 0x3e, 255];
 const AMBER: [u8; 4] = [0xf0, 0xb9, 0x3f, 255];
 const GREEN: [u8; 4] = [0x4f, 0xd0, 0x6a, 255];
 const BLUE: [u8; 4] = [0x62, 0xbc, 0xcf, 170];
+const UNDECIDED: [u8; 4] = [0x4d, 0x50, 0x66, 150];
 
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum Overlay {
@@ -19,6 +20,7 @@ pub enum Overlay {
     Service(Service),
     Borders,
     Workers,
+    Faith,
 }
 
 impl Overlay {
@@ -28,6 +30,7 @@ impl Overlay {
             "fertility" => Overlay::Fertility,
             "borders" => Overlay::Borders,
             "workers" => Overlay::Workers,
+            "faith" => Overlay::Faith,
             _ => Overlay::Service(Service::from_id(name.strip_prefix("service:")?)?),
         })
     }
@@ -83,10 +86,31 @@ impl Overlay {
                     ground.paint_tiles(placement::footprint(b.at, b.kind.def().size), c);
                 }
             }
+            Overlay::Faith => paint_faith(m, ground),
             Overlay::None | Overlay::Borders => {}
         }
         marks
     }
+}
+
+/// The land around each town in the colour of the faith it keeps.
+fn paint_faith(m: &Mirror, ground: &mut Ground) {
+    let towns: Vec<(CivId, Pos, Option<Faith>)> = (m.buildings.values())
+        .filter(|b| b.kind == BuildingKind::TownCenter)
+        .map(|b| (b.owner, placement::center(b.at, b.kind.def().size), b.faith))
+        .collect();
+    ground.paint_overlay(|p| {
+        let owner = m.tile(p)?.owner?;
+        let at = p.center();
+        let near = (towns.iter().filter(|t| t.0 == owner)).min_by(|a, b| a.1.dist(at).total_cmp(&b.1.dist(at)))?;
+        Some(match near.2 {
+            Some(f) => {
+                let [r, g, b] = crate::belief::color(f);
+                [r, g, b, 215]
+            }
+            None => UNDECIDED,
+        })
+    });
 }
 
 /// Tiles whose middle is at most `r` tiles from `c`.

@@ -4,7 +4,7 @@
 //! deposits, starting sites, points of interest. Every pass that could leave stray tiles is followed by a cleanup,
 //! because the renderer blends terrain corners and single tiles look like noise.
 
-use hm_content::{Feature, PoiKind, Terrain};
+use hm_content::{Feature, MapKind, PoiKind, Terrain};
 use hm_protocol::TilePos;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
@@ -32,7 +32,12 @@ pub struct Map {
 
 /// Generates a map. Sizes below [`MIN_SIZE`] are raised to it.
 pub fn generate(seed: u64, w: u16, h: u16) -> Map {
-    Gen::new(seed, w.max(MIN_SIZE), h.max(MIN_SIZE)).run()
+    generate_kind(seed, w, h, MapKind::Continent)
+}
+
+/// The same with another lie of the land.
+pub fn generate_kind(seed: u64, w: u16, h: u16, kind: MapKind) -> Map {
+    Gen::new(seed, w.max(MIN_SIZE), h.max(MIN_SIZE), kind).run()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -126,6 +131,7 @@ fn key(v: f32) -> i64 {
 
 struct Gen {
     seed: u64,
+    kind: MapKind,
     rng: Rng,
     w: i32,
     h: i32,
@@ -145,10 +151,11 @@ struct Gen {
 }
 
 impl Gen {
-    fn new(seed: u64, w: u16, h: u16) -> Self {
+    fn new(seed: u64, w: u16, h: u16, kind: MapKind) -> Self {
         let n = w as usize * h as usize;
         Self {
             seed: mix(seed ^ 0x6865_6172_7468),
+            kind,
             rng: Rng(mix(seed ^ 0x6d6f_6f72)),
             w: w as i32,
             h: h as i32,
@@ -318,7 +325,13 @@ impl Gen {
             let rim = x.min(y).min(w - 1.0 - x).min(h - 1.0 - y);
             *e = base + detail * 1.0 + ragged * 0.55 - (1.0 - smoothstep(3.0, 15.0, rim)) * 2.0;
         }
-        let mut land = 0.56;
+        self.part(&mut e);
+        // Of the whole map, and of its largest landmass.
+        let (mut land, least) = match self.kind {
+            MapKind::Continent | MapKind::Highlands => (0.56, 0.46),
+            MapKind::TwoLands => (0.52, 0.2),
+            MapKind::Islands => (0.38, 0.0),
+        };
         loop {
             let sea = quantile(e.clone(), 1.0 - land);
             for (t, e) in self.terrain.iter_mut().zip(&e) {
@@ -331,7 +344,7 @@ impl Gen {
                 .map(|r| r.len())
                 .max()
                 .unwrap_or(0);
-            if biggest as f32 >= self.len() as f32 * 0.46 || land > 0.72 {
+            if biggest as f32 >= self.len() as f32 * least || land > 0.72 {
                 break;
             }
             land += 0.03;
@@ -354,6 +367,84 @@ impl Gen {
             self.fresh[i] = self.terrain[i].is_water() && !s;
         }
         self.sea_dist = self.distance(|i| sea[i]);
+    }
+
+    /// Cuts the continent up, for worlds that have more than one.
+    fn part(&self, e: &mut [f32]) {
+        let (w, h) = (self.w as f32, self.h as f32);
+        match self.kind {
+            MapKind::Continent | MapKind::Highlands => {}
+            MapKind::TwoLands => {
+                // A winding strait from one side to the other, a little off the middle.
+                let upright = mix(self.seed ^ 71).is_multiple_of(2);
+                let off = noise(self.seed ^ 72, 0.5, 0.5) * 0.06;
+                for (i, e) in e.iter_mut().enumerate() {
+                    let (x, y) = self.xy(i);
+                    let (along, across, wide) = if upright {
+                        (y as f32, x as f32, w)
+                    } else {
+                        (x as f32, y as f32, h)
+                    };
+                    let bend = fbm(self.seed ^ 73, along / 60.0, 0.3, 3) * wide * 0.13;
+                    let bank = (across - wide * (0.5 + off) - bend).abs();
+                    // Wide enough that nobody mistakes it for a river.
+                    let ragged = fbm(self.seed ^ 74, x as f32 / 20.0, y as f32 / 20.0, 2) * 5.0;
+                    *e -= (1.0 - smoothstep(9.0, 24.0, bank + ragged)) * 4.0;
+                }
+            }
+            MapKind::Islands => {
+                // One island in each square of a loose grid, every other row pushed aside, with water kept open between them.
+                let cells = |side: f32| (side / 75.0).round().max(2.0);
+                let (cols, rows) = (cells(w), cells(h));
+                let (cw, ch) = (w / cols, h / rows);
+                let mut dice = Rng(mix(self.seed ^ 75));
+                let mut roll = || dice.below(1000) as f32 / 1000.0;
+                let mut hearts = Vec::new();
+                for r in 0..rows as i32 {
+                    for c in 0..cols as i32 {
+                        let aside = if r % 2 == 0 { -0.14 } else { 0.14 };
+                        let x = (c as f32 + 0.5 + aside + (roll() - 0.5) * 0.42) * cw;
+                        let y = (r as f32 + 0.5 + (roll() - 0.5) * 0.42) * ch;
+                        hearts.push((x, y, cw.min(ch) * (0.4 + roll() * 0.28)));
+                    }
+                }
+                for (i, e) in e.iter_mut().enumerate() {
+                    let (x, y) = self.xy(i);
+                    let (x, y) = (x as f32, y as f32);
+                    let wx = x + fbm(self.seed ^ 76, x / 40.0, y / 40.0, 4) * 30.0;
+                    let wy = y + fbm(self.seed ^ 77, x / 40.0, y / 40.0, 4) * 30.0;
+                    // The two nearest; halfway between them runs a channel.
+                    let (mut near, mut next) = (f32::MAX, f32::MAX);
+                    for (hx, hy, r) in &hearts {
+                        let d = ((wx - hx).powi(2) + (wy - hy).powi(2)).sqrt() / r;
+                        if d < near {
+                            (near, next) = (d, near);
+                        } else {
+                            next = next.min(d);
+                        }
+                    }
+                    let ragged = fbm(self.seed ^ 78, x / 22.0, y / 22.0, 3) * 0.5;
+                    let rim = x.min(y).min(w - 1.0 - x).min(h - 1.0 - y);
+                    *e = 1.0 - near + ragged
+                        - (1.0 - smoothstep(0.1, 0.55, next - near)) * 1.5
+                        - (1.0 - smoothstep(3.0, 13.0, rim)) * 2.0;
+                }
+            }
+        }
+    }
+
+    /// The lands on which realms begin, joined into one list, largest first. Everything else is an island to be settled later.
+    fn homelands(&self) -> Vec<usize> {
+        let mut regions = self.regions(|i| self.walkable(i).then_some(()));
+        regions.sort_by_key(|r| Reverse(r.len()));
+        let least = match self.kind {
+            MapKind::Continent | MapKind::Highlands => usize::MAX,
+            MapKind::TwoLands => regions[0].len() / 4,
+            MapKind::Islands => 700,
+        };
+        let count = 1 + regions[1..].iter().filter(|r| r.len() >= least).count();
+        regions.truncate(count);
+        regions.concat()
     }
 
     /// Raises islands in the widest stretches of open sea: some big enough for a town, and islets for whoever likes
@@ -554,7 +645,11 @@ impl Gen {
             .filter(|&i| !self.terrain[i].is_water())
             .map(|i| self.relief[i])
             .collect();
-        let (hill, peak) = (quantile(land.clone(), 0.80), quantile(land, 0.935));
+        let (hill, peak) = match self.kind {
+            MapKind::Highlands => (0.56, 0.82),
+            _ => (0.80, 0.935),
+        };
+        let (hill, peak) = (quantile(land.clone(), hill), quantile(land, peak));
         for i in 0..self.len() {
             if !self.terrain[i].is_water() {
                 self.terrain[i] = match self.relief[i] {
@@ -1116,9 +1211,7 @@ impl Gen {
     // -- starting sites --
 
     fn starts(&mut self) -> Vec<usize> {
-        let mut regions = self.regions(|i| self.walkable(i).then_some(()));
-        regions.sort_by_key(|r| Reverse(r.len()));
-        let main = &regions[0];
+        let main = &self.homelands();
         let mut on_main = vec![false; self.len()];
         for &i in main {
             on_main[i] = true;
@@ -1196,6 +1289,10 @@ impl Gen {
         best.sort_by(|&a, &b| score[b].total_cmp(&score[a]).then(a.cmp(&b)));
         for &s in &best {
             self.prepare_start(s, &best);
+        }
+        if self.kind != MapKind::Continent {
+            // Between peaks and shores there is not always room for all of it. Nobody starts where something is missing.
+            best.retain(|&s| self.provided(s));
         }
         best
     }
@@ -1286,6 +1383,17 @@ impl Gen {
         }
     }
 
+    /// Whether a start has every basic within reach.
+    fn provided(&self, s: usize) -> bool {
+        let count = |f: &dyn Fn(usize) -> bool| self.disc(s, START_REACH as f32).filter(|&i| f(i)).count();
+        use Feature::*;
+        [StoneDeposit, OreDeposit, ClayDeposit, Berries]
+            .iter()
+            .all(|f| count(&|i| self.feature[i] == *f) >= 3)
+            && count(&|i| self.feature[i].is_tree()) >= 30
+            && count(&|i| self.terrain[i].fertility() >= 0.7) >= 90
+    }
+
     /// Puts a clump 6 to 10 tiles from a start, in the direction with the most free room for it.
     fn place_near_start(&mut self, s: usize, all: &[usize], f: Feature, n: i32) {
         let free = |g: &Self, i: usize| {
@@ -1323,9 +1431,15 @@ impl Gen {
     // -- points of interest --
 
     fn pois(&mut self, starts: &[usize]) -> Vec<(PoiKind, TilePos)> {
-        let mut regions = self.regions(|i| self.walkable(i).then_some(()));
-        regions.sort_by_key(|r| Reverse(r.len()));
-        let land = regions.swap_remove(0);
+        let land = self.homelands();
+        // Camps need victims within walking distance.
+        let mut lived_in = vec![false; self.len()];
+        let mut open = starts.to_vec();
+        while let Some(i) = open.pop() {
+            if !std::mem::replace(&mut lived_in[i], true) {
+                open.extend(self.n4(i).filter(|&j| !lived_in[j] && self.walkable(j)));
+            }
+        }
         let from_start: Vec<f32> = land
             .iter()
             .map(|&i| starts.iter().map(|&s| self.dist(s, i)).fold(f32::MAX, f32::min))
@@ -1361,6 +1475,7 @@ impl Gen {
                     let k = self.rng.below(land.len());
                     let i = land[k];
                     if from_start[k] >= away
+                        && (kind != PoiKind::RaiderCamp || lived_in[i])
                         && self.feature[i].clearable()
                         && (!picky || fits(self.terrain[i], self.feature[i], coast[i]))
                         && self.n8(i).all(|j| self.walkable(j))
@@ -1474,7 +1589,12 @@ mod tests {
     }
 
     fn check(seed: u64, w: u16, h: u16, min_starts: usize) {
-        let m = generate(seed, w, h);
+        check_kind(MapKind::Continent, seed, w, h, min_starts);
+    }
+
+    /// Whatever the lie of the land, everybody starts with the same chances.
+    fn check_kind(kind: MapKind, seed: u64, w: u16, h: u16, min_starts: usize) {
+        let m = generate_kind(seed, w, h, kind);
         let at = |x: i32, y: i32| y as usize * m.w as usize + x as usize;
         assert!(m.starts.len() >= min_starts, "seed {seed}: {} starts", m.starts.len());
         for x in 0..w as i32 {
@@ -1493,18 +1613,44 @@ mod tests {
                 _ => assert!(t.buildable(), "seed {seed}: {f:?} on {t:?}"),
             }
         }
-        // All starts and camps on one landmass.
+        // The lands with starts on them, and how many starts each has. Camps are nowhere else.
         let mut seen = vec![false; m.terrain.len()];
-        let s = m.starts[0];
-        let mut q = vec![(s.x as i32, s.y as i32)];
-        seen[at(s.x as i32, s.y as i32)] = true;
-        while let Some((x, y)) = q.pop() {
-            for (dx, dy) in N4 {
-                let j = at(x + dx, y + dy);
-                if !seen[j] && m.terrain[j].move_cost().is_some() {
-                    seen[j] = true;
-                    q.push((x + dx, y + dy));
+        let mut lands: Vec<(usize, usize)> = Vec::new();
+        for s in &m.starts {
+            if seen[at(s.x as i32, s.y as i32)] {
+                continue;
+            }
+            let mut land = vec![(s.x as i32, s.y as i32)];
+            seen[at(s.x as i32, s.y as i32)] = true;
+            let mut k = 0;
+            while k < land.len() {
+                let (x, y) = land[k];
+                for (dx, dy) in N4 {
+                    let j = at(x + dx, y + dy);
+                    if !seen[j] && m.terrain[j].move_cost().is_some() {
+                        seen[j] = true;
+                        land.push((x + dx, y + dy));
+                    }
                 }
+                k += 1;
+            }
+            let on = m.starts.iter().filter(|s| land.contains(&(s.x as i32, s.y as i32)));
+            lands.push((land.len(), on.count()));
+        }
+        match kind {
+            MapKind::Continent | MapKind::Highlands => assert_eq!(lands.len(), 1, "seed {seed}: cut off {lands:?}"),
+            MapKind::TwoLands => {
+                assert_eq!(lands.len(), 2, "seed {seed}: {lands:?}");
+                assert!(
+                    lands.iter().all(|l| l.1 >= 2),
+                    "seed {seed}: a lopsided world {lands:?}"
+                );
+            }
+            MapKind::Islands => {
+                assert!(lands.len() >= 3, "seed {seed}: {lands:?}");
+                assert!(lands.iter().all(|l| l.0 >= 700), "seed {seed}: marooned {lands:?}");
+                let crowd = lands.iter().map(|l| l.1).max().unwrap_or(0);
+                assert!(crowd * 2 <= m.starts.len(), "seed {seed}: all on one island {lands:?}");
             }
         }
         for (k, a) in m.starts.iter().enumerate() {
@@ -1562,7 +1708,7 @@ mod tests {
         }
         let camps = m.pois.iter().filter(|p| p.0 == PoiKind::RaiderCamp).count();
         assert!(camps >= 2);
-        if w == 256 {
+        if w == 256 && kind == MapKind::Continent {
             assert!(
                 isles(&m, &seen) >= 3,
                 "seed {seed}: {} islands to settle",
@@ -1593,19 +1739,36 @@ mod tests {
     }
 
     #[test]
+    fn every_kind_of_world_is_fair() {
+        for seed in 0..8 {
+            check_kind(MapKind::Highlands, seed, 256, 256, 16);
+            check_kind(MapKind::TwoLands, seed, 256, 256, 16);
+            check_kind(MapKind::Islands, seed, 256, 256, 12);
+            check_kind(MapKind::Highlands, seed, 160, 160, 5);
+            check_kind(MapKind::TwoLands, seed, 160, 160, 5);
+            check_kind(MapKind::Islands, seed, 160, 160, 5);
+        }
+        check_kind(MapKind::Islands, 3, 384, 384, 30);
+        check_kind(MapKind::TwoLands, 3, 384, 384, 30);
+    }
+
+    #[test]
     fn deterministic() {
         assert_eq!(generate(7, 160, 160), generate(7, 160, 160));
         assert_ne!(generate(7, 160, 160).terrain, generate(8, 160, 160).terrain);
     }
 
     /// `HM_MAP_DIR=/tmp/maps cargo test -p hm-sim render_maps -- --ignored` writes a PPM per seed.
+    /// `HM_MAP_KIND=islands` draws another kind of world.
     #[test]
     #[ignore = "writes debug images"]
     fn render_maps() {
         let dir = std::env::var("HM_MAP_DIR").expect("HM_MAP_DIR");
+        let kind = std::env::var("HM_MAP_KIND").ok().and_then(|k| MapKind::from_id(&k));
+        let kind = kind.unwrap_or(MapKind::Continent);
         for seed in 0..9u64 {
             let t = std::time::Instant::now();
-            let m = generate(seed, 256, 256);
+            let m = generate_kind(seed, 256, 256, kind);
             println!(
                 "seed {seed}: {:?}, {} starts, {} pois",
                 t.elapsed(),

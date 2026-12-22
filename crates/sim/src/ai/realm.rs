@@ -212,7 +212,7 @@ impl Mind<'_> {
     // -- diplomacy --
 
     /// How we feel about another realm.
-    fn feeling(&self, about: CivId) -> f32 {
+    pub(super) fn feeling(&self, about: CivId) -> f32 {
         let ours = self.sim.civs_for(about).into_iter().find(|c| c.id == self.me);
         ours.map_or(0.0, |c| f32::from(c.opinion))
     }
@@ -414,8 +414,11 @@ impl Mind<'_> {
     /// Wars are rare and have a reason: a bad neighbour, or an easy prize for a warlike ruler.
     fn wants_war(&self, them: &CivPublic, feeling: f32) -> bool {
         let p = self.persona.war;
+        let mood = self.sim.cfg.rules.temperament;
+        let patience = if mood == Temperament::Fierce { 18 } else { 28 };
         let eligible = !self.at_war()
-            && self.now > 28 * MINUTE
+            && mood != Temperament::Gentle
+            && self.now > patience * MINUTE
             && self.age >= Age::Bronze
             && self.mem.due(Chore::War, self.now)
             // Nobody is home to answer.

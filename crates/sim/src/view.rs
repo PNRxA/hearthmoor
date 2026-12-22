@@ -67,6 +67,7 @@ impl Sim {
             state,
             name: b.name.clone(),
             focus: self.sign_of(b),
+            faith: self.faiths.kept_in(b.id),
             detail: own.then(|| self.building_detail(b, owner)),
         }
     }
@@ -109,6 +110,8 @@ impl Sim {
                 flow(*r, -a * n);
             }
         }
+        let rate = self.cfg.rules.pace.rate();
+        flows.iter_mut().for_each(|f| f.1 *= rate);
         if house && let Some(next) = HOUSE_TIERS.get(usize::from(b.tier)) {
             missing.extend(next.needs.iter().filter(|s| b.services & service_bit(**s) == 0));
         }
@@ -206,9 +209,11 @@ impl Sim {
         };
         let left = |until: u64| until.saturating_sub(self.tick).min(u64::from(u32::MAX)) as u32;
         let festival = v.temp(mods::TempKind::Festival).unwrap_or(0);
+        let rate = self.cfg.rules.pace.rate();
         OwnCiv {
             stock: v.stock.to_vec(),
-            rates: v.flows.to_vec(),
+            // As the player's clock sees it, whatever the pace of the world.
+            rates: v.flows.iter().map(|f| f * rate).collect(),
             storage: v.storage,
             population: v.pop,
             housing: v.housing,
@@ -219,10 +224,10 @@ impl Sim {
             happiness_factors: v.happiness_factors.clone(),
             health: v.health,
             health_factors: v.health_factors.clone(),
-            growth: v.growth,
-            knowledge_rate: v.knowledge_rate,
+            growth: v.growth * rate,
+            knowledge_rate: v.knowledge_rate * rate,
             culture: v.culture,
-            culture_rate: v.culture_rate,
+            culture_rate: v.culture_rate * rate,
             researching: v.researching,
             research_points: v.researching.map_or(v.spare_points, |t| v.tech_points[t.index()]),
             research_queue: v.research_queue.clone(),
@@ -231,7 +236,7 @@ impl Sim {
             taxes: Some(v.taxes),
             festival_ticks: left(festival),
             festival_cooldown: left(v.festival_ready),
-            upkeep: v.upkeep,
+            upkeep: v.upkeep * rate,
             score: v.score,
             routes: (self.routes.iter())
                 .filter(|r| r.civ == civ)
@@ -265,6 +270,9 @@ impl Sim {
                 .map(|t| (t.kind.label().to_string(), left(t.until)))
                 .collect(),
             life: self.life_view(c),
+            faith: self.faith_view(c),
+            agents: self.agents_view(c),
+            trial: self.trial_view(c),
         }
     }
 
@@ -316,6 +324,8 @@ impl Sim {
                     wonders: std::mem::take(&mut wonders[usize::from(o.id.0)]),
                     laurels: o.life.laurels,
                     feast: o.life.feast.filter(|_| met).and_then(|f| f.0.feast()),
+                    faith: self.faiths.main(usize::from(o.id.0)).filter(|_| met),
+                    stance: if met { o.life.stance } else { FaithStance::Tolerance },
                 }
             })
             .collect()

@@ -1,6 +1,6 @@
 class_name OverlayMenu
 extends PanelContainer
-## Map overlays: fertility, borders, workers and the reach of each service.
+## Map overlays: fertility, borders, workers, faiths and the reach of each service.
 
 var current := ""
 var _hud: Hud
@@ -20,12 +20,13 @@ func _ready() -> void:
 	_add(grid, "fertility", "fertility", "Fertility\nWhere farms and pastures do best.")
 	_add(grid, "borders", "land", "Borders\nWho claims which land.")
 	_add(grid, "workers", "workers", "Workers\nWhich workplaces are short of hands.")
+	_add(grid, "faith", "faith", _faith_tip)
 	for s: Dictionary in Db.list("services"):
 		_add(grid, "service:" + str(s["id"]), "service/" + str(s["id"]), "%s\nWhich houses it reaches. %s" % [s["name"], s["desc"]])
 	visible = false
 
 
-func _add(grid: Control, id: String, icon_id: String, tip: String) -> void:
+func _add(grid: Control, id: String, icon_id: String, tip: Variant) -> void:
 	var b := Ui.button("", icon_id, func() -> void: choose("" if current == id else id), "IconButton")
 	b.toggle_mode = true
 	Ui.tip(b, tip)
@@ -38,3 +39,12 @@ func choose(id: String) -> void:
 	for k: String in _picks:
 		(_picks[k] as Button).set_pressed_no_signal(k == id)
 	_hud.view.set_overlay(id)
+
+
+## Doubles as the key to the colours.
+func _faith_tip() -> String:
+	var t := "Faiths\nWhat the towns you have seen believe."
+	for c: Dictionary in Creed.own().get("creeds", []):
+		var id := str(c["faith"])
+		t += "\n[i faith/%s] %s" % [id, Ui.colored(Db.label("faiths", id), Creed.color(id).lightened(0.15))]
+	return t

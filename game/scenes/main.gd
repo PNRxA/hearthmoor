@@ -58,6 +58,7 @@ func _start_solo(save_name: String, opts: Dictionary) -> void:
 	var again := opts.duplicate()
 	again.erase("new")
 	_solo = [save_name, again]
+	Trials.enter(save_name, opts.has("new"))
 	Game.set_profile(Settings.text("name"), Settings.text("culture"))
 	Game.start_solo(save_name, opts)
 
@@ -65,6 +66,7 @@ func _start_solo(save_name: String, opts: Dictionary) -> void:
 func _join_server(address: String, password: String) -> void:
 	_address = address
 	_password = password
+	Trials.enter(address, false)
 	_leaving = false
 	Game.set_profile(Settings.text("name"), Settings.text("culture"))
 	Game.connect_to(address, password)
