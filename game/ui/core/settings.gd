@@ -9,8 +9,14 @@ const DEFAULTS := {
 	"ui_scale": 1.0, "fullscreen": false, "vsync": true,
 	"edge_scroll": true, "screen_shake": true, "weather": true, "markers": false, "hints": true, "show_health": false,
 	"grid": false, "quality": "high", "max_fps": 0, "show_fps": false,
+	"reduced_motion": false, "reduced_flashing": false, "palette": "usual", "high_contrast": false, "plain_font": false, "text_size": 1.0,
+	"captions": false, "tap_drag": false, "rest_in_windows": false, "key_focus": false, "half_speed": false,
+	"vibration": true, "pad_glyphs": "auto", "swap_sticks": false, "invert_zoom": false, "hold_wheels": true, "cursor_speed": 1.0, "bindings": {},
 	"name": "", "culture": "aldermoor",
 }
+
+## For the first start on a Steam Deck: a small screen close to the eyes, and a battery.
+const DECK := {"fullscreen": true, "text_size": 1.25, "max_fps": 60, "edge_scroll": false, "quality": "medium"}
 
 var _values: Dictionary = DEFAULTS.duplicate()
 ## `{address, name}` of servers joined before, newest first.
@@ -28,6 +34,8 @@ func _ready() -> void:
 		for s: Variant in _file.get_value("servers", "recent", []) as Array:
 			if s is Dictionary:
 				recent_servers.append(s as Dictionary)
+	elif OS.get_environment("SteamDeck") == "1":
+		_values.merge(DECK, true)
 	if text("name").is_empty():
 		var user := OS.get_environment("USER" if OS.get_name() != "Windows" else "USERNAME")
 		_values["name"] = "Ruler" if user.is_empty() or user == "root" else user.capitalize().left(24)

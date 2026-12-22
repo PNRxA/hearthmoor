@@ -84,6 +84,10 @@ jobs:
         run: |
           timeout 600 godot --headless --path game --script res://tests/ui.gd 2>&1 | tee ui.log
           ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load' ui.log
+      - name: Every window can be used with a gamepad
+        run: |
+          timeout 600 godot --headless --path game --script res://tests/pad.gd 2>&1 | tee pad.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load' pad.log
       - name: Title screen without script errors
         run: |
           timeout 120 godot --headless --path game --quit-after 120 2>&1 | tee title.log

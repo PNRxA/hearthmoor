@@ -109,6 +109,11 @@ jobs:
         run: |
           bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^ui' "Every window opens" \
             "$GODOT" --headless --path game --script res://tests/ui.gd
+      - name: Every window can be used with a gamepad
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: |
+          bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^pad' "Gamepad" \
+            "$GODOT" --headless --path game --script res://tests/pad.gd
       - id: draw
         name: Draw with a real graphics driver
         if: ${{ !cancelled() && steps.import.outcome == 'success' }}

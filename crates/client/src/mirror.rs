@@ -52,7 +52,16 @@ pub struct Mirror {
     pub own: OwnCiv,
     pub civs: Vec<CivPublic>,
     pub chronicle: ChronicleView,
+    /// Our notables, stones and gazettes.
+    pub folk: FolkView,
+    /// Who lives or works where, for places somebody has looked at.
+    pub casts: HashMap<BuildingId, Vec<PasserBy>>,
+    /// Whoever was asked about last, or that they are gone.
+    pub person: Option<(PersonId, Option<PersonView>)>,
+    /// Questions about people, sent by `GameClient` on its next frame.
+    pub ask_out: Vec<FolkQuery>,
     pub world: WorldInfo,
+    pub nature: NatureView,
     /// Drained by the renderer each frame.
     pub fx: Vec<Fx>,
     pub cursors: Vec<(PlayerId, String, Pos)>,
@@ -154,7 +163,9 @@ impl Mirror {
             self.own = old.own;
             self.civs = old.civs;
             self.chronicle = old.chronicle;
+            self.folk = old.folk;
             self.world = old.world;
+            self.nature = old.nature;
         }
     }
 
@@ -188,8 +199,8 @@ impl Mirror {
     /// Learns how steady the line is from an update that shows the world at `tick`.
     pub fn arrived(&mut self, tick: u64, now: Instant) {
         if let Some((then, old)) = self.last_update.replace((now, tick)) {
-            let world =
-                tick.saturating_sub(old) as f32 / (TICKS_PER_SECOND * u32::from(self.world.speed.max(1))) as f32;
+            let pace = pace_of(self.world.speed.max(1));
+            let world = tick.saturating_sub(old) as f32 / (TICKS_PER_SECOND as f32 * pace);
             let late = (now.saturating_duration_since(then).as_secs_f32() - world).abs();
             // More than that is a pause or a reconnect.
             if late < 2.0 {
@@ -237,6 +248,7 @@ impl Mirror {
         let mut looks_changed = false;
         for id in gone {
             looks_changed |= self.buildings.remove(&id).is_some();
+            self.casts.remove(&id);
         }
         for b in changed {
             if let Some(old) = &mut self.unconfirmed {
@@ -324,6 +336,7 @@ mod tests {
             feature: Feature::None,
             road: false,
             owner: None,
+            cover: Cover::None,
         };
         m.apply_tiles(vec![(5, tile), (99, tile)]);
         assert_eq!(m.tile(TilePos::new(1, 1)), Some(tile));

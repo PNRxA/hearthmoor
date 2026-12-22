@@ -241,7 +241,7 @@ impl Sim {
                     1.0
                 }
         });
-        let speed = u.def().speed * boost * self.weather_speed() * DT;
+        let speed = u.def().speed * boost * self.weather_speed() * self.going(pos, who.afloat) * DT;
         let Some(cost) = self.squeeze_cost(who, pos.tile(), 1.6) else {
             // Something was built on top of it.
             if let Some(p) = self.open_spot(who, pos) {

@@ -131,6 +131,7 @@ impl Sim {
             queue: b.queue.clone(),
             train_progress: b.train.clamp(0.0, 1.0),
             rally: b.rally,
+            trouble: b.trouble,
         }
     }
 

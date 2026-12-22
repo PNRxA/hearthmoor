@@ -216,6 +216,13 @@ impl Land {
             self.rev += 1;
         }
     }
+    pub fn set_cover(&mut self, p: TilePos, cover: Cover) {
+        let i = self.idx(p);
+        if self.tiles[i].cover != cover {
+            self.tiles[i].cover = cover;
+            self.rev += 1;
+        }
+    }
     pub fn set_road(&mut self, p: TilePos, road: bool) {
         let i = self.idx(p);
         if self.tiles[i].road != road {
@@ -240,7 +247,7 @@ impl Land {
             Site::Fertile => {
                 let sum: f32 = self
                     .square(at, def.size)
-                    .map(|p| self.tiles[self.idx(p)].terrain.fertility())
+                    .map(|p| self.tiles[self.idx(p)].fertility())
                     .sum();
                 (sum > 0.0).then_some(sum / (def.size * def.size) as f32)
             }

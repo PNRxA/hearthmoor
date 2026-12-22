@@ -95,8 +95,8 @@ func _draw_map() -> void:
 		_map.draw_rect(Rect2(p - Vector2(2, 2), Vector2(4, 4)), Ui.banner(int(c["color"]), 3))
 		if Settings.on("markers") and int(c["id"]) != Game.my_civ():
 			var war := str(c["relation"]) == "war"
-			_map.draw_string_outline(get_theme_default_font(), p + Vector2(5, 5), "x" if war else "o", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Ui.INK)
-			_map.draw_string(get_theme_default_font(), p + Vector2(5, 5), "x" if war else "o", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Ui.CREAM)
+			_map.draw_string_outline(get_theme_default_font(), p + Vector2(5, 5), "x" if war else "o", HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.font_px(16), 4, Ui.INK)
+			_map.draw_string(get_theme_default_font(), p + Vector2(5, 5), "x" if war else "o", HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.font_px(16), Ui.CREAM)
 	var r := Rect2(((_cam.position - w.position) * k).round(), (_cam.size * k).round())
 	_map.draw_rect(r.grow(1), Ui.INK, false, 1.0)
 	_map.draw_rect(r, Ui.CREAM, false, 1.0)

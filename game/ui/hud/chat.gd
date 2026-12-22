@@ -4,7 +4,7 @@ extends VBoxContainer
 
 const CHANNELS: Array[String] = ["world", "allies", "civ"]
 const NAMES := {"world": "Everyone", "allies": "Allies", "civ": "Realm"}
-const COLORS := {"world": Ui.CREAM, "allies": Ui.INFO, "civ": Ui.GOOD}
+var COLORS := {"world": Ui.CREAM, "allies": Ui.INFO, "civ": Ui.GOOD}
 const KEEP := 80
 const LINGER := 12.0
 
@@ -35,8 +35,9 @@ func _ready() -> void:
 	_panel.add_child(_scroll)
 	_chip = Ui.button("", "", _cycle, "SmallButton")
 	_chip.custom_minimum_size.x = 76
-	Ui.tip(_chip, "Who hears you\nTab to change")
+	Ui.tip(_chip, "Who hears you\n<<Tab to change|Choose who>>")
 	_input = Form.line("", "Say something", 240)
+	_input.set_meta("type_now", true)
 	_input.keep_editing_on_text_submit = false
 	_input.text_submitted.connect(_send)
 	_input.gui_input.connect(_keys)

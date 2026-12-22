@@ -4,6 +4,7 @@
 //! any harm the victim has a while of peace from everyone, and always learns that something happened. Agents who arrive
 //! in that time wait for it to end, and those with a real quarrel go first: friends cannot shield a realm by robbing it.
 
+use crate::folk::{Office, Volunteer};
 use crate::mods::TempKind;
 use crate::*;
 use CommandError as Er;
@@ -69,11 +70,19 @@ pub(crate) struct Agent {
     /// Errands that went well.
     pub done: u32,
     pub post: Post,
+    /// One of our own people. The whole street knows, and says nothing.
+    pub own: Option<Volunteer>,
 }
 
 impl Agent {
-    pub fn name(&self) -> &'static str {
-        AGENT_NAMES[usize::from(self.name) % AGENT_NAMES.len()]
+    pub fn name(&self) -> String {
+        match &self.own {
+            Some(o) => o.name.clone(),
+            None => AGENT_NAMES[usize::from(self.name) % AGENT_NAMES.len()].into(),
+        }
+    }
+    fn shown_face(&self) -> u8 {
+        self.own.as_ref().map_or(self.face, |o| o.face)
     }
     /// 1..=3
     pub fn level(&self) -> usize {
@@ -488,7 +497,7 @@ impl Sim {
             return self.failed(c, i, &e, &odds);
         }
         let seen = self.rng.chance((1.0 - odds.good) * NOTICED);
-        self.succeed(c, name, &e, seen);
+        self.succeed(c, &name, &e, seen);
         self.credit(c, i);
         self.way_home(c, &e)
     }
@@ -749,6 +758,10 @@ impl Sim {
             .map(|k| ((face + k) % faces) as u8)
             .find(|n| !ours(*n))
             .unwrap_or(face as u8);
+        let own = self.folk_volunteer(c, 0.3);
+        if let Some(o) = &own {
+            self.folk_office(c, o.id, Office::Agent);
+        }
         let agent = Agent {
             id: self.new_id(),
             name,
@@ -756,6 +769,7 @@ impl Sim {
             quirk: self.rng.below(AGENT_QUIRKS.len()) as u8,
             done: 0,
             post: Post::Learning(self.tick + u64::from(AGENT_SECS) * SECOND),
+            own,
         };
         self.civs[c].life.cloak.agents.push(agent);
         Ok(())
@@ -896,8 +910,8 @@ impl Sim {
                 let level = a.level();
                 AgentView {
                     id: a.id,
-                    name: a.name().into(),
-                    face: a.face,
+                    name: a.name(),
+                    face: a.shown_face(),
                     quirk: AGENT_QUIRKS[usize::from(a.quirk) % AGENT_QUIRKS.len()].into(),
                     level: level as u8,
                     done: a.done,
@@ -918,8 +932,8 @@ impl Sim {
             .filter_map(|(from, a)| match a.post {
                 Post::Captive { by, ransom, until } if by == me => Some(CaptiveView {
                     agent: a.id,
-                    name: a.name().into(),
-                    face: a.face,
+                    name: a.name(),
+                    face: a.shown_face(),
                     from,
                     ransom,
                     ticks_left: clock(until),

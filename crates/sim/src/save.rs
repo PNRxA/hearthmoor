@@ -4,7 +4,7 @@ const MAGIC: &[u8; 4] = b"HMSV";
 /// The save format is the exact shape of [`Sim`] and everything in it, including the enums in `hm-content` and
 /// `hm-protocol`. **Every change to that shape must bump this**: a field added, removed, reordered or retyped, or an
 /// enum variant inserted. Otherwise older saves are reported as damaged instead of as belonging to another version.
-const VERSION: u32 = 8;
+const VERSION: u32 = 9;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
@@ -83,6 +83,12 @@ impl Sim {
         }
         if self.trial.as_ref().is_some_and(|t| !t.known(civs)) {
             return Err("the scenario counts an unknown realm");
+        }
+        if !self.nature.check(n, civs) {
+            return Err("the wild is out of bounds");
+        }
+        if !self.folk.check(civs) {
+            return Err("the register of people is out of order");
         }
         if self.market.history.len() != Resource::COUNT {
             return Err("the market is missing");

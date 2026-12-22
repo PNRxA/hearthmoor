@@ -1,6 +1,6 @@
 //! Short games with a setup, a goal and a twist. What is not in this table is in `scenario.rs` of the simulation.
 
-use crate::{Age, Amount, BuildingKind, MapKind, Pace, RaiderMight, Resource::*, Tech, Temperament};
+use crate::{Age, Amount, BuildingKind, MapKind, Pace, RaiderMight, Resource::*, Tech, Temperament, Wildness};
 
 kinds! {
     Scenario {
@@ -78,6 +78,8 @@ pub struct ScenarioDef {
     pub raiders: Option<RaiderMight>,
     pub age: Age,
     pub pace: Pace,
+    /// `None`: no floods, fires or herds, and woods that never run out.
+    pub wildness: Option<Wildness>,
     pub protection_minutes: u32,
 
     // The founder
@@ -123,6 +125,7 @@ const PLAIN: ScenarioDef = ScenarioDef {
     raiders: Some(RaiderMight::Usual),
     age: Age::Hearth,
     pace: Pace::Normal,
+    wildness: None,
     protection_minutes: 10,
     gifts: &[],
     lore: &[],

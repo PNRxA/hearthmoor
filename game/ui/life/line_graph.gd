@@ -44,7 +44,7 @@ func _draw() -> void:
 		var y := roundf(area.end.y - v / top * area.size.y)
 		for x in range(int(area.position.x), int(area.end.x), 8):
 			draw_rect(Rect2(x, y, 4, 2), Color(Ui.INK_MUTED, 0.3 if v > 0.0 else 0.9))
-		draw_string(f, Vector2(0, y + 5.0), Ui.num(v), HORIZONTAL_ALIGNMENT_RIGHT, LEFT - 8.0, 16, Ui.INK_MUTED)
+		draw_string(f, Vector2(0, y + 5.0), Ui.num(v), HORIZONTAL_ALIGNMENT_RIGHT, LEFT - 8.0, Ui.font_px(16), Ui.INK_MUTED)
 		v += step
 	# Years along the bottom, no more than fit.
 	var year := 10800.0 / _every
@@ -54,7 +54,7 @@ func _draw() -> void:
 	while n * year - 1.0 <= _count - 1:
 		var x := roundf(area.position.x + (n * year - 1.0) * across)
 		draw_rect(Rect2(x, area.end.y, 2, 5), Ui.INK_MUTED)
-		draw_string(f, Vector2(x - 40.0, size.y - 3.0), "Year %d" % (n + 1), HORIZONTAL_ALIGNMENT_CENTER, 80, 16, Ui.INK_MUTED)
+		draw_string(f, Vector2(x - 40.0, size.y - 3.0), "Year %d" % (n + 1), HORIZONTAL_ALIGNMENT_CENTER, 80, Ui.font_px(16), Ui.INK_MUTED)
 		n += skip
 	for m in _marks:
 		var x := roundf(area.position.x + (float(m) / _every - 1.0) * across)
@@ -74,6 +74,14 @@ func _draw() -> void:
 		var ours: bool = int(l["civ"]) == _mine
 		draw_polyline(pts, Color(Ui.INK, 0.85), 6.0 if ours else 4.0)
 		draw_polyline(pts, Ui.banner(int(l["color"]), 2), 4.0 if ours else 2.0)
+		if Settings.on("markers") and not ours:
+			# Beads, spaced and shaped by banner, so that lines can be followed without their colours.
+			var kind := int(l["color"])
+			for bead in range(kind % 3, pts.size(), 3 + kind % 4):
+				var b := Rect2(pts[bead] - Vector2(4, 4), Vector2(8, 8))
+				draw_rect(b, Ui.INK)
+				if kind % 2 == 0:
+					draw_rect(b.grow(-2), Ui.CREAM)
 		draw_rect(Rect2(pts[pts.size() - 1] - Vector2(4, 4), Vector2(8, 8)), Ui.INK)
 		draw_rect(Rect2(pts[pts.size() - 1] - Vector2(2, 2), Vector2(4, 4)), Ui.banner(int(l["color"]), 3))
 

@@ -604,7 +604,8 @@ TOY = [".&W%.", "&%&%$", "@ZzZy", ".zyz."]
 
 
 def villager_cast():
-    """v0 smith, v1 farmer woman, v2 porter, v3 goodwife, v4 child, v5 elder: (person, trade, load)."""
+    """v0 smith, v1 farmer woman, v2 porter, v3 goodwife, v4 child, v5 elder, and from v6 on the rest of the town, as
+    `LOOKS` in `crates/content/src/folk.rs` deals them out: (person, trade, load)."""
     return [
         (Person(glyphs(0, BROWN, P.ROOF_BLUE[1:5]), H.BARE, APRON, legs="Ff", sleeve="w"), "hammer", None),
         (Person(glyphs(1, BLACK, P.AUTUMN[1:5]), H.KERCHIEF, DRESS, sleeve="B", skirt=True), "hoe", None),
@@ -612,6 +613,20 @@ def villager_cast():
         (Person(glyphs(0, RED, P.PINE[1:5]), H.BUN, DRESS, sleeve="w", skirt=True), "carry", SACK),
         (Person(glyphs(0, BLOND, P.BLOSSOM[0:4]), H.CHILD, SMOCK, legs="rq", sleeve="w", big=-1), "carry", TOY),
         (Person(glyphs(0, GREY, P.MAGIC[0:4]), H.BALD, ROBE, sleeve="v", skirt=True, weapon=staff), "hoe", None),
+        (Person(glyphs(0, RED, P.MEADOW[1:5]), H.CHILD, SMOCK, legs="rq", sleeve="w", big=-1), "carry", TOY),
+        (Person(glyphs(0, GREY, P.ROOF_RED[0:4]), H.BUN, DRESS, sleeve="v", skirt=True, weapon=staff), "carry", SACK),
+        (Person(glyphs(0, BLOND, P.WATER[1:5]), H.LONG, DRESS, sleeve="B", skirt=True), "carry", SACK),
+        (Person(glyphs(0, BROWN, P.CLOTH_RED[0:4]), H.KERCHIEF, DRESS, sleeve="w", skirt=True), "hoe", None),
+        (Person(glyphs(2, BLACK, P.ROOF_RED[1:5]), H.BUN, DRESS, sleeve="v", skirt=True), "carry", SACK),
+        (Person(glyphs(1, BROWN, P.MAGIC[1:5]), H.LONG, APRON, sleeve="w", skirt=True), "hoe", None),
+        (Person(glyphs(1, BLACK, P.AUTUMN[2:6]), H.CHILD, SMOCK, legs="rq", sleeve="w", big=-1), "carry", TOY),
+        (Person(glyphs(2, GREY, P.PINE[1:5]), H.KERCHIEF, ROBE, sleeve="v", skirt=True, weapon=staff), "hoe", None),
+        (Person(glyphs(0, SANDY, P.PINE[1:5]), H.CAP, TUNIC, legs="zy", sleeve="v"), "carry", CRATE),
+        (Person(glyphs(0, BLOND, P.EARTH[1:5]), H.BARE, TUNIC, legs="Ff", sleeve="w"), "hoe", None),
+        (Person(glyphs(1, BLACK, P.WATER[2:6]), H.CHILD, SMOCK, legs="rq", sleeve="w", big=-1), "carry", TOY),
+        (Person(glyphs(2, GREY, P.EARTH[1:5]), H.BALD, ROBE, sleeve="v", skirt=True, weapon=staff), "hoe", None),
+        (Person(glyphs(1, BLACK, P.CLOTH_RED[0:4]), H.BARE, APRON, legs="zy", sleeve="v"), "hammer", None),
+        (Person(glyphs(2, BLACK, P.ROOF_BLUE[1:5]), H.CAP, TUNIC, legs="Ff", sleeve="w"), "hoe", None),
     ]
 
 

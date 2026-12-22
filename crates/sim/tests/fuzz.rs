@@ -64,6 +64,12 @@ struct Known {
 
 /// Orders about governors and towns.
 fn court(d: &mut Dice, town: BuildingId) -> Command {
+    if d.below(12) == 0 {
+        return Command::Follow {
+            person: PersonId(if d.below(9) == 0 { u32::MAX } else { d.below(400) as u32 }),
+            on: d.below(3) > 0,
+        };
+    }
     let governor = if d.below(9) == 0 { u32::MAX } else { d.below(400) as u32 };
     match d.below(9) {
         0 | 1 => Command::HireGovernor {
@@ -245,6 +251,10 @@ fn random_command(d: &mut Dice, k: &Known, civs: usize) -> Command {
         },
         33 if d.flip() => Command::DeclareWar { on: to },
         33 => Command::BreakPact { with: to },
+        34 if d.flip() => Command::SendAid {
+            hazard: d.below(12) as u32,
+            to,
+        },
         34 | 35 => whisper(d, k, building),
         _ => Command::SendGift {
             to,

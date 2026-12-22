@@ -51,6 +51,8 @@ pub(crate) struct Life {
     /// Has owned the great observatory at some time.
     pub saw_all: bool,
     pub laurels: u8,
+    /// Legendary beasts it has settled with.
+    pub legends: u8,
 
     /// How the realm treats other beliefs than its own, and when that may change.
     pub stance: FaithStance,
@@ -62,6 +64,8 @@ pub(crate) struct Life {
 pub(crate) struct About {
     pub realm: Option<CivId>,
     pub governors: Vec<u32>,
+    /// By their place in the register of people.
+    pub people: Vec<u32>,
 }
 
 impl Civ {
@@ -147,6 +151,14 @@ impl Sim {
                 apply(e, &mut life.moods[2]);
             }
             life.local.push((id, local));
+        }
+        for e in self.folk.effects(c) {
+            match e {
+                Effect::Happiness(v) => life.moods[1][0] += v,
+                Effect::Health(v) => life.moods[1][1] += v,
+                _ => {}
+            }
+            m.add(e);
         }
         life.moods[2][0] += harmony;
         m.add(Effect::Happiness(harmony));

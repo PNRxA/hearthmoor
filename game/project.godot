@@ -17,6 +17,7 @@ Settings="*res://ui/core/settings.gd"
 Db="*res://ui/core/db.gd"
 Ui="*res://ui/core/ui.gd"
 Sound="*res://ui/sound.gd"
+Pad="*res://ui/pad/pad.gd"
 
 [display]
 

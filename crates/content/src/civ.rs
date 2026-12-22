@@ -1,4 +1,4 @@
-use crate::{Age, Effect, Effect as E, Season};
+use crate::{Age, Effect, Effect as E, Legend, Season};
 
 kinds! {
     /// A people with their own banner, roof style and strengths.
@@ -132,6 +132,7 @@ kinds! {
         GuildCharters = "guild_charters", "Guild Charters";
         StandingArmy = "standing_army", "Standing Army";
         PublicHealth = "public_health", "Public Health";
+        WildWardens = "wild_wardens", "Wardens of the Wild";
     }
 }
 
@@ -203,6 +204,11 @@ impl Policy {
                 age: Age::Reason,
                 desc: "Clean streets, clean water, long lives.",
                 effects: &[E::Health(15.0), E::PopGrowth(0.15), E::Upkeep(0.10)],
+            },
+            PolicyDef {
+                age: Age::Bronze,
+                desc: "People paid to look at rivers, woods and clouds, and to say something in time.",
+                effects: &[E::Prepared(0.35), E::GatherOutput(0.05), E::Upkeep(0.08)],
             },
         ];
         &T[self as usize]
@@ -278,6 +284,19 @@ kinds! {
         FortyPilgrims = "forty_pilgrims", "Forty Pilgrims and One Kettle";
         HonestSpy = "honest_spy", "The Honest Spy";
         LooseTalk = "loose_talk", "Loose Talk";
+        TwoFences = "two_fences", "The Matter of the Ladder";
+        AcrossTheFence = "across_the_fence", "Married Across the Fence";
+        EmptyPlinth = "empty_plinth", "The Empty Plinth";
+        LongestMemory = "longest_memory", "The Longest Memory";
+        MudBill = "mud_bill", "What the River Left";
+        GreenShoots = "green_shoots", "Green Shoots";
+        ColdHearths = "cold_hearths", "Cold Hearths";
+        DamAcrossTheStream = "dam_across_the_stream", "A Dam Across the Stream";
+        MeetStag = "meet_stag", "The Lantern Stag";
+        MeetMoss = "meet_moss", "Grandmother Moss";
+        MeetWinter = "meet_winter", "Pale Winter";
+        MeetAlderman = "meet_alderman", "The Alderman";
+        MeetFathom = "meet_fathom", "Auntie Fathom";
         BlossomFair = "blossom_fair", "The Blossom Fair";
         MidsummerFires = "midsummer_fires", "Midsummer Fires";
         HarvestHome = "harvest_home", "Harvest Home";
@@ -299,6 +318,24 @@ impl Dilemma {
             Dilemma::MidsummerFires => Some(Season::Summer),
             Dilemma::HarvestHome => Some(Season::Autumn),
             Dilemma::WinterLights => Some(Season::Winter),
+            _ => None,
+        }
+    }
+    /// Raised by the wild, not by chance.
+    pub const fn is_wild(self) -> bool {
+        matches!(
+            self,
+            Dilemma::MudBill | Dilemma::GreenShoots | Dilemma::ColdHearths | Dilemma::DamAcrossTheStream
+        ) || self.legend().is_some()
+    }
+    /// The legendary beast this is about.
+    pub const fn legend(self) -> Option<Legend> {
+        match self {
+            Dilemma::MeetStag => Some(Legend::LanternStag),
+            Dilemma::MeetMoss => Some(Legend::GrandmotherMoss),
+            Dilemma::MeetWinter => Some(Legend::PaleWinter),
+            Dilemma::MeetAlderman => Some(Legend::TheAlderman),
+            Dilemma::MeetFathom => Some(Legend::AuntieFathom),
             _ => None,
         }
     }
@@ -590,6 +627,128 @@ impl Dilemma {
                         "Half the town now believes in a sea monster: +50 culture",
                     ),
                     ("Whisper", "-2 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "Two families have stopped speaking, and the whole street has had to choose a side to walk on. Each of them has brought you the ladder. There are now two ladders.",
+                options: &[
+                    ("Back the first family", "The feud goes on, +60 gold in fines"),
+                    (
+                        "Build them a wall to share",
+                        "-50 stone, the feud ends, +2 happiness for a while",
+                    ),
+                    ("Keep both ladders", "-2 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "Two people want to be married. Their families have not spoken for years, and are now both in your hall, not speaking very loudly.",
+                options: &[
+                    (
+                        "Give them the hall, and a feast",
+                        "-60 food, -20 gold, the feud ends, +5 happiness for a while",
+                    ),
+                    ("Marry them quietly at dawn", "The feud ends, +20 culture"),
+                    ("Tell them to wait", "-2 happiness for a while, and they do not"),
+                ],
+            },
+            DilemmaDef {
+                text: "The town would like to put up a statue to somebody it is proud of. The somebody in question has asked whether it could be a bench instead.",
+                options: &[
+                    ("A statue, life size", "-70 stone, -40 gold, +90 culture, and it stays"),
+                    ("A bench, with a name on it", "-30 wood, +3 happiness for a while"),
+                    ("Say it at supper instead", "Nothing happens, warmly"),
+                ],
+            },
+            DilemmaDef {
+                text: "The oldest soul in town has offered to tell everything, from the beginning, to anybody who will write it down. It has already started.",
+                options: &[
+                    ("Send a scribe, and a chair", "-40 gold, +100 knowledge"),
+                    ("Let the children listen", "+60 culture"),
+                    ("Nod, and edge towards the door", "Nothing happens, for several hours"),
+                ],
+            },
+            DilemmaDef {
+                text: "The river has gone home and left eight cartloads of mud, a rowing boat and somebody's front door. All of it is in the street.",
+                options: &[
+                    ("Cart it to the fields", "-40 gold, +12% food output for a long while"),
+                    ("Look through it first", "Even odds: 70 gold, or a very old boot"),
+                    ("Let the rain do it", "-3 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "Where the woods burned it is black, quiet and, if you kneel down, green. The foresters, the shepherds and the berry pickers have all come to ask for it.",
+                options: &[
+                    ("Plant it", "-50 gold, the burnt woods grow back at once as young trees"),
+                    ("Leave it to the berries", "Berry bushes come up in the ash"),
+                    ("Let it be", "It will be a wood again, in its own time"),
+                ],
+            },
+            DilemmaDef {
+                text: "The snow has reached the lower shutters and some hearths are down to the furniture. A chair has been seen going in.",
+                options: &[
+                    ("Open the wood stores", "-90 wood, +6 happiness for a while"),
+                    ("Everyone into the hall", "-40 food, +50 culture"),
+                    ("Wear another coat", "-6 health for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "A family of beavers has built a dam across your stream. It is better than your bridge. The miller has written about it, twice.",
+                options: &[
+                    ("Leave them to it", "They stay, and floods are smaller"),
+                    ("Send them planks", "-30 wood, +40 culture, and they stay for good"),
+                    ("Take it down", "+70 wood, and no more beavers"),
+                ],
+            },
+            DilemmaDef {
+                text: "Your scouts have followed the lights into the oldest part of the wood. The white stag is standing in a clearing, waiting to hear what you want.",
+                options: &[
+                    ("Hunt him", "+240 gold, +5% unit attack and -2 happiness, for good"),
+                    ("Win him over", "-120 food, +4 happiness for good. He moves in"),
+                    ("Leave him his wood", "+8% culture, for good"),
+                ],
+            },
+            DilemmaDef {
+                text: "Under the walking birch there is a bear, and the bear is awake. She looks at your people the way one looks at children who have come in without wiping their feet.",
+                options: &[
+                    ("Hunt her", "+220 food, +5% unit health and -2% wood and ore, for good"),
+                    (
+                        "Offer honey",
+                        "-100 gold, +6% wood, stone and ore for good. She moves in",
+                    ),
+                    ("Back away politely", "+5 health, for good"),
+                ],
+            },
+            DilemmaDef {
+                text: "The white wolf has stopped running. She sits down in the snow in front of your hunters, and yawns, and it is a long yawn with a lot in it.",
+                options: &[
+                    ("Hunt her", "+200 gold, +4% unit attack and +1 vision, for good"),
+                    ("Share the meat", "-140 food, +6% unit speed for good. She moves in"),
+                    (
+                        "Let her go",
+                        "Wolves leave you alone, and you are readier for the worst",
+                    ),
+                ],
+            },
+            DilemmaDef {
+                text: "The great boar is asleep in a turnip field that used to be larger. He opens one eye. It is the eye of somebody who has sat on many committees.",
+                options: &[
+                    ("Hunt him", "+300 food, +4% food output for good"),
+                    (
+                        "Give him an office",
+                        "-160 food, +10% construction speed for good. He moves in",
+                    ),
+                    (
+                        "Give him the field",
+                        "+5% food output for good. Where he digs, things grow",
+                    ),
+                ],
+            },
+            DilemmaDef {
+                text: "She has come into the bay at last, white as a church and rather larger. The harbour has gone quiet. She is humming something, and it might be a question.",
+                options: &[
+                    ("Launch the boats", "+320 gold, +4% gold income for good"),
+                    ("Hum back", "-120 gold, +12% trade income for good. She stays near"),
+                    ("Wish her a good voyage", "+3% food output and +2 happiness, for good"),
                 ],
             },
             DilemmaDef {

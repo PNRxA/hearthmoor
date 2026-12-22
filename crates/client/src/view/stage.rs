@@ -5,6 +5,7 @@ use super::{
     art::Art,
     batch::{Batch, Quad, Tint},
     camera::Camera,
+    comfort,
     effects::{Effects, Noise},
     ground::Ground,
     ground::team_of,
@@ -16,8 +17,10 @@ use super::{
     scene::{self, Ctx, Layers, T, tile_px},
     ships,
     sky::Sky,
+    street::{self, Street},
     units::Squads,
     util::hashf,
+    wild::Wild,
 };
 use crate::mirror::Mirror;
 use godot::prelude::*;
@@ -90,6 +93,8 @@ pub struct Stage {
     pub squads: Squads,
     pub options: Options,
     ambient: Ambient,
+    wild: Wild,
+    pub street: Street,
     layers: Layers,
     labels: Labels,
     overlay: Overlay,
@@ -138,6 +143,7 @@ impl Stage {
         let over = Batch::new(parent, &mat, false);
         ground.add_fog(parent);
         let top = Batch::new(parent, &mat, false);
+        let wild = Wild::new(&art);
         Self {
             art,
             sky: Sky::default(),
@@ -148,6 +154,8 @@ impl Stage {
             squads: Squads::default(),
             options: Options::default(),
             ambient: Ambient::default(),
+            wild,
+            street: Street::default(),
             layers: Layers {
                 flat,
                 sorted,
@@ -186,6 +194,18 @@ impl Stage {
         self.overlay_wait = 0.0;
     }
 
+    /// The colours of the overlay are out of date.
+    pub fn overlay_changed(&mut self) {
+        self.overlay_stale = true;
+        self.overlay_wait = 0.0;
+    }
+
+    /// The colours of banners, marks and overlays are different now.
+    pub fn repaint(&mut self) {
+        self.ground.recolor(&self.art);
+        self.overlay_changed();
+    }
+
     fn restart(&mut self, m: &Mirror) {
         self.session = Some(m.session);
         self.since = self.wall_clock;
@@ -193,6 +213,8 @@ impl Stage {
         self.effects.clear();
         self.squads.clear();
         self.ambient.clear();
+        self.wild.clear();
+        self.street = Street::default();
         self.sky = Sky::default();
         self.camera.set_map(m.map_w, m.map_h);
         self.camera.jump(tile_px(m.start) + Vector2::ONE * T / 2.0);
@@ -246,24 +268,34 @@ impl Stage {
         }
 
         drop(span);
-        self.controls.mouse = w.mouse;
-        self.pan();
+        if !self.controls.pad.on {
+            self.controls.mouse = w.mouse;
+            self.pan();
+        }
+        self.move_pad(m, dt);
         let mut push = w.push;
-        if self.options.edge_scroll && w.focused {
+        if self.options.edge_scroll && w.focused && !self.controls.pad.on {
             push += edge_push(w);
         }
         self.camera.update(dt, w.size, w.stretch, push);
-        let flash = self.sky.flash;
+        self.aim_pad();
         let quality = self.options.quality;
         self.sky
             .update(&m.world, dt, self.options.weather && quality > Quality::Low);
-        if self.sky.flash > flash {
+        if self.sky.bolt {
             self.sounds.push(("thunder", self.camera.pos));
         }
         {
             let _span = perf::span("view.listen");
             self.listen(m, dt);
         }
+
+        if let Some(quake) = self.wild.update(m, dt) {
+            self.effects.dust(&self.art, quake.0, 60.0, 40);
+            self.sounds.push(("earth_rumble", quake.0));
+            self.shake(quake);
+        }
+        self.wild.listen(m, self.camera.view(), dt, &mut self.sounds);
 
         let colors: Vec<(CivId, u8)> = m.civs.iter().map(|c| (c.id, c.color)).collect();
         let recolor = colors != self.colors;
@@ -291,7 +323,10 @@ impl Stage {
             let p = self.camera.to_world(self.controls.mouse) / T;
             m.cursor_out = Some(Pos::new(p.x.clamp(0.0, m.map_w as f32), p.y.clamp(0.0, m.map_h as f32)));
         }
-        self.draw(m, dt);
+        let asks = self.draw(m, dt);
+        if !asks.is_empty() {
+            m.ask_out.push(FolkQuery::Places(asks));
+        }
         true
     }
 
@@ -411,7 +446,7 @@ impl Stage {
     }
 
     fn shake(&mut self, (at, power): (Vector2, f32)) {
-        if self.options.screen_shake && self.camera.view().grow(40.0).contains_point(at) {
+        if self.options.screen_shake && !comfort::reduced_motion() && self.camera.view().grow(40.0).contains_point(at) {
             self.camera.bump(power);
         }
     }
@@ -429,7 +464,9 @@ impl Stage {
         }
     }
 
-    fn draw(&mut self, m: &Mirror, dt: f32) {
+    /// Returns the places whose people nobody has told us about.
+    fn draw(&mut self, m: &Mirror, dt: f32) -> Vec<BuildingId> {
+        let asks;
         let _span = perf::span("view.draw");
         let seen = self.camera.view();
         for b in self.layers.all() {
@@ -449,12 +486,15 @@ impl Stage {
 
         let ring = match (&preview, self.controls.selection.buildings()) {
             (Some(p), _) => {
-                let good = if p.verdict.ok {
-                    (0.65, 0.88, 0.45)
-                } else {
-                    (0.94, 0.42, 0.36)
+                let good = match (comfort::palette(), p.verdict.ok) {
+                    (comfort::Palette::Usual, true) => Color::from_rgb(0.65, 0.88, 0.45),
+                    (comfort::Palette::Usual, false) => Color::from_rgb(0.94, 0.42, 0.36),
+                    (_, ok) => {
+                        let [r, g, b] = comfort::verdicts()[if ok { 2 } else { 0 }];
+                        Color::from_rgba8(r, g, b, 255)
+                    }
                 };
-                p.reach.map(|r| (r, Color::from_rgb(good.0, good.1, good.2)))
+                p.reach.map(|r| (r, good))
             }
             (None, [id]) => {
                 let reach = m.buildings.get(id).and_then(|b| placement::reach(b.kind, b.at));
@@ -508,6 +548,8 @@ impl Stage {
             hovered: self.controls.hover.building.filter(|_| hovering),
             chosen: self.controls.selection.units(),
             hovered_unit: self.controls.hover.unit.filter(|_| hovering),
+            person: self.controls.selection.person(),
+            hovered_person: self.controls.hover.person,
             focus: &focus,
             marks: &self.marks,
             show_health: self.options.show_health,
@@ -517,10 +559,13 @@ impl Stage {
         {
             let _span = perf::span("view.people");
             self.ambient.update(&c);
+            let dt = if m.world.speed == 0 { 0.0 } else { dt };
+            asks = self.street.update(&c, dt);
         }
         let l = &mut self.layers;
         {
             let _span = perf::span("view.nature");
+            self.wild.draw_ground(&c, l);
             scene::draw_nature(&c, l);
         }
         {
@@ -534,6 +579,8 @@ impl Stage {
         {
             let _span = perf::span("view.ambient");
             self.ambient.draw(&c, l);
+            self.wild.draw(&c, l);
+            self.street.draw(&c, l);
         }
         self.effects
             .draw(&self.art, view, &mut l.flat, &mut l.sorted, &mut l.over);
@@ -569,18 +616,40 @@ impl Stage {
             }
         }
         let _span = perf::span("view.labels");
-        self.labels
-            .draw(m, &self.camera, &self.effects, &self.art, self.controls.hover.building);
+        let tag = self.name_tag(m);
+        self.labels.draw(
+            m,
+            &self.camera,
+            &self.effects,
+            &self.art,
+            self.controls.hover.building,
+            &tag,
+        );
         self.refused = (self.refused - dt).max(0.0);
         if let Some(p) = preview {
             self.controls.report(p.verdict);
         }
+        asks
+    }
+
+    /// Whom the pointer is on, or whose stone, and where to write it.
+    fn name_tag(&self, m: &Mirror) -> Option<(Vector2, String)> {
+        let h = self.controls.hover;
+        if let Some(p) = h.person {
+            let (at, name) = (self.street.find(p)?, street::name_of(m, p)?);
+            return Some((at - Vector2::new(0.0, 19.0), name.to_string()));
+        }
+        let bare = h.unit.is_none() && h.building.is_none() && self.controls.mode == Mode::Select;
+        let stone = h.tile.filter(|_| bare).and_then(|t| street::stone_at(m, t))?;
+        let up = if stone.statue { 36.0 } else { 17.0 };
+        Some((tile_px(stone.at) + Vector2::new(8.0, 13.0 - up), stone.name.clone()))
     }
 
     /// Sends the townsfolk home and settles eased values.
     #[cfg(feature = "fixture")]
     pub fn pose(&mut self) {
         self.ambient.clear();
+        self.street = Street::default();
         self.effects.clear();
         self.squads.clear();
     }
@@ -598,6 +667,12 @@ impl Stage {
         (capital.map(|at| tile_px(at) + Vector2::ONE * 0.5 * T))
             .or_else(town)
             .unwrap_or(tile_px(m.start))
+    }
+
+    /// Sends the camera somewhere, and the cursor of a gamepad with it.
+    pub fn fly_to(&mut self, to: Vector2) {
+        self.camera.go_to(to);
+        self.send_pad(to);
     }
 
     pub fn take_events(&mut self) -> Vec<Event> {

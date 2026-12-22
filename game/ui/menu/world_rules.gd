@@ -8,6 +8,7 @@ var _age := Segments.new()
 var _mood := Segments.new()
 var _raiders := Segments.new()
 var _pace := Segments.new()
+var _wild := Segments.new()
 var _truce: Stepper
 var _minutes := 15
 var _note: Label
@@ -25,15 +26,18 @@ func _init() -> void:
 		_wide(_raiders.add(str(d["id"]), str(d["name"]), "", "%s\n%s" % [d["name"], d["desc"]], "SmallButton"))
 	for d: Dictionary in Db.list("paces"):
 		_wide(_pace.add(str(d["id"]), str(d["name"]), "", "%s\n%s" % [d["name"], d["desc"]], "SmallButton"))
+	for d: Dictionary in Db.list("wildnesses"):
+		_wide(_wild.add(str(d["id"]), str(d["name"]), "", "%s\n%s" % [d["name"], d["desc"]], "SmallButton"))
 	_truce = Stepper.new(76)
 	_truce.stepped.connect(_set_truce)
 	_note = Ui.para("")
-	for s: Segments in [_age, _mood, _raiders, _pace]:
+	for s: Segments in [_age, _mood, _raiders, _pace, _wild]:
 		s.picked.connect(func(_id: String) -> void: _describe(s))
 	add_child(Form.row("Start in", _age, 58))
 	add_child(Form.row("Rivals", _mood, 58))
 	add_child(Form.row("Raiders", _raiders, 58))
 	add_child(Form.row("Pace", _pace, 58))
+	add_child(Form.row("Nature", _wild, 58))
 	var row := Form.row("Truce", _truce, 58)
 	Ui.tip(row, "Truce\nHow long no realm and no raider may touch a newcomer.")
 	add_child(row)
@@ -46,6 +50,7 @@ func reset() -> void:
 	_mood.select("mixed")
 	_raiders.select("usual")
 	_pace.select("normal")
+	_wild.select("normal")
 	_minutes = 15
 	_set_truce(0)
 	_note.text = "This is the usual game."
@@ -70,7 +75,7 @@ func _describe(s: Segments) -> void:
 	elif s == _raiders and s.selected == "none":
 		_note.text = "The wilds are only wild."
 	else:
-		var list := "temperaments" if s == _mood else ("raider_mights" if s == _raiders else "paces")
+		var list := "temperaments" if s == _mood else ("raider_mights" if s == _raiders else ("wildnesses" if s == _wild else "paces"))
 		_note.text = str(Db.entry(list, s.selected)["desc"])
 
 
@@ -78,4 +83,5 @@ func _describe(s: Segments) -> void:
 func opts() -> Dictionary:
 	var raiders := _raiders.selected != "none"
 	return {"start_age": _age.selected, "temperament": _mood.selected, "raiders": raiders,
-		"raider_might": _raiders.selected if raiders else "usual", "pace": _pace.selected, "protection": _minutes}
+		"raider_might": _raiders.selected if raiders else "usual", "pace": _pace.selected, "wildness": _wild.selected,
+		"protection": _minutes}

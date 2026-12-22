@@ -36,6 +36,9 @@ pub(crate) enum Nag {
     Meeting,
     Pilgrims,
     Stranger,
+    Wolves,
+    Bears,
+    Neighbour,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -250,6 +253,9 @@ pub(crate) struct Building {
     pub train: f32,
     pub rally: Option<Pos>,
 
+    /// What the wild is doing to it this second, and the share of its work that still gets done.
+    pub trouble: Option<Trouble>,
+    pub strain: f32,
     /// Seconds of fire left.
     pub burning: u16,
     pub repairing: bool,
@@ -300,6 +306,8 @@ impl Building {
             queue: Vec::new(),
             train: 0.0,
             rally: None,
+            trouble: None,
+            strain: 1.0,
             burning: 0,
             repairing: false,
             last_hit: 0,

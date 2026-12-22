@@ -343,6 +343,14 @@ pub fn parse(name: &str, dict: &VarDictionary) -> Parsed<Command> {
         "recall_agent" => Command::RecallAgent { agent: a.int("agent")? },
         "ransom_agent" => Command::RansomAgent { agent: a.int("agent")? },
         "free_captive" => Command::FreeCaptive { agent: a.int("agent")? },
+        "follow" => Command::Follow {
+            person: a.int("person").map(PersonId)?,
+            on: a.get("on")?,
+        },
+        "send_aid" => Command::SendAid {
+            hazard: a.int("hazard")?,
+            to: CivId(a.int("to")?),
+        },
         _ => return Err("there is no such command".into()),
     };
     finish(&args)?;
@@ -404,5 +412,7 @@ pub fn name(command: &Command) -> &'static str {
         Command::RecallAgent { .. } => "recall_agent",
         Command::RansomAgent { .. } => "ransom_agent",
         Command::FreeCaptive { .. } => "free_captive",
+        Command::Follow { .. } => "follow",
+        Command::SendAid { .. } => "send_aid",
     }
 }

@@ -12,6 +12,7 @@ mod plan;
 mod realm;
 mod sea;
 mod sites;
+mod wild;
 
 use crate::Sim;
 use hm_content::*;
@@ -108,6 +109,8 @@ enum Chore {
     Agents,
     /// Sending an agent out.
     Errand,
+    /// Helping a neighbour in need.
+    Relief,
     /// Sending one to this realm.
     Bother(CivId),
     Repair(BuildingId),
@@ -282,9 +285,11 @@ pub fn think(sim: &Sim, civ: CivId, steward: bool, memory: &mut Memory) -> Vec<C
             mind.settle();
             mind.caravans();
             mind.diplomacy();
+            mind.relief();
             mind.campaign();
         }
         _ => {
+            mind.levees();
             mind.build();
             mind.recruit();
             if !steward {

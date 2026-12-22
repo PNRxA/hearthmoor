@@ -18,13 +18,14 @@ fn is_sequel(d: D) -> bool {
     matches!(
         d,
         D::FoundlingGrown | D::RightfulOwner | D::DebtRepaid | D::WeddingOak | D::SameRope
-    )
+    ) || d.is_wild()
 }
 
 /// What an answer leads to, and after how many minutes.
 fn sequel(d: D, option: u8) -> Option<(D, u64)> {
     match (d, option) {
-        (D::Foundling, 0) => Some((D::FoundlingGrown, 26)),
+        // As long as it takes to grow up here.
+        (D::Foundling, 0) => Some((D::FoundlingGrown, 66)),
         (D::MerchantOffer, 0) => Some((D::RightfulOwner, 11)),
         (D::Refugees, 0) => Some((D::DebtRepaid, 16)),
         (D::OldTree, 0) => Some((D::WeddingOak, 19)),
@@ -114,6 +115,8 @@ impl Sim {
             }
             D::HonestSpy => civ.age >= Age::Iron && self.neighbours(c).next().is_some(),
             D::LooseTalk => owns(&|b| b.kind == BuildingKind::Tavern) && self.neighbours(c).next().is_some(),
+            D::TwoFences | D::AcrossTheFence | D::EmptyPlinth | D::LongestMemory => self.folk_dilemma_fits(c, d),
+            d if d.is_wild() => self.wild_story_fits(d),
             _ => false,
         }
     }
@@ -166,6 +169,7 @@ impl Sim {
             }
             _ => {}
         }
+        about.people = self.folk_cast(c, d);
         let life = &mut self.civs[c].life;
         life.about = about;
         life.last_story = self.tick;
@@ -181,7 +185,7 @@ impl Sim {
             return String::new();
         }
         let realm = civ.life.about.realm.and_then(|r| self.civs.get(usize::from(r.0)));
-        let mut names: Vec<&str> = realm.iter().map(|r| r.name.as_str()).collect();
+        let mut names: Vec<String> = realm.iter().map(|r| r.name.clone()).collect();
         names.extend(
             civ.life
                 .about
@@ -189,12 +193,14 @@ impl Sim {
                 .iter()
                 .filter_map(|id| self.governor_name(c, *id)),
         );
+        let people = &civ.life.about.people;
+        names.extend(people.iter().filter_map(|id| self.person_name(c, *id)));
         names.join(" and ")
     }
 
-    fn governor_name(&self, c: usize, id: u32) -> Option<&'static str> {
+    fn governor_name(&self, c: usize, id: u32) -> Option<String> {
         let all = &self.civs[c].life.governors;
-        all.iter().find(|g| g.id == id).map(|g| g.name())
+        all.iter().find(|g| g.id == id).map(|g| g.name().to_string())
     }
 
     fn please(&mut self, c: usize, id: u32, by: f32) {
@@ -450,7 +456,9 @@ impl Sim {
             }
             (D::MissingSilver, 0) => {
                 let who = about.governors.first().copied();
-                let name = who.and_then(|g| self.governor_name(c, g)).unwrap_or("The governor");
+                let name = who
+                    .and_then(|g| self.governor_name(c, g))
+                    .unwrap_or_else(|| "The governor".into());
                 if self.rng.chance(0.65) {
                     self.civs[c].gain(Gold, 90.0);
                     if let Some(g) = who {
@@ -585,6 +593,10 @@ impl Sim {
                 "Everyone whispers. It is much louder, and now the tavern has to guess.".into()
             }
             (d, option) if d.feast().is_some() => self.hold_feast(c, d, option),
+            (D::TwoFences | D::AcrossTheFence | D::EmptyPlinth | D::LongestMemory, o) => {
+                self.folk_story(c, d, o, &about.people)
+            }
+            (d, option) if d.is_wild() => self.wild_story(c, d, option),
             _ => "Time passes.".into(),
         }
     }
@@ -646,7 +658,11 @@ impl Sim {
             let entry = format!("{} held {}.", self.civs[c].name, d.name());
             self.chronicle(Some(CivId(c as u16)), ChronicleKind::Feast, entry);
         }
-        if grand { big } else { small }.into()
+        let text = if grand { big } else { small };
+        match self.folk_feast(c) {
+            Some(line) => format!("{text} {line}"),
+            None => text.into(),
+        }
     }
 }
 
@@ -681,6 +697,21 @@ pub(crate) fn price(d: D, option: u8) -> &'static [Amount] {
         (D::FortyPilgrims, 1) => &[(Food, 30.0)],
         (D::HonestSpy, 0) => &[(Gold, 60.0)],
         (D::LooseTalk, 0) => &[(Gold, 50.0)],
+        (D::TwoFences, 1) => &[(Stone, 50.0)],
+        (D::AcrossTheFence, 0) => &[(Food, 60.0), (Gold, 20.0)],
+        (D::EmptyPlinth, 0) => &[(Stone, 70.0), (Gold, 40.0)],
+        (D::EmptyPlinth, 1) => &[(Wood, 30.0)],
+        (D::LongestMemory, 0) => &[(Gold, 40.0)],
+        (D::MudBill, 0) => &[(Gold, 40.0)],
+        (D::GreenShoots, 0) => &[(Gold, 50.0)],
+        (D::ColdHearths, 0) => &[(Wood, 90.0)],
+        (D::ColdHearths, 1) => &[(Food, 40.0)],
+        (D::DamAcrossTheStream, 1) => &[(Wood, 30.0)],
+        (D::MeetStag, 1) => &[(Food, 120.0)],
+        (D::MeetMoss, 1) => &[(Gold, 100.0)],
+        (D::MeetWinter, 1) => &[(Food, 140.0)],
+        (D::MeetAlderman, 1) => &[(Food, 160.0)],
+        (D::MeetFathom, 1) => &[(Gold, 120.0)],
         (D::BlossomFair, 0) => &[(Gold, 80.0), (Food, 60.0)],
         (D::BlossomFair, 1) => &[(Food, 40.0)],
         (D::MidsummerFires, 0) => &[(Wood, 120.0), (Food, 40.0)],

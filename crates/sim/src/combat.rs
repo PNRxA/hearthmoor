@@ -559,6 +559,7 @@ impl Sim {
     /// A building is lost for good.
     pub(crate) fn destroy(&mut self, id: BuildingId, by: Option<CivId>) {
         let Some(b) = self.remove_building(id) else { return };
+        self.folk.lose(b.owner, id);
         self.fx(b.center(), Fx::Destroyed { at: b.at, kind: b.kind });
         let civ = &mut self.civs[usize::from(b.owner.0)];
         // Most residents get out in time.

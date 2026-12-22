@@ -40,19 +40,24 @@ func _ready() -> void:
 	_note = Ui.para("")
 	add_child(Ui.vbox(4, [Ui.hbox(8, [_icon, words, _medal]), _bar, _note]))
 	Ui.tip(self, _tip)
+	Pad.clickable(self, _open_rules)
 
 
 func _gui_input(event: InputEvent) -> void:
 	var b := event as InputEventMouseButton
 	if b != null and b.pressed and b.button_index == MOUSE_BUTTON_LEFT:
-		if _hud._must_answer():
+		_open_rules()
+
+
+func _open_rules() -> void:
+	if _hud._must_answer():
+		return
+	# A second click puts the rules away again.
+	for w in _hud._windows:
+		if w is TrialRules:
+			w.close()
 			return
-		# A second click puts the rules away again.
-		for w in _hud._windows:
-			if w is TrialRules:
-				w.close()
-				return
-		_hud.open_window(TrialRules.new(_t))
+	_hud.open_window(TrialRules.new(_t))
 
 
 func refresh(t: Dictionary) -> void:
@@ -126,4 +131,4 @@ func _tip() -> String:
 		t += "\n[i medal/%s] %s" % [Trials.MEDALS[i], Trials.mark(_d, time) if time < 3 else "Gone to a rival"]
 	if beaten:
 		t += "\n---\n" + Ui.colored("A rival was first. What would have been gold is now silver, and silver is bronze.", Ui.AMBER)
-	return t + "\n---\n" + Ui.colored("Click to read the rules again.", Ui.MUTED)
+	return t + "\n---\n" + Ui.colored("<<Click|Press>> to read the rules again.", Ui.MUTED)

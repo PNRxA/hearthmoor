@@ -86,6 +86,20 @@ func _ready() -> void:
 	_orders.add_child(_ship)
 
 
+## What can be ordered now, for the wheel of the gamepad: `Wheel.entries`.
+func orders() -> Array[Dictionary]:
+	refresh()
+	var all: Array[Dictionary] = []
+	for b in _orders.find_children("*", "Button", true, false):
+		var button := b as Button
+		if not button.is_visible_in_tree() or button.get_parent() == _ship._list:
+			continue
+		var text := button.text if not button.text.is_empty() else str(button.get_meta("tip", "")).get_slice("\n", 0)
+		all.append({"icon": button.icon, "text": text, "action": func() -> void: button.pressed.emit(), "off": button.disabled,
+			"lit": button.button_pressed, "note": "Then once more" if button == _disband and not _armed else ""})
+	return all
+
+
 func mine() -> bool:
 	return _mine
 
@@ -172,7 +186,7 @@ func _refresh_groups(kinds: Dictionary) -> void:
 	for k: String in kinds:
 		var ids := PackedInt32Array(kinds[k] as Array[int])
 		var b := Ui.button("%d" % ids.size(), "unit/" + k, func() -> void: _hud.view.select_units(ids), "SlotButton")
-		Ui.tip(b, "%s\nClick to select only these." % Db.label("units", k))
+		Ui.tip(b, "%s\n<<Click|Press>> to select only these." % Db.label("units", k))
 		_groups.add_child(b)
 
 
@@ -197,7 +211,7 @@ func _exploring() -> bool:
 
 func _attack_move() -> void:
 	var ids := _ids
-	_hud.pick_target("attack", "[i attack] Click where to attack.", func(tile: Vector2i, unit: int, building: int) -> void:
+	_hud.pick_target("attack", "[i attack] <<Click|Pick>> where to attack.", func(tile: Vector2i, unit: int, building: int) -> void:
 		if unit >= 0 and _hostile(Game.unit(unit)):
 			Game.command("attack_unit", {"units": ids, "target": unit})
 		elif building >= 0 and _hostile(Game.building(building)):
@@ -224,6 +238,8 @@ func _do_disband() -> void:
 		return
 	_armed = true
 	Ui.set_text(_disband, "Really?")
+	if Pad.on:
+		_hud.toast("Disband them? Say so once more.", false)
 	get_tree().create_timer(2.5).timeout.connect(_disarm)
 
 

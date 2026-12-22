@@ -111,6 +111,8 @@ pub enum Effect {
     Vision(f32),
     TradeIncome(f32),
     Upkeep(f32),
+    /// How little floods, fires and the like do. Never quite everything.
+    Prepared(f32),
 }
 
 impl Effect {
@@ -139,6 +141,7 @@ impl Effect {
             Vision(v) => format!("{v:+.0} vision"),
             TradeIncome(v) => pct(v, "trade income"),
             Upkeep(v) => pct(v, "upkeep"),
+            Prepared(v) => pct(v, "readiness for floods, fires and storms"),
         }
     }
 
@@ -165,6 +168,7 @@ impl Effect {
             Vision(v) => Vision(f(v)),
             TradeIncome(v) => TradeIncome(f(v)),
             Upkeep(v) => Upkeep(f(v)),
+            Prepared(v) => Prepared(f(v)),
         }
     }
     pub fn scaled(self, by: f32) -> Self {

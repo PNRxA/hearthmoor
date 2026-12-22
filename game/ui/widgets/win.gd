@@ -18,6 +18,7 @@ func _init(window_title := "Window", window_size := Vector2(900, 560)) -> void:
 	title = window_title
 	preferred = window_size
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	add_to_group(Navigator.SCOPE)
 	body = Ui.vbox(8)
 
 
@@ -47,10 +48,11 @@ func _ready() -> void:
 		x.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		x.offset_right = 2
 		x.offset_top = -4
-		Ui.tip(x, "Close\n[color=#c2ad98]Esc[/color]")
+		Ui.tip(x, Ui.keyed.bind("Close\n[color=#c2ad98]{back}[/color]"))
 		add_child(x)
 	_built = true
 	Ui.scale_changed.connect(fit)
+	Pad.changed.connect(fit)
 	fit()
 	build()
 	open_anim()
@@ -64,12 +66,13 @@ func build() -> void:
 ## Room the window may use; HUD panels leave the top bar free.
 func area() -> Rect2:
 	var s := Ui.screen()
-	return Rect2(8, 18, s.x - 16, s.y - 26)
+	return Rect2(8, 18, s.x - 16, s.y - 26 - HintBar.room())
 
 
 func fit() -> void:
 	var a := area()
-	size = preferred.min(a.size).round()
+	# Larger letters need more room, as long as there is some.
+	size = (preferred * Settings.num("text_size")).min(a.size).round()
 	position = (a.position + (a.size - size) * 0.5).round()
 
 
@@ -81,6 +84,9 @@ func set_title(text: String) -> void:
 
 func open_anim() -> void:
 	Sound.play("ui_open")
+	accessibility_name = title
+	if Settings.on("reduced_motion"):
+		return
 	var to := position
 	modulate.a = 0.0
 	position = to + Vector2(0, 14)

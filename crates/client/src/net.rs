@@ -27,6 +27,8 @@ const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
 const HEARTBEAT: Duration = Duration::from_secs(2);
 /// A new connection is much quicker than an old one waiting for its lost packets, and nobody notices the difference.
 const SILENCE: Duration = Duration::from_secs(8);
+/// As many heartbeats without an answer mean that even the server in our own game is gone.
+const SILENT_BEATS: u32 = 4;
 const FIRST_RETRY: Duration = Duration::from_millis(250);
 const MAX_RETRY: Duration = Duration::from_secs(5);
 /// Long enough for a server to be updated.
@@ -140,6 +142,7 @@ fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::S
         },
     };
     let mut connection = Connection {
+        ours: server.is_some(),
         auto_join: server.is_some(),
         address,
         hello: session.hello,
@@ -195,6 +198,8 @@ enum End {
 }
 
 struct Connection {
+    /// The server runs in our own game. When the computer sleeps, so does it.
+    ours: bool,
     address: Address,
     hello: Hello,
     outgoing: UnboundedReceiver<ClientMsg>,
@@ -265,11 +270,15 @@ impl Connection {
         let mut heard = Instant::now();
         let (mut in_lobby, mut asked) = (false, false);
         let mut heartbeat = tokio::time::interval(HEARTBEAT);
+        // After a sleep there is one beat, not all those that were slept through.
+        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut beats = 0;
         let lost = || End::Lost("The connection was lost".into());
         loop {
             tokio::select! {
                 frame = socket.next() => {
                     heard = Instant::now();
+                    beats = 0;
                     let bytes = match frame {
                         Some(Ok(Message::Binary(bytes))) => bytes,
                         Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return lost(),
@@ -320,7 +329,9 @@ impl Connection {
                     }
                 },
                 _ = heartbeat.tick() => {
-                    if heard.elapsed() > SILENCE || socket.send(Message::Ping(Default::default())).await.is_err() {
+                    beats += 1;
+                    let silent = if self.ours { beats > SILENT_BEATS } else { heard.elapsed() > SILENCE };
+                    if silent || socket.send(Message::Ping(Default::default())).await.is_err() {
                         return lost();
                     }
                 }

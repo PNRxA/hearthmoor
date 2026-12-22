@@ -67,6 +67,7 @@ fn building(b: BuildingKind) -> VarDictionary {
         "desc": d.desc,
         "category": d.category.id(),
         "size": d.size,
+        "wild": b.is_wild(),
         "cost": amounts(d.cost),
         "build_secs": d.build_secs,
         "hp": d.hp,
@@ -223,7 +224,14 @@ fn terrain_desc(t: Terrain) -> String {
 fn feature_desc(f: Feature) -> String {
     match f.yields() {
         Some(r) => format!("Gather {} here", r.name().to_lowercase()),
-        None => String::new(),
+        None => match f {
+            Feature::Stumps => "It will be woodland again, unless somebody builds here",
+            Feature::Saplings => "Give them a little time",
+            Feature::Charred => "Under the ash it is already green",
+            Feature::BeaverDam => "It tames the floods downstream",
+            _ => "",
+        }
+        .into(),
     }
 }
 
@@ -237,6 +245,7 @@ fn age_desc(a: Age) -> String {
 pub fn build() -> VarDictionary {
     let mut all = tables();
     crate::trial::catalogue(&mut all);
+    crate::nature::catalog(&mut all);
     all
 }
 
@@ -278,6 +287,8 @@ fn tables() -> VarDictionary {
         "weathers": list!(Weather, |w| { "desc": "" }),
         "pois": list!(PoiKind, |p| { "desc": "" }),
         "governor_traits": crate::life::traits(),
+        "natures": crate::folk::natures(),
+        "fame": crate::folk::fame(),
         "pleas": list!(Plea, |p| { "desc": p.def().text, "cost": amounts(p.def().cost) }),
         "focuses": crate::life::focuses(),
         "halls": crate::life::halls(),

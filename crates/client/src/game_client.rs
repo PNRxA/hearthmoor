@@ -66,6 +66,7 @@ enum Out {
     Age(Age),
     Tech(Tech),
     Era(u32),
+    Person(PersonId),
 }
 
 #[derive(Clone, Copy)]
@@ -76,6 +77,8 @@ enum Topic {
     Market,
     Players,
     Chronicle,
+    Nature,
+    Folk,
 }
 
 impl Out {
@@ -85,6 +88,7 @@ impl Out {
             Out::Dilemma(_) | Out::Tech(_) => Some(Topic::Own),
             Out::Age(_) => Some(Topic::Civs),
             Out::Era(_) => Some(Topic::Chronicle),
+            Out::Person(_) => Some(Topic::Folk),
             _ => None,
         }
     }
@@ -135,7 +139,7 @@ pub struct GameClient {
     /// Commands without an answer yet.
     in_flight: HashMap<u32, &'static str>,
     signals_out: VecDeque<Out>,
-    updates: [Update; 6],
+    updates: [Update; 8],
     cursor_sent: Option<Instant>,
     catalog: Option<VarDictionary>,
     /// What `WorldView` wears.
@@ -207,9 +211,17 @@ impl GameClient {
     fn tech_completed(tech_id: GString);
     #[signal]
     fn chronicle_updated();
+    #[signal]
+    fn nature_updated();
     /// An era has closed, and this one, counted from 1, has begun.
     #[signal]
     fn era_began(era: i64);
+    /// Notables, stones, feuds or gazettes have changed.
+    #[signal]
+    fn folk_updated();
+    /// Word has come of somebody who was asked about, or of who lives or works in a place: then `id` is -1.
+    #[signal]
+    fn person_updated(id: i64);
 
     // Coming and going
 
@@ -395,7 +407,7 @@ impl GameClient {
 
     #[func]
     fn set_speed(&mut self, n: i64) {
-        self.send_playing(ClientMsg::SetSpeed(n.clamp(0, 3) as u8));
+        self.send_playing(ClientMsg::SetSpeed(n.clamp(0, i64::from(HALF_SPEED)) as u8));
     }
 
     #[func]
@@ -422,6 +434,54 @@ impl GameClient {
     #[func]
     fn chronicle(&self) -> VarDictionary {
         crate::life::chronicle(&self.mirror.borrow().chronicle)
+    }
+
+    /// Dangers, herds and legends, as our realm knows them.
+    #[func]
+    fn nature(&self) -> VarDictionary {
+        crate::nature::nature(&self.mirror.borrow().nature)
+    }
+
+    /// What our realm knows about its people without asking.
+    #[func]
+    fn folk(&self) -> VarDictionary {
+        crate::folk::folk(&self.mirror.borrow().folk)
+    }
+
+    /// Asks how somebody is doing. The answer comes with `person_updated`.
+    #[func]
+    fn ask_person(&mut self, id: i64) {
+        if let Ok(id) = u32::try_from(id) {
+            self.send_playing(ClientMsg::Folk(FolkQuery::Person(PersonId(id))));
+        }
+    }
+
+    /// The last answer about somebody. Empty if there is none yet, and `{id, gone: true}` if they are not to be found.
+    #[func]
+    fn person(&self, id: i64) -> VarDictionary {
+        let mirror = self.mirror.borrow();
+        match &mirror.person {
+            Some((who, known)) if i64::from(who.0) == id => crate::folk::person(*who, known.as_ref()),
+            _ => VarDictionary::new(),
+        }
+    }
+
+    /// Asks who lives or works in a building. The answer comes with `person_updated(-1)`.
+    #[func]
+    fn ask_people(&mut self, building: i64) {
+        if let Ok(id) = u32::try_from(building) {
+            self.send_playing(ClientMsg::Folk(FolkQuery::Places(vec![BuildingId(id)])));
+        }
+    }
+
+    /// Who lives or works in a building, as last heard. Empty if nobody has told us.
+    #[func]
+    fn people_at(&self, building: i64) -> Array<VarDictionary> {
+        let mirror = self.mirror.borrow();
+        let found = u32::try_from(building)
+            .ok()
+            .and_then(|id| mirror.casts.get(&BuildingId(id)));
+        dict::dicts(found.into_iter().flatten().map(crate::folk::passer_by))
     }
 
     #[func]
@@ -536,6 +596,9 @@ fn locked_reason(mirror: &Mirror, kind: BuildingKind) -> String {
     let trial = mirror.own.trial.as_ref();
     if trial.is_some_and(|t| !t.over && t.scenario.def().banned.contains(&kind)) {
         return CommandError::Sworn.to_string();
+    }
+    if kind.is_wild() && mirror.nature.wildness.is_none() {
+        return "There is nothing to keep out of this quiet valley".into();
     }
     if let Some(tech) = def.tech.filter(|t| !mirror.own.known.contains(t)) {
         return CommandError::NeedsTech(tech).to_string();
@@ -718,6 +781,8 @@ impl GameClient {
     fn send_orders(&mut self) {
         let (orders, cursor) = {
             let mut mirror = self.mirror.borrow_mut();
+            let asks = std::mem::take(&mut mirror.ask_out);
+            asks.into_iter().for_each(|q| self.send_playing(ClientMsg::Folk(q)));
             (std::mem::take(&mut mirror.outbox), mirror.cursor_out.take())
         };
         for command in orders {
@@ -844,9 +909,26 @@ impl GameClient {
                 self.mirror.borrow_mut().chronicle = *chronicle;
                 self.updated(Topic::Chronicle);
             }
+            ServerMsg::Folk(folk) => {
+                self.mirror.borrow_mut().folk = *folk;
+                self.updated(Topic::Folk);
+            }
+            ServerMsg::Places(places) => {
+                let places = places.into_iter().map(|p| (p.place, p.people));
+                self.mirror.borrow_mut().casts.extend(places);
+                self.signals_out.push_back(Out::Person(PersonId(u32::MAX)));
+            }
+            ServerMsg::Person { id, person } => {
+                self.mirror.borrow_mut().person = Some((id, person.map(|p| *p)));
+                self.signals_out.push_back(Out::Person(id));
+            }
             ServerMsg::World(world) => {
                 self.mirror.borrow_mut().world = world;
                 self.updated(Topic::World);
+            }
+            ServerMsg::Nature(nature) => {
+                self.mirror.borrow_mut().nature = *nature;
+                self.updated(Topic::Nature);
             }
             ServerMsg::Market { prices, history } => {
                 self.mirror.borrow_mut().confirm();
@@ -931,6 +1013,8 @@ impl GameClient {
             Topic::Market,
             Topic::Players,
             Topic::Chronicle,
+            Topic::Folk,
+            Topic::Nature,
         ] {
             self.emit_update(topic, UPDATE_PERIOD);
         }
@@ -954,6 +1038,8 @@ impl GameClient {
             Topic::Market => self.signals().market_updated().emit(),
             Topic::Players => self.signals().players_updated().emit(),
             Topic::Chronicle => self.signals().chronicle_updated().emit(),
+            Topic::Folk => self.signals().folk_updated().emit(),
+            Topic::Nature => self.signals().nature_updated().emit(),
         }
     }
 
@@ -1004,6 +1090,8 @@ impl GameClient {
             Out::Age(a) => self.signals().age_reached().emit(a.id()),
             Out::Tech(t) => self.signals().tech_completed().emit(t.id()),
             Out::Era(era) => self.signals().era_began().emit(i64::from(era)),
+            Out::Person(PersonId(u32::MAX)) => self.signals().person_updated().emit(-1),
+            Out::Person(id) => self.signals().person_updated().emit(i64::from(id.0)),
         }
     }
 }

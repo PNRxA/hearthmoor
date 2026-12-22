@@ -29,6 +29,7 @@ fn duel() -> Sim {
         .expect("room for two");
     }
     sim.introduce(A, Z);
+    sim.hush();
     for c in 0..2 {
         fill(&mut sim, c);
         sim.civs[c].next_dilemma = u64::MAX;

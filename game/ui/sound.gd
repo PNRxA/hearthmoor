@@ -2,6 +2,9 @@ extends Node
 ## Music and sound effects from res://assets/audio/manifest.json. Autoload `Sound`. Missing files are silent.
 ## What res://assets/audio_studio has takes the place of the synthesised sound of the same id. It may be missing.
 
+## A sound effect or a short piece of music begins, for captions. `at` is in tiles, or infinite for sounds from nowhere.
+signal heard(id: String, at: Vector2)
+
 const FOLDER := "res://assets/audio/"
 const STUDIO := "res://assets/audio_studio/"
 const FADE := 3.0
@@ -101,7 +104,8 @@ func has(id: String) -> bool:
 
 
 ## Plays a sound effect. Repeats within a few frames are dropped so that batches do not roar.
-func play(id: String, volume_db := 0.0) -> void:
+func play(id: String, volume_db := 0.0, at := Vector2.INF) -> void:
+	heard.emit(id, at)
 	if not _sfx.has(id):
 		return
 	var now := Time.get_ticks_msec()
@@ -271,6 +275,7 @@ func _on_clock() -> void:
 
 ## A short piece of music on top of the current track, which steps back for it, or falls silent for a long one.
 func sting(id: String) -> void:
+	heard.emit(id, Vector2.INF)
 	if not _music.has(id):
 		return
 	var stream := _music_stream(id)

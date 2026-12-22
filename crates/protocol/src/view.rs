@@ -11,6 +11,15 @@ pub struct Tile {
     pub road: bool,
     /// Whose borders this lies in.
     pub owner: Option<CivId>,
+    /// Water, silt, fire or ash on top of it all.
+    pub cover: Cover,
+}
+
+impl Tile {
+    /// Yield multiplier for farms and pastures, whatever lies on top included.
+    pub fn fertility(&self) -> f32 {
+        self.terrain.fertility() * self.cover.fertility()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -81,6 +90,8 @@ pub struct BuildingDetail {
     /// Progress of `queue[0]`, 0..1.
     pub train_progress: f32,
     pub rally: Option<Pos>,
+    /// What the wild is doing to it.
+    pub trouble: Option<Trouble>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,8 +322,22 @@ pub struct WorldInfo {
     /// 0..1 through the day; 0.25 is sunrise, 0.75 sunset.
     pub time_of_day: f32,
     pub weather: Weather,
-    /// 0 while paused (solo games only).
+    /// 0 while paused (solo games only), 1 to 3, or [`HALF_SPEED`]. See [`WorldInfo::pace`].
     pub speed: u8,
+}
+
+/// The speed for those who like to take their time: half of the usual one. Comes after the others only as a number.
+pub const HALF_SPEED: u8 = 4;
+
+/// How many seconds of the world pass in one of ours at a speed.
+pub fn pace_of(speed: u8) -> f32 {
+    if speed == HALF_SPEED { 0.5 } else { f32::from(speed) }
+}
+
+impl WorldInfo {
+    pub fn pace(&self) -> f32 {
+        pace_of(self.speed)
+    }
 }
 
 impl Default for WorldInfo {

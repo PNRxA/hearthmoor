@@ -16,6 +16,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if Settings.on("reduced_motion"):
+		return
 	_t += delta
 	queue_redraw()
 

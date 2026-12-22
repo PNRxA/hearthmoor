@@ -2,8 +2,9 @@ class_name TechPanel
 extends HudWin
 ## The technology tree: ages from left to right, branches from top to bottom.
 
-const COL := 232.0
-const ROW := 44.0
+## Wide enough for larger letters too, see `TechNode.size_now`.
+var COL := TechNode.size_now().x + 54.0
+var ROW := TechNode.size_now().y + 2.0
 const LEFT := 34.0
 const HEAD := 28.0
 
@@ -34,9 +35,12 @@ func build() -> void:
 	body.add_child(_scroll)
 	body.add_theme_constant_override("separation", 2)
 	_plan = Ui.hbox(6)
-	_plan.custom_minimum_size.y = 30
+	_plan.custom_minimum_size.y = Ui.em(30.0)
 	body.add_child(_plan)
 	Game.own_updated.connect(refresh)
+	Pad.changed.connect(func() -> void:
+		_plan_key = ""
+		refresh())
 	refresh()
 	_reveal.call_deferred()
 
@@ -59,7 +63,10 @@ func _place_nodes() -> void:
 			for j in list.size():
 				var node := TechNode.new(list[j] as Dictionary)
 				node.position = Vector2(LEFT + i * COL + 6.0, y + j * ROW + 1.0)
-				node.pressed.connect(_choose.bind(node.id))
+				node.pressed.connect(func() -> void: _choose(node.id, Input.is_key_pressed(KEY_SHIFT)))
+				Pad.second(node, "Plan it", _choose.bind(node.id, true))
+				node.focus_entered.connect(_set_hot.bind(node.id))
+				node.focus_exited.connect(_set_hot.bind(""))
 				node.mouse_entered.connect(_set_hot.bind(node.id))
 				node.mouse_exited.connect(_set_hot.bind(""))
 				_tree.add_child(node)
@@ -83,16 +90,16 @@ func _draw_tree() -> void:
 		if i <= now:
 			_tree.draw_rect(Rect2(x - 4, 0, COL - 34, _tree.size.y - 6), Color("e6c285", 0.35))
 		_tree.draw_texture_rect(Ui.icon("age/" + str(a["id"])), Rect2(x + 6, 3, 16, 16), false)
-		_tree.draw_string(f, Vector2(x + 28, 17), str(a["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Ui.INK)
+		_tree.draw_string(f, Vector2(x + 28, 17), str(a["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.font_px(16), Ui.INK)
 		if i > now:
 			var need := "at %d" % int(a["techs_needed"])
-			_tree.draw_string(f, Vector2(x + 6, 17), need, HORIZONTAL_ALIGNMENT_RIGHT, TechNode.SIZE.x, 16, Ui.INK_MUTED)
+			_tree.draw_string(f, Vector2(x + 6, 17), need, HORIZONTAL_ALIGNMENT_RIGHT, TechNode.size_now().x, Ui.font_px(16), Ui.INK_MUTED)
 	for lane in _lanes:
 		var y := float(lane["y"])
 		_tree.draw_rect(Rect2(0, y, 26, float(lane["h"]) - 2.0), Color("dcc394"))
 		_tree.draw_texture_rect(Ui.icon("branch/" + str(lane["id"])), Rect2(5, y + 6, 16, 16), false)
 		_tree.draw_set_transform(Vector2(18, y + float(lane["h"]) - 8.0), -PI / 2)
-		_tree.draw_string(f, Vector2.ZERO, Db.label("branches", str(lane["id"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Ui.INK_MUTED)
+		_tree.draw_string(f, Vector2.ZERO, Db.label("branches", str(lane["id"])), HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.font_px(16), Ui.INK_MUTED)
 		_tree.draw_set_transform(Vector2.ZERO)
 	var hot := _ancestors(_hot)
 	for pass_no in 2:
@@ -114,13 +121,13 @@ func _edge(from: String, to: String, lit: bool) -> void:
 	var w := 4.0 if lit else 2.0
 	var requires: Array = Db.tech(to)["requires"]
 	var port := (requires.find(from) + 1.0) / (requires.size() + 1.0)
-	var end := Vector2(b.position.x, roundf(b.position.y + TechNode.SIZE.y * port))
+	var end := Vector2(b.position.x, roundf(b.position.y + TechNode.size_now().y * port))
 	var points := PackedVector2Array()
 	if is_equal_approx(a.position.x, b.position.x):
 		var x := a.position.x + 24.0
-		points = [Vector2(x, a.position.y + TechNode.SIZE.y), Vector2(x, b.position.y)]
+		points = [Vector2(x, a.position.y + TechNode.size_now().y), Vector2(x, b.position.y)]
 	else:
-		var start := Vector2(a.position.x + TechNode.SIZE.x, a.position.y + TechNode.SIZE.y * 0.5)
+		var start := Vector2(a.position.x + TechNode.size_now().x, a.position.y + TechNode.size_now().y * 0.5)
 		var lane := fposmod(roundf(a.position.y / ROW) * 7.0, 35.0)
 		var x := b.position.x - 44.0 + lane
 		points = [start, Vector2(x, start.y), Vector2(x, end.y), end]
@@ -188,14 +195,19 @@ func _refresh_plan(own: Dictionary, now: String, queue: Array) -> void:
 	for q: String in queue:
 		var b := Ui.button(Db.label("techs", q) if queue.size() < 5 else "", "tech/" + q, func() -> void:
 			Game.command("queue_research", {"techs": plan(without(queue, q), own.get("known", []) as Array, now)}), "SmallButton")
-		Ui.tip(b, "%s\nClick to take it off the plan, with all that builds on it." % Db.label("techs", q))
+		Ui.tip(b, "%s\n<<Click|Press>> to take it off the plan, with all that builds on it." % Db.label("techs", q))
 		_plan.add_child(b)
 	_plan.add_child(Ui.spacer())
 	if Ui.screen().x >= 1000.0:
-		_plan.add_child(Ui.label("Shift + click plans ahead", "Dim"))
+		var how := Rich.new()
+		how.add_theme_color_override("default_color", Color("97684a"))
+		how.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		how.set_rich(Ui.keyed("<<Shift + click|{nav_second}>> plans ahead"))
+		_plan.add_child(how)
 
 
-func _choose(id: String) -> void:
+## Studies a technology next, or adds it to the end of the plan.
+func _choose(id: String, later := false) -> void:
 	var own := Db.own()
 	var known: Array = own.get("known", [])
 	var now := str(own.get("researching"))
@@ -204,7 +216,7 @@ func _choose(id: String) -> void:
 	var path := _path(id, known)
 	var queue: Array = own.get("research_queue", [])
 	var busy := not Db.tech(now).is_empty()
-	if Input.is_key_pressed(KEY_SHIFT) and busy:
+	if later and busy:
 		var wanted := without(queue, id) if queue.has(id) else queue + [id]
 		Game.command("queue_research", {"techs": plan(wanted, known, now)})
 		return

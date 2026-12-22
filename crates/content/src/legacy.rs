@@ -15,6 +15,8 @@ kinds! {
         EveryPageTurned = "every_page_turned", "Every Page Turned";
         ASongEverywhere = "a_song_everywhere", "A Song in Every Valley";
         NobodySawAThing = "nobody_saw_a_thing", "Nobody Saw a Thing";
+        ComeHighWater = "come_high_water", "Come High Water";
+        FriendsWithTeeth = "friends_with_teeth", "Friends With Teeth";
     }
 }
 
@@ -96,6 +98,18 @@ impl Deed {
                 goal: 12,
                 again: 0,
             },
+            DeedDef {
+                desc: "Send help to neighbours in eight floods, fires and other troubles.",
+                news: "has turned up at eight disasters with a cart and a spare pair of hands.",
+                goal: 8,
+                again: 0,
+            },
+            DeedDef {
+                desc: "Settle matters with three of the legendary beasts, one way or another.",
+                news: "is on first-name terms with three beasts that other realms only sing about.",
+                goal: 3,
+                again: 0,
+            },
         ];
         &T[self as usize]
     }
@@ -121,6 +135,10 @@ pub enum SagaGoal {
     /// Towns that keep a faith, whichever.
     Believers,
     Agents,
+    /// Floods, fires and the like that have come and gone.
+    Weathered,
+    /// Times a legendary beast was seen.
+    Sightings,
 }
 
 pub struct SagaStep {
@@ -225,6 +243,14 @@ pub const SAGA: &[SagaStep] = &[
         10,
     ),
     step(
+        Age::Bronze,
+        "Still Here in the Morning",
+        "Come through a flood, a fire, a blizzard or anything of the kind.",
+        SagaGoal::Weathered,
+        1,
+        10,
+    ),
+    step(
         Age::Iron,
         "Iron in the Blood",
         "Enter the Iron Age.",
@@ -253,6 +279,14 @@ pub const SAGA: &[SagaStep] = &[
         "Somebody Who Knows Somebody",
         "Take an agent into your service. Ask at a tavern.",
         SagaGoal::Agents,
+        1,
+        20,
+    ),
+    step(
+        Age::Iron,
+        "Something in the Treeline",
+        "Catch sight of a legendary beast. Scouts see most.",
+        SagaGoal::Sightings,
         1,
         20,
     ),

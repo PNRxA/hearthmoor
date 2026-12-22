@@ -3,26 +3,37 @@ extends Node
 
 const INK := Color("1f1b2e")
 const CREAM := Color("fcf8e8")
-const MUTED := Color("c2ad98")
-const DIM := Color("97837c")
-const GOLD := Color("fbdf6b")
-const AMBER := Color("f0b93f")
-const GOOD := Color("b4d468")
-const BAD := Color("f29c83")
-const RED := Color("dd6a5c")
-const INFO := Color("86b2d4")
+## From here on it depends on the player's eyes, see `_mix`. Do not put these into constants.
+var MUTED := Color("c2ad98")
+var DIM := Color("97837c")
+var GOLD := Color("fbdf6b")
+var AMBER := Color("f0b93f")
+var GOOD := Color("b4d468")
+var BAD := Color("f29c83")
+var RED := Color("dd6a5c")
+var INFO := Color("86b2d4")
 ## The same meanings on light cards and parchment.
-const INK_MUTED := Color("64403a")
-const INK_GOOD := Color("2a5540")
-const INK_BAD := Color("a12f34")
-const PURPLE := Color("cdb6f1")
+var INK_MUTED := Color("64403a")
+var INK_GOOD := Color("2a5540")
+var INK_BAD := Color("a12f34")
+var PURPLE := Color("cdb6f1")
 
-const NOTICE_COLORS := {"info": INFO, "good": GOOD, "warning": AMBER, "danger": BAD, "epic": GOLD}
+## What differs from the colours above, by the "palette" setting. Good and bad also differ in brightness.
+const PALETTES := {
+	"usual": {},
+	"red_green": {"GOOD": "8fd0ff", "BAD": "ffa24a", "RED": "e8742c", "AMBER": "fbe9a0", "INFO": "c5bdf5", "INK_GOOD": "1d4a8c", "INK_BAD": "9a4208"},
+	"blue_yellow": {"GOOD": "74dcc4", "BAD": "ff9a90", "RED": "e8504a", "AMBER": "f4e6d2", "INFO": "a9d6dc", "INK_GOOD": "0f5550", "INK_BAD": "a4202c"},
+}
+const CONTRAST := {"MUTED": "ece2d2", "DIM": "d8ccbc", "INK_MUTED": "2e1c28", "INK_GOOD": "10402a", "INK_BAD": "7c1420"}
+
+var NOTICE_COLORS := {}
+var RELATION_COLORS := {}
 const RELATION_NAMES := {"war": "At war", "neutral": "Neutral", "non_aggression": "Non-aggression", "allied": "Allied"}
-const RELATION_COLORS := {"war": RED, "neutral": MUTED, "non_aggression": INFO, "allied": GOOD}
 const AGE_ROMAN := ["I", "II", "III", "IV", "V"]
 
 signal scale_changed
+## Fonts, colours or contrast are different now. The theme follows by itself, whatever else was made with them should be made anew.
+signal theme_changed
 
 var theme: Theme
 ## Overrides for dark text on parchment pages.
@@ -37,6 +48,7 @@ var _tip: TipLayer
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_mix()
 	_load_banners()
 	theme = ThemeBuilder.build()
 	page_theme = ThemeBuilder.build_page()
@@ -44,10 +56,39 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit_roots)
 	Settings.changed.connect(func(key: String) -> void:
 		if key == "ui_scale":
-			_fit_roots())
+			_fit_roots()
+		elif key in ["text_size", "plain_font", "high_contrast", "palette"]:
+			_restyle())
 	_tip = TipLayer.new()
 	layer_root(120).add_child(_tip)
 	_set_cursors()
+
+
+## Sets the colours that depend on the settings.
+func _mix() -> void:
+	const USUAL := {"MUTED": "c2ad98", "DIM": "97837c", "AMBER": "f0b93f", "GOOD": "b4d468", "BAD": "f29c83", "RED": "dd6a5c", "INFO": "86b2d4",
+		"INK_MUTED": "64403a", "INK_GOOD": "2a5540", "INK_BAD": "a12f34"}
+	var now := USUAL.duplicate()
+	if Settings.on("high_contrast"):
+		now.merge(CONTRAST, true)
+	now.merge(PALETTES.get(Settings.text("palette"), {}) as Dictionary, true)
+	for name: String in now:
+		set(name, Color(now[name] as String))
+	NOTICE_COLORS = {"info": INFO, "good": GOOD, "warning": AMBER, "danger": BAD, "epic": GOLD}
+	RELATION_COLORS = {"war": RED, "neutral": MUTED, "non_aggression": INFO, "allied": GOOD}
+
+
+## Changes the look of everything on screen. The two themes stay the same objects, because everybody holds on to them.
+func _restyle() -> void:
+	_mix()
+	_load_banners()
+	_cache.clear()
+	theme.clear()
+	theme.merge_with(ThemeBuilder.build())
+	page_theme.clear()
+	page_theme.merge_with(ThemeBuilder.build_page())
+	theme_changed.emit()
+	_fit_roots()
 
 
 func _exit_tree() -> void:
@@ -94,11 +135,22 @@ func _fit(root: Control) -> void:
 	var final := vp.get_stretch_transform().get_scale().x * s
 	vp.oversampling_override = 0.0 if is_equal_approx(s, 1.0) else final
 	# Pixel fonts are only clean without smoothing at whole multiples of their grid.
-	var whole := is_equal_approx(final, roundf(final))
+	var drawn := final * Settings.num("text_size")
+	var whole := is_equal_approx(drawn, roundf(drawn)) and not Settings.on("plain_font")
 	for path: String in [ThemeBuilder.FONT_BODY, ThemeBuilder.FONT_HEADING, ThemeBuilder.FONT_DISPLAY]:
-		var f := ThemeBuilder.font(path) as FontFile
+		var f := load(path) as FontFile
 		if f != null:
 			f.antialiasing = TextServer.FONT_ANTIALIASING_NONE if whole else TextServer.FONT_ANTIALIASING_GRAY
+
+
+## A font size as the player wants it. Everything that draws text by itself asks here.
+func font_px(px: int) -> int:
+	return roundi(px * Settings.num("text_size") * (0.86 if Settings.on("plain_font") else 1.0))
+
+
+## A length that has to hold text, such as the height of a card with two lines.
+func em(px: float) -> float:
+	return roundf(px * Settings.num("text_size"))
 
 
 # --- Art ------------------------------------------------------------------
@@ -202,9 +254,12 @@ func panel(name: String) -> StyleBox:
 func _load_banners() -> void:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://assets/atlas/palette.json"))
 	if data is Dictionary:
+		_team.clear()
+		_banners.clear()
+		var kind := "banners" if Settings.text("palette") == "usual" else "banners_safe"
 		for hex: String in (data as Dictionary).get("team", []):
 			_team.append(Color(hex))
-		for b: Dictionary in (data as Dictionary).get("banners", []):
+		for b: Dictionary in (data as Dictionary).get(kind, (data as Dictionary)["banners"]):
 			var ramp := PackedColorArray()
 			for hex: String in b["ramp"]:
 				ramp.append(Color(hex))
@@ -234,26 +289,30 @@ func _set_cursors() -> void:
 ## The key of an action as printed on this keyboard. Letters are bound by place, so that they never collide with the
 ## camera's keys on other layouts.
 func key(action: String) -> String:
-	if not InputMap.has_action(action):
-		return ""
-	for e in InputMap.action_get_events(action):
-		var k := e as InputEventKey
-		if k == null:
-			continue
-		var code := k.keycode
-		if code == KEY_NONE and DisplayServer.get_name() != "headless":
-			code = DisplayServer.keyboard_get_keycode_from_physical(k.physical_keycode)
-		return OS.get_keycode_string(code if code != KEY_NONE else k.physical_keycode)
-	return ""
+	var keys := Bindings.keys_of(action)
+	return Bindings.key_name(keys[0]) if not keys.is_empty() else ""
 
 
-## Fills in keys: "Realm ({panel_realm})" becomes "Realm (R)".
+var _either := RegEx.create_from_string("(?s)<<(.*?)\\|(.*?)>>")
+var _action := RegEx.create_from_string("\\{([a-z_0-9]+)\\}")
+
+
+## Fills in keys, or the buttons of a gamepad while one is in use: "Realm ({panel_realm})" becomes "Realm (R)".
+## `<<Click|Point at>>` keeps the first for the mouse and the second for the gamepad. Buttons are icons for `Rich`.
 func keyed(text: String) -> String:
-	for action in InputMap.get_actions():
-		var mark := "{%s}" % action
-		if text.contains(mark):
-			text = text.replace(mark, key(action))
-	return text
+	if text.contains("<<"):
+		text = _either.sub(text, "$2" if Pad.on else "$1", true)
+	if not text.contains("{"):
+		return text
+	var out := ""
+	var at := 0
+	for m in _action.search_all(text):
+		out += text.substr(at, m.get_start() - at)
+		var id := m.get_string(1)
+		out += Pad.mark(id) if InputMap.has_action(id) or id == "cam" else m.get_string()
+		at = m.get_end()
+	# An action without a button leaves an empty pair of brackets behind.
+	return (out + text.substr(at)).replace(" ()", "")
 
 
 # --- Builders -------------------------------------------------------------
@@ -353,12 +412,16 @@ func button(text: String, icon_id := "", action := Callable(), variation := "") 
 	var b := Button.new()
 	b.text = text
 	b.theme_type_variation = variation
-	b.focus_mode = Control.FOCUS_NONE
+	# Clicks never take the keyboard from anyone. Screen readers and the D-pad get there all the same.
+	b.focus_mode = Control.FOCUS_ACCESSIBILITY
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	if not icon_id.is_empty():
 		b.icon = icon(icon_id)
 		if text.is_empty():
 			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			b.accessibility_name = icon_id.get_file().capitalize()
+		if icon_id == "close":
+			b.set_meta("nav_late", true)
 	if action.is_valid():
 		b.pressed.connect(action)
 	sounds(b)
@@ -387,6 +450,36 @@ func tip(c: Control, what: Variant) -> void:
 		c.mouse_exited.connect(func() -> void: _tip.leave(c))
 		c.tree_exiting.connect(func() -> void: _tip.leave(c))
 	c.set_meta("tip", what)
+	if what is String:
+		_describe(c, str(what))
+
+
+static var _tags := RegEx.create_from_string("\\[[^\\]]*\\]")
+
+
+## Text without markup, for screen readers.
+static func spoken(rich: String) -> String:
+	return _tags.sub(Ui.keyed(rich), "", true).replace("\n---\n", "\n").strip_edges()
+
+
+## Tells screen readers what a tooltip tells everybody else.
+func _describe(c: Control, rich: String) -> void:
+	var text := spoken(rich)
+	var cut := text.find("\n")
+	if not (c is Button and not (c as Button).text.is_empty()):
+		c.accessibility_name = text if cut < 0 else text.left(cut)
+	c.accessibility_description = "" if cut < 0 else text.substr(cut + 1)
+
+
+## Opens the tooltip of a control at once, for whoever walks through a window without a mouse.
+func show_tip(c: Control) -> void:
+	_describe(c, tip_of(c))
+	_tip.enter(c)
+
+
+func tip_of(c: Control) -> String:
+	var what: Variant = c.get_meta("tip", "")
+	return keyed(str((what as Callable).call()) if what is Callable else str(what))
 
 
 func hide_tip() -> void:
@@ -395,6 +488,8 @@ func hide_tip() -> void:
 
 ## Fades and slides a control in.
 func pop_in(c: Control, from := Vector2(0, 10)) -> void:
+	if Settings.on("reduced_motion"):
+		return
 	c.modulate.a = 0.0
 	var t := c.create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	t.tween_property(c, "modulate:a", 1.0, 0.14)
@@ -406,6 +501,8 @@ func pop_in(c: Control, from := Vector2(0, 10)) -> void:
 
 
 func flash(c: CanvasItem, color := Color(1.6, 1.4, 1.0)) -> void:
+	if Settings.on("reduced_flashing"):
+		color = Color(1.15, 1.1, 1.0)
 	c.modulate = color
 	c.create_tween().tween_property(c, "modulate", Color.WHITE, 0.45)
 

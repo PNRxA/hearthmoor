@@ -2,6 +2,7 @@
 
 use super::{
     effects::MarkerKind,
+    pad::PadCursor,
     placement::{self, Verdict},
     scene::{T, building_sprite, depth_of, tile_px},
     ships,
@@ -25,16 +26,16 @@ const DOUBLE_CLICK: f32 = 0.32;
 /// How far two fingers slide on a trackpad, or spread (as a logarithm), for one step of zoom.
 const SLIDE_STEP: f32 = 2.5;
 const SPREAD_STEP: f32 = 0.3;
-const DIGITS: [Key; 9] = [
-    Key::KEY_1,
-    Key::KEY_2,
-    Key::KEY_3,
-    Key::KEY_4,
-    Key::KEY_5,
-    Key::KEY_6,
-    Key::KEY_7,
-    Key::KEY_8,
-    Key::KEY_9,
+/// Actions of the `InputMap` that move the camera, and where to.
+const PANS: [(&str, f32, f32); 4] = [
+    ("cam_left", -1.0, 0.0),
+    ("cam_right", 1.0, 0.0),
+    ("cam_up", 0.0, -1.0),
+    ("cam_down", 0.0, 1.0),
+];
+/// Actions for the groups of squads.
+const SLOTS: [&str; 9] = [
+    "slot_1", "slot_2", "slot_3", "slot_4", "slot_5", "slot_6", "slot_7", "slot_8", "slot_9",
 ];
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -71,6 +72,7 @@ pub enum Selection {
     None,
     Buildings(Vec<BuildingId>),
     Units(Vec<UnitId>),
+    Person(PersonId),
     Tile(TilePos),
 }
 
@@ -80,6 +82,13 @@ impl Selection {
     }
     pub fn units(&self) -> &[UnitId] {
         if let Selection::Units(u) = self { u } else { &[] }
+    }
+    pub fn person(&self) -> Option<PersonId> {
+        if let Selection::Person(p) = self {
+            Some(*p)
+        } else {
+            None
+        }
     }
 }
 
@@ -104,6 +113,8 @@ pub struct Hover {
     pub tile: Option<TilePos>,
     pub unit: Option<UnitId>,
     pub building: Option<BuildingId>,
+    /// Somebody in the street. Only while selecting.
+    pub person: Option<PersonId>,
 }
 
 #[derive(Default)]
@@ -118,14 +129,19 @@ pub struct Controls {
     panning: Option<Vector2>,
     /// Part of a zoom step made with a trackpad so far.
     zooming: f32,
-    /// Pan keys that reached the world rather than a text field.
-    pub held: Vec<Key>,
+    /// Pan keys that reached the world rather than a text field, and where they push.
+    pub held: Vec<(Key, Vector2)>,
     groups: [Vec<UnitId>; 9],
     last_click: Option<(f32, Hover)>,
     last_group: Option<(f32, usize)>,
     shift: bool,
     ctrl: bool,
     verdict: Option<Verdict>,
+    pub pad: PadCursor,
+    /// Lines and boxes begin with one click and end with the next, for players who cannot drag.
+    pub tap_drag: bool,
+    /// The next click ends a box that began without one.
+    boxing: bool,
     pub events: Vec<Event>,
 }
 
@@ -148,8 +164,45 @@ impl Controls {
         steps as i32
     }
 
+    pub fn set_shift(&mut self, on: bool) {
+        self.shift = on;
+    }
+
+    pub fn set_ctrl(&mut self, on: bool) {
+        self.ctrl = on;
+    }
+
+    /// A line of road or wall has been begun.
+    pub fn drawing(&self) -> bool {
+        self.press.is_some() && self.mode != Mode::Select
+    }
+
+    /// Whether what was begun goes on without a button being held.
+    fn holds(&self) -> bool {
+        self.pad.on || self.boxing || self.tap_drag && self.drawing()
+    }
+
+    /// Begins a box under the pointer that the next click, or the button of a gamepad, will end.
+    pub fn start_box(&mut self, tile: TilePos) {
+        self.press = Some((self.mouse, tile));
+        self.boxing = true;
+    }
+
+    pub fn move_corner(&mut self, to: Vector2) {
+        if let Some(p) = &mut self.press {
+            p.0 = to;
+        }
+    }
+
+    /// Forgets a line or a box that was begun. True if there was one.
+    pub fn drop_line(&mut self) -> bool {
+        self.boxing = false;
+        self.pad.corner = None;
+        self.press.take().is_some()
+    }
+
     pub fn set_mode(&mut self, mode: Mode) {
-        self.press = None;
+        self.drop_line();
         self.verdict = None;
         if self.mode != mode {
             self.events.push(Event::Mode(mode.name()));
@@ -285,10 +338,20 @@ impl Stage {
         let inside = p.x >= 0.0 && p.y >= 0.0 && p.x < m.map_w as f32 * T && p.y < m.map_h as f32 * T;
         let hover = if inside {
             let unit = self.squads.pick(p);
+            // A thumb is less exact than a mouse, and people do not stand still.
+            let reach = if self.controls.pad.on { 5.0 } else { 0.0 };
+            let person = (unit.is_none() && self.controls.mode == Mode::Select)
+                .then(|| self.street.pick(p, reach))
+                .flatten();
             Hover {
                 tile: Some(TilePos::new((p.x / T) as u16, (p.y / T) as u16)),
                 unit,
-                building: if unit.is_none() { self.pick_building(m, p) } else { None },
+                building: if unit.is_none() && person.is_none() {
+                    self.pick_building(m, p)
+                } else {
+                    None
+                },
+                person,
             }
         } else {
             Hover::default()
@@ -349,7 +412,7 @@ impl Stage {
         if !middle && self.controls.panning.take().is_some() {
             self.camera.end_drag();
         }
-        if !left {
+        if !left && !self.controls.holds() {
             self.controls.press = None;
         }
     }
@@ -371,16 +434,23 @@ impl Stage {
                 let Some(tile) = self.controls.hover.tile else {
                     return true;
                 };
-                if alt {
+                // The second click of a line or a box ends it.
+                if self.controls.boxing || self.controls.tap_drag && self.controls.drawing() {
+                    self.release(m);
+                    self.controls.boxing = false;
+                } else if alt {
                     let p = self.camera.to_world(self.controls.mouse) / T;
                     self.controls.events.push(Event::Ping(Pos::new(p.x, p.y)));
                 } else {
                     self.press(m, tile);
                 }
             }
+            MouseButton::LEFT if self.controls.holds() => {}
             MouseButton::LEFT => self.release(m),
             MouseButton::RIGHT if down => {
-                if self.controls.mode == Mode::Select {
+                if self.controls.boxing {
+                    self.controls.drop_line();
+                } else if self.controls.mode == Mode::Select {
                     self.order(m);
                 } else if self.controls.press.take().is_none() {
                     // The first right click only drops a line being dragged.
@@ -390,6 +460,26 @@ impl Stage {
             _ => return false,
         }
         true
+    }
+
+    pub fn press_at(&mut self, m: &mut Mirror, tile: TilePos) {
+        self.press(m, tile);
+    }
+
+    pub fn release_at(&mut self, m: &mut Mirror) {
+        self.release(m);
+    }
+
+    /// Our soldiers in an area, or everybody if there are none.
+    pub fn army_in(&self, m: &Mirror, area: Rect2) -> Vec<UnitId> {
+        let ids = self.visible_units(area, |u| mine(m, u));
+        // Soldiers first: a caravan caught in the box should not march to war.
+        let army: Vec<UnitId> = ids
+            .iter()
+            .copied()
+            .filter(|u| kind_of(m, *u).is_some_and(|k| k.is_military()))
+            .collect();
+        if army.is_empty() { ids } else { army }
     }
 
     fn press(&mut self, m: &mut Mirror, tile: TilePos) {
@@ -474,16 +564,7 @@ impl Stage {
 
     fn box_select(&mut self, m: &Mirror, band: Rect2) {
         let r = Rect2::from_position_end(self.camera.to_world(band.position), self.camera.to_world(band.end()));
-        let mut ids = self.visible_units(r, |u| mine(m, u));
-        // Soldiers first: a caravan caught in the box should not march to war.
-        let army: Vec<UnitId> = ids
-            .iter()
-            .copied()
-            .filter(|u| kind_of(m, *u).is_some_and(|k| k.is_military()))
-            .collect();
-        if !army.is_empty() {
-            ids = army;
-        }
+        let mut ids = self.army_in(m, r);
         if self.controls.shift {
             ids.extend_from_slice(self.controls.selection.units());
         }
@@ -525,6 +606,8 @@ impl Stage {
             } else {
                 Selection::Units(vec![u])
             }
+        } else if let Some(p) = h.person {
+            Selection::Person(p)
         } else if let Some(b) = h.building.and_then(|id| m.buildings.get(&id)) {
             if double && Some(b.owner) == m.my_civ {
                 let same =
@@ -547,7 +630,7 @@ impl Stage {
     }
 
     /// Right click with something selected.
-    fn order(&mut self, m: &mut Mirror) {
+    pub fn order(&mut self, m: &mut Mirror) {
         let p = self.camera.to_world(self.controls.mouse);
         let to = Pos::new(p.x / T, p.y / T);
         let h = self.controls.hover;
@@ -661,21 +744,21 @@ impl Stage {
         if !e.is_pressed() {
             return false;
         }
-        let pans = matches!(
-            key,
-            Key::W | Key::A | Key::S | Key::D | Key::UP | Key::DOWN | Key::LEFT | Key::RIGHT
-        );
-        if pans && !e.is_ctrl_pressed() {
-            if !self.controls.held.contains(&key) {
-                self.controls.held.push(key);
+        // Wherever the player has put them.
+        let way = PANS.iter().find(|p| e.is_action(p.0)).map(|p| Vector2::new(p.1, p.2));
+        if let Some(way) = way.filter(|_| !e.is_ctrl_pressed()) {
+            if !self.controls.held.iter().any(|h| h.0 == key) {
+                self.controls.held.push((key, way));
             }
             return true;
         }
         if e.is_echo() {
             return false;
         }
-        if key == Key::ESCAPE {
-            if self.controls.mode != Mode::Select {
+        if e.is_action("back") {
+            if self.controls.boxing {
+                self.controls.drop_line();
+            } else if self.controls.mode != Mode::Select {
                 self.controls.set_mode(Mode::Select);
             } else if self.controls.selection != Selection::None {
                 self.controls.select(Selection::None);
@@ -684,7 +767,7 @@ impl Stage {
             }
             return true;
         }
-        let Some(i) = DIGITS.iter().position(|k| *k == key) else {
+        let Some(i) = SLOTS.iter().position(|a| e.is_action(*a)) else {
             return false;
         };
         if e.is_ctrl_pressed() {
@@ -735,6 +818,7 @@ mod tests {
             feature: Feature::None,
             road: false,
             owner: None,
+            cover: Cover::None,
         };
         let mut m = Mirror {
             map_w: 64,

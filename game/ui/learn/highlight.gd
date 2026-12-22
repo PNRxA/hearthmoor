@@ -91,7 +91,7 @@ func _on_map(tiles: Rect2i) -> Rect2:
 func _draw() -> void:
 	if shown.size == Vector2.ZERO:
 		return
-	var beat := roundf(1.5 + 1.5 * sin(_time * 5.0)) * 2.0
+	var beat := 3.0 if Settings.on("reduced_motion") else roundf(1.5 + 1.5 * sin(_time * 5.0)) * 2.0
 	if _way != Vector2.ZERO:
 		_arrow(shown.get_center(), _way, beat)
 		return

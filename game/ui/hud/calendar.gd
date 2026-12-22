@@ -31,20 +31,24 @@ func _ready() -> void:
 	_date = Ui.label("")
 	_date.add_theme_constant_override("line_spacing", -4)
 	_date.custom_minimum_size.x = 52
+	_date.add_theme_font_size_override("font_size", Chip._px())
 	_date.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	Ui.tip(_date, _tip)
 	add_child(_date)
 	_speeds = Segments.new(0)
 	_speeds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	for s: Array in [["0", "pause", "Pause\nSpace"], ["1", "play", "Normal speed\n1x"], ["2", "fast", "Fast\n2x"], ["3", "faster", "Fastest\n3x"]]:
-		_speeds.add(str(s[0]), "", str(s[1]), s[2], "SpeedButton")
+	for s: Array in [["0", "pause", "Pause\n{pause_game}"], [str(Hud.HALF), "slow", "Half speed\nFor those who like to take their time."], ["1", "play", "Normal speed\n1x"], ["2", "fast", "Fast\n2x"], ["3", "faster", "Fastest\n3x"]]:
+		_speeds.add(str(s[0]), "", str(s[1]), Ui.keyed.bind(str(s[2])), "SpeedButton")
 	_speeds.picked.connect(func(id: String) -> void: Game.set_speed(id.to_int()))
 	add_child(_speeds)
 	var menu := Ui.button("", "menu", func() -> void: _hud.open_menu(), "IconButton")
 	menu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	Ui.tip(menu, "Menu\nEsc")
+	Ui.tip(menu, Ui.keyed.bind("Menu\n<<{back}|{pad_menu}>>"))
 	add_child(menu)
 	Game.world_updated.connect(refresh)
+	Settings.changed.connect(func(key: String) -> void:
+		if key == "half_speed":
+			refresh())
 	Game.players_updated.connect(refresh)
 	refresh()
 
@@ -63,6 +67,7 @@ func refresh() -> void:
 	_season.texture = Ui.icon("season/" + str(w["season"]))
 	_date.text = "%s\nYear %d" % [Db.label("seasons", str(w["season"])), int(w["year"])]
 	_speeds.visible = Hud.may_set_speed()
+	_speeds.button(str(Hud.HALF)).visible = Settings.on("half_speed") or int(w["speed"]) == Hud.HALF
 	_speeds.select(str(int(w["speed"])))
 
 

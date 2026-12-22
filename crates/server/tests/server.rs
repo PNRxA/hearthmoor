@@ -962,6 +962,55 @@ async fn co_rulers_run_the_same_towns_and_read_the_same_book() {
     assert!(founded(&bob));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn co_rulers_know_the_same_people_and_strangers_do_not() {
+    let s = server();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    ana.agreeable = true;
+    let realm = ana.civ;
+    let hall = |c: &Client| {
+        let mut all = c.buildings.values();
+        all.find(|b| b.owner == realm && b.kind == BuildingKind::TownCenter)
+            .map(|b| b.id)
+    };
+    ana.until(|c, _| hall(c).is_some()).await;
+    let hall = hall(&ana).unwrap();
+    let there = ana.who_is_at(hall).await;
+    assert!(there.iter().all(|p| p.home == Some(hall)));
+    let who = there.iter().find(|p| u32::from(p.age) > GROWN_UP).unwrap().id;
+    let known = ana.ask_about(who).await.unwrap();
+    assert!(known.detail.as_ref().is_some_and(|d| !d.tale.is_empty()));
+
+    let (_, mut bob) = tokio::join!(
+        ana.watch(Duration::from_secs(2)),
+        Client::play(s.addr, 2, "Bob", JoinMode::CoRule(realm))
+    );
+    let same = bob.ask_about(who).await.unwrap();
+    assert_eq!((same.name, same.age), (known.name.clone(), known.age));
+    // One of them follows somebody, and both hear about it.
+    bob.order(Command::Follow { person: who, on: true }).await.unwrap();
+    let follows = |c: &Client| c.folk.as_ref().is_some_and(|f| f.pins.iter().any(|p| p.id == who));
+    ana.until(|c, _| follows(c)).await;
+    bob.until(|c, _| follows(c)).await;
+
+    // On the other side of the map nobody has ever heard of them.
+    let mut eve = Client::play(s.addr, 3, "Eve", JoinMode::NewCiv).await;
+    assert_ne!(eve.civ, realm);
+    assert_eq!(eve.ask_about(who).await, None);
+    assert_eq!(
+        eve.order(Command::Follow { person: who, on: true }).await,
+        Err(CommandError::Gone)
+    );
+    // Asking too often is not answered, and does no harm.
+    for _ in 0..200 {
+        eve.send(ClientMsg::Folk(FolkQuery::Places(vec![hall; MAX_PLACES * 4])))
+            .await;
+    }
+    eve.watch(Duration::from_millis(300)).await;
+    ana.watch(Duration::from_millis(300)).await;
+    assert!(ana.ask_about(who).await.is_some());
+}
+
 #[tokio::test]
 async fn a_scenario_waits_for_its_players_and_keeps_a_seat_for_a_friend() {
     let s = spawn_with(

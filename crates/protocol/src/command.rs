@@ -217,6 +217,16 @@ pub enum Command {
     FreeCaptive {
         agent: u32,
     },
+    /// Has the realm told what happens to one of its people, or no longer.
+    Follow {
+        person: PersonId,
+        on: bool,
+    },
+    /// Sends carts to a neighbour struck by a flood, a fire or the like.
+    SendAid {
+        hazard: u32,
+        to: CivId,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

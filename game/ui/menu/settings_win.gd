@@ -2,12 +2,48 @@ class_name SettingsWin
 extends Win
 ## Preferences. Everything applies at once.
 
+const LABEL := 118.0
+
+var _pages: Segments
+var _body: VBoxContainer
+## The page looked at last, for the next time.
+static var _last := "general"
+
 
 func _init() -> void:
-	super("Settings", Vector2(620, 480))
+	super("Settings", Vector2(720, 540))
 
 
 func build() -> void:
+	_pages = Segments.new(4)
+	for p: Array in [["general", "General", "settings"], ["access", "Comfort", "eye"], ["controls", "Controls", "info"]]:
+		_pages.add(str(p[0]), str(p[1]), "", "", "TabButton")
+	_pages.picked.connect(_open)
+	body.add_child(_pages)
+	_body = Ui.vbox(0)
+	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(_body)
+	_open(_last)
+
+
+func _open(id: String) -> void:
+	_last = id
+	_pages.select(id)
+	for c in _body.get_children():
+		_body.remove_child(c)
+		c.queue_free()
+	var page: Control
+	match id:
+		"access":
+			page = _access()
+		"controls":
+			page = ControlsPage.new()
+		_:
+			page = _general()
+	_body.add_child(Ui.scroll(page))
+
+
+func _general() -> Control:
 	var v := Ui.vbox(6)
 	v.add_child(Ui.label("Sound", "Head"))
 	for pair: Array in [["vol_master", "Everything"], ["vol_music", "Music"], ["vol_ambience", "Ambience"], ["vol_sfx", "Effects"]]:
@@ -18,58 +54,100 @@ func build() -> void:
 		scales.add(str(p), "%d%%" % p).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scales.select(str(roundi(Settings.num("ui_scale") * 100.0)))
 	scales.picked.connect(func(id: String) -> void: Settings.put("ui_scale", id.to_float() / 100.0))
-	v.add_child(Form.row("Interface size", scales, 110))
+	v.add_child(Form.row("Interface size", scales, LABEL))
 	var quality := Segments.new()
 	for q: Array in [["low", "Low", "Low\nNo clouds, lamplight, weather or people in the streets. For old or small computers."],
 			["medium", "Medium", "Medium\nNo clouds, and fewer people, less rain and less snow."], ["high", "High", "High\nEverything there is to see."]]:
 		quality.add(str(q[0]), str(q[1]), "", q[2]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	quality.select(Settings.text("quality"))
 	quality.picked.connect(func(id: String) -> void: Settings.put("quality", id))
-	v.add_child(Form.row("Graphics", quality, 110))
+	v.add_child(Form.row("Graphics", quality, LABEL))
 	var limit := Segments.new()
 	for n: int in [0, 30, 60, 120, 144]:
 		limit.add(str(n), str(n) if n > 0 else "None", "", "" if n > 0 else "No limit\nAs fast as vertical sync or your computer allows.").size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	limit.select(str(int(Settings.num("max_fps"))))
 	limit.picked.connect(func(id: String) -> void: Settings.put("max_fps", id.to_int()))
-	v.add_child(Form.row("Frame limit", limit, 110))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 20)
-	grid.add_theme_constant_override("v_separation", 4)
-	_toggle(grid, "fullscreen", "Fullscreen", "")
-	_toggle(grid, "vsync", "Vertical sync", "Vertical sync\nStops tearing. Turn it off for the lowest input delay.")
-	_toggle(grid, "weather", "Weather effects", "Weather effects\nRain, snow and mist over the land.")
-	_toggle(grid, "screen_shake", "Screen shake", "")
-	_toggle(grid, "grid", "Tile grid", "")
-	_toggle(grid, "show_health", "Always show health bars", "")
-	_toggle(grid, "show_fps", "Show frame rate", "")
-	v.add_child(grid)
+	v.add_child(Form.row("Frame limit", limit, LABEL))
+	var display := grid()
+	toggle(display, "fullscreen", "Fullscreen", "")
+	toggle(display, "vsync", "Vertical sync", "Vertical sync\nStops tearing. Turn it off for the lowest input delay.")
+	toggle(display, "weather", "Weather effects", "Weather effects\nRain, snow and mist over the land.")
+	toggle(display, "screen_shake", "Screen shake", "")
+	toggle(display, "grid", "Tile grid", "")
+	toggle(display, "show_health", "Always show health bars", "")
+	toggle(display, "show_fps", "Show frame rate", "")
+	v.add_child(display)
 	v.add_child(Ui.label("Play", "Head"))
-	var play := grid.duplicate(0) as GridContainer
-	for c in play.get_children():
-		play.remove_child(c)
-		c.free()
-	_toggle(play, "edge_scroll", "Scroll at screen edges", "")
-	_toggle(play, "hints", "Show key hints", "Show key hints\nLetters on buttons and tips on what to do next.")
-	_toggle(play, "markers", "Colour-blind friendly markers",
-		"Colour-blind friendly markers\nAdds symbols wherever colour alone tells friend from foe or good from bad.")
+	var play := grid()
+	toggle(play, "edge_scroll", "Scroll at screen edges", "")
+	toggle(play, "hints", "Show key hints", "Show key hints\nLetters on buttons, tips on what to do next, and what the buttons of a gamepad do.")
 	v.add_child(play)
-	body.add_child(Ui.scroll(v))
+	return v
+
+
+func _access() -> Control:
+	var v := Ui.vbox(6)
+	v.add_child(Ui.label("Seeing", "Head"))
+	var sizes := Segments.new()
+	for p: int in [100, 125, 150]:
+		sizes.add(str(p), "%d%%" % p, "", "Text size\nOnly the letters. The interface size is under General.").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sizes.select(str(roundi(Settings.num("text_size") * 100.0)))
+	sizes.picked.connect(func(id: String) -> void: Settings.put("text_size", id.to_float() / 100.0))
+	v.add_child(Form.row("Text size", sizes, LABEL))
+	var colors := Segments.new()
+	for c: Array in [["usual", "Usual", ""], ["red_green", "Red and green", "Red and green\nFor players who cannot tell red from green. Good is blue and bad is orange, on banners, bars and maps alike."],
+			["blue_yellow", "Blue and yellow", "Blue and yellow\nFor players who cannot tell blue from green, or yellow from pink. Good is teal and bad is red."]]:
+		colors.add(str(c[0]), str(c[1]), "", c[2]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	colors.select(Settings.text("palette"))
+	colors.picked.connect(func(id: String) -> void: Settings.put("palette", id))
+	v.add_child(Form.row("Hard to tell", colors, LABEL))
+	var seeing := grid()
+	toggle(seeing, "markers", "Shapes besides colours",
+		"Shapes besides colours\nCrosses for foes, plus signs for allies, notches on low bars and patterns on map overlays: nothing is said by colour alone.")
+	toggle(seeing, "high_contrast", "High contrast", "High contrast\nPlain dark and light panels with clear edges.")
+	toggle(seeing, "plain_font", "Plain letters", "Plain letters\nA smooth font instead of the pixel one.")
+	v.add_child(seeing)
+	v.add_child(Ui.label("Motion and light", "Head"))
+	var calm := grid()
+	toggle(calm, "reduced_motion", "Less motion", "Less motion\nNo shaking, swaying or gliding, and thinner rain and snow.")
+	toggle(calm, "reduced_flashing", "Less flashing", "Less flashing\nNo lightning, flicker or blinking. You still hear the thunder.")
+	v.add_child(calm)
+	v.add_child(Ui.label("Hearing", "Head"))
+	var hearing := grid()
+	toggle(hearing, "captions", "Captions for sounds", "Captions for sounds\nTells you about alarms, battles and other sounds that matter, and where they come from.")
+	v.add_child(hearing)
+	v.add_child(Ui.label("Hands and time", "Head"))
+	var pace := grid()
+	toggle(pace, "tap_drag", "Click instead of drag", "Click instead of drag\nRoads and walls begin with one click and end with the next. {box_select} begins a selection box in the same way.")
+	toggle(pace, "rest_in_windows", "Pause in windows", "Pause in windows\nTime stands still while a window is open. Only while you are alone in a world of your own.")
+	toggle(pace, "half_speed", "Offer half speed", "Offer half speed\nOne more button beside the calendar, for worlds of your own.")
+	v.add_child(pace)
+	return v
+
+
+## Two columns of check boxes, or one for large letters.
+static func grid() -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = 2 if Settings.num("text_size") < 1.4 else 1
+	g.add_theme_constant_override("h_separation", 20)
+	g.add_theme_constant_override("v_separation", 4)
+	return g
 
 
 func _volume(key: String, name: String) -> Control:
 	var value := Ui.label("%d%%" % roundi(Settings.num(key) * 100.0))
-	value.custom_minimum_size.x = 44
+	value.custom_minimum_size.x = Ui.em(44.0)
 	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var s := Form.slider(Settings.num(key), 0.0, 1.0, 0.05, func(v: float) -> void:
 		Settings.put(key, v)
 		value.text = "%d%%" % roundi(v * 100.0)
 		if key == "vol_master" or key == "vol_sfx":
 			Sound.play("ui_click"))
-	return Form.row(name, Ui.hbox(8, [s, value]), 110)
+	s.accessibility_name = name
+	return Form.row(name, Ui.hbox(8, [s, value]), LABEL)
 
 
-func _toggle(parent: Control, key: String, text: String, tip: String) -> void:
+static func toggle(parent: Control, key: String, text: String, tip: String) -> void:
 	var c := Form.check(text, Settings.on(key))
 	c.toggled.connect(func(on: bool) -> void: Settings.put(key, on))
 	if not tip.is_empty():

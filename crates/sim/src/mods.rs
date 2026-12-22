@@ -26,6 +26,8 @@ pub(crate) struct Mods {
     pub upkeep: f32,
     /// Everything produced by every workplace.
     pub output: f32,
+    /// Readiness for floods, fires and the like.
+    pub prepared: f32,
 }
 
 /// A summed percentage as a multiplier. Never lets penalties reach zero.
@@ -57,6 +59,7 @@ impl Mods {
             Vision(v) => (&mut self.vision, v),
             TradeIncome(v) => (&mut self.trade, v),
             Upkeep(v) => (&mut self.upkeep, v),
+            Prepared(v) => (&mut self.prepared, v),
         };
         *slot += v;
     }
@@ -70,8 +73,8 @@ impl Mods {
         use BuildingKind::*;
         mult(self.output)
             * match kind {
-                Farm | Pasture | Fishery | Forager => mult(self.food),
-                LumberCamp | Quarry | ClayPit | Mine => mult(self.gather),
+                Farm | Pasture | Fishery | Forager | HuntingLodge => mult(self.food),
+                LumberCamp | ForesterLodge | Quarry | ClayPit | Mine => mult(self.gather),
                 k if k.def().category == BuildCategory::Industry => mult(self.industry),
                 _ => 1.0,
             }
@@ -148,6 +151,19 @@ pub(crate) enum TempKind {
     Whispering,
     NothingToLose,
     Mud,
+    SharedWall,
+    ShortLadders,
+    FenceWedding,
+    NamedBench,
+    DryWells,
+    ColdHearths,
+    WarmHearths,
+    ThinCoats,
+    FatGeese,
+    WellPrepared,
+    HelpCame,
+    RiverMud,
+    MudIndoors,
 }
 
 impl TempKind {
@@ -207,6 +223,19 @@ impl TempKind {
             TempKind::Whispering => "Whispering in the halls",
             TempKind::NothingToLose => "Nothing left to lose",
             TempKind::Mud => "Mud in everything",
+            TempKind::SharedWall => "A wall built by two families",
+            TempKind::ShortLadders => "The matter of the ladder",
+            TempKind::FenceWedding => "A wedding across the fence",
+            TempKind::NamedBench => "A bench with a name on it",
+            TempKind::DryWells => "Wells run dry",
+            TempKind::ColdHearths => "Cold hearths",
+            TempKind::WarmHearths => "Warm hearths",
+            TempKind::ThinCoats => "Thin coats",
+            TempKind::FatGeese => "Very fat geese",
+            TempKind::WellPrepared => "Ready for the worst",
+            TempKind::HelpCame => "Help came",
+            TempKind::RiverMud => "River mud on the fields",
+            TempKind::MudIndoors => "Mud indoors",
         }
     }
     pub fn effects(self) -> &'static [Effect] {
@@ -263,6 +292,19 @@ impl TempKind {
             TempKind::Headache | TempKind::Whispering => &[E::Happiness(-2.0)],
             TempKind::Quarantine | TempKind::BucketChain | TempKind::NothingToLose => &[],
             TempKind::Mud => &[E::Health(-10.0), E::PopGrowth(-0.35)],
+            TempKind::SharedWall => &[E::Happiness(2.0)],
+            TempKind::ShortLadders => &[E::Happiness(-2.0)],
+            TempKind::FenceWedding => &[E::Happiness(5.0)],
+            TempKind::NamedBench => &[E::Happiness(3.0)],
+            TempKind::DryWells => &[E::Health(-6.0)],
+            TempKind::ColdHearths => &[E::Happiness(-5.0), E::Health(-8.0)],
+            TempKind::WarmHearths => &[E::Happiness(6.0)],
+            TempKind::ThinCoats => &[E::Health(-6.0)],
+            TempKind::FatGeese => &[E::FoodOutput(0.12)],
+            TempKind::WellPrepared => &[E::Happiness(5.0)],
+            TempKind::HelpCame => &[E::Happiness(4.0)],
+            TempKind::RiverMud => &[E::FoodOutput(0.12)],
+            TempKind::MudIndoors => &[E::Happiness(-3.0)],
         }
     }
     /// Change to all production.

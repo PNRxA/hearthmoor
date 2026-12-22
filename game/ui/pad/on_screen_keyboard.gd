@@ -1,0 +1,188 @@
+class_name OnScreenKeyboard
+extends PanelContainer
+## Letters for people who hold a gamepad. Types into a text field, which keeps the focus all the while.
+
+const ROWS: Array[String] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-", ":/_!?&@#()"]
+const WIDE: Array[Array] = [["Shift", 2], ["Space", 4], ["Delete", 2], ["Done", 2]]
+const CELL := Vector2(44, 38)
+
+var _line: LineEdit
+var _root: Control
+var _shown: Label
+var _keys: Array[Array] = []
+var _at := Vector2i(0, 1)
+var _shift := false
+var _mark: FocusFrame
+
+
+static func open(line: LineEdit) -> void:
+	var k := OnScreenKeyboard.new(line)
+	k._root = Ui.layer_root(106, Pad)
+	k._root.add_child(k)
+
+
+func _init(line: LineEdit) -> void:
+	_line = line
+
+
+func _ready() -> void:
+	theme_type_variation = "TipPanel"
+	add_to_group(Navigator.SCOPE)
+	set_meta("nav_own", true)
+	var v := Ui.vbox(4)
+	add_child(v)
+	_shown = Ui.label("", "Ink")
+	_shown.clip_text = true
+	_shown.custom_minimum_size = Vector2(CELL.x * 10.0, 20)
+	v.add_child(Ui.box("CardOnPanel", _shown))
+	for r in ROWS:
+		var row := Ui.hbox(2)
+		var cells: Array[Button] = []
+		for ch in r:
+			var b := _key(ch, 1)
+			row.add_child(b)
+			cells.append(b)
+		_keys.append(cells)
+		v.add_child(row)
+	var last := Ui.hbox(2)
+	var cells: Array[Button] = []
+	for w in WIDE:
+		var b := _key(str(w[0]), int(w[1]))
+		last.add_child(b)
+		cells.append(b)
+	_keys.append(cells)
+	v.add_child(last)
+	_line.tree_exiting.connect(_end.bind(false))
+	Pad.changed.connect(_on_pad)
+	if _line.text.is_empty():
+		_shift = _line.max_length != 18
+	_line.caret_column = _line.text.length()
+	Ui.scale_changed.connect(_place)
+	_place()
+	_refresh()
+	Sound.play("ui_open")
+
+
+func _key(text: String, span: int) -> Button:
+	var b := Ui.button(text, "", _press_key.bind(text), "SlotButton")
+	b.custom_minimum_size = Vector2(CELL.x * span + 2.0 * (span - 1), CELL.y)
+	return b
+
+
+func _place() -> void:
+	reset_size()
+	var s := Ui.screen()
+	var a := size
+	position = Vector2(roundf((s.x - a.x) * 0.5), s.y - a.y - HintBar.room() - 8.0)
+	# Rather above the field than on top of it.
+	if is_instance_valid(_line) and _line.get_global_rect().intersects(Rect2(position, a)) and _line.get_global_rect().position.y - a.y > 8.0:
+		position.y = _line.get_global_rect().position.y - a.y - 8.0
+
+
+func _on_pad() -> void:
+	# Somebody found the real keyboard. The field still has the focus, so they can go on typing.
+	if not Pad.on:
+		_close()
+
+
+func pad_hints() -> Array[Array]:
+	return [["nav_accept", "Type"], ["nav_second", "Delete"], ["nav_tips", "Space"], ["nav_prev_window", "Capitals"], ["nav_prev_tab+nav_next_tab", "Move"],
+		["pad_menu", "Done"], ["back", "Cancel"]]
+
+
+func pad_action(action: String, pressed: bool) -> bool:
+	if not pressed:
+		return true
+	match action:
+		"nav_up", "nav_down":
+			var x := (_at.x + 0.5) / _keys[_at.y].size()
+			_at.y = posmod(_at.y + (1 if action == "nav_down" else -1), _keys.size())
+			# The wide keys at the bottom are not a tenth each.
+			_at.x = _nearest(x)
+		"nav_left":
+			_at.x = posmod(_at.x - 1, _keys[_at.y].size())
+		"nav_right":
+			_at.x = posmod(_at.x + 1, _keys[_at.y].size())
+		"nav_accept":
+			_press_key((_keys[_at.y][_at.x] as Button).text)
+		"nav_second":
+			_press_key("Delete")
+		"nav_tips":
+			_press_key("Space")
+		"nav_prev_window":
+			_press_key("Shift")
+		"nav_prev_tab":
+			_line.caret_column -= 1
+		"nav_next_tab":
+			_line.caret_column += 1
+		"pad_menu":
+			_press_key("Done")
+		"back":
+			_end(false)
+	_refresh()
+	return true
+
+
+func _nearest(x: float) -> int:
+	var row := _keys[_at.y]
+	var want := x * CELL.x * 10.0
+	for i in row.size():
+		var b: Button = row[i]
+		if want < b.position.x + b.size.x + 2.0:
+			return i
+	return row.size() - 1
+
+
+func _press_key(text: String) -> void:
+	Sound.play("ui_click")
+	match text:
+		"Shift":
+			_shift = not _shift
+		"Space":
+			_line.insert_text_at_caret(" ")
+		"Delete":
+			if _line.caret_column > 0:
+				_line.delete_char_at_caret()
+		"Done":
+			_end(true)
+			return
+		_:
+			_line.insert_text_at_caret(text)
+			_shift = false
+	_line.text_changed.emit(_line.text)
+	_refresh()
+
+
+func _refresh() -> void:
+	if not is_instance_valid(_line):
+		return
+	for row in _keys.slice(0, ROWS.size()):
+		for b: Button in row:
+			b.text = b.text.to_upper() if _shift else b.text.to_lower()
+	var t := _line.text
+	_shown.text = t.insert(clampi(_line.caret_column, 0, t.length()), "|")
+	for y in _keys.size():
+		for x in _keys[y].size():
+			var b: Button = _keys[y][x]
+			var here := Vector2i(x, y) == _at
+			b.theme_type_variation = "PickedButton" if here else ("ToggledButton" if b.text == "Shift" and _shift else "SlotButton")
+
+
+## `done` sends the text off, where the field does something with that.
+func _end(done: bool) -> void:
+	var line := _line
+	_close()
+	if not is_instance_valid(line) or line.is_queued_for_deletion() or not line.is_inside_tree():
+		return
+	if done:
+		line.text_submitted.emit(line.text)
+	if line.has_meta("type_now") and line.has_focus():
+		line.release_focus()
+
+
+func _close() -> void:
+	if is_instance_valid(_root):
+		_root.get_parent().queue_free()
+		_root = null
+	set_meta("nav_off", true)
+	Pad.nav.look_again()

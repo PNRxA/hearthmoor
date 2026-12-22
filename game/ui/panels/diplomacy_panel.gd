@@ -100,7 +100,7 @@ func _row(c: Dictionary) -> Control:
 	b.disabled = not met
 	b.toggle_mode = true
 	b.set_pressed_no_signal(id == _selected)
-	b.custom_minimum_size.y = 52
+	b.custom_minimum_size.y = Ui.em(52.0)
 	var crest := Crest.new(32)
 	crest.set_civ(str(c["culture"]) if met else "", int(c["color"]) if met else 15)
 	var name := Ui.label(str(c["name"]))
@@ -248,13 +248,10 @@ func _goods(title: String, into: Dictionary, mine: bool, update: Callable) -> Co
 	for d: Dictionary in Db.list("resources"):
 		var r := str(d["id"])
 		var b := Ui.button(str(into[r]) if into.has(r) else "", "resource/" + r, Callable(), "SmallButton")
-		b.custom_minimum_size = Vector2(58, 30)
+		b.custom_minimum_size = Vector2(Ui.em(58.0), Ui.em(30.0))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.gui_input.connect(func(e: InputEvent) -> void:
-			var m := e as InputEventMouseButton
-			if m == null or not m.pressed or not m.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
-				return
-			var n := int(into.get(r, 0)) + (10 if m.button_index == MOUSE_BUTTON_LEFT else -10) * (5 if m.shift_pressed else 1)
+		var add := func(by: int) -> void:
+			var n := int(into.get(r, 0)) + by
 			if mine:
 				n = mini(n, int((Db.own()["stock"] as Dictionary)[r]))
 			if n > 0:
@@ -262,8 +259,15 @@ func _goods(title: String, into: Dictionary, mine: bool, update: Callable) -> Co
 			else:
 				into.erase(r)
 			b.text = str(n) if n > 0 else ""
-			update.call())
-		Ui.tip(b, "%s\nClick for 10 more, right click for 10 fewer. Hold Shift for 50." % d["name"])
+			update.call()
+		b.set_meta("nav_id", "%s %s" % [title, r])
+		Pad.clickable(b, add.bind(10))
+		Pad.second(b, "10 fewer", add.bind(-10))
+		b.gui_input.connect(func(e: InputEvent) -> void:
+			var m := e as InputEventMouseButton
+			if m != null and m.pressed and m.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+				add.call((10 if m.button_index == MOUSE_BUTTON_LEFT else -10) * (5 if m.shift_pressed else 1)))
+		Ui.tip(b, "%s\n<<Click for 10 more, right click for 10 fewer. Hold Shift for 50.|{nav_accept} for 10 more, {nav_second} for 10 fewer.>>" % d["name"])
 		flow.add_child(b)
 	var l := Ui.label(title, "Muted")
 	l.custom_minimum_size.x = 60

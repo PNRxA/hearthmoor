@@ -490,6 +490,92 @@ def torch(rng):
     return layer((0, 0.9, whoosh(rng, 0.6, (300, 900, 450), 1.0, 0.25)), (0.1, 0.35, burst(rng, 0.8, 0.3, bandpass(260, 0.6), attack=0.1)), *crackles)
 
 
+# --- The wild --------------------------------------------------------------------------------------
+
+
+def slow_gusts(rng, t, count, floor=0.25):
+    """An envelope of a few swells at uneven distances."""
+    env = np.full(len(t), floor)
+    for i in range(count):
+        at = t[-1] * (i + rng.uniform(0.3, 0.7)) / count
+        env += rng.uniform(0.6, 1) * np.exp(-(((t - at) / rng.uniform(0.35, 0.7)) ** 2))
+    return env
+
+
+def flood_rush(rng):
+    """Brown water in a hurry: a low rush with bubbles in it."""
+    t = seconds(3.4)
+    env = slow_gusts(rng, t, 3, 0.45)
+    low = level(apply(rng.standard_normal(len(t)), bandpass(190, 0.5)) * env)
+    wash = level(apply(rng.standard_normal(len(t)), bandpass(900, 0.6)) * env**1.4)
+    drops = []
+    for _ in range(26):
+        n = seconds(rng.uniform(0.05, 0.12))
+        x = n / n[-1]
+        hz = rng.uniform(280, 700) * (1 + rng.uniform(0.3, 0.9) * x)
+        drops.append((rng.uniform(0.1, 3.1), rng.uniform(0.05, 0.22), np.sin(2 * np.pi * np.cumsum(hz) / SR) * np.sin(np.pi * x)))
+    return fade(layer((0, 0.8, low), (0, 0.4, wash), *drops), 0.7, 1.4)
+
+
+def wild_wind(rng):
+    """Wind with a voice, round a corner and over a chimney."""
+    t = seconds(3.8)
+    env = slow_gusts(rng, t, 3, 0.2)
+    path = [rng.uniform(320, 620) for _ in range(6)]
+    voice = whoosh(rng, 3.8, path, 9, 0.5) * env
+    body = level(apply(rng.standard_normal(len(t)), bandpass(240, 0.4), lowpass(1400)) * env)
+    return fade(layer((0, 0.75, body), (0, 0.35, level(voice))), 0.9, 1.7)
+
+
+def locust_hum(rng):
+    """A great many small wings, with some chewing."""
+    t = seconds(2.4)
+    wings = np.zeros(len(t))
+    for _ in range(26):
+        hz = rng.uniform(170, 330)
+        drift = 1 + 0.03 * np.sin(2 * np.pi * rng.uniform(0.3, 1.2) * t + rng.uniform(0, 6))
+        phase = 2 * np.pi * np.cumsum(hz * drift) / SR + rng.uniform(0, 6)
+        near = 0.4 + 0.6 * np.sin(np.pi * np.clip((t - rng.uniform(-0.5, 1.8)) / 1.7, 0, 1))
+        wings += near * sum(np.sin(k * phase) / k for k in range(1, 5))
+    chew = debris(rng, 2.0, 60, 2200, 6000, 0.9, 0.006)
+    return fade(layer((0, 0.8, level(apply(wings, bandpass(700, 0.4)))), (0.1, 0.28, chew)), 0.6, 1.0)
+
+
+def wolf_howl(rng):
+    """One begins, and one further off knows the tune."""
+
+    def howl(base, length):
+        t = seconds(length)
+        x = t / length
+        bend = np.interp(x, [0, 0.12, 0.3, 0.7, 1], [0.72, 0.98, 1.06, 1.0, 0.7])
+        hz = base * bend * (1 + 0.008 * np.sin(2 * np.pi * 5.2 * t) * np.clip(x * 3 - 1, 0, 1))
+        phase = 2 * np.pi * np.cumsum(hz) / SR
+        tone = sum(np.sin(k * phase) * a for k, a in ((1, 1), (2, 0.42), (3, 0.2), (4, 0.07)))
+        breath = apply(rng.standard_normal(len(t)), bandpass(base * 2, 1.5)) * 0.05
+        return level((tone + breath) * np.interp(x, [0, 0.15, 0.7, 1], [0, 1, 0.8, 0]) ** 1.3)
+
+    first, second = howl(rng.uniform(395, 430), 2.6), howl(rng.uniform(470, 510), 2.1)
+    return room(layer((0, 1, first), (1.5, 0.4, apply(second, lowpass(1300)))), 0.8, 2.4, 2600)
+
+
+def earth_rumble(rng):
+    """The hills shrug, and crockery remembers it."""
+    length = 3.4
+    t = seconds(length)
+    env = np.interp(t / length, [0, 0.12, 0.45, 1], [0, 1, 0.75, 0]) ** 1.4
+    shudder = 0.6 + 0.4 * np.sin(2 * np.pi * 7.5 * t + 2 * np.sin(2 * np.pi * 0.9 * t))
+    low = level(apply(rng.standard_normal(len(t)), lowpass(120), highpass(38)) * env * shudder)
+    grind = level(apply(rng.standard_normal(len(t)), bandpass(300, 0.6)) * env**2)
+    rocks = debris(rng, 2.7, 36, 250, 1800, 0.45, 0.05)
+    cups = debris(rng, 2.6, 24, 2600, 6500, 0.6, 0.02)
+    return fade(layer((0, 1, low), (0, 0.4, grind), (0.4, 0.5, rocks), (0.2, 0.1, cups)), 0.05, 1.2)
+
+
+def omen(rng):
+    """The bell on the fire watch, not yet in a hurry."""
+    return room(layer((0, 1, cut(notes(CHURCH_BELL, "A3", 0.1, 1.6, 0.6, rng), 1.7)), (0.75, 0.7, cut(notes(CHURCH_BELL, "A3", 0.1, 1.6, 0.5, rng), 1.7)), (0, 0.16, whoosh(rng, 2.2, (300, 700, 380), 3, 0.5))), 0.5, 1.6)
+
+
 # --- Catalogue -------------------------------------------------------------------------------------
 
 
@@ -567,5 +653,11 @@ SFX = {
         Effect(governor_arrives, 1, -8),
         Effect(deed, 2, -8),
         Effect(torch, 2, -14),
+        Effect(flood_rush, 1, -13),
+        Effect(wild_wind, 1, -13),
+        Effect(locust_hum, 1, -16),
+        Effect(wolf_howl, 1, -13),
+        Effect(earth_rumble, 1, -5),
+        Effect(omen, 1, -8),
     )
 }

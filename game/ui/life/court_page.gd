@@ -123,7 +123,9 @@ func _card(g: Dictionary) -> Dictionary:
 ## Where they serve.
 func _post(id: int, now: Variant) -> OptionButton:
 	var post := OptionButton.new()
-	post.focus_mode = Control.FOCUS_NONE
+	post.focus_mode = Control.FOCUS_ACCESSIBILITY
+	post.accessibility_name = "Where they serve"
+	post.set_meta("nav_id", "post %d" % id)
 	post.clip_text = true
 	post.add_item("In waiting", 0)
 	var towns: Array = Life.own().get("towns", [])

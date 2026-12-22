@@ -26,10 +26,14 @@ a dedicated server that never sleeps.
 - **Governors and towns.** People with a good side and another side offer to run your towns, and each town picks what it wants to be known for.
 - **Faiths.** Found one of six gentle, invented faiths, choose what it asks of people, and hear how far it travels with traders and pilgrims.
 - **Agents.** A few discreet people for errands abroad: watch a town, borrow an idea, lift a purse. The odds are on the card, and so are the consequences.
-- **39 dilemmas and festivals,** some of which come back years later to see how it went.
+- **Everybody is somebody.** The people in the streets have names, homes, jobs, families and opinions. They grow up, marry, fall out over ladders and
+  grow old. Some become known for something, a few get a statue, and at the end of every season there is a gazette about it all.
+- **More than fifty dilemmas and festivals,** some of which come back years later to see how it went.
 - **A saga and a chronicle.** Ten great deeds that only one realm can do first, and eras named after whoever brings the Hearth Tree to bloom. Then the world plays on.
 - **Six peoples** with their own strengths, leaders and town names.
 - **Living seasons.** Day and night, weather, and winters in which farms rest.
+- **A land with moods.** Rivers flood and leave good mud, woods burn and grow back, winters bite. There is always a warning, something to
+  prepare, and neighbours who remember who sent help. Five beasts have names. Gentle, normal, harsh, or off.
 - **War and peace.** Squads drawn from your own population, walls, towers and siege engines; pacts, alliances, gifts,
   trade routes and a market whose prices move with every sale.
 - **The sea.** Fishing boats, trade ships on long routes between docks, transports that land an army on any beach, and
@@ -114,6 +118,23 @@ setting.
 | `Space`, `+`, `-` | Pause and change speed, when you play alone |
 | `Enter`, `Tab` | Chat, list of players |
 | `F1`, `Esc` | Help, close or open the menu |
+
+Or pick up a **gamepad**. The whole game can be played with one, on a Steam Deck too, and the buttons are shown along the bottom of the
+screen (here by their Xbox names):
+
+| Input | Does |
+|---|---|
+| Left stick, right stick | Move the cursor, zoom |
+| `A`, `X`, `B` | Select or build, give an order, back |
+| `Y`, then `LB` `RB` | The shelf of buildings, and its drawers |
+| `LT` held | A wheel of orders, or of commands when nobody is selected |
+| `RT` held, or tapped | Select with a box, or every soldier in view |
+| `LB` `RB`, D-pad | Fly from town to town, to idle squads and to the latest news. Down goes into the panels on screen |
+| `View` held, `Menu` | A wheel of windows, the menu |
+
+Every key and button can be changed under *Settings, Controls*. *Settings, Comfort* has larger or plainer letters, high contrast, colours
+and shapes for the colour-blind, less motion and flashing, captions for sounds, clicks instead of drags, pauses while a window is
+open and half speed.
 
 ## Inside the repository
 

@@ -34,6 +34,7 @@ func _ready() -> void:
 	_crest.gui_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed:
 			_hud.toggle_panel("realm"))
+	Pad.clickable(_crest, func() -> void: _hud.toggle_panel("realm"))
 	Ui.tip(_crest, _crest_tip)
 	_row.add_child(_crest)
 	for r in PRIMARY:

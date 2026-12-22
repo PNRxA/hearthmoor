@@ -17,10 +17,20 @@ func build() -> void:
 	var me := hud.civ(Game.my_civ())
 	if not me.is_empty():
 		set_title(str(me["name"]))
-	_tabs = tabs([PackedStringArray(["people", "People", "population"]), PackedStringArray(["economy", "Economy", "wealth"]),
-		PackedStringArray(["laws", "Laws", "policy"]), PackedStringArray(["towns", "Towns", "town"]),
-		PackedStringArray(["court", "Court", "governor"]), PackedStringArray(["faith", "Faith", "faith"])], show_tab)
+	var entries: Array[PackedStringArray] = [PackedStringArray(["people", "People", "population"]), PackedStringArray(["economy", "Economy", "wealth"]),
+		PackedStringArray(["folk", "Townsfolk", "folk"]), PackedStringArray(["laws", "Laws", "policy"]), PackedStringArray(["towns", "Towns", "town"]),
+		PackedStringArray(["court", "Court", "governor"]), PackedStringArray(["faith", "Faith", "faith"])]
+	if Wild.awake():
+		entries.append(PackedStringArray(["wild", "Wild", "wild"]))
+	_tabs = tabs(entries, show_tab)
 	body.add_child(_tabs)
+	# Large letters on a small screen leave room for the pictures only.
+	if _tabs.get_combined_minimum_size().x > area().size.x - 80.0:
+		for e in entries:
+			var b := _tabs.button(e[0])
+			b.text = ""
+			b.accessibility_name = e[1]
+			Ui.tip(b, e[1])
 	_page = Ui.vbox(8)
 	_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(_page)
@@ -46,6 +56,14 @@ func _open(id: String) -> void:
 			_economy()
 		"laws":
 			_laws()
+		"folk":
+			var folk := FolkPage.new(hud)
+			_page.add_child(folk)
+			_update = folk.refresh
+		"wild":
+			var wild := WildPage.new(hud)
+			_page.add_child(wild)
+			_update = wild.refresh
 		"towns", "court", "faith":
 			var page: Control = TownsPage.new(hud) if id == "towns" else (CourtPage.new(hud) if id == "court" else FaithPage.new(hud))
 			_page.add_child(page)
@@ -233,7 +251,7 @@ func _tax_row() -> Control:
 func _laws() -> void:
 	var slots := Ui.hbox(8)
 	_page.add_child(slots)
-	_page.add_child(Ui.para("One law for every age your people have reached. Choose one below to pass it, or click a passed law to repeal it. A law for a free slot costs nothing, but repealing one costs gold."))
+	_page.add_child(Ui.para("One law for every age your people have reached. Choose one below to pass it, or choose a passed law again to repeal it. A law for a free slot costs nothing, but repealing one costs gold."))
 	var grid := GridContainer.new()
 	grid.columns = 3 if Ui.screen().x >= 1000.0 else 2
 	grid.add_theme_constant_override("h_separation", 8)
@@ -272,11 +290,11 @@ func _slot(i: int, law: Variant) -> Control:
 	var b := Ui.button("Free slot" if empty else Db.label("policies", str(law)), "plus" if empty else "policy/" + str(law), func() -> void:
 		if not empty:
 			Game.command("set_policy", {"slot": i, "policy": null}), "CardButton")
-	b.custom_minimum_size = Vector2(170, 48)
+	b.custom_minimum_size = Vector2(170, Ui.em(48.0))
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	if not empty:
 		Ui.tip(b, "%s\n%s\n%s" % [Db.label("policies", str(law)), Tips.effects(Db.entry("policies", str(law))["effects"] as Array),
-			Ui.colored("Click to repeal, for a fee in gold", Ui.MUTED)])
+			Ui.colored("<<Click|Press>> to repeal, for a fee in gold", Ui.MUTED)])
 	return b
 
 
@@ -288,7 +306,7 @@ func _law_card(p: Dictionary) -> Button:
 		refresh.call_deferred(), "CardButton")
 	b.toggle_mode = true
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.custom_minimum_size = Vector2(230, 104)
+	b.custom_minimum_size = Vector2(Ui.em(230.0), Ui.em(104.0))
 	var fx := Rich.new().wrap()
 	var parts: Array[String] = []
 	for e: Variant in p["effects"]:

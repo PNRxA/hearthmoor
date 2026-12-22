@@ -4,6 +4,10 @@ extends Button
 
 const SIZE := Vector2(178, 42)
 
+static func size_now() -> Vector2:
+	return Vector2(Ui.em(SIZE.x), Ui.em(SIZE.y))
+
+
 var id := ""
 var state := ""
 var _pic: TextureRect
@@ -16,9 +20,10 @@ var _bar: Meter
 func _init(tech: Dictionary) -> void:
 	id = str(tech["id"])
 	theme_type_variation = "CardButton"
-	size = SIZE
-	custom_minimum_size = SIZE
-	focus_mode = Control.FOCUS_NONE
+	size = size_now()
+	custom_minimum_size = size
+	focus_mode = Control.FOCUS_ACCESSIBILITY
+	accessibility_name = str(tech["name"])
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_pic = Ui.img(Ui.icon("tech/" + id), 32)
 	_name = Ui.label(str(tech["name"]))
@@ -46,7 +51,7 @@ func _init(tech: Dictionary) -> void:
 
 
 func _hint() -> String:
-	return "Click to study it next, Shift + click to add it to the plan" if state != "now" else "Being studied"
+	return "<<Click to study it next, Shift + click to add it to the plan|{nav_accept} to study it next, {nav_second} to add it to the plan>>" if state != "now" else "Being studied"
 
 
 ## `new_state` is known, now, open or locked. `place` is its position in the queue, 0 for none.

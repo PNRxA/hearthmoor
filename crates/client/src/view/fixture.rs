@@ -57,11 +57,23 @@ impl Builder<'_> {
             residents: HOUSE_TIERS[tier as usize - 1].capacity as u8,
             capacity: 20,
             services: vec![],
+            trouble: None,
             missing: vec![],
             queue: vec![],
             train_progress: 0.0,
             rally: None,
         };
+        let home = matches!(kind, BuildingKind::House | BuildingKind::TownCenter);
+        let people = if home { detail.residents.into() } else { def.workers };
+        let somebody = |n| PasserBy {
+            id: PersonId(id.0 * 32 + n),
+            name: "Somebody".into(),
+            look: (id.0 * 7 + n) as u8 % LOOKS.len() as u8,
+            age: ((id.0 * 13 + n * 17) % 70) as u8,
+            work: None,
+            home: home.then_some(id),
+        };
+        self.m.casts.insert(id, (0..people).map(somebody).collect());
         self.m.buildings.insert(
             id,
             BuildingView {
@@ -280,6 +292,7 @@ impl WorldView {
                     feature: *f,
                     road: false,
                     owner: None,
+                    cover: Cover::None,
                 })
             })
             .collect();

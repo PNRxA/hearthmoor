@@ -117,7 +117,9 @@ func _world() -> void:
 	await _research(hud)
 	await _laws(hud)
 	await _late(hud)
+	await _folk(hud)
 	await _belief(hud)
+	await _wild(hud)
 	hud._players.open()
 	hud._overlays.visible = true
 	await _frames(3)
@@ -402,7 +404,121 @@ func _late(hud: Node) -> void:
 	await _frames(2)
 
 
+## The people of a town: real ones from the server, and one with a longer story than the first minute can give.
+func _folk(hud: Node) -> void:
+	var db: Node = root.get_node("Db")
+	var ui: Node = root.get_node("Ui")
+	for n: Dictionary in db.list("natures"):
+		_check(ui.has_icon("nature/" + n.id) and not str(n.desc).is_empty(), "%s has an icon" % n.name)
+	for f: Dictionary in db.list("fame"):
+		_check(ui.has_icon("fame/" + f.id) and (f.effects as Array).size() == 1, "%s has an icon" % f.name)
+	for i in 60:
+		_check(ui.sprite("ui", "portrait/folk_%d" % i) != null, "face %d is there" % i)
+	game.set_speed(1)
+	var town: int = db.own().life.towns[0].town
+	game.ask_people(town)
+	_check(await _until(func() -> bool:
+		if game.people_at(town).is_empty():
+			game.ask_people(town)
+		return not game.people_at(town).is_empty()), "somebody lives at the hall")
+	hud.view.select_building(town)
+	await _until(func() -> bool: return hud._selection._building._folk.visible)
+	var row: Node = hud._selection._building._folk
+	_check(row._faces.get_child_count() == game.people_at(town).size(), "everyone at the hall has a face")
+	var first: Dictionary = game.people_at(town)[0]
+	(row._faces.get_child(0) as Button).pressed.emit()
+	var card: Node = hud._selection._person
+	_check(await _until(func() -> bool: return card._name.text == str(first.name)), "a click on a face brings up %s" % first.name)
+	_check(card._buttons.visible and not card._thought.get_parsed_text().is_empty() and card._facts.get_child_count() >= 2, "who has something on their mind")
+	card._pin.pressed.emit()
+	_check(await _until(func() -> bool: return (game.folk().pins as Array).size() == 1), "a life can be followed")
+	hud.open_realm("folk")
+	await _frames(4)
+	var page: Node = hud._windows[0]._page.get_child(0)
+	_check(page._pins.get_child_count() == 1 and page._pins.get_child(0) is Button, "and is on the page")
+	hud._close_all()
+	await _frames(2)
+	hud.view.select_person(int(first.id))
+	await _until(func() -> bool: return bool(card._det().get("pinned", false)))
+	card._pin.pressed.emit()
+	_check(await _until(func() -> bool: return (game.folk().pins as Array).is_empty()), "and let go again")
+	hud.view.select_person(999999)
+	_check(await _until(func() -> bool: return card._job.text.contains("Nobody here")), "strangers cannot be found")
+
+	# What it looks like after a few years.
+	var someone := {"id": 5, "name": "Agnes Marsh", "face": 4, "age": 44, "tie": "partner"}
+	var p := {"id": 5, "gone": false, "civ": game.my_civ(), "name": "Agnes Marsh", "face": 4, "age": 44, "detail": {
+		"nature": "curious", "job": "Smith", "work": town, "address": "Manor in Oakhearth", "home": town, "unit": null, "faith": "long_river",
+		"thought": "I made a hammer today, with a hammer.", "kin": [], "pinned": true, "fame": ["hundredth_tool", "eldest"],
+		"bonds": [{"feud": true, "families": ["Marsh", "Cobb"], "cause": "the height of a hedge", "heads": PackedInt32Array([5, 6]), "since": 0},
+			{"feud": false, "families": ["Marsh", "Oakes"], "cause": "a lost dog, found", "heads": PackedInt32Array([5, 7]), "since": 0}],
+		"tale": [{"tick": 100, "text": "Came for the market."}, {"tick": 9000, "text": "Married Tom Cobb, in borrowed shoes."}]}}
+	for tie: String in ["partner", "parent", "child", "sibling", "housemate"]:
+		for i in 5:
+			p.detail.kin.append(someone.merged({"tie": tie}, true))
+	card._id = 5
+	card._fill(p)
+	await _frames(2)
+	_check(card._kin.get_child_count() == 14 and card._facts.get_child_count() == 6, "a large family fits: %d, %d" % [card._kin.get_child_count(), card._facts.get_child_count()])
+	card._open_story()
+	await _frames(3)
+	_check(hud._windows.size() == 1 and hud._windows[0].title == "Agnes Marsh", "a whole life opens in a window")
+	hud._close_all()
+	p.detail = null
+	card._fill(p)
+	_check(card._job.text.contains("44 years old") and not card._buttons.visible, "a stranger nods politely")
+	hud.view.clear_selection()
+
+	hud.toggle_panel("chronicle")
+	hud._windows[0].open_page("gazette")
+	await _frames(3)
+	var sheet: Node = hud._windows[0]._page.get_child(0)
+	_check(sheet._sheet.get_child_count() == 1 and sheet._older.disabled and sheet._newer.disabled, "no news on the first day")
+	sheet._print({"issue": 3, "tick": 9000, "name": "The Oakhearth Gazette", "motto": "Printed when dry.", "weather": "Weather: snow.",
+		"stories": [{"head": "It Is Finished", "body": "Stands complete."}, {"head": "Bread Again", "body": "The carts are in."}, {"head": "Feud Over", "body": "All the plates survived."}],
+		"small": ["The goose has been spoken to."], "register": ["Born this season: 2."], "letter": "Dear Editor, no.", "ads": ["EGGS. You know where."]})
+	await _frames(3)
+	_check(sheet._sheet.get_child_count() > 5, "a page is laid out")
+	hud._close_all()
+	game.set_speed(0)
+	await _frames(2)
+
+
 ## Faiths and agents. Neither comes about in the first minute of a realm, so the pages are shown made-up news.
+## The page and the strip about the wild, with something of everything going on.
+func _wild(hud: Node) -> void:
+	var wild: GDScript = load("res://ui/wild/wild.gd")
+	_check(wild.awake(), "nature has a will of its own in an ordinary world")
+	hud.open_realm("wild")
+	await _frames(4)
+	var page: Node = hud._windows[0]._page.get_child(0)
+	_check(page._calm.get_child_count() > 0 and page._legends.get_child_count() == 1, "a quiet day says what may come")
+	var other: int = game.civs().filter(func(c: Dictionary) -> bool: return int(c.id) != game.my_civ())[0].id
+	var danger := func(id: int, kind: String, stage: String, ours: bool, aid: Array) -> Dictionary:
+		return {"id": id, "kind": kind, "at": Vector2i(40, 40), "radius": 15.0, "stage": stage, "ticks_left": 500, "force": 2, "exposed": 4, "ready": 1,
+			"ours": ours, "aid": aid}
+	wild.pretend = {"wildness": "normal", "wind": 0.0, "weathered": 2, "helped": 1, "herds": {"deer": 7, "wolves": 4},
+		"hazards": [danger.call(1, "flood", "omen", true, []), danger.call(2, "blizzard", "raging", true, []),
+			danger.call(3, "wildfire", "aftermath", false, [{"to": other, "cost": {"wood": 60.0, "gold": 30.0}, "sent": false}])],
+		"legends": [{"legend": "lantern_stag", "fate": "wild", "by": null, "seen": 2, "last": Vector2i(30, 30), "here": false},
+			{"legend": "auntie_fathom", "fate": "tamed", "by": game.my_civ(), "seen": 3, "last": Vector2i(50, 30), "here": true}]}
+	page.refresh()
+	hud._wild.refresh()
+	await _frames(4)
+	_check(page._dangers.get_child_count() == 3 and page._parts[3].buttons.size() == 1, "every danger has a card, and a neighbour can be helped")
+	_check(page._legends.get_child_count() == 2, "beasts we have heard of are listed")
+	_check(hud._wild._strip.visible and hud._wild._strip._parts.size() == 2, "the strip shows the two that matter most")
+	_check(str(wild.pressing()[0].kind) == "blizzard", "what rages comes first")
+	for h: Dictionary in wild.pretend.hazards:
+		_check(not wild.tip(h).is_empty(), "every danger is explained")
+	for l: Dictionary in wild.pretend.legends:
+		_check(wild.legend_tip(l).contains("[i") or str(l.fate) != "wild", "every beast is explained")
+	hud._close_all()
+	wild.pretend = {}
+	hud._wild.refresh()
+	await _frames(2)
+
+
 func _belief(hud: Node) -> void:
 	var db: Node = root.get_node("Db")
 	var ui: Node = root.get_node("Ui")

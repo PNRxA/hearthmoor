@@ -41,6 +41,8 @@ pub struct Rules {
     pub temperament: Temperament,
     pub might: RaiderMight,
     pub pace: Pace,
+    /// `None`: nature keeps quiet, and woods never run out.
+    pub wildness: Option<Wildness>,
     pub scenario: Option<Scenario>,
 }
 
@@ -52,6 +54,7 @@ impl Default for Rules {
             temperament: Temperament::Mixed,
             might: RaiderMight::Usual,
             pace: Pace::Normal,
+            wildness: Some(Wildness::Normal),
             scenario: None,
         }
     }
@@ -74,6 +77,7 @@ impl SimConfig {
                 temperament: d.temperament,
                 might: d.raiders.unwrap_or(RaiderMight::Usual),
                 pace: d.pace,
+                wildness: d.wildness,
                 scenario: Some(scenario),
             },
         }

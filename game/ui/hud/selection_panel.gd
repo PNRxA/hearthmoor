@@ -8,6 +8,7 @@ var _hud: Hud
 var _building: BuildingCard
 var _units: UnitCard
 var _tile: TileCard
+var _person: PersonCard
 var _timer: Timer
 var _sel: Dictionary = {}
 
@@ -20,7 +21,8 @@ func _ready() -> void:
 	_building = BuildingCard.new(_hud)
 	_units = UnitCard.new(_hud)
 	_tile = TileCard.new(_hud)
-	for c: Control in [_building, _units, _tile]:
+	_person = PersonCard.new(_hud)
+	for c: Control in [_building, _units, _tile, _person]:
 		c.visible = false
 		add_child(c)
 	visible = false
@@ -40,6 +42,7 @@ func _on_selection(sel: Dictionary) -> void:
 	_building.visible = type == "building"
 	_units.visible = type == "units"
 	_tile.visible = type == "tile"
+	_person.visible = type == "person"
 	if not visible:
 		_timer.stop()
 		Ui.hide_tip()
@@ -55,6 +58,9 @@ func _on_selection(sel: Dictionary) -> void:
 				Sound.play("select_unit")
 		"tile":
 			_tile.show_tile(sel)
+		"person":
+			_person.show_person(ids[0])
+			Sound.play("ui_click")
 	_timer.start()
 	if not was:
 		modulate.a = 0.0
@@ -69,6 +75,8 @@ func refresh() -> void:
 		_building.refresh()
 	elif _units.visible:
 		_units.refresh()
+	elif _person.visible:
+		_person.refresh()
 
 
 ## Units of ours are selected.

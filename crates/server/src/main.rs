@@ -1,6 +1,6 @@
 use anyhow::Result;
 use clap::Parser;
-use hm_content::{Age, MapKind, Pace, RaiderMight, Scenario, TICKS_PER_SECOND, Temperament};
+use hm_content::{Age, MapKind, Pace, RaiderMight, Scenario, TICKS_PER_SECOND, Temperament, Wildness};
 use hm_server::{Rules, ServerConfig, SimConfig, Tuning, check_health, spawn_with};
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 use tracing_subscriber::EnvFilter;
@@ -68,6 +68,9 @@ struct Args {
     /// How fast realms work and grow, for new worlds: relaxed, normal or brisk
     #[arg(long, env = "HEARTHMOOR_PACE", default_value = "normal", value_parser = one_of(Pace::from_id, Pace::ALL, Pace::id))]
     pace: Pace,
+    /// Floods, fires, beasts and the like, for new worlds: gentle, normal, harsh or off
+    #[arg(long, env = "HEARTHMOOR_WILDNESS", default_value = "normal", value_parser = ["gentle", "normal", "harsh", "off"])]
+    wildness: String,
     /// Minutes in which nobody may attack a newcomer, for new worlds
     #[arg(long, env = "HEARTHMOOR_PROTECTION", default_value_t = 15, value_parser = clap::value_parser!(u32).range(0..=240))]
     protection: u32,
@@ -131,6 +134,7 @@ fn main() -> Result<()> {
             temperament: args.temperament,
             might: args.raider_might,
             pace: args.pace,
+            wildness: Wildness::from_id(&args.wildness),
             scenario: None,
         },
     };

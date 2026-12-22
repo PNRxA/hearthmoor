@@ -256,6 +256,7 @@ impl Mind<'_> {
             D::Pamphlets if self.persona.science > 1.1 => &[0],
             D::Pamphlets => &[1, 0],
             D::TwoChairs => &[2],
+            D::TwoFences => &[1, 0],
             D::TwoHymns if self.persona.spread > 1.1 => &[1],
             D::FortyPilgrims if self.persona.trade > 1.2 => &[1, 0],
             _ => &[0, 1],
@@ -265,10 +266,12 @@ impl Mind<'_> {
             D::BearInMarket | D::SitDown | D::LongList | D::MillersThumb => &[1, 0],
             D::LowWells | D::Wolves | D::GoatBorder | D::WeddingOak | D::Foundling | D::Pamphlets => &[0, 1],
             D::Prisoner | D::TwoChairs => &[2],
+            D::TwoFences | D::AcrossTheFence | D::LongestMemory => &[1],
             _ if d.feast().is_some() => &[1],
             _ => &[],
         };
         let likes = if self.steward { quiet } else { bold };
+        let likes = if d.is_wild() { self.wild_choice(d) } else { likes };
         let ok = |o: &u8| self.plenty(crate::stories::price(d, *o), if self.steward { 1.0 } else { 1.5 });
         likes.iter().copied().find(ok).unwrap_or(options - 1)
     }

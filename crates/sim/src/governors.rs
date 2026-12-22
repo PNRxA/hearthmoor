@@ -1,5 +1,6 @@
 //! People who offer to run towns: how they arrive, grow, ask for things, and go.
 
+use crate::folk::{Office, Volunteer};
 use crate::*;
 use CommandError as Er;
 
@@ -33,11 +34,16 @@ pub(crate) struct Governor {
     pub next_plea: u64,
     pub since: u64,
     pub retires: u64,
+    /// One of our own people, rather than somebody from far away.
+    pub own: Option<Volunteer>,
 }
 
 impl Governor {
-    pub fn name(&self) -> &'static str {
-        GOVERNOR_NAMES[usize::from(self.name) % GOVERNOR_NAMES.len()]
+    pub fn name(&self) -> &str {
+        match &self.own {
+            Some(o) => &o.name,
+            None => GOVERNOR_NAMES[usize::from(self.name) % GOVERNOR_NAMES.len()],
+        }
     }
     pub fn view(&self, now: u64) -> GovernorView {
         let from = match self.level {
@@ -49,7 +55,7 @@ impl Governor {
         GovernorView {
             id: self.id,
             name: self.name().into(),
-            face: self.face,
+            face: self.own.as_ref().map_or(self.face, |o| o.face),
             character: self.character,
             quirk: GOVERNOR_QUIRKS[usize::from(self.quirk) % GOVERNOR_QUIRKS.len()].into(),
             level: self.level,
@@ -160,6 +166,10 @@ impl Sim {
             let g = self.stranger(c, character, &candidates);
             candidates.push(g);
         }
+        // Sometimes one of the three is somebody everybody knows.
+        if let Some(own) = self.folk_volunteer(c, 0.4) {
+            candidates[CANDIDATES - 1].own = Some(own);
+        }
         let life = &mut self.civs[c].life;
         life.candidates = candidates;
         life.candidates_until = now + PATIENCE;
@@ -206,6 +216,7 @@ impl Sim {
             next_plea: 0,
             since: self.tick,
             retires: 0,
+            own: None,
         }
     }
 
@@ -248,6 +259,9 @@ impl Sim {
         };
         let at = g.town.and_then(|t| self.buildings.get(t.0)).map(|b| b.at);
         let entry = format!("{} entered the service of {}.", g.name(), self.civs[c].name);
+        if let Some(own) = &g.own {
+            self.folk_office(c, own.id, Office::Governor);
+        }
         self.civs[c].life.governors.push(g);
         self.civs[c].mods_dirty = true;
         self.tell(civ, NoticeKind::Good, text, at);
@@ -280,6 +294,9 @@ impl Sim {
         let g = all.remove(i);
         let now = self.tick;
         self.civs[c].mods_dirty = true;
+        if let Some(own) = &g.own {
+            self.folk_office(c, own.id, Office::None);
+        }
         let next = &mut self.civs[c].life.next_candidates;
         *next = (*next).min(now + 2 * MINUTE);
         let text = format!("{} packs a small bag and a large silence.", g.name());
@@ -323,6 +340,11 @@ impl Sim {
         let next = self.tick + MINUTE;
         let wait = &mut self.civs[c].life.next_candidates;
         *wait = (*wait).min(next);
+        // Drawn here for everyone, so that it does not matter who it is.
+        let dies = !angry && self.rng.chance(0.3);
+        if let Some(own) = &g.own {
+            self.folk_office(c, own.id, if dies { Office::Dead } else { Office::None });
+        }
         if angry {
             let text = format!("{} has resigned from {place}, loudly, from the balcony.", g.name());
             self.tell(civ, NoticeKind::Warning, text, at);
@@ -330,7 +352,7 @@ impl Sim {
         }
         self.civs[c].life.prestige += u32::from(g.level) * 2;
         self.add_culture(c, 15.0 * f32::from(g.level));
-        let (text, entry) = if self.rng.chance(0.3) {
+        let (text, entry) = if dies {
             (
                 format!(
                     "{} has died in office, in a favourite chair. All of {place} walked behind the cart.",
@@ -359,15 +381,15 @@ impl Sim {
         }
         let first = self.civs[c].life.next_gossip == 0;
         self.civs[c].life.next_gossip = now + (self.rng.range(8.0, 14.0) * MINUTE as f32) as u64;
-        let posted: Vec<(&str, BuildingId)> = (self.civs[c].life.governors.iter())
-            .filter_map(|g| Some((g.name(), g.town?)))
+        let posted: Vec<(String, BuildingId)> = (self.civs[c].life.governors.iter())
+            .filter_map(|g| Some((g.name().to_string(), g.town?)))
             .collect();
         if first || posted.is_empty() {
             return;
         }
-        let (name, town) = posted[self.rng.below(posted.len())];
+        let (name, town) = &posted[self.rng.below(posted.len())];
         let line = GOSSIP[self.rng.below(GOSSIP.len())];
-        let text = line.replace("{g}", name).replace("{t}", &self.hall_name(town));
+        let text = line.replace("{g}", name).replace("{t}", &self.hall_name(*town));
         let at = self.buildings.get(town.0).map(|b| b.at);
         self.tell(CivId(c as u16), NoticeKind::Info, text, at);
     }

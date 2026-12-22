@@ -18,10 +18,12 @@ mod diplomacy;
 mod economy;
 mod explore;
 mod faith;
+mod folk;
 mod governors;
 mod land;
 mod life;
 mod mods;
+mod nature;
 mod naval;
 mod objectives;
 mod raiders;
@@ -135,7 +137,9 @@ pub struct Sim {
     weather_until: u64,
     annals: chronicle::Annals,
     faiths: faith::Faiths,
+    folk: folk::Folk,
     trial: Option<scenario::Trial>,
+    nature: nature::Nature,
     next_camp: u64,
     next_id: u32,
     land_dirty: bool,
@@ -161,6 +165,7 @@ impl Sim {
                 feature,
                 road: false,
                 owner: None,
+                cover: Cover::None,
             })
             .collect();
         let mut sim = Self {
@@ -181,7 +186,9 @@ impl Sim {
             next_camp: 5 * u64::from(TICKS_PER_SECOND) * 60,
             annals: chronicle::Annals::default(),
             faiths: faith::Faiths::default(),
+            folk: folk::Folk::new(cfg.seed),
             trial: cfg.rules.scenario.map(scenario::Trial::new),
+            nature: nature::Nature::new(cfg.seed, cfg.rules.wildness.is_some(), &map.fresh),
             next_id: 1,
             land_dirty: false,
             roads_dirty: false,
@@ -201,6 +208,7 @@ impl Sim {
                 break;
             }
         }
+        sim.nature_begins();
         sim.events.clear();
         sim
     }
@@ -225,6 +233,7 @@ impl Sim {
         self.naval_step();
         self.raiders_step();
         self.trial_step();
+        self.nature_step();
         self.trade_step();
         self.diplomacy_step();
         self.faith_step();
@@ -233,6 +242,7 @@ impl Sim {
             self.territory_step();
         }
         self.vision_step();
+        self.folk_step();
         self.chronicle_step();
         for c in 0..self.civs.len() {
             if !self.civs[c].fallen
@@ -268,6 +278,7 @@ impl Sim {
             feature: Feature::None,
             road: false,
             owner: None,
+            cover: Cover::None,
         })
     }
     /// Increments whenever any tile changes.

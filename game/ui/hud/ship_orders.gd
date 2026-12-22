@@ -28,9 +28,9 @@ func _ready() -> void:
 	_list.add_theme_constant_override("v_separation", 4)
 	add_child(_list)
 	_embark = Ui.button("Go aboard", "embark", _pick_ship, "SmallButton")
-	Ui.tip(_embark, "Go aboard\nPick a Transport Cog. If it is at rest it comes to the nearest shore. You can also right-click the ship.")
+	Ui.tip(_embark, "Go aboard\nPick a Transport Cog. If it is at rest it comes to the nearest shore. <<You can also right-click the ship.|{pad_order} on the ship does the same.>>")
 	_land = Ui.button("Land", "disembark", _pick_shore.bind(EVERYONE), "SmallButton")
-	Ui.tip(_land, "Land\nPick a place ashore. The ship finds the nearest beach and everyone walks on from there. You can also right-click the land.")
+	Ui.tip(_land, "Land\nPick a place ashore. The ship finds the nearest beach and everyone walks on from there. <<You can also right-click the land.|{pad_order} on the land does the same.>>")
 	add_child(Ui.hbox(4, [_embark, _land]))
 
 
@@ -69,13 +69,13 @@ func show_units(units: Array[Dictionary]) -> void:
 		var id := int(p["id"])
 		var b := Ui.button("", "unit/" + str(p["kind"]), _pick_shore.bind(id), "SlotButton")
 		b.custom_minimum_size = Vector2(46, 44)
-		Ui.tip(b, "%s\nAt %d%% strength. Click to land only this squad." % [Db.label("units", str(p["kind"])), roundi(float(p["hp"]) * 100.0)])
+		Ui.tip(b, "%s\nAt %d%% strength. <<Click|Press>> to land only this squad." % [Db.label("units", str(p["kind"])), roundi(float(p["hp"]) * 100.0)])
 		_list.add_child(b)
 
 
 func _pick_ship() -> void:
 	var units := _squads.duplicate()
-	_hud.pick_target("embark", "[i embark] Click a Transport Cog to go aboard.", func(_tile: Vector2i, unit: int, _building: int) -> void:
+	_hud.pick_target("embark", "[i embark] <<Click|Pick>> a Transport Cog to go aboard.", func(_tile: Vector2i, unit: int, _building: int) -> void:
 		if unit < 0 or int(Db.unit(str(Game.unit(unit).get("kind", ""))).get("hold", 0)) == 0:
 			_hud.toast("Pick one of your Transport Cogs")
 			return
@@ -84,6 +84,6 @@ func _pick_ship() -> void:
 
 func _pick_shore(only: int) -> void:
 	var ships := _laden.duplicate()
-	_hud.pick_target("disembark", "[i disembark] Click where to land.", func(tile: Vector2i, _unit: int, _building: int) -> void:
+	_hud.pick_target("disembark", "[i disembark] <<Click|Pick>> where to land.", func(tile: Vector2i, _unit: int, _building: int) -> void:
 		var one: Variant = null if only == EVERYONE else only
 		Game.command("disembark", {"ships": ships, "at": Vector2(tile) + Vector2(0.5, 0.5), "only": one}))

@@ -4,6 +4,7 @@ use super::{
     art::{Art, Sprite},
     batch::{Batch, Quad, Tint, flag},
     camera::Camera,
+    comfort,
     effects::Effects,
     ground::{Ground, team_of},
     sky::Sky,
@@ -54,6 +55,9 @@ pub struct Ctx<'a> {
     pub hovered: Option<BuildingId>,
     pub chosen: &'a [UnitId],
     pub hovered_unit: Option<UnitId>,
+    /// Whoever is selected or pointed at in the street.
+    pub person: Option<PersonId>,
+    pub hovered_person: Option<PersonId>,
     /// Points that tall buildings must not hide, in art pixels.
     pub focus: &'a [Vector2],
     /// Outlines asked for by the current overlay.
@@ -502,7 +506,7 @@ pub fn bar(art: &Art, b: &mut Batch, x: f32, y: f32, w: f32, f: f32, tint: Tint)
 
 /// A steady column of puffs drifting downwind. Needs no state: each puff is a phase of the clock.
 #[allow(clippy::too_many_arguments)]
-fn smoke(c: &Ctx, l: &mut Layers, from: Vector2, depth: f32, n: i32, seed: f32, tint: Tint, alpha: f32) {
+pub(super) fn smoke(c: &Ctx, l: &mut Layers, from: Vector2, depth: f32, n: i32, seed: f32, tint: Tint, alpha: f32) {
     for i in 0..n {
         let age = c.t * 0.30 + seed * 13.0 + i as f32 / n as f32;
         let lap = age.floor() as i32;
@@ -529,7 +533,7 @@ fn badge(c: &Ctx, l: &mut Layers, b: &BuildingView, at: Vector2, seed: f32) {
         BuildingState::Burning => fx.badge_fire,
         _ => return,
     };
-    let bob = ((c.wall * 2.4 + seed * 9.0).sin() * 1.4).round();
+    let bob = comfort::sway((c.wall * 2.4 + seed * 9.0).sin() * 1.4).round();
     let (x, y) = (at.x.round(), at.y.round() - 1.0 + bob);
     let lacking = match b.state {
         BuildingState::MissingInput(r) => c.art.resource[r.index()],

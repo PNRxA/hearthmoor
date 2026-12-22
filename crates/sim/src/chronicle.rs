@@ -41,7 +41,7 @@ impl Default for Annals {
 /// Small news makes room first when the book is full.
 fn minor(k: ChronicleKind) -> bool {
     use ChronicleKind::*;
-    matches!(k, Governor | Feast | Town | Peace | Agent)
+    matches!(k, Governor | Feast | Town | Peace | Agent | People)
 }
 
 impl Sim {
@@ -120,6 +120,8 @@ impl Sim {
             matches!(k, Age | Wonder | War | Peace | Conquest | Fallen | Deed | Era | Faith)
         };
         let events = (a.events.iter())
+            // Whom a town talks about is its own affair, in every era.
+            .filter(|e| e.kind != ChronicleKind::People || e.civ == Some(civ))
             .filter(|e| open > 0 && e.tick <= open || public(e.kind) || e.civ.is_none_or(known))
             .cloned()
             .collect();

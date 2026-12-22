@@ -39,10 +39,47 @@ const PANELS := {
 const NOTICE_MARGINS := [20, 8, 12, 10, "3a2430", "f0b93f"]
 
 
+## Plain boxes for high contrast: near black or white with a clear edge. `[fill, border, width]` by the start of the name.
+const PLAIN := {
+	"parchment": ["fffdf4", "1f1b2e", 2], "card_hover": ["fff0b0", "1f1b2e", 4], "card_selected": ["fff0b0", "1f1b2e", 4],
+	"card_locked": ["cfcfd6", "5a5866", 2], "card": ["ffffff", "1f1b2e", 2], "input": ["ffffff", "1f1b2e", 2], "slot_hover": ["3f3a66", "ffffff", 4],
+	"button_primary_disabled": ["4a4858", "8a8898", 2], "button_primary_hover": ["b01e38", "ffffff", 4], "button_primary": ["8c1228", "ffffff", 2],
+	"button_disabled": ["3a3846", "8a8898", 2], "button_hover": ["3f3a66", "ffffff", 4], "button_toggled": ["fff0b0", "ffffff", 4],
+	"button": ["1f1b2e", "ffffff", 2], "tab_active": ["fffdf4", "1f1b2e", 2], "tab": ["1f1b2e", "c8c4d8", 2], "title_ribbon": ["8c1228", "ffffff", 2],
+	"wood": ["2a2438", "ffffff", 2], "bar_bg": ["0c0a14", "ffffff", 1],
+}
+
+
+static func _plain(name: String, fb: Array) -> StyleBox:
+	if name.begins_with("bar_fill") or name in ["focus", "highlight", "minimap_frame"] or name.contains("scroll") or name.contains("slider") or name.contains("divider"):
+		return null
+	var look: Array = ["12101c", "e8e4f6", 2]
+	for start: String in PLAIN:
+		if name.begins_with(start):
+			look = PLAIN[start]
+			break
+	if name.begins_with("notice"):
+		look = ["12101c", (Ui.NOTICE_COLORS.get(name.trim_prefix("notice_"), Color.WHITE) as Color).to_html(false), 3]
+	var flat_box := flat(Color(look[0] as String))
+	flat_box.border_color = Color(look[1] as String)
+	flat_box.set_border_width_all(int(look[2]))
+	if name.begins_with("notice"):
+		flat_box.border_width_left = 10
+	flat_box.content_margin_left = float(fb[0])
+	flat_box.content_margin_top = float(fb[1])
+	flat_box.content_margin_right = float(fb[2])
+	flat_box.content_margin_bottom = float(fb[3])
+	return flat_box
+
+
 static func box(name: String) -> StyleBox:
 	var f := Ui.frame("ui", "panel/" + name)
 	var fb: Array = PANELS.get(name, NOTICE_MARGINS if name.begins_with("notice") else [2, 2, 2, 2, "3a2430", "1f1b2e"])
 	var out: StyleBox
+	if Settings.on("high_contrast"):
+		var plain := _plain(name, fb)
+		if plain != null:
+			return plain
 	if f.is_empty():
 		var flat := StyleBoxFlat.new()
 		flat.bg_color = Color(fb[4] as String)
@@ -78,14 +115,17 @@ static func _pad(b: StyleBox, l: float, t: float, r: float, bottom: float) -> St
 	return out
 
 
+## One of our own fonts, or a plain one for players who find pixels hard to read.
 static func font(path: String) -> Font:
+	if Settings.on("plain_font"):
+		return ThemeDB.fallback_font
 	return load(path) as Font if ResourceLoader.exists(path) else ThemeDB.fallback_font
 
 
 static func build() -> Theme:
 	var t := Theme.new()
 	t.default_font = font(FONT_BODY)
-	t.default_font_size = 16
+	t.default_font_size = Ui.font_px(16)
 	_labels(t)
 	_panels(t)
 	_buttons(t)
@@ -109,6 +149,7 @@ static func build_page() -> Theme:
 	t.set_color("default_color", "RichTextLabel", Ui.INK)
 	t.set_color("font_color", "CheckBox", Ui.INK)
 	t.set_color("font_pressed_color", "CheckBox", Ui.INK)
+	t.set_color("font_focus_color", "CheckBox", Ui.INK)
 	t.set_color("font_hover_color", "CheckBox", Color("82283f"))
 	t.set_color("font_hover_pressed_color", "CheckBox", Color("82283f"))
 	return t
@@ -132,7 +173,7 @@ static func _labels(t: Theme) -> void:
 		var spec: Array = fonts[v]
 		t.set_type_variation(v, "Label")
 		t.set_font("font", v, font(spec[0] as String))
-		t.set_font_size("font_size", v, int(spec[1]))
+		t.set_font_size("font_size", v, Ui.font_px(int(spec[1])))
 	t.set_color("font_color", "InkHead", Ui.INK)
 	t.set_color("font_color", "Title", Ui.GOLD)
 	t.set_color("font_color", "Huge", Ui.GOLD)
@@ -155,6 +196,9 @@ static func _panels(t: Theme) -> void:
 	for v: String in kinds:
 		t.set_type_variation(v, "PanelContainer")
 		t.set_stylebox("panel", v, Ui.panel(kinds[v] as String))
+	# What gamepad buttons do, along the bottom of the screen.
+	t.set_type_variation("HintPanel", "PanelContainer")
+	t.set_stylebox("panel", "HintPanel", _pad(Ui.panel("dark"), 10, 3, 12, 4))
 	t.set_type_variation("BarePanel", "PanelContainer")
 	t.set_stylebox("panel", "BarePanel", StyleBoxEmpty.new())
 
@@ -165,6 +209,7 @@ static func _button_set(t: Theme, v: String, normal: String, hover: String, pres
 	t.set_stylebox("pressed", v, Ui.panel(pressed))
 	t.set_stylebox("hover_pressed", v, Ui.panel(toggled))
 	t.set_stylebox("disabled", v, Ui.panel(off))
+	# The frame around the focus is drawn by `FocusFrame`.
 	t.set_stylebox("focus", v, StyleBoxEmpty.new())
 
 
@@ -177,19 +222,31 @@ static func _font_colors(t: Theme, v: String, normal: Color, hot: Color, off: Co
 
 
 static func _buttons(t: Theme) -> void:
-	for v: String in ["PrimaryButton", "CardButton", "SlotButton", "TabButton", "SmallButton", "IconButton", "TightButton", "SpeedButton", "ToggleButton", "GhostButton"]:
+	for v: String in ["PrimaryButton", "CardButton", "SlotButton", "TabButton", "SmallButton", "IconButton", "TightButton", "SpeedButton", "ToggleButton", "GhostButton", "PickedButton", "ToggledButton"]:
 		t.set_type_variation(v, "Button")
 	_button_set(t, "Button", "button", "button_hover", "button_pressed", "button_toggled", "button_disabled")
 	_font_colors(t, "Button", Ui.CREAM, Color.WHITE, Color("b3bac2"))
 	t.set_color("icon_disabled_color", "Button", Color(0.75, 0.75, 0.8, 0.6))
 	t.set_constant("h_separation", "Button", 6)
+	if Settings.on("high_contrast"):
+		for v: String in ["Button", "SmallButton", "TightButton", "ToggleButton", "IconButton"]:
+			t.set_color("font_disabled_color", v, Color("dcdae6"))
+		# What is chosen is light, so its text turns dark.
+		for v: String in ["Button", "PickedButton"]:
+			t.set_color("font_hover_pressed_color", v, Ui.INK)
+		t.set_color("font_color", "PickedButton", Ui.INK)
+		t.set_color("font_focus_color", "PickedButton", Ui.INK)
+		t.set_color("font_pressed_color", "ToggleButton", Ui.INK)
 	_button_set(t, "PrimaryButton", "button_primary", "button_primary_hover", "button_primary_pressed", "button_primary_pressed",
 		"button_primary_disabled")
 	t.set_font("font", "PrimaryButton", font(FONT_HEADING))
-	t.set_font_size("font_size", "PrimaryButton", 24)
+	t.set_font_size("font_size", "PrimaryButton", Ui.font_px(24))
 	_button_set(t, "CardButton", "card", "card_hover", "card_selected", "card_selected", "card_locked")
 	_font_colors(t, "CardButton", Ui.INK, Ui.INK, Ui.INK_MUTED)
 	_button_set(t, "SlotButton", "slot", "slot_hover", "slot_hover", "slot_hover", "slot")
+	# Keys of the on-screen keyboard: the one the player is on, and one that is held.
+	_button_set(t, "PickedButton", "button_toggled", "button_toggled", "button_pressed", "button_toggled", "slot")
+	_button_set(t, "ToggledButton", "slot_hover", "slot_hover", "slot_hover", "slot_hover", "slot")
 	_button_set(t, "TabButton", "tab", "tab", "tab_active", "tab_active", "tab")
 	_font_colors(t, "TabButton", Ui.MUTED, Ui.CREAM, Ui.DIM)
 	for c: String in ["font_pressed_color", "font_hover_pressed_color"]:

@@ -5,21 +5,25 @@
 mod belief;
 mod codec;
 mod command;
+mod folk;
 mod life;
 mod message;
+mod nature;
 mod trial;
 mod view;
 
 pub use belief::*;
 pub use codec::*;
 pub use command::*;
+pub use folk::*;
 pub use life::*;
 pub use message::*;
+pub use nature::*;
 pub use trial::*;
 pub use view::*;
 
 /// Bump on any change to the types in this crate or the enums in `hm-content`.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Frames bigger than this from a client are a protocol violation.
 pub const MAX_CLIENT_FRAME: usize = 64 * 1024;
@@ -48,6 +52,8 @@ id! {
     PoiId(u32);
     RouteId(u32);
     OfferId(u32);
+    /// Somebody who lives in a town. Nobody else ever gets the same number.
+    PersonId(u32);
 }
 
 /// Tile coordinates. (0, 0) is the north-west corner; y grows south.

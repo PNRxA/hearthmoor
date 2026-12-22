@@ -155,10 +155,24 @@ func _enter_game() -> void:
 		_backdrop_layer = null
 	_world = (load(WORLD) as PackedScene).instantiate()
 	add_child(_world)
+	_add_hud()
+
+
+func _add_hud() -> void:
 	_hud = Hud.new(_world as Node2D)
 	_hud.leave_requested.connect(_leave)
 	_hud.afresh_requested.connect(_start_afresh)
+	_hud.restyle_requested.connect(_renew_hud)
 	add_child(_hud)
+
+
+## Makes the interface anew over the same world, in other letters or colours.
+func _renew_hud() -> void:
+	if _hud == null or not _hud._windows.is_empty():
+		return
+	remove_child(_hud)
+	_hud.queue_free()
+	_add_hud()
 
 
 func _leave() -> void:

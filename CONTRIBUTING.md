@@ -28,6 +28,7 @@ scripts/build.sh --release
 godot --headless --path game --import
 godot --headless --path game --script res://tests/smoke.gd
 godot --headless --path game --script res://tests/ui.gd      # opens every window of the interface
+godot --headless --path game --script res://tests/pad.gd     # plays with a gamepad, and visits every window by focus alone
 
 python3 tools/art/build.py                   # draw every atlas, or name some: build.py ui title
 python3 tools/art/check.py                   # is the committed art up to date?
@@ -99,6 +100,26 @@ Tables in `faith.rs` and `agent.rs` of `crates/content`, icons in `tools/art/ui_
 `crates/client/src/belief.rs` and a standard in `tools/art/fx_faith.py`. A tenet with a rule beyond numbers is applied in
 `crates/sim/src/faith.rs`, and rulers weigh it in `tenets` in `crates/sim/src/ai/belief.rs`. An errand is carried out in `succeed` in
 `crates/sim/src/agents.rs`, and rulers weigh it in `errand` in the same `ai/belief.rs`. The errand done at home stays last.
+
+### Something people say, become known for or read in the gazette
+
+All of it is in `crates/content/src/folk`: thoughts in `thoughts.rs`, jobs in `work.rs`, the pages of a life in `lives.rs`, the gazette in `gazette.rs`. A
+line is a whole sentence with places such as `{name}`, never a piece of grammar, and does without "he" and "she". Tests check that, and that no line
+is there twice. More lines in an existing table need nothing else.
+- A new thought (`Cue`): say when it is on somebody's mind in `crates/sim/src/folk/mind.rs`.
+- A new kind of news (`News`), at the end of its table: report it in `Sim::watch` in `folk/fame.rs`.
+- A new `Chapter`, at the end of its table: write it with `Desk::write`, say what `{name}` or `{place}` is in `page_text` in `folk/look.rs`.
+- A new `Fame`: hand it out with `Sim::honour`. It needs an icon in `fame` in `tools/art/ui_icons_folk.py`.
+- Read the result in its place: `cargo run --release -p hm-sim --example folk -- 1 90 10`.
+
+### A danger or a beast
+
+Tables in `crates/content/src/nature.rs`. Every danger needs a warning, something that helps and something good that stays behind.
+- `Hazard`: where it can strike (`chance_of`), what it does and what it leaves in `crates/sim/src/nature/hazards.rs`; how rulers prepare in `ai/wild.rs`;
+  how it looks in `crates/client/src/view/wild.rs`. Icon: `hazard` in `tools/art/ui_icons_wild.py`.
+- `Beast`: where it lives and what it does in `nature/beasts.rs`. Sprites in `tools/art/nature_beasts.py`, icon as above. Build `nature ui`.
+- `Legend`: also a dilemma (`Dilemma::legend`), whose three answers are hunting, winning over and leaving alone, with a vignette in `ui_scenes_wild.py`.
+- Watch it: `cargo run --release -p hm-sim --example wild -- 10 200`, and `tests/wild.gd` for pictures.
 
 ### A scenario
 

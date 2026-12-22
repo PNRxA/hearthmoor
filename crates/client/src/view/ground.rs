@@ -2,8 +2,9 @@
 
 use super::{
     art::{Art, Ground as Sheet, SHEET_W, terrain_color},
-    batch::TINTS,
+    batch::tint,
     camera::Camera,
+    comfort,
     pane::Pane,
     perf,
     sky::Sky,
@@ -237,10 +238,10 @@ impl Ground {
         [&mut self.sprites, &mut self.ground, &mut self.fog]
     }
 
-    fn fixed_params(&mut self, art: &Art) {
-        let noise = art.noise.to_variant();
+    /// Hands the shaders the colours that depend on the player's eyes.
+    pub fn recolor(&mut self, art: &Art) {
         let mut banner_px = Vec::new();
-        for row in &art.banners {
+        for row in art.banners() {
             for c in row {
                 banner_px.extend_from_slice(&[c.r, c.g, c.b].map(|v| (v * 255.0).round() as u8));
                 banner_px.push(255);
@@ -250,20 +251,28 @@ impl Ground {
             .expect("a valid image")
             .to_variant();
         for m in self.all() {
-            set(m, "noise_tex", &noise);
             set(m, "banners", &banners);
         }
-        let sheet = art.texture.to_variant();
-        set(&mut self.sprites, "sheet", &sheet);
-        set(&mut self.ground, "sheet", &sheet);
         let tints: PackedVector4Array = (0..24)
             .map(|i| {
-                let (c, a) = TINTS.get(i).copied().unwrap_or((0xffffff, 1.0));
+                let (c, a) = tint(i);
                 let ch = |s: u32| ((c >> s) & 255) as f32 / 255.0;
                 Vector4::new(ch(16), ch(8), ch(0), a)
             })
             .collect();
         set(&mut self.sprites, "tints", &tints.to_variant());
+        self.minimap_stale.all();
+    }
+
+    fn fixed_params(&mut self, art: &Art) {
+        self.recolor(art);
+        let noise = art.noise.to_variant();
+        for m in self.all() {
+            set(m, "noise_tex", &noise);
+        }
+        let sheet = art.texture.to_variant();
+        set(&mut self.sprites, "sheet", &sheet);
+        set(&mut self.ground, "sheet", &sheet);
         let full: PackedVector4Array = art
             .terrain_full
             .iter()
@@ -547,7 +556,16 @@ impl Ground {
                     Feature::None | Feature::Fish => c,
                     f if f.is_tree() => mix(c, [0x2a, 0x55, 0x40], 0.55),
                     Feature::GoldDeposit => [0xf0, 0xb9, 0x3f],
+                    Feature::Stumps | Feature::Saplings => mix(c, [0x3f, 0x74, 0x43], 0.25),
+                    Feature::Charred => mix(c, [0x1f, 0x1b, 0x2e], 0.5),
                     _ => mix(c, [0x4d, 0x50, 0x66], 0.45),
+                };
+                c = match t.cover {
+                    Cover::None => c,
+                    Cover::Flood => [0x2f, 0x70, 0x9b],
+                    Cover::Silt => mix(c, [0x7a, 0x5a, 0x48], 0.5),
+                    Cover::Fire => [0xf5, 0x8f, 0x3a],
+                    Cover::Ash => mix(c, [0x34, 0x35, 0x4a], 0.6),
                 };
                 if t.road {
                     c = mix(c, [0xdc, 0xc3, 0x94], 0.8);
@@ -610,7 +628,7 @@ impl Ground {
             set(m, "saturation", &sky.saturation.to_variant());
             set(m, "snow", &sky.snow.to_variant());
             set(m, "clock", &sky.clock.to_variant());
-            set(m, "wind", &sky.wind.to_variant());
+            set(m, "wind", &comfort::sway(sky.wind).to_variant());
         }
         set(&mut self.fog, "mist", &sky.mist.to_variant());
         set(&mut self.fog, "flash", &sky.flash.to_variant());
@@ -685,7 +703,12 @@ fn banner_rgb(team: u8) -> [u8; 3] {
         0x8d94a3, 0xc94450, 0x4a80c8, 0xe0a435, 0x4f944a, 0x8b66c8, 0xe0763a, 0x389a92, 0xd3719b, 0xdccbb0, 0x7888a0,
         0x9dbb3f, 0x62bccf, 0x97684a, 0xa04a80, 0x48b378, 0x4a4860,
     ];
-    let c = C[(team as usize).min(16)];
+    const SAFE: [u32; 17] = [
+        0x8d94a3, 0xd55e00, 0x1272b2, 0xf0e442, 0x109e73, 0x52308c, 0xe69f00, 0x1e505a, 0xcc79a7, 0xf6f2e6, 0x9298a6,
+        0xe4eca4, 0x56b4e9, 0x643a1c, 0x7a1e52, 0xb2e2d2, 0x36344a,
+    ];
+    let usual = comfort::palette() == comfort::Palette::Usual;
+    let c = if usual { C } else { SAFE }[(team as usize).min(16)];
     [(c >> 16) as u8, (c >> 8) as u8, c as u8]
 }
 

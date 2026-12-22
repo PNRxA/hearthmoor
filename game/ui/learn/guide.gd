@@ -89,6 +89,7 @@ func _build_box() -> void:
 	_box = Ui.box("TipPanel", Ui.hbox(10, [pic, v]))
 	_box.custom_minimum_size.x = WIDTH
 	_box.mouse_filter = Control.MOUSE_FILTER_STOP
+	_box.add_to_group(Navigator.EXTRA)
 	_root.add_child(_box)
 
 
@@ -141,7 +142,7 @@ func _say() -> void:
 	var say: Variant = lesson.steps[_step]["say"]
 	var aside := lesson.aside()
 	_mark.visible = aside.is_empty()
-	var text := aside if not aside.is_empty() else Ui.keyed(str((say as Callable).call()) if say is Callable else str(say))
+	var text := Ui.keyed(aside if not aside.is_empty() else (str((say as Callable).call()) if say is Callable else str(say)))
 	if text != _said:
 		_said = text
 		_text.set_rich(text)
@@ -166,15 +167,15 @@ func _process(delta: float) -> void:
 ## Stands wherever she covers least: never what she points at, and preferably nothing else.
 func _settle() -> void:
 	var s := Ui.screen()
-	_box.custom_minimum_size.x = minf(WIDTH, s.x - 16.0)
+	_box.custom_minimum_size.x = minf(Ui.em(WIDTH), s.x - 16.0)
 	# Text only knows its height once it knows its width, so the box follows it a frame later.
 	var b := Vector2(_box.custom_minimum_size.x, _box.get_combined_minimum_size().y)
 	_box.size = b
 	var top := Hud.TOP + 4.0
 	var under := _hud._research.get_global_rect().end.y + 6.0 if _hud._left.visible and _hud._research.visible else top
 	var spots: Array[Vector2] = [
-		Vector2(Hud.EDGE, under), Vector2((s.x - b.x) * 0.5, top), Vector2((s.x - b.x) * 0.5, s.y - b.y - 70.0),
-		Vector2(Hud.EDGE, s.y - b.y - Hud.EDGE), Vector2(s.x - b.x - Hud.EDGE, s.y - b.y - Hud.EDGE), Vector2(s.x - b.x - Hud.EDGE, top + 54.0),
+		Vector2(Hud.EDGE, under), Vector2((s.x - b.x) * 0.5, top), Vector2((s.x - b.x) * 0.5, s.y - b.y - 70.0 + (HintBar.room() * 0.8 if Pad.on else 0.0)),
+		Vector2(Hud.EDGE, s.y - b.y - Hud.EDGE - HintBar.room()), Vector2(s.x - b.x - Hud.EDGE, s.y - b.y - Hud.EDGE - HintBar.room()), Vector2(s.x - b.x - Hud.EDGE, top + 54.0),
 	]
 	var best := 0
 	var least := INF

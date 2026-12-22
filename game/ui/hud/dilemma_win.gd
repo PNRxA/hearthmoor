@@ -21,7 +21,7 @@ func area() -> Rect2:
 	if s.x < 1270.0:
 		return super()
 	var left := SelectionPanel.WIDTH + Hud.EDGE * 2.0
-	return Rect2(left, 18, s.x - left - Notices.WIDTH - Hud.EDGE * 2.0, s.y - 26)
+	return Rect2(left, 18, s.x - left - Notices.WIDTH - Hud.EDGE * 2.0, s.y - 26 - HintBar.room())
 
 
 func build() -> void:
@@ -48,7 +48,7 @@ func build() -> void:
 	var head := ThemeBuilder.font(ThemeBuilder.FONT_HEADING)
 	var plain := ThemeBuilder.font(ThemeBuilder.FONT_BODY)
 	_stacked = (d.get("options", []) as Array).any(func(o: Dictionary) -> bool:
-		return head.get_string_size(str(o["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + plain.get_string_size(str(o["hint"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x > 505.0)
+		return head.get_string_size(str(o["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.font_px(24)).x + plain.get_string_size(str(o["hint"]), HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.font_px(16)).x > size.x - 135.0)
 	var i := 0
 	for o: Dictionary in d.get("options", []):
 		options.add_child(_option(i, str(o["label"]), str(o["hint"])))
@@ -64,7 +64,7 @@ func _option(i: int, label: String, hint: String) -> Button:
 	var b := Ui.button("", "", func() -> void:
 		Game.command("answer_dilemma", {"dilemma": id, "option": i})
 		close(), "CardButton")
-	b.custom_minimum_size.y = 54
+	b.custom_minimum_size.y = Ui.em(54.0)
 	var l := Ui.label(label, "Head")
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.clip_text = true

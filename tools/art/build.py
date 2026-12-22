@@ -8,7 +8,7 @@ from concurrent.futures import ProcessPoolExecutor
 import lib
 import palette as P
 
-ATLASES = ["terrain", "features", "buildings", "units", "fx", "ui", "title"]
+ATLASES = ["terrain", "features", "buildings", "units", "fx", "nature", "ui", "title"]
 
 
 def run(name):
@@ -21,6 +21,7 @@ def main():
     data = {
         "team": ["%02x%02x%02x" % c[:3] for c in P.TEAM],
         "banners": [{"id": k, "ramp": ["%02x%02x%02x" % c[:3] for c in v]} for k, v in P.BANNERS.items()],
+        "banners_safe": [{"id": k, "ramp": ["%02x%02x%02x" % c[:3] for c in v]} for k, v in P.SAFE_BANNERS.items()],
     }
     (lib.OUT / "palette.json").write_text(json.dumps(data, indent=1) + "\n")
     with ProcessPoolExecutor() as pool:

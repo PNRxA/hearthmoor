@@ -1,7 +1,7 @@
 //! Text in the world: town names, other rulers' cursors, floating numbers. Drawn at the scale of the screen so it
 //! stays crisp.
 
-use super::{art::Art, camera::Camera, effects::Effects, ground::team_of, scene::T, util::ramp};
+use super::{art::Art, camera::Camera, comfort, effects::Effects, ground::team_of, scene::T, util::ramp};
 use crate::mirror::Mirror;
 use godot::{
     classes::{Font, Node2D, RenderingServer, ResourceLoader, ThemeDb},
@@ -79,8 +79,18 @@ impl Labels {
         }
     }
 
-    pub fn draw(&mut self, m: &Mirror, cam: &Camera, fx: &Effects, art: &Art, hovered: Option<BuildingId>) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &mut self,
+        m: &Mirror,
+        cam: &Camera,
+        fx: &Effects,
+        art: &Art,
+        hovered: Option<BuildingId>,
+        tag: &Option<(Vector2, String)>,
+    ) {
         let Some(font) = self.font.clone() else { return };
+        let size = (self.size as f32 * comfort::text_scale()).round() as i32;
         // Undo only the zoom. The renderer rounds a node's origin to whole art pixels, so one that cancelled the
         // camera's position would make the text wobble against the map.
         let k = 1.0 / cam.zoom;
@@ -94,12 +104,16 @@ impl Labels {
             rs: RenderingServer::singleton(),
             item: self.node.get_canvas_item(),
             font,
-            size: self.size,
+            size,
         };
         pen.rs.canvas_item_clear(pen.item);
         let view = cam.view().grow(5.0 * T);
-        let banner = |team: u8, shade: usize| art.banners[(team as usize).min(16)][shade];
+        let banner = |team: u8, shade: usize| art.banners()[(team as usize).min(16)][shade];
 
+        if let Some((at, name)) = tag {
+            let p = on_map(*at);
+            pen.text(name, p.x, p.y, Color::from_rgb(0.988, 0.972, 0.909));
+        }
         for b in m.buildings.values().filter(|b| b.kind == BuildingKind::TownCenter) {
             let at = Vector2::new(b.at.x as f32 + 1.5, b.at.y as f32) * T;
             let Some(name) = b.name.as_ref().filter(|n| !n.is_empty() && view.contains_point(at)) else {
@@ -108,9 +122,17 @@ impl Labels {
             if m.sight_at(b.at) == Sight::Unknown {
                 continue;
             }
+            // Without its colours, a plate still says whose side a town is on.
+            let relation = m.civ(b.owner).filter(|_| Some(b.owner) != m.my_civ).map(|c| c.relation);
+            let marked = match relation.filter(|_| comfort::marks()) {
+                Some(Relation::War) => format!("x {name} x"),
+                Some(Relation::Allied) => format!("+ {name} +"),
+                _ => name.clone(),
+            };
+            let name = &marked;
             let team = team_of(m, Some(b.owner));
             let p = on_map(at + Vector2::new(0.0, 3.0 * T + 5.0));
-            let (w, h) = ((pen.width(name) + 22.0).round(), self.size as f32 + 8.0);
+            let (w, h) = ((pen.width(name) + 22.0).round(), size as f32 + 8.0);
             let (x, y) = ((p.x - w / 2.0).round(), p.y.round());
             let a = if hovered == Some(b.id) { 1.0 } else { 0.86 };
             let cloth = |shade| Color {
@@ -126,7 +148,7 @@ impl Labels {
             pen.text(
                 name,
                 p.x,
-                y + h / 2.0 + self.size as f32 * 0.36,
+                y + h / 2.0 + size as f32 * 0.36,
                 Color::from_rgb(0.99, 0.97, 0.91),
             );
         }

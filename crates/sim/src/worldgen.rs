@@ -25,6 +25,8 @@ pub struct Map {
     /// Row-major.
     pub terrain: Vec<Terrain>,
     pub feature: Vec<Feature>,
+    /// Rivers and lakes.
+    pub fresh: Vec<bool>,
     pub pois: Vec<(PoiKind, TilePos)>,
     /// Centres of clear 3x3 sites, best first.
     pub starts: Vec<TilePos>,
@@ -196,6 +198,9 @@ impl Gen {
             h: self.h as u16,
             pois,
             starts: starts.iter().map(|&i| self.pos(i)).collect(),
+            fresh: (self.fresh.iter().zip(&self.terrain))
+                .map(|(f, t)| *f && t.is_water())
+                .collect(),
             terrain: self.terrain,
             feature: self.feature,
         }
@@ -1793,7 +1798,9 @@ mod tests {
                     Terrain::Mountain => [92, 86, 92],
                 };
                 let mark = match f {
-                    Feature::None => ground,
+                    Feature::None | Feature::Stumps | Feature::Saplings | Feature::Charred | Feature::BeaverDam => {
+                        ground
+                    }
                     Feature::Forest => [52, 104, 52],
                     Feature::Pine => [34, 82, 70],
                     Feature::Palm => [92, 146, 50],

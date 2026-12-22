@@ -4,6 +4,7 @@
 use super::{
     art::Sprite,
     batch::{Quad, flag},
+    comfort,
     scene::{Ctx, Layers, T},
     util::hashf,
 };
@@ -123,7 +124,11 @@ pub fn torch(c: &Ctx, l: &mut Layers, u: &UnitView, bearer: Vector2, middle: Vec
     }
     let seed = hashf(u.id.0 as i32, 3, 81);
     // The flame gutters a little, each to its own rhythm.
-    let flicker = 0.9 + 0.1 * (c.t * 7.0 + seed * 40.0).sin();
+    let flicker = if comfort::reduced_flashing() {
+        0.95
+    } else {
+        0.9 + 0.1 * (c.t * 7.0 + seed * 40.0).sin()
+    };
     let pool = Quad::new(glow, middle.x.round(), middle.y.round() - 2.0);
     l.flat.push(pool.flags(flag::UNLIT).alpha(dark * flicker));
     // People take a while to find the matches.

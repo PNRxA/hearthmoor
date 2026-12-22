@@ -127,6 +127,7 @@ impl Sim {
         let id = CivId(c as u16);
         let home = self.capital(id);
         self.remember(c, d, option);
+        self.folk_hears(c, d, option);
         let civ = &mut self.civs[c];
         let text: String = match (d, option) {
             (Dilemma::Refugees, 0) => {

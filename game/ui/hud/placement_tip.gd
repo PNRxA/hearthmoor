@@ -7,7 +7,11 @@ var _reason: Label
 var _detail: Label
 
 
+var _hud: Hud
+
+
 func _init(hud: Hud) -> void:
+	_hud = hud
 	hud.view.placement_info.connect(_on_info)
 	hud.view.mode_changed.connect(func(mode: String) -> void:
 		if mode.is_empty():
@@ -38,6 +42,8 @@ func _on_info(valid: bool, reason: String, detail: String) -> void:
 
 
 func _process(_delta: float) -> void:
-	var at := (get_parent() as Control).get_local_mouse_position() + Vector2(22, 26)
+	# With a gamepad there is no pointer, but the same place on the map.
+	var here: Vector2 = _hud.view.pad_screen() / Settings.num("ui_scale") if Pad.on else (get_parent() as Control).get_local_mouse_position()
+	var at := here + (Vector2(40, 34) if Pad.on else Vector2(22, 26))
 	var s := Ui.screen()
 	position = at.min(s - size - Vector2(6, 6)).round()

@@ -32,8 +32,10 @@ func _ready() -> void:
 	_age_bar = Meter.new(8, "violet")
 	v.add_child(Ui.hbox(6, [_age_icon, _age, _age_bar]))
 	Ui.tip(self, _tip)
+	Pad.clickable(self, func() -> void: _hud.toggle_panel("tech"))
 	Game.own_updated.connect(refresh)
 	Game.civs_updated.connect(refresh)
+	Pad.changed.connect(refresh)
 	refresh()
 
 
@@ -53,7 +55,7 @@ func refresh() -> void:
 		_name.text = "Choose a technology"
 		_name.theme_type_variation = "Amber"
 		_bar.set_value(0.0)
-		_bar.caption = Ui.keyed("Press {panel_tech}")
+		_bar.caption = Ui.keyed("<<Press {panel_tech}|Pick one>>")
 	else:
 		var d := Db.tech(str(id))
 		var cost := float(d["cost"])

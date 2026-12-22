@@ -66,6 +66,27 @@ BANNERS = {name: _ramp(r) for name, r in {
     "onyx": "29253a 4d4866 958fb0 e8e4f6",
 }.items()}
 
+# The same 16 for players who cannot tell all of those apart: hues that survive any kind of colour blindness, after Okabe and Ito,
+# and where two are alike, one is light and the other dark. The names are those of the banners they stand for.
+SAFE_BANNERS = {name: _ramp(r) for name, r in {
+    "crimson": "5a1c08 943408 d55e00 ff9a50",
+    "azure": "06264a 0a4678 1272b2 62aee4",
+    "gold": "6a5c08 b0a018 f0e442 fffab0",
+    "forest": "08382c 0a684c 109e73 60dcb4",
+    "violet": "1c0a3a 341a62 52308c 8a66c8",
+    "orange": "5e3a04 a06806 e69f00 ffd060",
+    "teal": "0a1e24 12343c 1e505a 46888e",
+    "rose": "5e2c4a 9a527c cc79a7 f4b8d8",
+    "ivory": "8a8478 c4bdae f6f2e6 ffffff",
+    "slate": "3a3e46 646a76 9298a6 c6ccd8",
+    "lime": "7a7e3e b4ba70 e4eca4 fbffda",
+    "sky": "1e4e6e 3684b0 56b4e9 aee0ff",
+    "umber": "241206 422410 643a1c 98683c",
+    "plum": "2a081c 4e1034 7a1e52 b4508a",
+    "jade": "5a8a7a 84b8a6 b2e2d2 e6fff6",
+    "onyx": "0e0c16 1e1c2c 36344a 6a6888",
+}.items()}
+
 RAMPS = {k: v for k, v in globals().items() if isinstance(v, list) and k.isupper() and k not in ("SKIN", "HAIR")}
 
 

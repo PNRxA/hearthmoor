@@ -492,6 +492,42 @@
         "sfx/torch_2.wav"
       ],
       "volume_db": -14
+    },
+    "flood_rush": {
+      "files": [
+        "sfx/flood_rush_1.wav"
+      ],
+      "volume_db": -13
+    },
+    "wild_wind": {
+      "files": [
+        "sfx/wild_wind_1.wav"
+      ],
+      "volume_db": -13
+    },
+    "locust_hum": {
+      "files": [
+        "sfx/locust_hum_1.wav"
+      ],
+      "volume_db": -16
+    },
+    "wolf_howl": {
+      "files": [
+        "sfx/wolf_howl_1.wav"
+      ],
+      "volume_db": -13
+    },
+    "earth_rumble": {
+      "files": [
+        "sfx/earth_rumble_1.wav"
+      ],
+      "volume_db": -5
+    },
+    "omen": {
+      "files": [
+        "sfx/omen_1.wav"
+      ],
+      "volume_db": -8
     }
   }
 }

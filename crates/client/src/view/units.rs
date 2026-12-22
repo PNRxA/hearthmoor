@@ -2,7 +2,8 @@
 
 use super::{
     art::{Anim, Dir},
-    batch::{Quad, Tint, flag},
+    batch::{Batch, Quad, Tint, flag},
+    comfort,
     ground::team_of,
     scene::{Ctx, Layers, T, bar, health_tint},
     ships,
@@ -265,7 +266,7 @@ impl Squads {
                 l.flat
                     .push(Quad::new(shade, x, y).flags(flag::SOLID).tint(Tint::Shadow));
                 let mut q = Quad::new(sprite, x, y).team(team).flip(f.left && f.dir == Dir::East);
-                if s.flash > 0.0 {
+                if s.flash > 0.0 && !comfort::reduced_flashing() {
                     q.flags |= flag::FLASH;
                 }
                 l.sorted.push_at(f.pos.y, q);
@@ -282,6 +283,9 @@ impl Squads {
             let f = u.hp / u.max_hp.max(1.0);
             if f < 0.995 || chosen || hovered || c.show_health {
                 bar(c.art, &mut l.over, x - 8.0, head, 16.0, f, health_tint(f));
+            }
+            if comfort::marks() && u.owner != c.m.my_civ {
+                side_mark(c, &mut l.over, u.owner, x, head - 4.0);
             }
             if u.rank > 0 && (chosen || hovered || c.cam.level() > 2) {
                 let pips = c.art.fx.rank[(u.rank.min(3) - 1) as usize];
@@ -316,6 +320,32 @@ impl Squads {
             })
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(id, _)| id)
+    }
+}
+
+/// A shape over the heads of other people's squads: a cross for foes, a plus for allies, a bar for everybody else.
+pub fn side_mark(c: &Ctx, b: &mut Batch, owner: Option<CivId>, x: f32, y: f32) {
+    let relation = owner.and_then(|o| c.m.civ(o)).map(|r| r.relation);
+    let (rows, tint): ([&str; 5], Tint) = match relation {
+        None | Some(Relation::War) => (["#...#", ".#.#.", "..#..", ".#.#.", "#...#"], Tint::Foe),
+        Some(Relation::Allied) => (["..#..", "..#..", "#####", "..#..", "..#.."], Tint::Friend),
+        _ => ([".....", ".....", "#####", ".....", "....."], Tint::White),
+    };
+    let (x, y) = (x.round() - 2.0, y.round() - 5.0);
+    for (grow, tint) in [(1.0, Tint::Ink), (0.0, tint)] {
+        for (j, row) in rows.iter().enumerate() {
+            for (i, _) in row.bytes().enumerate().filter(|p| p.1 == b'#') {
+                let q = Quad::rect(
+                    c.art.shapes.px,
+                    x + i as f32 - grow,
+                    y + j as f32 - grow,
+                    1.0 + 2.0 * grow,
+                    1.0 + 2.0 * grow,
+                    tint,
+                );
+                b.push(q.flags(flag::UNLIT));
+            }
+        }
     }
 }
 

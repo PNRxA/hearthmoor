@@ -3,6 +3,8 @@ extends Node
 ## The in-game interface: owns every widget and window, routes hotkeys, and links the UI to the WorldView.
 
 signal leave_requested
+## The letters or colours are others than when this was made, and no window is open any more.
+signal restyle_requested
 ## The realm has fallen and its ruler wants another go in the same world.
 signal afresh_requested
 
@@ -12,12 +14,19 @@ const PANELS := {
 	"market": ["market", "panel_market", "Market ({panel_market})\nBuy, sell and run trade routes."],
 	"diplomacy": ["diplomacy", "panel_diplomacy", "Diplomacy ({panel_diplomacy})\nNeighbours, deals, wars and agents."],
 	"chronicle": ["score", "panel_chronicle", "Chronicle ({panel_chronicle})\nWho leads, our saga, and the story of the world."],
-	"help": ["help", "panel_help", "Help (F1)\nHow everything works."],
+	"help": ["help", "panel_help", "Help ({panel_help})\nHow everything works."],
 }
 const FX_SOUNDS := {
 	"built": "build_complete", "destroyed": "building_destroyed", "unit_died": "unit_death", "house_upgraded": "house_upgrade",
 	"town_founded": "town_founded", "coins": "coins",
 }
+## Settings that the WorldView wants to know about.
+const VIEW_OPTIONS: Array[String] = ["edge_scroll", "screen_shake", "weather", "grid", "show_health", "reduced_motion", "reduced_flashing",
+	"markers", "tap_drag"]
+## `world().speed` when a second takes two. Only offered to those who ask for it in the settings.
+const HALF := 4
+const HOTKEYS: Array[String] = ["back", "chat", "home", "zoom_in", "zoom_out", "overlay", "next_idle", "prev_idle", "next_alert", "focus_hud",
+	"box_select", "tool_road", "tool_wall", "tool_demolish", "pause_game", "speed_up", "speed_down"]
 const EDGE := 8.0
 const TOP := 62.0
 
@@ -45,6 +54,7 @@ var _popups: Popups
 var _prompt: PanelContainer
 var _prompt_text: Rich
 var _toasts: VBoxContainer
+var _captions: Captions
 var _shortcuts: Dictionary = {}
 var _badges: Dictionary = {}
 var _windows: Array[Win] = []
@@ -61,6 +71,12 @@ var _player_count := 0
 var _dancing := true
 var _fallen := false
 var _desk: TrialDesk
+var _wild: WildDesk
+var _pad: MapPad
+## The speed to go back to once the last window is closed, for rulers who want peace and quiet to read. -1 without.
+var _rest := -1
+var _prompt_source := ""
+var _stale := false
 var _units_known := -1
 var _court_known := -1
 var _faith_known := true
@@ -110,7 +126,7 @@ func _ready() -> void:
 	Game.civs_updated.connect(_update_mood)
 	Game.civs_updated.connect(_check_fallen)
 	Settings.changed.connect(_apply_option)
-	for key: String in ["edge_scroll", "screen_shake", "weather", "grid", "show_health", "quality"]:
+	for key: String in VIEW_OPTIONS + ["quality", "palette", "text_size"]:
 		_apply_option(key)
 	Ui.scale_changed.connect(func() -> void:
 		layout()
@@ -124,6 +140,12 @@ func _ready() -> void:
 	add_child(listen)
 	_desk = TrialDesk.new(self)
 	add_child(_desk)
+	_wild = WildDesk.new(self)
+	add_child(_wild)
+	_pad = MapPad.new(self)
+	add_child(_pad)
+	Pad.changed.connect(_on_device)
+	Ui.theme_changed.connect(func() -> void: _stale = true)
 	if Db.own().get("dilemma") is Dictionary:
 		open_dilemma.call_deferred()
 
@@ -151,7 +173,7 @@ func _build_right() -> void:
 	for id: String in PANELS:
 		var spec: Array = PANELS[id]
 		var b := Ui.button("", str(spec[0]), toggle_panel.bind(id), "IconButton")
-		Ui.tip(b, Ui.keyed(str(spec[2])))
+		Ui.tip(b, Ui.keyed.bind(str(spec[2])))
 		row.add_child(b)
 		_shortcuts[id] = b
 		var dot := Ui.img(Ui.icon("info"), 16)
@@ -175,14 +197,14 @@ func _build_right() -> void:
 	tools.alignment = BoxContainer.ALIGNMENT_END
 	for t: Array in [
 		["home", "Home ({home})\nFly to your capital.", func() -> void: view.focus_home()],
-		["zoom_out", "Map size\nSwitch between nearby land and the whole world. The wheel zooms too.", func() -> void: _map.toggle_zoom()],
+		["zoom_out", "Map size\nSwitch between nearby land and the whole world. <<The wheel|The right stick>> zooms too.", func() -> void: _map.toggle_zoom()],
 		["overlay", "Overlays ({overlay})\nColour the map by fertility, borders, faith or services.", func() -> void: _overlays.visible = not _overlays.visible],
-		["ping", "Ping (Alt + click)\nPoint something out to allies and co-rulers.", _ping],
-		["chat", "Chat (Enter)", _open_chat],
-		["players", "Players (hold Tab)", _toggle_players],
+		["ping", "Ping<< (Alt + click)|>>\nPoint something out to allies and co-rulers.", _ping],
+		["chat", "Chat ({chat})", _open_chat],
+		["players", "Players (<<hold {players}|{players}>>)", _toggle_players],
 	]:
 		var b := Ui.button("", str(t[0]), t[2] as Callable, "SmallButton")
-		Ui.tip(b, Ui.keyed(str(t[1])))
+		Ui.tip(b, Ui.keyed.bind(str(t[1])))
 		tools.add_child(b)
 	_right.add_child(tools)
 	_map = Minimap.new(self)
@@ -202,6 +224,8 @@ func _build_center() -> void:
 	_top_root.add_child(_toasts)
 	_build.add_child(_prompt)
 	_build.move_child(_prompt, 0)
+	_captions = Captions.new(self)
+	_top_root.add_child(_captions)
 	_popups = Popups.new(self)
 	_popups.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_popups.offset_top = TOP + 4.0
@@ -211,32 +235,40 @@ func _build_center() -> void:
 func layout() -> void:
 	var s := Ui.screen()
 	var tight := s.x < 1000.0
+	# The buttons of a gamepad are explained along the bottom.
+	var low := HintBar.room()
 	var w := 296.0 if tight else 336.0
 	_left.position = Vector2(EDGE, TOP)
 	_left.custom_minimum_size.x = w
-	_left.size = Vector2(w, s.y - TOP - EDGE)
-	_research.custom_minimum_size.x = 210.0 if tight else 250.0
+	_left.size = Vector2(w, s.y - TOP - EDGE - low)
+	_research.custom_minimum_size.x = minf(Ui.em(210.0 if tight else 250.0), w)
 	_goals.custom_minimum_size.x = _research.custom_minimum_size.x
 	_map.set_side(130.0 if tight else 190.0)
-	_right.size = Vector2(Notices.WIDTH, s.y - TOP - EDGE)
+	_right.size = Vector2(Notices.WIDTH, s.y - TOP - EDGE - low)
 	_right.position = Vector2(s.x - Notices.WIDTH - EDGE, TOP)
 	_build.offset_left = w + EDGE * 2.0
 	_build.offset_right = -(_map.side + 20.0 + EDGE * 2.0)
-	notices.limit = clampi(int((s.y - TOP - _map.side - 116.0) / 60.0), 1, 6)
-	_build.offset_bottom = -EDGE
+	notices.limit = clampi(int((s.y - TOP - _map.side - 116.0 - low) / Ui.em(60.0)), 1, 6)
+	_build.offset_bottom = -EDGE - HintBar.room()
 	_toasts.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_toasts.offset_left = _build.offset_left
 	_toasts.offset_right = _build.offset_right
 	_toasts.offset_bottom = -124.0
+	_captions.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_captions.offset_bottom = -96.0 if _pad == null or not Pad.on else -72.0
 	_players.reset_size()
 	_players.position = Vector2(roundf((s.x - _players.custom_minimum_size.x) * 0.5), TOP + 20.0)
 	# Goals, then research, give way when a selection needs the room. The strip of a scenario stays.
 	var need := _selection.get_combined_minimum_size().y if _selection.visible else 0.0
 	if _desk != null:
 		need += _desk.height()
-	_goals.crowded = s.y - TOP - need < 260.0
-	_research.visible = s.y - TOP - need > 90.0
-	_settle.call_deferred(Vector2(w, s.y - TOP - EDGE))
+	if _wild != null:
+		need += _wild.height()
+	_goals.crowded = s.y - TOP - need < Ui.em(260.0) + low
+	if Settings.num("text_size") > 1.0 and not _goals.crowded and _selection.visible:
+		_goals.crowded = need + _research.get_combined_minimum_size().y + _goals.get_combined_minimum_size().y + 20.0 > s.y - TOP - EDGE - low
+	_research.visible = s.y - TOP - need > Ui.em(90.0) + low
+	_settle.call_deferred(Vector2(w, s.y - TOP - EDGE - low))
 
 
 ## Containers grow with their content but only shrink when told to.
@@ -281,11 +313,16 @@ func toggle_panel(id: String) -> void:
 
 func open_window(w: Win) -> void:
 	_windows.append(w)
+	_take_rest(w)
 	w.closed.connect(func() -> void:
 		_windows.erase(w)
 		w.queue_free()
 		if _windows.is_empty():
 			_panel_id = ""
+			_end_rest()
+			if _stale:
+				_stale = false
+				restyle_requested.emit.call_deferred()
 		_make_room())
 	_win_root.add_child(w)
 	_make_room()
@@ -307,6 +344,22 @@ func _close_all() -> void:
 	for w: Win in _windows.duplicate():
 		w.close()
 	_panel_id = ""
+
+
+## Solo worlds can stand still while there is something to read. The menu has always done so by itself.
+func _take_rest(w: Win) -> void:
+	var speed := int(Game.world().get("speed", 0))
+	if Settings.on("rest_in_windows") and _rest < 0 and speed > 0 and may_set_speed() and not w is PauseMenu:
+		_rest = speed
+		Game.set_speed(0)
+
+
+func _end_rest() -> void:
+	if _rest > 0:
+		# Unless the ruler has set the time going again meanwhile.
+		if int(Game.world().get("speed", 0)) == 0:
+			Game.set_speed(_rest)
+		_rest = -1
 
 
 ## A window without a way out but its own buttons is open. Nothing may close or cover it.
@@ -380,6 +433,7 @@ func open_dilemma() -> void:
 func _refresh_badges() -> void:
 	var own := Db.own()
 	_set_badge("tech", own.get("researching") == null)
+	_set_badge("chronicle", GazettePage.unread())
 	_set_badge("diplomacy", (own.get("offers", []) as Array).any(func(o: Dictionary) -> bool: return int(o["to"]) == Game.my_civ()))
 	_set_badge("realm", (own.get("policies", []) as Array).has(null) or Life.waiting() or Creed.can_found())
 	if _dilemma != null and not own.get("dilemma") is Dictionary:
@@ -401,6 +455,7 @@ func toast(text: String, error := true) -> void:
 			Ui.flash(c)
 			return
 	var l := Ui.label(text, "Bad" if error else "")
+	l.accessibility_live = AccessibilityServer.LIVE_ASSERTIVE if error else AccessibilityServer.LIVE_POLITE
 	var p := Ui.box("TipPanel", Ui.hbox(6, [Ui.img(Ui.icon("cross" if error else "info"), 16), l]))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -417,7 +472,8 @@ func toast(text: String, error := true) -> void:
 
 ## Tells the player what the current mode expects. Cleared when the mode ends.
 func set_prompt(rich: String) -> void:
-	_prompt_text.set_rich(rich)
+	_prompt_source = rich
+	_prompt_text.set_rich(Ui.keyed(rich))
 	_prompt.visible = true
 	_prompt.reset_size()
 
@@ -427,6 +483,15 @@ func _on_mode(mode: String) -> void:
 	_prompt.visible = not mode.is_empty()
 	if mode.is_empty():
 		_target = Callable()
+
+
+## The player picked up a gamepad, or put it down.
+func _on_device() -> void:
+	if _prompt.visible:
+		_prompt_text.set_rich(Ui.keyed(_prompt_source))
+		_prompt.reset_size()
+	for w in _windows:
+		w.fit()
 
 
 ## Asks for a click on the map. `done` gets `(tile, unit, building)` with -1 for nothing.
@@ -445,7 +510,7 @@ func _on_target(tile: Vector2i, unit: int, building: int) -> void:
 
 
 func _ping() -> void:
-	pick_target("ping", "[i ping] Click a place to point it out.", func(tile: Vector2i, _u: int, _b: int) -> void:
+	pick_target("ping", "[i ping] <<Click|Pick>> a place to point it out.", func(tile: Vector2i, _u: int, _b: int) -> void:
 		Game.ping_map(Vector2(tile) + Vector2(0.5, 0.5)))
 
 
@@ -453,7 +518,7 @@ func _ping() -> void:
 func pick_route(caravan: int) -> void:
 	var by_sea := str(Game.unit(caravan).get("kind", "")) == "trade_ship"
 	var where := "a Trading Dock" if by_sea else "a town, market, dock or trading post"
-	pick_target("route", "[i route] Click %s to trade with." % where,
+	pick_target("route", "[i route] <<Click|Pick>> %s to trade with." % where,
 		func(_tile: Vector2i, _u: int, building: int) -> void:
 			var goal := Game.building(building) as Dictionary
 			if building < 0 or goal.is_empty() or by_sea and str(goal["kind"]) != "dock":
@@ -491,43 +556,81 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if _chat.is_open or event.is_echo():
 		return
 	if event.is_action("players"):
-		_players.visible = event.is_pressed()
-		if event.is_pressed():
-			_players.visible = false
-			_players.open()
+		show_players(event.is_pressed())
 		get_viewport().set_input_as_handled()
 		return
 	if not event.is_pressed():
 		return
-	var used := true
-	if event.is_action("back"):
-		_back()
-	elif event.is_action("chat"):
-		_open_chat()
-	elif event.is_action("home"):
-		view.focus_home()
-	elif event.is_action("zoom_in"):
-		view.set_zoom_level(view.zoom_level() + 1)
-	elif event.is_action("zoom_out"):
-		view.set_zoom_level(view.zoom_level() - 1)
-	elif event.is_action("overlay"):
-		_overlays.visible = not _overlays.visible
-	elif event.is_action("next_idle"):
-		_next_idle()
-	elif event.is_action("tool_road"):
-		_build.tool("road")
-	elif event.is_action("tool_demolish"):
-		_build.tool("demolish")
-	elif event.is_action("pause_game") and may_set_speed():
-		_toggle_pause()
-	elif event.is_action("speed_up") and may_set_speed():
-		Game.set_speed(mini(3, int(Game.world()["speed"]) + 1))
-	elif event.is_action("speed_down") and may_set_speed():
-		Game.set_speed(maxi(1, int(Game.world()["speed"]) - 1))
-	else:
-		used = _number_key(event as InputEventKey) or _panel_key(event)
-	if used:
+	var used := false
+	for action: String in HOTKEYS:
+		if event.is_action(action):
+			used = do_action(action)
+			break
+	if used or _number_key(event as InputEventKey) or _panel_key(event):
 		get_viewport().set_input_as_handled()
+
+
+func show_players(on: bool) -> void:
+	_players.visible = false
+	if on:
+		_players.open()
+
+
+## Does what a key or a button stands for. False if it means nothing now.
+func do_action(action: String) -> bool:
+	match action:
+		"back":
+			_back()
+		"chat":
+			_open_chat()
+		"home":
+			view.focus_home()
+		"zoom_in":
+			view.set_zoom_level(view.zoom_level() + 1)
+		"zoom_out":
+			view.set_zoom_level(view.zoom_level() - 1)
+		"overlay":
+			_overlays.visible = not _overlays.visible
+		"next_idle":
+			_next_idle(1)
+		"prev_idle":
+			_next_idle(-1)
+		"next_alert":
+			_pad.next_alert()
+		"focus_hud":
+			Pad.focus_panels()
+		"box_select":
+			view.begin_box()
+		"tool_road":
+			_build.tool("road")
+		"tool_wall":
+			_build.tool("wall")
+		"tool_demolish":
+			_build.tool("demolish")
+		"pause_game", "speed_up", "speed_down":
+			if not may_set_speed():
+				return false
+			if action == "pause_game":
+				_toggle_pause()
+			else:
+				Game.set_speed(_next_speed(1 if action == "speed_up" else -1))
+		_:
+			for id: String in PANELS:
+				if str((PANELS[id] as Array)[1]) == action:
+					toggle_panel(id)
+					return true
+			return false
+	return true
+
+
+## One step faster or slower than now. From a standstill the first step is the usual pace.
+static func _next_speed(by: int) -> int:
+	var now := int(Game.world()["speed"])
+	if by > 0:
+		return 1 if now in [0, HALF] else mini(3, now + 1)
+	if now == HALF or now == 1 and Settings.on("half_speed"):
+		return HALF
+	return maxi(1, now - 1)
 
 
 func _panel_key(event: InputEvent) -> bool:
@@ -539,13 +642,18 @@ func _panel_key(event: InputEvent) -> bool:
 
 
 func _number_key(k: InputEventKey) -> bool:
-	if k == null or k.keycode < KEY_0 or k.keycode > KEY_9:
+	if k == null:
 		return false
-	var n := int(k.keycode) - KEY_0
+	var n := -1
+	for i in 10:
+		if k.is_action("slot_%d" % (i + 1)):
+			n = (i + 1) % 10
+	if n < 0:
+		return false
 	if k.ctrl_pressed:
 		_group_keys[n] = _selection.selected() if _selection.has_units() else PackedInt32Array()
 		if n > 0 and _group_lives(n):
-			toast("Group %d set. Press %d to select it." % [n, n], false)
+			toast("Group %d set. Press %s to select it." % [n, Ui.key("slot_%d" % n)], false)
 		return false
 	if _build.open_category.is_empty() and _group_lives(n):
 		return false
@@ -567,16 +675,25 @@ func _unhandled_input(event: InputEvent) -> void:
 	if b == null or not b.pressed:
 		return
 	if b.button_index == MOUSE_BUTTON_RIGHT and _mode.is_empty() and _selection.has_units():
-		Sound.play("order_attack" if b.ctrl_pressed else "order_move")
-		_hear_ship()
+		hear_order(b.ctrl_pressed)
 	elif b.button_index == MOUSE_BUTTON_LEFT and _spot_ok:
-		if _mode.begins_with("place"):
-			Sound.play("build_place")
-			_build.placed()
-		elif _mode == "demolish":
-			Sound.play("demolish")
-		elif _mode in ["road", "wall"]:
-			Sound.play("road_place")
+		hear_select(_mode)
+
+
+func hear_order(attack: bool) -> void:
+	Sound.play("order_attack" if attack else "order_move")
+	_hear_ship()
+
+
+## Something was done on the map in this mode, where it was allowed.
+func hear_select(mode: String) -> void:
+	if mode.begins_with("place"):
+		Sound.play("build_place")
+		_build.placed()
+	elif mode == "demolish":
+		Sound.play("demolish")
+	elif mode in ["road", "wall"]:
+		Sound.play("road_place")
 
 
 ## Closes the top-most thing, or opens the menu when nothing is left.
@@ -617,7 +734,7 @@ func _toggle_players() -> void:
 		_players.open()
 
 
-func _next_idle() -> void:
+func _next_idle(by := 1) -> void:
 	var idle: Array[int] = []
 	for id: int in Game.my_units(""):
 		if str(Game.unit(id).get("activity", "")) == "idle":
@@ -625,7 +742,7 @@ func _next_idle() -> void:
 	if idle.is_empty():
 		toast("Nobody is standing idle", false)
 		return
-	_idle_at = (_idle_at + 1) % idle.size()
+	_idle_at = posmod(_idle_at + by, idle.size())
 	var id := idle[_idle_at]
 	view.select_units(PackedInt32Array([id]))
 	view.focus_tile(Vector2i(Game.unit(id)["pos"] as Vector2))
@@ -634,10 +751,12 @@ func _next_idle() -> void:
 # --- World reactions --------------------------------------------------------
 
 func _apply_option(key: String) -> void:
-	if key in ["edge_scroll", "screen_shake", "weather", "grid", "show_health"]:
+	if key in VIEW_OPTIONS:
 		view.set_option(key, Settings.on(key))
-	elif key == "quality":
+	elif key in ["quality", "palette"]:
 		view.set_option(key, Settings.text(key))
+	elif key == "text_size":
+		view.set_option(key, Settings.num(key))
 
 
 ## Canvas, ropes or oars, when the order went to somebody afloat.
@@ -661,7 +780,7 @@ func _on_fx(name: String, at: Vector2, data: Dictionary) -> void:
 ## Plays a sound from somewhere on the map. What happens off screen is only faintly heard.
 func _hear(id: String, at: Vector2) -> void:
 	var near := (view.camera_rect() as Rect2).grow(4.0).has_point(at)
-	Sound.play(id, 0.0 if near else -14.0)
+	Sound.play(id, 0.0 if near else -14.0, at)
 
 
 ## Fanfares for what has no effect of its own on the map.

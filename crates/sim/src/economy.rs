@@ -43,8 +43,8 @@ pub(crate) fn makes_food(k: BuildingKind) -> bool {
 fn staffing_rank(k: BuildingKind) -> u8 {
     use BuildingKind::*;
     match k {
-        Forager | Fishery | Farm => 0,
-        LumberCamp => 1,
+        Forager | HuntingLodge | Fishery | Farm => 0,
+        LumberCamp | ForesterLodge => 1,
         Quarry | Windmill | Sawmill => 2,
         Library | Healer | Tavern | Temple | Bathhouse | TradingPost => 3,
         Market | Toolsmith | Pasture | ClayPit | Mine => 4,
@@ -168,6 +168,9 @@ impl Sim {
             }
         }
         self.life_mods(c, &mut m);
+        for e in self.nature_mods(c) {
+            m.add(e);
+        }
         let civ = &mut self.civs[c];
         civ.mods = m;
         civ.mods_dirty = false;
@@ -301,7 +304,15 @@ impl Sim {
             .collect();
         let sky: Vec<f32> = mine
             .iter()
-            .map(|&i| self.weather_output(self.buildings[i].kind))
+            .map(|&i| {
+                let b = &self.buildings[i];
+                let game = if b.kind == BuildingKind::HuntingLodge {
+                    self.game_near(b.center())
+                } else {
+                    1.0
+                };
+                self.weather_output(b.kind) * game
+            })
             .collect();
         let civ = &mut self.civs[c];
         let spirit = productivity(civ.happiness, civ.health);
@@ -312,6 +323,8 @@ impl Sim {
         let mut knowledge = 0.0;
         let mut culture = 0.0;
         let mut town_culture: Vec<(BuildingId, f32)> = Vec::new();
+        // Rounds finished by those who take something out of the woods.
+        let mut harvests: Vec<BuildingId> = Vec::new();
         for (&i, sky) in mine.iter().zip(sky) {
             let b = &mut self.buildings[i];
             if !b.done {
@@ -325,7 +338,7 @@ impl Sim {
                     .any(|m| m.dist(b.center()) <= BuildingKind::Windmill.def().radius);
             let town = civ.local_mods(b.town);
             let gold_mult = gold_mult * mult(town.gold);
-            let mut eff = b.site * sky * civ.mods.output_for(b.kind) * town.output_for(b.kind) * spirit;
+            let mut eff = b.site * b.strain * sky * civ.mods.output_for(b.kind) * town.output_for(b.kind) * spirit;
             if matches!(def.site, Site::Fertile) {
                 eff *= season.farm_mult();
             }
@@ -383,6 +396,10 @@ impl Sim {
             if b.progress >= 1.0 {
                 b.progress = (b.progress - 1.0).min(0.99);
                 b.started = false;
+                if matches!(b.kind, BuildingKind::LumberCamp | BuildingKind::HuntingLodge) {
+                    harvests.push(b.id);
+                }
+                self.folk.made(c, r.outputs);
                 for (res, a) in r.outputs.iter().chain(&side) {
                     let a = if *res == Resource::Gold { a * gold_mult } else { *a };
                     civ.gain(*res, a);
@@ -401,6 +418,9 @@ impl Sim {
             if let Some(t) = self.buildings.get_mut(id.0) {
                 t.culture += art / MIN;
             }
+        }
+        for id in harvests {
+            self.harvested(id);
         }
         // Idle hands forage, and gather firewood when there is none at all, so no realm is ever stuck for good.
         let civ = &mut self.civs[c];
@@ -616,6 +636,7 @@ impl Sim {
         let taverns = (mine.iter().map(|&i| &self.buildings[i]))
             .filter(|b| b.kind == BuildingKind::Tavern && b.operating())
             .count() as f32;
+        let legends: Vec<Effect> = self.nature_mods(c).collect();
         let civ = &mut self.civs[c];
         civ.weariness = if at_war {
             (civ.weariness + 1).min(1800)
@@ -639,6 +660,7 @@ impl Sim {
                 })
                 .sum()
         };
+        let beasts = [sum(&legends, false), sum(&legends, true)];
         let known: Vec<Tech> = civ.known().collect();
         let techs = |h| known.iter().map(|t| sum(t.def().effects, h)).sum::<f32>();
         let laws = |h| {
@@ -677,6 +699,7 @@ impl Sim {
         add("Governors", civ.life.moods[0][0]);
         add("Town life", civ.life.moods[1][0]);
         add("What people believe", civ.life.moods[2][0]);
+        add("Beasts of legend", beasts[0]);
         for (s, weight) in [
             (Service::Water, 3.0),
             (Service::Faith, 5.0),
@@ -723,6 +746,7 @@ impl Sim {
         add("Governors", civ.life.moods[0][1]);
         add("Town life", civ.life.moods[1][1]);
         add("What people believe", civ.life.moods[2][1]);
+        add("Beasts of legend", beasts[1]);
         add("Clean water", 14.0 * cover(Service::Water));
         add("Healers", 16.0 * cover(Service::Health));
         add("Green spaces", 3.0 * cover(Service::Beauty));

@@ -15,7 +15,7 @@ func _init(light := false) -> void:
 	on_light = light
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	custom_minimum_size.y = 18.0
+	custom_minimum_size.y = Ui.em(18.0)
 
 
 ## Squeezes things together for small cards.
@@ -60,24 +60,27 @@ func set_flows(flows: Dictionary) -> void:
 
 func _width(it: Array) -> float:
 	var text := str(it[1])
-	var w := 0.0 if str(it[0]).is_empty() else ICON
+	var w := 0.0 if str(it[0]).is_empty() else Ui.em(ICON)
 	if not text.is_empty():
-		w += _gap + get_theme_default_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+		w += _gap + get_theme_default_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.font_px(16)).x
 	return w
 
 
 func _draw() -> void:
 	var f := get_theme_default_font()
+	var px := Ui.font_px(16)
+	var icon := Ui.em(ICON)
 	var x := 0.0
-	var y := roundf((size.y - ICON) * 0.5)
+	var y := roundf((size.y - icon) * 0.5)
+	var base := roundf(y + icon * 0.5 + px * 0.32)
 	for it in _items:
 		var w := _width(it)
 		if x + w > size.x + 1.0 and x > 0.0:
-			draw_string(f, Vector2(x, y + 13.0), "..", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Ui.INK if on_light else Ui.CREAM)
+			draw_string(f, Vector2(x, base), "..", HORIZONTAL_ALIGNMENT_LEFT, -1, px, Ui.INK if on_light else Ui.CREAM)
 			return
 		var tx := x
 		if not str(it[0]).is_empty():
-			draw_texture_rect(Ui.icon(str(it[0])), Rect2(x, y, ICON, ICON), false)
-			tx += ICON + _gap
-		draw_string(f, Vector2(tx, y + 13.0), str(it[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, it[2] as Color)
+			draw_texture_rect(Ui.icon(str(it[0])), Rect2(x, y, icon, icon), false)
+			tx += icon + _gap
+		draw_string(f, Vector2(tx, base), str(it[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, px, it[2] as Color)
 		x += w + _spacing

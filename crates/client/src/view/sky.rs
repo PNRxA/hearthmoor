@@ -1,6 +1,9 @@
 //! Time of day, season and weather, eased and turned into shader parameters.
 
-use super::util::{hashf, lerp, ramp};
+use super::{
+    comfort,
+    util::{hashf, lerp, ramp},
+};
 use godot::builtin::Vector3;
 use hm_content::*;
 use hm_protocol::WorldInfo;
@@ -98,7 +101,10 @@ pub struct Sky {
     pub rain: f32,
     pub snowfall: f32,
     pub wind: f32,
+    /// How much a bolt lights up the land now. Always 0 with reduced flashing: thunder is heard all the same.
     pub flash: f32,
+    /// Lightning has just struck.
+    pub bolt: bool,
     /// Animation clock in seconds; stands still while the world is paused.
     pub clock: f32,
     mood: Mood,
@@ -125,6 +131,7 @@ impl Default for Sky {
             snowfall: 0.0,
             wind: 1.0,
             flash: 0.0,
+            bolt: false,
             clock: 0.0,
             mood: Mood::default(),
             next_bolt: 4.0,
@@ -157,7 +164,7 @@ fn daylight(t: f32) -> [f32; 3] {
 
 impl Sky {
     pub fn update(&mut self, w: &WorldInfo, dt: f32, weather_on: bool) {
-        let speed = w.speed as f32;
+        let speed = w.pace();
         if speed > 0.0 {
             self.clock += dt * (0.7 + 0.3 * speed);
         }
@@ -220,6 +227,7 @@ impl Sky {
         self.snowfall = m.snowfall;
         self.wind = m.wind;
 
+        self.bolt = false;
         self.flash = (self.flash - dt * 3.2).max(0.0);
         if w.weather == Weather::Storm && m.rain > 0.8 && speed > 0.0 {
             self.next_bolt -= dt;
@@ -228,7 +236,11 @@ impl Sky {
                 // Lightning often flickers twice.
                 self.next_bolt = if r < 0.35 { 0.14 } else { 4.0 + r * 9.0 };
                 self.flash = 0.35 + r * 0.25;
+                self.bolt = true;
             }
+        }
+        if comfort::reduced_flashing() {
+            self.flash = 0.0;
         }
     }
 

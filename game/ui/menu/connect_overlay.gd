@@ -11,7 +11,7 @@ const TIPS := [
 	"Lumber camps work best with at least fourteen trees in reach.",
 	"Culture pushes your borders outward. Monuments are a steady source.",
 	"Spears stop cavalry, cavalry catches archers, archers thin out infantry.",
-	"Hold Shift and click a technology to plan several ahead.",
+	"<<Hold Shift and click|Use the second button on>> a technology to plan several ahead.",
 	"Scouts can explore on their own. Ruins often hide something useful.",
 	"Tools make every workplace faster for as long as you have some in store.",
 	"A caravan earns more the further it travels.",
@@ -20,8 +20,8 @@ const TIPS := [
 	"Islands are rich in ore and gold. Take settlers there in a Transport Cog.",
 	"Roads let everyone move faster, and bridges cross the shallows.",
 	"Harsh taxes fill the treasury and empty the houses.",
-	"Click a message on the right to fly to where it happened.",
-	"Press Enter to chat and Tab to choose who hears you.",
+	"<<Click a message on the right|Press up on the D-pad>> to fly to where it happened.",
+	"<<Press {chat} to chat and Tab to choose who hears you.|Chat is on the wheel of windows. You can choose who hears you.>>",
 ]
 
 var _title: Label
@@ -37,6 +37,7 @@ var _fade: Tween
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	add_to_group(Navigator.SCOPE)
 	_dim = ColorRect.new()
 	_dim.color = Color(Ui.INK, 0.55)
 	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -86,6 +87,8 @@ func open(text: String, over_game: bool, reason := "") -> void:
 	# Most drops mend within a moment, and then nobody needs to see this.
 	_fade = create_tween()
 	_fade.tween_property(self, "modulate:a", 1.0, 0.2).set_delay(0.7 if over_game else 0.0)
+	if Settings.on("reduced_motion"):
+		return
 	var t := _spin.create_tween().set_loops()
 	t.tween_property(_spin, "rotation", PI, 0.3).set_delay(0.6)
 	t.tween_property(_spin, "rotation", TAU, 0.3).set_delay(0.6)
@@ -99,9 +102,10 @@ func close() -> void:
 	visible = false
 	_fade.kill()
 	_timer.stop()
-	(get_meta("tween") as Tween).kill()
+	if has_meta("tween"):
+		(get_meta("tween") as Tween).kill()
 	_spin.rotation = 0.0
 
 
 func _next_tip() -> void:
-	_tip.text = str(TIPS.pick_random())
+	_tip.text = Ui.keyed(str(TIPS.pick_random()))

@@ -9,7 +9,7 @@ import numpy as np
 import dsp
 from dsp import SR
 
-SIZE_LIMIT_MB = 18
+SIZE_LIMIT_MB = 20
 TARGET_LUFS = {"music": -18.0, "ambience": -28.0, "stinger": -16.0}
 
 

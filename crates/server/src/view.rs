@@ -154,6 +154,20 @@ fn round_own(o: &mut OwnCiv) {
     }
 }
 
+/// The client counts down by itself here too.
+fn round_nature(n: &mut NatureView) {
+    for h in &mut n.hazards {
+        h.ticks_left = h.ticks_left.div_ceil(50);
+    }
+}
+
+/// Where a soldier is right now is no news about them.
+fn round_folk(f: &mut FolkView) {
+    for n in f.notables.iter_mut().chain(&mut f.pins) {
+        n.at = None;
+    }
+}
+
 /// Persistent part of a [`CivView`]. Tiles are run-length encoded.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct SavedMemory {
@@ -180,6 +194,8 @@ pub struct CivView {
     units: Table<UnitId, UnitView>,
     pois: Table<PoiId, PoiView>,
     own: Table<(), OwnCiv>,
+    nature: Table<(), NatureView>,
+    folk: Table<(), FolkView>,
     pub civs: Vec<CivPublic>,
     civs_rev: u32,
     chronicle: ChronicleView,
@@ -205,6 +221,8 @@ impl CivView {
             units: Table::default(),
             pois: Table::default(),
             own: Table::default(),
+            nature: Table::default(),
+            folk: Table::default(),
             civs: Vec::new(),
             civs_rev: 0,
             chronicle: ChronicleView::default(),
@@ -265,6 +283,11 @@ impl CivView {
             self.pois.put(p.id, p, |_| {}, rev);
         }
         self.own.put((), sim.own(self.civ), round_own, rev);
+        self.nature.put((), sim.nature_for(self.civ), round_nature, rev);
+        // People take their time, and so may word of them.
+        if rev.is_multiple_of(5) || self.folk.0.is_empty() {
+            self.folk.put((), sim.folk_view(self.civ), round_folk, rev);
+        }
         let written = Some(sim.chronicle_revision(self.civ));
         if self.sim_chronicle != written {
             self.sim_chronicle = written;
@@ -339,6 +362,8 @@ pub struct PlayerSync {
     units: HashMap<UnitId, u32>,
     pois: HashMap<PoiId, u32>,
     own_rev: u32,
+    nature_rev: u32,
+    folk_rev: u32,
     civs_rev: u32,
     chronicle_rev: u32,
 }
@@ -364,6 +389,14 @@ impl PlayerSync {
         if let Some(own) = view.own.0.get(&()).filter(|o| o.rev != self.own_rev) {
             self.own_rev = own.rev;
             out(ServerMsg::Own(Box::new(own.view.clone())));
+        }
+        if let Some(n) = view.nature.0.get(&()).filter(|n| n.rev != self.nature_rev) {
+            self.nature_rev = n.rev;
+            out(ServerMsg::Nature(Box::new(n.view.clone())));
+        }
+        if let Some(f) = view.folk.0.get(&()).filter(|f| f.rev != self.folk_rev) {
+            self.folk_rev = f.rev;
+            out(ServerMsg::Folk(Box::new(f.view.clone())));
         }
         if self.chronicle_rev != view.chronicle_rev {
             self.chronicle_rev = view.chronicle_rev;
@@ -441,7 +474,8 @@ fn take_tail<T>(v: &mut Vec<T>) -> Vec<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hm_content::{BuildingKind, Feature, Terrain, UnitKind};
+    use hm_content::{BuildingKind, Cover, Feature, Hazard, TICKS_PER_SECOND, Terrain, UnitKind};
+    use hm_sim::SimConfig;
 
     const ME: CivId = CivId(1);
     const THEM: CivId = CivId(2);
@@ -501,6 +535,7 @@ mod tests {
             feature: Feature::None,
             road: false,
             owner,
+            cover: Cover::None,
         }
     }
 
@@ -623,6 +658,69 @@ mod tests {
         rarely.1.update(&mut rarely.0, &v);
         assert_eq!(always.1.tiles, rarely.1.tiles);
         assert_eq!(always.1.buildings, rarely.1.buildings);
+    }
+
+    /// Bytes of tiles, the most of them at once, and bytes of news about nature that a player is sent in some seconds.
+    fn sent(mut sim: Sim, civ: CivId, secs: u32) -> [usize; 3] {
+        let mut v = CivView::new(civ, sim.size(), None);
+        let mut sync = PlayerSync::default();
+        v.refresh(&sim);
+        while !sync.backlog.is_empty() || sync.tiles_rev < v.tiles_rev {
+            sync.diff(&v, 0, |_| {});
+        }
+        let [mut tiles, mut worst, mut news] = [0; 3];
+        for t in 0..secs * TICKS_PER_SECOND {
+            sim.step();
+            if t % 2 > 0 {
+                continue;
+            }
+            v.refresh(&sim);
+            let mut now = 0;
+            sync.diff(&v, sim.tick(), |m| match &m {
+                ServerMsg::Tiles(_) => now += encode(&m).len(),
+                ServerMsg::Nature(_) => news += encode(&m).len(),
+                _ => {}
+            });
+            tiles += now;
+            worst = worst.max(now);
+        }
+        [tiles, worst, news]
+    }
+
+    /// What a flood and a wildfire in the middle of a grown realm cost to send, beside the same minutes without one.
+    #[test]
+    fn floods_and_fires_are_cheap_to_send() {
+        let mut struck = Vec::new();
+        for seed in 3..7 {
+            let mut sim = Sim::new(SimConfig {
+                seed,
+                ai_civs: 3,
+                ..Default::default()
+            });
+            for _ in 0..25 * 60 * TICKS_PER_SECOND {
+                sim.step();
+            }
+            let (civ, saved) = (CivId(0), sim.save());
+            for kind in [Hazard::Flood, Hazard::Wildfire] {
+                let mut sim = Sim::load(&saved).unwrap();
+                if !sim.provoke(civ, kind, 1.2) {
+                    continue;
+                }
+                let secs = kind.def().warning + kind.def().lasts + 60;
+                let [tiles, worst, news] = sent(sim, civ, secs);
+                let quiet = sent(Sim::load(&saved).unwrap(), civ, secs);
+                println!(
+                    "{kind:?}, seed {seed}, {secs} s: {tiles} bytes of tiles, at most {worst} at once, {news} of news; otherwise {quiet:?}"
+                );
+                assert!(tiles < quiet[0] + 30_000 && worst < 8_000, "{kind:?}: {tiles}, {worst}");
+                assert!(
+                    news / (secs as usize) < 400,
+                    "{kind:?}: {news} bytes of news in {secs} s"
+                );
+                struck.push(kind);
+            }
+        }
+        assert!(struck.contains(&Hazard::Flood) && struck.contains(&Hazard::Wildfire));
     }
 
     #[test]

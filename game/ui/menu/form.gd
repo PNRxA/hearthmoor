@@ -15,6 +15,7 @@ static func line(value: String, hint: String, limit := 0) -> LineEdit:
 static func row(name: String, field: Control, width := 70.0) -> HBoxContainer:
 	var l := Ui.label(name, "Muted")
 	l.custom_minimum_size.x = width
+	field.accessibility_name = name
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return Ui.hbox(8, [l, field])
 
@@ -23,7 +24,7 @@ static func check(text: String, on: bool) -> CheckBox:
 	var c := CheckBox.new()
 	c.text = text
 	c.button_pressed = on
-	c.focus_mode = Control.FOCUS_NONE
+	c.focus_mode = Control.FOCUS_ACCESSIBILITY
 	c.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	Ui.sounds(c)
 	return c
@@ -35,7 +36,7 @@ static func slider(value: float, low: float, high: float, step: float, change: C
 	s.max_value = high
 	s.step = step
 	s.value = value
-	s.focus_mode = Control.FOCUS_NONE
+	s.focus_mode = Control.FOCUS_ACCESSIBILITY
 	s.custom_minimum_size = Vector2(140, 24)
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.value_changed.connect(change)

@@ -9,6 +9,13 @@ fn defs_line_up() {
     assert_eq!(B::Mint.def().limit, 3);
     assert_eq!(B::Windmill.def().tech, Some(Tech::Milling));
     assert_eq!(B::Gate.def().tech, Some(Tech::Masonry));
+    assert_eq!((B::Levee.def().size, B::Levee.def().radius), (1, 4.0));
+    assert_eq!(B::ForesterLodge.def().tech, Some(Tech::Carpentry));
+    assert_eq!(B::HuntingLodge.def().recipe.unwrap().outputs[1].0, Resource::Fiber);
+    assert_eq!(
+        (B::Cistern.def().radius, B::FireWatch.def().radius),
+        (CISTERN_REACH, WATCH_REACH)
+    );
     assert!(
         B::ALL
             .iter()

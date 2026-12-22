@@ -82,7 +82,7 @@ impl Mind<'_> {
             Site::Fertile => {
                 let sum: f32 = square(kind, at)
                     .filter_map(|(x, y)| self.tile(x, y))
-                    .map(|t| t.terrain.fertility())
+                    .map(|t| t.fertility())
                     .sum();
                 sum / (def.size * def.size) as f32
             }
@@ -666,6 +666,25 @@ impl<'a, 'b> Scorer<'a, 'b> {
                 s += 6.0 - (d - 9.0).abs() - near(&self.same, 8.0) * 6.0;
                 if let Some(p) = self.danger {
                     s += (town.center.dist(p) - c.dist(p)) * 0.5;
+                }
+            }
+            B::FireWatch => {
+                // Between the roofs and the woods, and not all of them in the same street.
+                let woods = self
+                    .mind
+                    .features(c, 7.0, &[Feature::Forest, Feature::Pine, Feature::Palm]);
+                s += near(&self.houses, 8.0) * 0.25 + woods.min(30) as f32 * 0.12 + tidy;
+                s -= near(&self.same, B::FireWatch.def().radius * 1.6) * 14.0;
+            }
+            B::ForesterLodge => {
+                // Beside the woods that suffer.
+                let camps: Vec<Pos> = (self.mind.mine.iter())
+                    .filter(|b| b.kind == B::LumberCamp)
+                    .map(|b| center(b.kind, b.at))
+                    .collect();
+                s += near(&camps, 7.0) * 4.0 - near(&self.same, 9.0) * 12.0 - rich * 0.6 - trees as f32 * 0.3;
+                if near(&camps, 9.0) == 0.0 || forum {
+                    return None;
                 }
             }
             _ if self.def.category == BuildCategory::Military => {

@@ -76,6 +76,7 @@ pub fn catalogue(into: &mut VarDictionary) {
     into.set("temperaments", &choices!(Temperament));
     into.set("raider_mights", &choices!(RaiderMight));
     into.set("paces", &choices!(Pace));
+    into.set("wildnesses", &choices!(Wildness));
 }
 
 fn choice<T>(opts: &VarDictionary, key: &str, from_id: fn(&str) -> Option<T>) -> Result<Option<T>, String> {
@@ -98,6 +99,7 @@ pub fn config(mut sim: SimConfig, opts: &VarDictionary) -> Result<SimConfig, Str
     r.temperament = choice(opts, "temperament", Temperament::from_id)?.unwrap_or(r.temperament);
     r.might = choice(opts, "raider_might", RaiderMight::from_id)?.unwrap_or(r.might);
     r.pace = choice(opts, "pace", Pace::from_id)?.unwrap_or(r.pace);
+    r.wildness = choice(opts, "wildness", Wildness::from_id)?.or(r.wildness);
     if let Some(v) = opts.get("protection").filter(|v| !v.is_nil()) {
         let minutes: i64 = v.try_to().map_err(|_| format!("\"protection\" cannot be {v}"))?;
         sim.protection_ticks = minutes.clamp(0, 240) as u32 * 60 * TICKS_PER_SECOND;

@@ -401,7 +401,9 @@ impl Sim {
             let def = k.def();
             let known = def.tech.is_none_or(|t| self.civs[c].knows(t));
             let fresh = self.civs[c].built >> k.index() & 1 == 0;
-            if known && fresh && *k != B::TownCenter {
+            // A levee is for those who have seen a river rise. The others make sense in any wild world.
+            let sensible = *k != B::Levee && (!k.is_wild() || self.wildness().is_some());
+            if known && fresh && sensible && *k != B::TownCenter {
                 pool.push((Goal::Build(*k), 1));
             }
         }

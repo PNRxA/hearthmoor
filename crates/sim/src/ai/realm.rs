@@ -154,6 +154,8 @@ impl Mind<'_> {
             Policy::GuildCharters => 2.6,
             Policy::StandingArmy => 1.7 * p.war,
             Policy::PublicHealth => 2.8,
+            Policy::WildWardens if self.sim.wildness().is_none() => 0.0,
+            Policy::WildWardens => 1.9 * p.spread,
         };
         let best = (Policy::ALL.iter().copied())
             .filter(|l| l.def().age <= self.age && !self.own.policies.contains(&Some(*l)))

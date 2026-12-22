@@ -1,10 +1,12 @@
 class_name Rich
 extends RichTextLabel
-## BBCode text with inline icons: `[i resource/wood]`. Do not put an icon inside another tag.
+## BBCode text with inline icons: `[i resource/wood]`. Icons may stand inside `[color]`, but no other tag.
 
 static var _icon_tag := RegEx.create_from_string("\\[i ([a-z0-9_/]+)\\]")
 
 var _source := ""
+## How large icons are, if not as large as the text.
+var icon_px := 0
 
 
 func _init() -> void:
@@ -22,11 +24,22 @@ func set_rich(source: String) -> void:
 	_source = source
 	clear()
 	var at := 0
+	var color := ""
+	var px := icon_px if icon_px > 0 else roundi(Ui.em(16.0))
 	for m in _icon_tag.search_all(source):
-		append_text(source.substr(at, m.get_start() - at))
-		add_image(Ui.icon(m.get_string(1)), 16, 16, Color.WHITE, INLINE_ALIGNMENT_CENTER)
+		color = _append(source.substr(at, m.get_start() - at), color)
+		add_image(Ui.icon(m.get_string(1)), px, px, Color.WHITE, INLINE_ALIGNMENT_CENTER)
 		at = m.get_end()
-	append_text(source.substr(at))
+	_append(source.substr(at), color)
+
+
+## Appends a part of the text, in the colour that the part before it left open. Returns the one that this part leaves open.
+func _append(part: String, color: String) -> String:
+	append_text(color + part)
+	var open := part.rfind("[color=")
+	if open > part.rfind("[/color]"):
+		return part.substr(open, part.find("]", open) - open + 1)
+	return "" if part.contains("[/color]") else color
 
 
 ## Wraps at the container's width instead of growing sideways.

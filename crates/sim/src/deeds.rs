@@ -66,6 +66,8 @@ impl Sim {
                 .filter(|t| self.faiths.kept_in(BuildingId(**t)).is_some())
                 .count() as u32,
             SagaGoal::Agents => civ.life.cloak.agents.len() as u32,
+            SagaGoal::Weathered => self.weathered(c),
+            SagaGoal::Sightings => self.sightings(c),
         }
     }
 
@@ -77,6 +79,7 @@ impl Sim {
             }
             SagaGoal::Wonders => (BuildingKind::ALL.iter().filter(|k| k.is_wonder()))
                 .any(|k| !self.buildings.iter().any(|b| b.kind == *k && b.done)),
+            SagaGoal::Weathered | SagaGoal::Sightings => self.wildness().is_some(),
             _ => true,
         }
     }
@@ -146,6 +149,8 @@ impl Sim {
             Deed::EveryPageTurned => civ.tech_count(),
             Deed::ASongEverywhere => self.faiths.letters(c).towns,
             Deed::NobodySawAThing => civ.life.cloak.done,
+            Deed::ComeHighWater => self.times_helped(c),
+            Deed::FriendsWithTeeth => self.legends_settled(c),
         }
     }
 
@@ -176,7 +181,11 @@ impl Sim {
 
     /// Whether anyone can do this in this world. There are no camps to destroy where no raiders roam.
     fn deed_open(&self, d: Deed) -> bool {
-        d != Deed::QuietRoads || self.cfg.raiders
+        match d {
+            Deed::QuietRoads => self.cfg.raiders,
+            Deed::ComeHighWater | Deed::FriendsWithTeeth => self.wildness().is_some(),
+            _ => true,
+        }
     }
 
     /// Notes which places along the edge of the map a realm has been to. Looking through the great observatory is

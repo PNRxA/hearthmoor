@@ -59,7 +59,9 @@ pub enum ClientMsg {
         player: PlayerId,
         accept: bool,
     },
-    /// Solo or host-only: 0 pauses, 1..=3 are speeds.
+    /// Who lives in a house, or how somebody is doing. Answered with [`ServerMsg::Places`] or [`ServerMsg::Person`].
+    Folk(FolkQuery),
+    /// Solo or host-only: 0 pauses, 1..=3 are speeds, [`HALF_SPEED`] is half of 1.
     SetSpeed(u8),
     /// Cursor position for co-rulers, a few times a second.
     Cursor {
@@ -147,6 +149,16 @@ pub enum ServerMsg {
     Civs(Vec<CivPublic>),
     Chronicle(Box<ChronicleView>),
     World(WorldInfo),
+    /// Dangers, herds and legends. Sent when something about them changes.
+    Nature(Box<NatureView>),
+    /// Our notables, stones and gazettes. Sent when something about them changes.
+    Folk(Box<FolkView>),
+    Places(Vec<PlaceView>),
+    /// `None` if they are gone, or not for us to know about.
+    Person {
+        id: PersonId,
+        person: Option<Box<PersonView>>,
+    },
     /// Gold per unit, indexed by `Resource::index()`, and the last day's prices for sparklines.
     Market {
         prices: Vec<f32>,

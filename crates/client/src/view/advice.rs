@@ -52,7 +52,7 @@ fn worth(m: &Mirror, g: &Ground, kind: BuildingKind, at: TilePos, home: Pos) -> 
         Site::Fertile => {
             let soil = placement::footprint(at, def.size)
                 .filter_map(|(x, y)| m.tile(TilePos::new(x as u16, y as u16)))
-                .map(|t| t.terrain.fertility());
+                .map(|t| t.fertility());
             soil.sum::<f32>() / (def.size * def.size) as f32 * 30.0
         }
         // Rarely what a beginner is told to look for.

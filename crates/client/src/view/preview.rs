@@ -2,6 +2,7 @@
 
 use super::{
     batch::{Quad, Tint, flag},
+    comfort,
     effects::corners,
     ground::team_of,
     input::{Controls, Mode, Selection},
@@ -130,7 +131,7 @@ impl Preview {
 
     /// `refused` is how long the ghost still shakes its head after an impossible click.
     pub fn draw(&self, c: &Ctx, refused: f32, l: &mut Layers) {
-        let sway = if refused > 0.0 {
+        let sway = if refused > 0.0 && !comfort::reduced_motion() {
             ((refused * 60.0).sin() * 2.0).round()
         } else {
             0.0
@@ -232,12 +233,17 @@ pub fn draw_selected(c: &Ctx, s: &Controls, l: &mut Layers) {
                 && s.view.owner == c.m.my_civ
             {
                 let at = Vector2::new(s.view.pos.x, s.view.pos.y) * T;
-                let y = at.y.round() - 26.0 + ((c.wall * 3.0).sin() * 1.5).round();
+                let y = at.y.round() - 26.0 + comfort::sway((c.wall * 3.0).sin() * 1.5).round();
                 let q = Quad::new(c.art.fx.badge_settle, at.x.round(), y).team(team_of(c.m, s.view.owner));
                 l.top.push(q.flags(flag::UNLIT));
             }
         }
-        Selection::None => {}
+        // Whoever it is walks about, and `street` rings them.
+        Selection::None | Selection::Person(_) => {}
+    }
+    if s.pad.on {
+        draw_cursor(c, s, l);
+        return;
     }
     let idle = s.mode == Mode::Select && s.hover.building.is_none() && s.hover.unit.is_none() && s.band().is_none();
     if let Some(t) = s.hover.tile.filter(|t| idle && c.m.sight_at(*t) != Sight::Unknown) {
@@ -248,5 +254,45 @@ pub fn draw_selected(c: &Ctx, s: &Controls, l: &mut Layers) {
             Tint::White,
             0.5,
         );
+    }
+}
+
+/// Where a gamepad points: golden brackets around whatever its button would pick, and a crosshair at the very spot.
+fn draw_cursor(c: &Ctx, s: &Controls, l: &mut Layers) {
+    let placing = matches!(s.mode, Mode::Place(_));
+    // Whoever walks in the street gets a ring there.
+    if s.band().is_none() && !placing && s.hover.person.is_none() {
+        let unit = s.hover.unit.and_then(|u| c.m.units.get(&u));
+        let building = s.hover.building.and_then(|b| c.m.buildings.get(&b));
+        let around = if let Some(u) = unit {
+            let at = Vector2::new(u.view.pos.x, u.view.pos.y) * T;
+            Some(Rect2::new(at - Vector2::new(11.0, 16.0), Vector2::new(22.0, 22.0)))
+        } else if let Some(b) = building {
+            Some(Rect2::new(tile_px(b.at), Vector2::ONE * b.kind.def().size as f32 * T).grow(1.0))
+        } else {
+            s.hover.tile.map(|t| Rect2::new(tile_px(t), Vector2::ONE * T))
+        };
+        if let Some(r) = around {
+            corners(c.art, &mut l.top, r, Tint::Select, 1.0);
+        }
+    }
+    let at = s.pad.at.round();
+    for (grow, tint) in [(1.0, Tint::Ink), (0.0, Tint::White)] {
+        for (x, y, w, h) in [
+            (-5.0, 0.0, 3.0, 1.0),
+            (3.0, 0.0, 3.0, 1.0),
+            (0.0, -5.0, 1.0, 3.0),
+            (0.0, 3.0, 1.0, 3.0),
+        ] {
+            let q = Quad::rect(
+                c.art.shapes.px,
+                at.x + x - grow,
+                at.y + y - grow,
+                w + 2.0 * grow,
+                h + 2.0 * grow,
+                tint,
+            );
+            l.top.push(q.flags(flag::UNLIT));
+        }
     }
 }

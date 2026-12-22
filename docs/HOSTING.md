@@ -64,6 +64,7 @@ Every flag has an environment variable. Flags win.
 | `--temperament` | `HEARTHMOOR_TEMPERAMENT` | `mixed` | New worlds only. Mood of the computer's realms: `gentle`, `mixed`, `fierce` |
 | `--raider-might` | `HEARTHMOOR_RAIDER_MIGHT` | `usual` | New worlds only: `timid`, `usual`, `bold` |
 | `--pace` | `HEARTHMOOR_PACE` | `normal` | New worlds only. How fast realms work and grow: `relaxed`, `normal`, `brisk` |
+| `--wildness` | `HEARTHMOOR_WILDNESS` | `normal` | New worlds only. Floods, fires, storms and beasts: `gentle`, `normal`, `harsh`, or `off` for woods that never run out and weather that is only weather |
 | `--protection` | `HEARTHMOOR_PROTECTION` | `15` | New worlds only. Minutes in which nobody may attack a newcomer, up to 240 |
 | `--scenario` | `HEARTHMOOR_SCENARIO` | none | New worlds only. See [Scenarios](#scenarios) |
 

@@ -100,6 +100,8 @@ impl Sim {
             Command::RecallAgent { agent } => self.recall_agent(c, *agent),
             Command::RansomAgent { agent } => self.ransom_agent(c, *agent),
             Command::FreeCaptive { agent } => self.free_captive(c, *agent),
+            Command::Follow { person, on } => self.follow(c, *person, *on),
+            Command::SendAid { hazard, to } => self.send_aid(c, *hazard, *to),
         }
     }
 

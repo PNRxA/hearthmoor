@@ -1,6 +1,6 @@
 //! Collects sprites for a frame and hands them to the GPU as one MultiMesh.
 
-use super::{art::Sprite, perf};
+use super::{art::Sprite, comfort, perf};
 use godot::{
     classes::{
         Mesh, MultiMesh, MultiMeshInstance2D, QuadMesh, RenderingServer, ShaderMaterial, multi_mesh::TransformFormat,
@@ -52,6 +52,26 @@ pub const TINTS: [(u32, f32); 12] = [
     (0xd6ff8f, 1.0),
     (0xdbdfdf, 1.0),
 ];
+
+/// The `i`th of [`TINTS`], in colours that the player can tell apart.
+pub fn tint(i: usize) -> (u32, f32) {
+    let (usual, a) = TINTS.get(i).copied().unwrap_or((0xffffff, 1.0));
+    if comfort::palette() == comfort::Palette::Usual {
+        return (usual, a);
+    }
+    let [bad, fair, good] = comfort::verdicts().map(|[r, g, b]| u32::from_be_bytes([0, r, g, b]));
+    let is = |t: Tint| i == t as usize;
+    let c = if is(Tint::Good) || is(Tint::Friend) {
+        good
+    } else if is(Tint::Bad) || is(Tint::Foe) {
+        bad
+    } else if is(Tint::Warn) {
+        fair
+    } else {
+        usual
+    };
+    (c, a)
+}
 
 #[derive(Clone, Copy)]
 pub struct Quad {

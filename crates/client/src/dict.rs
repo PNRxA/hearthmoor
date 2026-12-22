@@ -250,6 +250,7 @@ pub fn building(b: &BuildingView) -> VarDictionary {
             "queue": strings(d.queue.iter().map(|u| u.id())),
             "train_progress": d.train_progress,
             "rally": or_null(d.rally.map(pos)),
+            "trouble": or_null(d.trouble.map(Trouble::id)),
         }
     });
     dict_of! {

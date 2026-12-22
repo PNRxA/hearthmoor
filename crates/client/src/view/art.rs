@@ -3,7 +3,7 @@
 //! Sprites that are missing from the manifests are replaced with flat placeholders, so the
 //! renderer never has to care whether the art exists.
 
-use super::{ground::noise_texture, perf};
+use super::{comfort, ground::noise_texture, perf};
 use godot::{
     classes::{FileAccess, Image, ImageTexture, Json, ResourceLoader, Texture2D, image::Format},
     prelude::*,
@@ -14,7 +14,7 @@ use std::{collections::HashMap, rc::Rc};
 /// Kept at 2048 so that texel coordinates survive the half floats of instance data.
 pub const SHEET_W: usize = 2048;
 const COL: usize = 1024;
-const ATLASES: [&str; 6] = ["terrain", "features", "buildings", "units", "fx", "ui"];
+const ATLASES: [&str; 7] = ["terrain", "features", "buildings", "units", "fx", "nature", "ui"];
 const DIR: &str = "res://assets/atlas/";
 
 /// A region of the sheet holding `n` frames side by side.
@@ -104,6 +104,7 @@ pub struct FxArt {
     pub badge_settle: Sprite,
     pub rank: [Sprite; 3],
     pub life: super::life::LifeArt,
+    pub stones: super::street::StoneArt,
 }
 
 /// Sprites drawn here rather than by the art pipeline.
@@ -178,7 +179,9 @@ pub struct Art {
     pub bridge_row: Vector2,
     pub border_row: Vector2,
     /// 17 rows of 4 colours: the team key, then the banners.
-    pub banners: Vec<[Color; 4]>,
+    usual_banners: Vec<[Color; 4]>,
+    /// The same in colours that hold up under colour blindness.
+    safe_banners: Vec<[Color; 4]>,
     pub from_disk: bool,
 }
 
@@ -300,6 +303,7 @@ pub fn terrain_color(t: Terrain) -> (u8, u8, u8) {
 fn feature_color(f: Feature) -> Rgb {
     rgb([
         0, 0x3f7443, 0x2d6150, 0x5d9447, 0xb8414a, 0xb9d166, 0x8d94a3, 0xbf5a35, 0xbd9c70, 0xf0b93f, 0x6bbccb,
+        0x82533f, 0x86b34f, 0x34354a, 0x5c3a37,
     ][f.index()])
 }
 
@@ -610,7 +614,7 @@ impl Art {
                     .unwrap()
             })
             .collect();
-        let villager = (0..6)
+        let villager = (0..FIGURES)
             .map(|v| {
                 figure(format!("u/villager/v{v}"), &["walk", "work"], (0xb8, 0x7a, 0x58))
                     .try_into()
@@ -673,6 +677,7 @@ impl Art {
             badge_settle: fx("badge/settle", 12, 12, 0x2f5140),
             rank: ["1", "2", "3"].map(|n| fx(&format!("badge/rank{n}"), 5, 5, 0xf0b93f)),
             life: super::life::LifeArt::load(&get),
+            stones: super::street::StoneArt::load(&get),
             bird: fx("bird", 7, 4, 0x3a3150),
         };
 
@@ -828,8 +833,18 @@ impl Art {
             road_row,
             bridge_row,
             border_row,
-            banners: load_banners(),
+            usual_banners: load_banners("banners"),
+            safe_banners: load_banners("banners_safe"),
             from_disk,
+        }
+    }
+
+    /// 17 rows of 4 colours: the team key, then the banners as the player wants to see them.
+    pub fn banners(&self) -> &[[Color; 4]] {
+        if comfort::palette() == comfort::Palette::Usual {
+            &self.usual_banners
+        } else {
+            &self.safe_banners
         }
     }
 
@@ -947,7 +962,7 @@ fn shapes(sh: &mut Sheet) -> Shapes {
     }
 }
 
-fn load_banners() -> Vec<[Color; 4]> {
+fn load_banners(kind: &str) -> Vec<[Color; 4]> {
     let hex = |v: Variant| {
         let a = v.try_to::<VarArray>().unwrap_or_default();
         std::array::from_fn(|i| {
@@ -961,7 +976,7 @@ fn load_banners() -> Vec<[Color; 4]> {
     if let Some(d) = load_json(&format!("{DIR}palette.json")) {
         out.push(hex(d.get("team").unwrap_or_default()));
         for b in d
-            .get("banners")
+            .get(kind)
             .and_then(|v| v.try_to::<VarArray>().ok())
             .unwrap_or_default()
             .iter_shared()

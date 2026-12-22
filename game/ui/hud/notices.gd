@@ -50,10 +50,21 @@ func push(kind: String, text: String, tile: Vector2i) -> void:
 		get_child(i).queue_free()
 
 
+## Where the news on screen happened, the latest first: `[[tile, row], ...]`.
+func places() -> Array[Array]:
+	var out: Array[Array] = []
+	for c: Control in get_children():
+		var at: Vector2i = c.get_meta("tile")
+		if at.x >= 0 and not c.is_queued_for_deletion():
+			out.append([at, c])
+	return out
+
+
 func _make(kind: String, text: String, tile: Vector2i) -> Control:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", Ui.panel("notice_" + kind))
 	var label := Ui.para(text, "")
+	label.accessibility_live = AccessibilityServer.LIVE_ASSERTIVE if kind == "danger" else AccessibilityServer.LIVE_POLITE
 	var times := Ui.label("", "Gold")
 	p.add_child(Ui.hbox(8, [Ui.img(Ui.icon(str(ICONS.get(kind, "info"))), 16), label, times]))
 	p.set_meta("text", text)
@@ -63,6 +74,15 @@ func _make(kind: String, text: String, tile: Vector2i) -> Control:
 	p.set_meta("times", times)
 	if tile.x >= 0:
 		p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var fly := func() -> void:
+		var at: Vector2i = p.get_meta("tile")
+		if at.x >= 0:
+			_hud._pad.leave_hud()
+			_hud.view.focus_tile(at)
+		else:
+			p.queue_free()
+	Pad.clickable(p, fly)
+	Pad.second(p, "Put away", p.queue_free)
 	p.gui_input.connect(func(e: InputEvent) -> void:
 		var b := e as InputEventMouseButton
 		if b == null or not b.pressed:

@@ -17,6 +17,8 @@ kinds! {
         House = "house", "House";
         Storehouse = "storehouse", "Storehouse";
         Well = "well", "Well";
+        Cistern = "cistern", "Cistern";
+        FireWatch = "fire_watch", "Fire Watch";
         Market = "market", "Market Square";
         Shrine = "shrine", "Shrine";
         Temple = "temple", "Temple";
@@ -29,10 +31,12 @@ kinds! {
         Garden = "garden", "Garden";
         Monument = "monument", "Monument";
         Forager = "forager", "Forager's Hut";
+        HuntingLodge = "hunting_lodge", "Hunting Lodge";
         Fishery = "fishery", "Fishery";
         Farm = "farm", "Farm";
         Pasture = "pasture", "Pasture";
         LumberCamp = "lumber_camp", "Lumber Camp";
+        ForesterLodge = "forester_lodge", "Forester's Lodge";
         Quarry = "quarry", "Quarry";
         ClayPit = "clay_pit", "Clay Pit";
         Mine = "mine", "Mine";
@@ -52,6 +56,7 @@ kinds! {
         Watchtower = "watchtower", "Watchtower";
         Wall = "wall", "Stone Wall";
         Gate = "gate", "Gatehouse";
+        Levee = "levee", "Levee";
         Dock = "dock", "Trading Dock";
         TradingPost = "trading_post", "Trading Post";
         Shipyard = "shipyard", "Shipyard";
@@ -298,6 +303,27 @@ impl BuildingKind {
                 ..BASE
             },
             BuildingDef {
+                desc: "Rain, saved for later. Gives clean water, and keeps every farm and pasture within twelve tiles green in a drought.",
+                cost: &[(Stone, 70.0), (Wood, 20.0)],
+                build_secs: 25.0,
+                hp: 260.0,
+                services: &[Service::Water],
+                radius: 12.0,
+                upkeep: 0.3,
+                tech: Some(Tech::Masonry),
+                ..BASE
+            },
+            BuildingDef {
+                desc: "A bell, a ladder and forty buckets. Everything within twelve tiles is watched over: wildfires stall and roofs do not catch.",
+                size: 1,
+                cost: &[(Wood, 35.0), (Stone, 10.0)],
+                build_secs: 15.0,
+                hp: 160.0,
+                radius: 12.0,
+                upkeep: 0.4,
+                ..BASE
+            },
+            BuildingDef {
                 desc: "Stalls and barter. Lets you buy and sell on the world market and earns gold.",
                 size: 3,
                 cost: &[(Wood, 80.0), (Stone, 40.0)],
@@ -448,6 +474,17 @@ impl BuildingKind {
                 ..GATHER
             },
             BuildingDef {
+                desc: "Lives off deer and boar in nearby woods, and brings home hides as well. Follow the herds. Keeps wolves and bears at a distance.",
+                cost: &[(Wood, 45.0)],
+                build_secs: 16.0,
+                workers: 2,
+                recipe: recipe(&[], &[(Food, 9.0), (Fiber, 1.0)], 14.0),
+                site: near(&[Feature::Forest, Feature::Pine, Feature::Palm], 8, 24),
+                radius: 16.0,
+                tech: Some(Tech::Archery),
+                ..GATHER
+            },
+            BuildingDef {
                 desc: "Hauls in fish. Best placed beside a shoal.",
                 cost: &[(Wood, 40.0)],
                 build_secs: 18.0,
@@ -480,12 +517,22 @@ impl BuildingKind {
                 ..GATHER
             },
             BuildingDef {
-                desc: "Fells trees within reach. The denser the woods, the better.",
+                desc: "Fells trees within reach. The denser the woods, the better. They grow back, in their own time.",
                 cost: &[(Wood, 20.0)],
                 build_secs: 12.0,
                 workers: 3,
                 recipe: recipe(&[], &[(Wood, 8.0)], 12.0),
                 site: near(&[Feature::Forest, Feature::Pine, Feature::Palm], 5, 14),
+                ..GATHER
+            },
+            BuildingDef {
+                desc: "Plants two trees for each one felled. Woods within eight tiles grow back three times as fast, and new ones take root.",
+                cost: &[(Wood, 40.0), (Stone, 10.0)],
+                build_secs: 16.0,
+                workers: 1,
+                recipe: recipe(&[], &[(Wood, 3.0)], 18.0),
+                radius: 8.0,
+                tech: Some(Tech::Carpentry),
                 ..GATHER
             },
             BuildingDef {
@@ -659,6 +706,16 @@ impl BuildingKind {
             // Infrastructure
             BuildingDef {
                 category: BuildCategory::Infrastructure,
+                desc: "Packed earth and stubbornness. Keeps a flood off everything within four tiles. A few along the bank do the job.",
+                size: 1,
+                cost: &[(Wood, 10.0), (Stone, 12.0)],
+                build_secs: 10.0,
+                hp: 300.0,
+                radius: 4.0,
+                ..BASE
+            },
+            BuildingDef {
+                category: BuildCategory::Infrastructure,
                 desc: "Ships from over the horizon. Steady gold, better market prices, and a berth for your own trade ships.",
                 size: 3,
                 cost: &[(Planks, 80.0), (Stone, 40.0)],
@@ -762,6 +819,17 @@ impl BuildingKind {
             },
         ];
         &T[self as usize]
+    }
+    /// Only of use in worlds with a will of their own, and only offered there.
+    pub const fn is_wild(self) -> bool {
+        matches!(
+            self,
+            BuildingKind::Cistern
+                | BuildingKind::FireWatch
+                | BuildingKind::HuntingLodge
+                | BuildingKind::ForesterLodge
+                | BuildingKind::Levee
+        )
     }
     pub const fn is_wonder(self) -> bool {
         matches!(self.def().category, BuildCategory::Wonder)

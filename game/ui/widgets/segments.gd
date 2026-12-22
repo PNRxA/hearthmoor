@@ -36,5 +36,21 @@ func select(id: String) -> void:
 		(_buttons[k] as Button).set_pressed_no_signal(k == id)
 
 
+## Whether these turn the pages of a window, and so listen to the shoulder buttons.
+func is_tabs() -> bool:
+	return get_child_count() > 0 and (get_child(0) as Control).theme_type_variation == "TabButton"
+
+
+## To the neighbour of what is chosen, as if it had been pressed.
+func step(by: int) -> void:
+	var ids := _buttons.keys()
+	for i in ids.size():
+		var id := str(ids[posmod(ids.find(selected) + by * (i + 1), ids.size())])
+		var b: Button = _buttons[id]
+		if b.visible and not b.disabled:
+			_pick(id)
+			return
+
+
 func button(id: String) -> Button:
 	return _buttons.get(id)

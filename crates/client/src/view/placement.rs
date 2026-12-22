@@ -135,7 +135,7 @@ fn site(m: &Mirror, kind: BuildingKind, at: TilePos) -> Result<String, String> {
         Site::Fertile => {
             let land: Vec<f32> = footprint(at, def.size)
                 .filter_map(|(x, y)| tile(m, x, y))
-                .map(|t| t.terrain.fertility())
+                .map(|t| t.fertility())
                 .collect();
             let f = land.iter().sum::<f32>() / land.len().max(1) as f32;
             if f <= 0.0 {

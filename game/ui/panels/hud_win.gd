@@ -15,7 +15,7 @@ func _init(owner_hud: Hud, window_title: String, window_size: Vector2) -> void:
 func area() -> Rect2:
 	var s := Ui.screen()
 	var right := Notices.WIDTH + Hud.EDGE if docked() else 0.0
-	return Rect2(8, 72, s.x - 16 - right, s.y - 80)
+	return Rect2(8, 72, s.x - 16 - right, s.y - 80 - HintBar.room())
 
 
 ## Whether the right-hand column stays in view beside this window.

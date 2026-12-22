@@ -32,6 +32,9 @@ impl Sim {
         if self.sworn_off(civ, kind) {
             return Err(Er::Sworn);
         }
+        if kind.is_wild() && self.wildness().is_none() {
+            return Err(Er::NotNow);
+        }
         let mine = self.buildings.iter().filter(|b| b.owner == civ);
         if def.limit > 0 && mine.clone().filter(|b| b.kind == kind).count() >= def.limit as usize
             || mine.count() >= MAX_BUILDINGS
@@ -111,6 +114,10 @@ impl Sim {
         self.land.occupy(at, b.size(), Some(id));
         for p in self.land.square(at, b.size()) {
             self.land.set_feature(p, Feature::None);
+            // Silt and ash are only of use to what grows in them.
+            if !matches!(b.def().site, Site::Fertile) && self.tile(p).cover != Cover::Flood {
+                self.land.set_cover(p, Cover::None);
+            }
         }
         b.site = self.land.site_quality(kind, at).unwrap_or(0.1);
         if !b.is_town() {
@@ -125,7 +132,7 @@ impl Sim {
     }
 
     /// Clearing trees changes what nearby gatherers find.
-    fn refresh_sites(&mut self, around: Pos) {
+    pub(crate) fn refresh_sites(&mut self, around: Pos) {
         for b in self.buildings.iter_mut() {
             if matches!(b.def().site, Site::Near { .. }) && b.center().dist(around) < 12.0 {
                 b.site = self.land.site_quality(b.kind, b.at).unwrap_or(0.05);

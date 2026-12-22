@@ -6,22 +6,28 @@ from pathlib import Path
 import ui_agents
 import ui_crests
 import ui_cursors
+import ui_folk
+import ui_glyphs
 import ui_governors
 import ui_icons_belief
+import ui_icons_folk
 import ui_icons_goods
 import ui_icons_ideas
 import ui_icons_life
 import ui_icons_sea
 import ui_icons_trials
 import ui_icons_verbs
+import ui_icons_wild
 import ui_icons_works
 import ui_logo
 import ui_panels
 import ui_portraits
 import ui_scenes
 import ui_scenes_belief
+import ui_scenes_folk
 import ui_scenes_more
 import ui_scenes_trials
+import ui_scenes_wild
 from lib import Atlas
 from ui_kit import scale2
 
@@ -34,6 +40,8 @@ CATEGORIES = {
     "Terrain": "terrain", "Feature": "feature", "PoiKind": "poi", "BuildCategory": "category", "Dilemma": "dilemma",
     "GovernorTrait": "trait", "Plea": "plea", "Focus": "focus", "Project": "project", "Deed": "deed",
     "Faith": "faith", "Tenet": "tenet", "FaithStance": "faith_stance", "Mission": "mission",
+    "Nature": "nature", "Fame": "fame",
+    "Wildness": "wildness", "Cover": "cover", "Hazard": "hazard", "Trouble": "trouble", "Beast": "beast", "Legend": "legend", "LegendFate": "legend_fate",
     "Scenario": "scenario", "Medal": "medal", "MapKind": "map", "Temperament": "temperament", "RaiderMight": "might", "Pace": "pace",
 }
 
@@ -50,7 +58,7 @@ def content_ids():
 def icons():
     """{sprite id: Icon}"""
     out = {}
-    for module in (ui_icons_goods, ui_icons_works, ui_icons_ideas, ui_icons_verbs, ui_icons_sea, ui_icons_life, ui_icons_belief, ui_icons_trials):
+    for module in (ui_icons_goods, ui_icons_works, ui_icons_ideas, ui_icons_verbs, ui_icons_sea, ui_icons_life, ui_icons_belief, ui_icons_folk, ui_icons_trials, ui_icons_wild):
         for category, group in module.all_icons().items():
             for name, icon in group.items():
                 out[f"icon/{category}/{name}" if category else f"icon/{name}"] = icon
@@ -64,7 +72,7 @@ def build():
     ui_panels.add_all(atlas)
     for name, icon in icons().items():
         atlas.add(name, scale2(icon.image()))
-    for module in (ui_crests, ui_portraits, ui_governors, ui_agents, ui_scenes, ui_scenes_more, ui_scenes_belief, ui_scenes_trials, ui_cursors):
+    for module in (ui_crests, ui_portraits, ui_governors, ui_agents, ui_folk, ui_scenes, ui_scenes_more, ui_scenes_belief, ui_scenes_folk, ui_scenes_trials, ui_scenes_wild, ui_cursors, ui_glyphs):
         module.add_all(atlas, scale2)
     atlas.add("logo", scale2(ui_logo.logo().img))
     atlas.save()

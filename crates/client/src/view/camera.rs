@@ -3,7 +3,10 @@
 //! It drives the viewport's canvas transform directly, so art pixels always land on screen pixels
 //! once a zoom has settled, whatever the window is stretched to.
 
-use super::util::{hashf, smooth};
+use super::{
+    comfort,
+    util::{hashf, smooth},
+};
 use godot::builtin::{Rect2, Transform2D, Vector2};
 use hm_content::TILE_PX;
 
@@ -112,11 +115,11 @@ impl Camera {
         self.anchor = None;
     }
 
-    /// Glides to a point, or cuts there if it is far away.
+    /// Glides to a point, or cuts there if it is far away or the player wants less motion.
     pub fn go_to(&mut self, to: Vector2) {
         self.vel = Vector2::ZERO;
         self.anchor = None;
-        if (to - self.pos).length() * self.zoom > self.screen.x * 2.5 {
+        if comfort::reduced_motion() || (to - self.pos).length() * self.zoom > self.screen.x * 2.5 {
             self.jump(to);
         } else {
             self.glide = Some((self.pos, to, 0.0));
@@ -130,6 +133,24 @@ impl Camera {
         let d = -by / self.zoom;
         self.pos += d;
         self.vel = self.vel * 0.6 + d / dt.max(0.004) * 0.4;
+    }
+
+    /// Moves along so that `at` stays within the middle of the view, for a cursor that has no edge of the screen to stop at.
+    pub fn keep_near(&mut self, at: Vector2, dt: f32) {
+        self.glide = None;
+        self.vel = Vector2::ZERO;
+        let slack = self.screen / self.zoom * 0.17;
+        let off = at - self.pos;
+        let over = Vector2::new(
+            off.x - off.x.clamp(-slack.x, slack.x),
+            off.y - off.y.clamp(-slack.y, slack.y),
+        );
+        self.pos += over * (1.0 - (-dt * 9.0).exp());
+    }
+
+    /// On its way somewhere.
+    pub fn gliding(&self) -> bool {
+        self.glide.is_some()
     }
 
     pub fn end_drag(&mut self) {
@@ -200,6 +221,10 @@ impl Camera {
         (screen - self.transform().origin) / self.zoom
     }
 
+    pub fn to_screen(&self, world: Vector2) -> Vector2 {
+        world * self.zoom + self.transform().origin
+    }
+
     /// Visible area in art pixels.
     pub fn view(&self) -> Rect2 {
         Rect2::new(self.to_world(Vector2::ZERO), self.screen / self.zoom)
@@ -262,6 +287,22 @@ mod tests {
             }
             assert!((c.pos - to).length() < 1.0, "{}", c.pos);
         }
+    }
+
+    #[test]
+    fn camera_follows_a_cursor_only_once_it_leaves_the_middle() {
+        let screen = Vector2::new(1280.0, 720.0);
+        let mut c = Camera::default();
+        c.jump(Vector2::new(2000.0, 2000.0));
+        c.update(0.016, screen, 1.0, Vector2::ZERO);
+        let near = c.pos + Vector2::new(20.0, -10.0);
+        c.keep_near(near, 0.016);
+        assert_eq!(c.pos, Vector2::new(2000.0, 2000.0));
+        assert!((c.to_world(c.to_screen(near)) - near).length() < 0.01);
+        let far = c.pos + Vector2::new(400.0, 300.0);
+        (0..200).for_each(|_| c.keep_near(far, 0.016));
+        let left = (c.to_screen(far) - screen / 2.0).abs();
+        assert!(left.x < screen.x * 0.18 && left.y < screen.y * 0.18, "{left}");
     }
 
     #[test]

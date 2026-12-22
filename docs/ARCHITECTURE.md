@@ -25,7 +25,7 @@ client on a loopback port, so "open to friends" is just a bind address.
 pub struct SimConfig { pub seed: u64, pub width: u16, pub height: u16, pub ai_civs: u16, pub raiders: bool,
                        pub protection_ticks: u32, pub rules: Rules }   // Default: 256x256, 5 AIs, raiders on
 pub struct Rules { pub map: MapKind, pub age: Age, pub temperament: Temperament, pub might: RaiderMight, pub pace: Pace,
-                   pub scenario: Option<Scenario> }           // Default: the usual game
+                   pub scenario: Option<Scenario>, pub wildness: Option<Wildness> }  // Default: the usual game, with normal wildness
 pub enum Controller { Human, Steward, Ai }
 pub struct CivSpec { pub name: String, pub culture: Culture, pub controller: Controller }
 pub enum Audience { All, Civ(CivId), /* any civ that can see the tile */ Seen(Pos) }
@@ -85,6 +85,52 @@ median living civ (never better than it), and `protection_ticks` of truce that e
   era beyond what anyone has reached by then. A deed nobody can do in this world (`deed_open`) is left out.
 - `chronicle_for` shows a realm its own story, that of realms it has met, and public news. When an era ends, everything up to
   that moment becomes known to all. The server sends it as `ServerMsg::Chronicle` when `chronicle_revision` changes.
+
+### People
+
+`folk` keeps a register of everybody (`Folk::realms`, one `Register` for each realm). The economy settles how many live in each house, work
+in each workshop and march with each squad, and stays the only authority; every four seconds `Sim::tend` brings the register back in line
+with those numbers. That is when people are born, arrive, move, marry, change jobs, fall out and die. If the numbers say that three people
+are missing, `next_to_go` finds out which three and why.
+
+- A `Person` is about 30 bytes: a name (places in the tables of `hm-content`), a birthday, home, duty, partner, parents and a few `Page`s
+  about what has happened to them. Looks, temperament, lifespan, beliefs and thoughts are worked out from the id and the state of the world.
+- People have a birthday every season (`TICKS_PER_BIRTHDAY`), so that a child of the first year can be a grandparent by the last age.
+- `fame` compares the realm with how it was four seconds ago. What has changed goes into the gazette (`Item`) and sometimes makes somebody known
+  (`Sim::honour`). The famous have tiny effects, become governors and agents (`folk_volunteer`), and get a stone. So do people the ruler follows.
+- `mind` weighs everything somebody could be thinking about (`Cue`) and picks by day. `paper` prints the gazette when a season ends, for realms with
+  a player or a steward.
+- Dice come from a generator of their own. Apart from the effects of the famous, their offices and the dilemmas about people, nothing here reaches
+  the rest of the world.
+- Hooks elsewhere are single calls: `lose` (a building came down), `made` (tools), `folk_hears` (a dilemma was answered), `folk_feast`, `folk_office`.
+- What players see: `folk_places` (who lives or works somewhere, on request), `person` (one of them, on request) and `folk_view` (notables, stones, feuds
+  and gazettes, sent when it changes). Foreigners get faces and names, and only of homes in sight.
+
+`cargo run --release -p hm-sim --example folk -- 1 90 10` walks through a town and talks to people. Use it to read new lines in their place.
+
+### The wild
+
+`nature` gives the land a will of its own, if `Rules::wildness` is set. Without it (scenarios and the guided first game, unless their
+table entry opts in) everything in here is inert. It rolls its own dice, so such a world runs exactly as if the module were not there.
+
+| module | rules |
+|---|---|
+| `woods` | felled woods thin out to stumps, then saplings, then trees again; foresters hurry them; beavers dam streams |
+| `hazards` | floods, droughts, wildfires, blizzards, great storms, locusts and quakes: where, how hard, what they do and what stays behind |
+| `beasts` | herds and packs, hunting, bold wolves in hard winters, and one legendary beast of each kind with its trail of sightings |
+| `relief` | help sent to neighbours, and what they think of it |
+
+- A hazard is always foretold: `HazardStage::Omen` for `HazardDef::warning` seconds, then `Raging`, then `Aftermath`, during which help still
+  counts. Each realm has a `Fate` that says when something may next go wrong. How hard it hits (`force`) grows gently with age and wealth, and
+  realms that are young or protected are spared the worst.
+- Floods, silt, fire and ash are on the map (`Tile::cover`), so they go out as ordinary tile changes. Region hazards (drought, blizzard, storm,
+  locusts) send nothing but their place and radius; `hazard_reaches` says for both sides which tiles that covers.
+- `Building::trouble` and `strain` are what a hazard does to a building. `going` slows squads, `nature_mods` changes output.
+- Animals walk in straight legs (`Walk`), and whoever knows a leg knows where they are at any tick. Nothing is sent until the next one.
+- Buildings that help (`Levee`, `Cistern`, `FireWatch`, `ForesterLodge`, `HuntingLodge`) are offered only in worlds with wildness (`BuildingKind::is_wild`).
+- `ai/wild.rs` prepares, sends help and settles what the dilemmas ask. Stewards prepare too, but never send anything away.
+- For tools and tests: `Sim::provoke(civ, hazard, bite)` and `Sim::summon(civ, legend)`.
+  `cargo run --release -p hm-sim --example wild -- [seed] [minutes] [realms] [wildness]` prints what a world went through.
 
 ### Faiths and agents
 
@@ -203,7 +249,7 @@ State: `connect_state() -> String` ("offline", "connecting", "lobby", "joining",
 Methods
 - `start_solo(save_name: String, opts: Dictionary)` opts: `seed:int, size:int, ai_civs:int, raiders:bool, open:bool, new:bool`
   (open = as if `open_to_friends()` was called at once, new = fail if a world of that name exists instead of continuing it), and the
-  rules by id: `map, start_age, temperament, raider_might, pace`, with `protection:int` in minutes. `scenario` plays that scenario
+  rules by id: `map, start_age, temperament, raider_might, pace, wildness`, with `protection:int` in minutes. `scenario` plays that scenario
   and ignores everything else about the world
 - `is_hosting() -> bool` this world runs inside our own game; `is_open() -> bool` friends can join it
 - `open_to_friends() -> String` opens the running solo game without interrupting it and returns the address friends type in.
@@ -246,6 +292,17 @@ Methods
   beaten}`; `medal` is what was earned, or would be if it ended now
 - `chronicle() -> Dictionary` `{era, past:[{era, winner, winner_name, ended}], every, lines:[{civ, skip, score, population}],
   events:[{tick, civ, kind, text}]}`: measurements every `every` ticks, the first `skip` of them from before the realm existed
+- `folk() -> Dictionary` `{notables, pins, stones, bonds, gazettes, children, elders, couples, away}`. A notable or pin is `{id, name, face, age, fame:[id],
+  at, latest, pinned}`, where `face` is the number of a `portrait/folk_<n>`; a stone `{id, at, statue, name, face, title, words, age, tick, ours}`; a bond
+  `{feud, families:[2], cause, heads:[2], since}`; a gazette `{issue, tick, name, motto, stories:[{head, body}], small, register, letter, ads, weather}`
+- `nature() -> Dictionary` `{wildness, wind, hazards:[{id, kind, at, radius, stage, ticks_left, force, exposed, ready, ours, aid:[{to, cost, sent}]}],
+  herds:{beast: heads in sight}, legends:[{legend, fate, by, seen, last, here}], weathered, helped}`: `wildness` is null where nature keeps quiet; `stage` is
+  "omen|raging|aftermath"; `force` 1 to 3; `exposed` counts our buildings in its path and `ready` those that are prepared; `aid` lists neighbours whom
+  `send_aid {hazard, to}` would help
+- `ask_person(id)`, then `person(id) -> Dictionary` once `person_updated(id)` comes: `{id, gone}` or with `civ, name, face, age, detail`; `detail` is null for
+  foreigners, else `{nature, job, work, address, home, unit, faith, thought, kin:[{id, name, face, age, tie}], bonds, tale:[{tick, text}], fame, pinned}`
+- `ask_people(building)`, then `people_at(building) -> Array[Dictionary]` `{id, name, face, age, work, home}`: who lives in a home or works anywhere else.
+  The `WorldView` asks by itself about whatever is in view. Command `follow {person, on}` has the realm told about somebody, five at most
 - `civs() -> Array[Dictionary]` the `CivPublic` list (relation "war|neutral|non_aggression|allied", ruler "human|steward|ai|fallen", `wonders` building ids of finished wonders, known even for unmet civs; `laurels` eras named after them; `feast` the season whose festival decorates their streets, or null; `faith` what most of their people believe, and `stance`); `my_civ() -> int`
 - `world() -> Dictionary` `WorldInfo`; `market() -> Dictionary` `{prices:{id:float}, history:{id:PackedFloat32Array}}`
 - `players() -> Array[Dictionary]`; `is_host() -> bool`; `lobby() -> Dictionary`
@@ -256,7 +313,7 @@ Methods
 - a `build` order shows on the map at once and vanishes if the server refuses; `my_buildings` only lists what the server knows
 - `my_buildings(kind_id: String) -> PackedInt32Array` ("" = all); `my_units(kind_id: String) -> PackedInt32Array`
 - `catalog() -> Dictionary` everything from `hm-content`, once, for tooltips:
-  `resources, buildings, units, techs, policies, cultures, ages, dilemmas, house_tiers, taxes, services, governor_traits, pleas, focuses, halls, projects, deeds, saga, faiths, tenets, faith_stances, missions, terrain, features, scenarios, medals, maps, temperaments, raider_mights, paces` each
+  `resources, buildings, units, techs, policies, cultures, ages, dilemmas, house_tiers, taxes, services, governor_traits, pleas, focuses, halls, projects, deeds, saga, faiths, tenets, faith_stances, missions, terrain, features, scenarios, medals, maps, temperaments, raider_mights, paces, wildnesses, hazards, legends, legend_fates, beasts, troubles, covers` each
   `Array[Dictionary]` with `id, name, desc` and the def fields (costs as `{res: amt}`, effects as `Array[String]` descriptions, tech requirements as ids)
 - `can_afford(cost: Dictionary) -> bool`; `building_locked_reason(kind_id) -> String` ("" if buildable now)
 
@@ -266,7 +323,7 @@ Signals
 `notice(kind: String, text: String, tile: Vector2i)` (tile (-1,-1) = none), `command_failed(seq: int, name: String, reason: String)`,
 `chat_received(from: String, color: int, channel: String, text: String)`, `co_rule_request(player: int, name: String)`,
 `map_ping(from: String, color: int, at: Vector2)`, `fx(name: String, at: Vector2, data: Dictionary)` ("built", "destroyed", "unit_died", "shot", "house_upgraded", "town_founded", "coins"),
-`chronicle_updated()`, `era_began(era: int)` when an era has just closed, `dilemma_received(id: String)`, `age_reached(age_id: String)`, `tech_completed(tech_id: String)`: always after the
+`nature_updated()`, `folk_updated()`, `person_updated(id: int)` with -1 for answers about places, `chronicle_updated()`, `era_began(era: int)` when an era has just closed, `dilemma_received(id: String)`, `age_reached(age_id: String)`, `tech_completed(tech_id: String)`: always after the
 `own_updated` or `civs_updated` that shows them.
 After a drop, orders without an answer get `command_failed` too, although the server may have carried them out.
 
@@ -282,17 +339,36 @@ Methods
 - `suggest_site(kind_id: String) -> Vector2i` a good free place near our capital for a building, or (-1, -1)
 - `foes_in_sight() -> PackedInt32Array` raiders and pirates, the nearest to our capital first
 - `focus_tile(tile: Vector2i)`; `focus_home()`; `select_units(ids: PackedInt32Array)`; `select_building(id: int)`; `clear_selection()`
+- `select_person(id: int)`; `person_spot(id: int) -> Vector2` where somebody walks right now, or (-1, -1)
 - `minimap_texture() -> Texture2D` one pixel per tile, kept up to date; `camera_rect() -> Rect2` visible area in tiles
 - `set_overlay(name: String)` "" | "fertility" | "service:<id>" | "borders" | "workers" | "faith"
-- `set_option(name: String, value: Variant)` "edge_scroll", "screen_shake", "weather", "grid", "show_health", and
+- `set_option(name: String, value: Variant)` "edge_scroll", "screen_shake", "weather", "grid", "show_health", "tap_drag" (roads, walls
+  and boxes take two clicks instead of a drag), "text_size" (of names on the map, 1.0 as usual), those under **Comfort**, and
   "quality" with "low" (no clouds, lamplight, weather, people or animals), "medium" (no clouds, fewer people, less rain) or "high"
+- **Comfort.** Anything that shakes, sways, bobs, flashes or blinks must ask first, and so must anything that means something by
+  colour alone. In GDScript: `Settings.on("reduced_motion")`, `Settings.on("reduced_flashing")`, `Settings.on("markers")`. In the
+  view: `comfort::reduced_motion()`, `comfort::reduced_flashing()`, `comfort::marks()`, `comfort::palette()` from
+  `view/comfort.rs`, callable anywhere. The HUD passes the settings on with `set_option` under the same names ("palette" is
+  "usual", "red_green" or "blue_yellow")
 - `set_zoom_level(level: int)` 1..5; `zoom_level() -> int`; `show_ping(from: String, color: int, at: Vector2)` (already connected to `Game.map_ping`)
 
-Mouse: Alt-click pings the map, Ctrl+right-click attack-moves, right-clicking a trade stop with caravans selected starts a route,
+- `begin_box()` begins a selection box at the pointer that the next click ends
+- For gamepads: `set_pad(on: bool)` swaps the mouse for a cursor of its own. `pad_push(dir: Vector2)` moves it, every frame, and
+  the camera follows; `pad_press(down: bool)` does what a left click does, except that lines take one press for each end;
+  `pad_order()` is a right click; `pad_box(down: bool)` spans a box while held, or takes every soldier in view when tapped;
+  `pad_nudge(by: Vector2i)` moves by tiles; `pad_zoom(steps: int)`; `pad_cancel() -> bool` drops a line or box that was begun;
+  `pad_drawing() -> bool`; `pad_tile() -> Vector2` where the cursor is in tiles, `pad_screen() -> Vector2` on the screen
+
+Keys come from the `InputMap`: `cam_*`, `back`, `slot_1` to `slot_9`. Mouse: Alt-click pings the map, Ctrl+right-click attack-moves, right-clicking a trade stop with caravans selected starts a route,
 right-clicking with a training building selected sets its rally point. Squads right-clicked onto one of our transports go
 aboard, and a laden transport right-clicked onto land puts them ashore.
 `mode_changed` sends "", "place:<kind>", "road", "remove_road", "wall", "demolish" or "target:<purpose>".
-`hover_changed` keys: `tile, sight, terrain, feature, road, owner, building, unit`.
+`hover_changed` keys: `tile, sight, terrain, feature, cover, road, owner, building, unit, person`.
+
+`view/wild.rs` draws floods, fires, storms and beasts from `NatureView` and `Tile::cover`. It keeps a clock of its own that follows the ticks of the
+server at `WorldInfo::pace`. For pictures of it: `scripts/build.sh --release --bench`, then `tests/wild.gd`, which plays a world up to
+the disaster in question (`view/fixture_wild.rs`). In the interface `ui/wild` has the strip of what is coming (`WildDesk`, `WildStrip`) and
+the page in the realm window (`WildPage`); both read `Wild.own()`, which tests can replace with `Wild.pretend`.
 
 What it costs: the ground and fog shaders are expensive, but give every screen pixel of an art pixel the same colour. From
 1.5 screen pixels per art pixel on, `pane` draws them into a texture with one texel per art pixel and enlarges it. Sprites
@@ -301,7 +377,7 @@ are updated only where something changed. `Wardrobe`, driven by `GameClient`, lo
 behind the title screen, so entering a world does not freeze. `scripts/bench.sh` measures all of it.
 
 Signals
-`selection_changed(sel: Dictionary)` `{type:"none"|"building"|"units"|"tile", ids: PackedInt32Array, tile: Vector2i}`,
+`selection_changed(sel: Dictionary)` `{type:"none"|"building"|"units"|"person"|"tile", ids: PackedInt32Array, tile: Vector2i}`,
 `mode_changed(mode: String)`, `placement_info(valid: bool, reason: String, detail: String)`, `hover_changed(info: Dictionary)`,
 `target_picked(tile: Vector2i, unit: int, building: int)`, `sound(id: String, at: Vector2)` a sound effect id heard at a place in tiles: shots, blades, hammers, thunder, gulls, harbour bells, ships launched and sunk
 
@@ -315,6 +391,29 @@ game in progress, so that somebody who comes to rule along afterwards is not han
 look only at the state of the world and the screen, never at what the player clicked. That is why steps may be done early, late or in
 any order. `Guide` shows them and stands where it covers least. `Highlight` is reusable: set `find` to a function that returns a
 Control, a `Rect2`, a `Rect2i` of map tiles or null.
+
+## Gamepads, keys and comfort
+
+`ui/pad` is everything about gamepads. The autoload `Pad` gets every event of a controller before anyone else, knows which device is in
+use (`Pad.on`, signal `changed`), what its buttons are called (`Pad.glyph`, `Pad.mark`), and sends each press to one of two places:
+- `Navigator` while a window is open. It moves real Godot focus, so screen readers follow, but finds the way by itself: it looks for
+  what can be pressed in the topmost control of the group `nav_scope`, takes the best neighbour in the direction of the push and
+  scrolls it into sight. Every frame it checks that something has the focus, and finds the same row again after a rebuild.
+  With a mouse, buttons never take the keyboard: they can be focused only while they are visited, or by a screen reader.
+- `MapPad` on the map: the cursor of the `WorldView`, `Wheel`s for orders, commands and windows, the shelf (`BuildBar`), jumps between
+  towns, squads and news. `HintBar` shows what the buttons do right now; `MapPad.hints` and `pad_hints()` of a window say what.
+
+`Bindings` has the table of all actions, their keys and buttons and where they count. Default keys are in `project.godot`, what the
+player changed is in the setting "bindings", and `apply` puts both into the `InputMap`. `OnScreenKeyboard` types into any `LineEdit`.
+Texts are written once for both devices, see `Ui.keyed`. Button pictures are drawn by `tools/art/ui_glyphs.py`.
+
+`Settings` has the comfort options. `Ui.font_px(16)` and `Ui.em(50.0)` give sizes that follow the player's text size, for whatever draws
+or measures text by itself. Colours with a meaning (`Ui.GOOD`, `Ui.BAD`, `Ui.MUTED`, ...) are variables that depend on the settings, so they
+must not be copied into constants. When letters or colours change, the theme follows at once and the HUD is made anew as soon as its
+last window closes. Banners have a second set, `banners_safe` in `palette.json`. `Captions` writes down what `Sound.heard` reports.
+
+`WorldInfo.speed` may be `HALF_SPEED` (4), which is slower than 1: use `WorldInfo::pace()` for arithmetic. A computer that was asleep,
+like a suspended Steam Deck, keeps its solo world: both ends of the connection count silence in naps and beats, not by the clock.
 
 ## Art
 
@@ -340,8 +439,9 @@ Team colour: pixels in the four `TEAM` key colours are recoloured by shader to t
 | `terrain` | `t/<terrain>`: dual-grid sheet of 16 cells laid out 4x4, cell index = bitmask NW=1 NE=2 SW=4 SE=8 of corners that are this terrain (0 empty, 15 full); full cell variants `t/<terrain>/v0..v3`; water sheets have `n`=4 animation frames side by side (each a 4x4 sheet). `road/0..15` and `bridge/0..15` by N=1 E=2 S=4 W=8 neighbours; `border/0..15` territory edge dashes using TEAM colours, same mask of sides |
 | `features` | `f/<feature>/<season>/v0..v3` for trees and plants, `f/<feature>/v0..v3` for deposits and fish (animated); decorations `d/<name>` (flowers, pebbles, tufts, reeds, logs, mushrooms, driftwood, snow lumps); `poi/<kind>`, `poi/<kind>/spent` |
 | `buildings` | `b/<building>` plus `b/house/t1..t4/v0..v2`, `b/wall/0..15`, `b/gate/h`, `b/gate/v`, `b/farm/<season>`, `b/<building>/night` lit-window overlay (same frame size), `b/scaffold/1..4` by size, `b/rubble/1..4`. Extra key `"smoke": [x,y]` where smoke rises |
-| `units` | `u/<unit>/<idle or walk or attack>/<s or e or n>` (west is mirrored), one figure each; ships (centre of the hull at the waterline) also have `u/<ship>/sink/e`, and only those with guns an `attack`; `u/villager/<v0..v5>/walk/<dir>`, `u/villager/.../work/<dir>`; `u/<animal>` for sheep, deer, chicken, dog, gull |
-| `fx` | `fx/smoke, fx/fire, fx/dust, fx/arrow, fx/boulder, fx/sparkle, fx/coin, fx/splash, fx/blood_puff, fx/heal, fx/ping, fx/select_ring, fx/flag, fx/rain, fx/snow, fx/leaf, fx/cloud_shadow, fx/bird`; `fx/sign/<focus>` (a frame for each rank from 0), `fx/faith/<faith>` standard of a town that keeps it, `fx/hall/2..4` worn over `b/town_center`, `fx/garland/<season>/house` and `/hall`, `fx/laurel`, `fx/torch`, `fx/glow` |
+| `units` | `u/<unit>/<idle or walk or attack>/<s or e or n>` (west is mirrored), one figure each; ships (centre of the hull at the waterline) also have `u/<ship>/sink/e`, and only those with guns an `attack`; `u/villager/<v0..v19>/walk/<dir>` (who wears which: `LOOKS` in `folk.rs` of `hm-content`), `u/villager/.../work/<dir>`; `u/<animal>` for sheep, deer, chicken, dog, gull |
+| `nature` | `cover/<flood or silt or ash or cracks or drift>`: edge sheets and variants of what lies on the ground; `f/<stumps, saplings, charred or beaver_dam>`; `u/<beast or legend>`; `wild/<flames, flotsam, locust, prints, swarm_shade>` |
+| `fx` | `fx/smoke, fx/fire, fx/dust, fx/arrow, fx/boulder, fx/sparkle, fx/coin, fx/splash, fx/blood_puff, fx/heal, fx/ping, fx/select_ring, fx/flag, fx/rain, fx/snow, fx/leaf, fx/cloud_shadow, fx/bird`; `fx/sign/<focus>` (a frame for each rank from 0), `fx/faith/<faith>` standard of a town that keeps it, `fx/hall/2..4` worn over `b/town_center`, `fx/garland/<season>/house` and `/hall`, `fx/laurel`, `fx/torch`, `fx/glow`, `fx/grave/<0..2>`, `fx/statue/<0..1>` |
 | `ui` | exported at 2x, details in [ART.md](ART.md): `icon/<category>/<id>` for content, `icon/<verb>` for actions and status; `crest/<culture>`; nine-patches `panel/<name>` with extra keys `"l","t","r","b"`; `cursor/<name>`; `portrait/<culture>`; `dilemma/<id>`; `scenario/<id>`; `logo` |
 | `title` | menu backdrop: 480x270 layers at 1x, tiling horizontally, plus `title/campfire` |
 

@@ -28,7 +28,8 @@ static func governor_of(town_id: int) -> Dictionary:
 
 static func portrait(face: int, px := 96.0) -> Control:
 	var pic := TextureRect.new()
-	pic.texture = Ui.sprite("ui", "portrait/governor_%d" % face)
+	# From 100 on it is one of our own people.
+	pic.texture = Ui.sprite("ui", "portrait/folk_%d" % (face - 100) if face >= 100 else "portrait/governor_%d" % face)
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_SCALE
 	pic.custom_minimum_size = Vector2(px, px)

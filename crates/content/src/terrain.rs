@@ -31,6 +31,10 @@ kinds! {
         ClayDeposit = "clay_deposit", "Clay Bank";
         GoldDeposit = "gold_deposit", "Gold Vein";
         Fish = "fish", "Fish Shoal";
+        Stumps = "stumps", "Felled Woodland";
+        Saplings = "saplings", "Young Trees";
+        Charred = "charred", "Burnt Woodland";
+        BeaverDam = "beaver_dam", "Beaver Dam";
     }
 }
 
@@ -88,15 +92,27 @@ impl Feature {
             Feature::OreDeposit => Some(Resource::Ore),
             Feature::ClayDeposit => Some(Resource::Clay),
             Feature::GoldDeposit => Some(Resource::Gold),
-            Feature::None => None,
+            Feature::None | Feature::Stumps | Feature::Saplings | Feature::Charred | Feature::BeaverDam => None,
         }
     }
     /// Clearing the tile for a building is allowed (deposits stay put).
     pub const fn clearable(self) -> bool {
         matches!(
             self,
-            Feature::None | Feature::Forest | Feature::Pine | Feature::Palm | Feature::Berries | Feature::Reeds
+            Feature::None
+                | Feature::Forest
+                | Feature::Pine
+                | Feature::Palm
+                | Feature::Berries
+                | Feature::Reeds
+                | Feature::Stumps
+                | Feature::Saplings
+                | Feature::Charred
         )
+    }
+    /// Woodland that will be woodland again if nobody builds on it.
+    pub const fn is_regrowing(self) -> bool {
+        matches!(self, Feature::Stumps | Feature::Saplings | Feature::Charred)
     }
 }
 

@@ -64,15 +64,14 @@ func _update() -> void:
 	if not is_instance_valid(_owner) or not _owner.is_visible_in_tree():
 		clear()
 		return
-	var what: Variant = _owner.get_meta("tip", "")
-	var text := str((what as Callable).call()) if what is Callable else str(what)
+	var text := Ui.tip_of(_owner)
 	if text.is_empty():
 		_panel.visible = false
 		return
 	if text == _last_text:
 		return
 	_last_text = text
-	Rich.fill_blocks(_blocks, text, MAX_WIDTH, true)
+	Rich.fill_blocks(_blocks, text, Ui.em(MAX_WIDTH), true)
 	_panel.visible = true
 	_panel.reset_size()
 	_place()
@@ -89,7 +88,7 @@ func _place() -> void:
 	var s := _panel.size
 	var x := clampf(r.position.x + r.size.x * 0.5 - s.x * 0.5, 6.0, maxf(6.0, area.x - s.x - 6.0))
 	var y := r.position.y - s.y - 6.0
-	if r.size.y > 160.0:
+	if r.size.y > 160.0 and not Pad.focusing():
 		var m := get_local_mouse_position()
 		x = clampf(m.x + 18.0, 6.0, maxf(6.0, area.x - s.x - 6.0))
 		y = m.y + 18.0

@@ -37,6 +37,11 @@ func _ready() -> void:
 	Game.own_updated.connect(refresh)
 
 
+## Whether anybody wants an answer.
+func waiting() -> bool:
+	return get_children().any(func(c: Control) -> bool: return c.visible and not c.is_queued_for_deletion())
+
+
 func refresh() -> void:
 	var d: Variant = Db.own().get("dilemma")
 	_refresh_court()

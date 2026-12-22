@@ -10,7 +10,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Game.age_reached.connect(func(id: String) -> void:
-		show_event("The %s" % Db.label("ages", id).trim_prefix("The "), "A new law may be passed. Open the realm with R.", "age/" + id)
+		show_event("The %s" % Db.label("ages", id).trim_prefix("The "), Ui.keyed("A new law may be passed. <<Open the realm with {panel_realm}.|You find the laws in the Realm window.>>"), "age/" + id)
 		Sound.sting("age_up"))
 
 
@@ -65,7 +65,7 @@ func _next() -> void:
 	strip.position.y = roundf(Ui.screen().y * 0.2)
 	strip.modulate.a = 0.0
 	strip.pivot_offset = strip.size * 0.5
-	strip.scale.y = 0.2
+	strip.scale.y = 1.0 if Settings.on("reduced_motion") else 0.2
 	var t := strip.create_tween()
 	t.set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	t.tween_property(strip, "modulate:a", 1.0, 0.25)

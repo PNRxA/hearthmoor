@@ -163,7 +163,7 @@ func _card(a: Dictionary) -> Dictionary:
 
 static func portrait(face: int, px := 48.0) -> Control:
 	var pic := TextureRect.new()
-	pic.texture = Ui.sprite("ui", "portrait/agent_%d" % face)
+	pic.texture = Ui.sprite("ui", "portrait/folk_%d" % (face - 100) if face >= 100 else "portrait/agent_%d" % face)
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_SCALE
 	pic.custom_minimum_size = Vector2(px, px)
@@ -269,7 +269,7 @@ func _place(id: int, title: String, owner: int, shut: bool) -> Button:
 		_town = id
 		refresh(), "CardButton")
 	b.toggle_mode = true
-	b.custom_minimum_size.y = 42
+	b.custom_minimum_size.y = Ui.em(42.0)
 	b.modulate.a = 0.65 if shut else 1.0
 	var who := _hud.civ(owner)
 	var crest := Crest.new(24)

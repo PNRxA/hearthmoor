@@ -13,11 +13,14 @@ var _logo: TextureRect
 var _win: Win
 ## The saves the column was made for.
 var _saves: Array[Dictionary] = []
+## The choices were made for other letters.
+var _stale := false
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_to_group(Navigator.SCOPE)
 	_column = GridContainer.new()
 	_column.add_theme_constant_override("h_separation", 8)
 	_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -29,6 +32,7 @@ func _ready() -> void:
 	add_child(_logo)
 	_fill_column(_list_saves())
 	Ui.scale_changed.connect(_layout)
+	Ui.theme_changed.connect(func() -> void: _stale = true)
 	_layout()
 	Sound.set_mood(["title"] as Array[String])
 	Sound.set_ambience({"crickets_night": -4.0})
@@ -66,9 +70,9 @@ func _fill_column(saves: Array[Dictionary]) -> void:
 func _add(text: String, icon_id: String, action: Callable, variation := "") -> Button:
 	var b := Ui.button(text, icon_id, action, variation)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size.x = WIDTH
+	b.custom_minimum_size.x = Ui.em(WIDTH)
 	b.add_theme_font_override("font", ThemeBuilder.font(ThemeBuilder.FONT_HEADING))
-	b.add_theme_font_size_override("font_size", 24)
+	b.add_theme_font_size_override("font_size", Ui.font_px(24))
 	b.add_theme_constant_override("h_separation", 10)
 	_column.add_child(b)
 	return b
@@ -118,6 +122,10 @@ func close_window() -> bool:
 		_fill_column(saves)
 		_layout()
 	_make_room()
+	if _stale:
+		_stale = false
+		_fill_column(_saves)
+		_layout()
 	return true
 
 

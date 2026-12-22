@@ -14,6 +14,9 @@ const NOT_CARDS: Array[String] = ["wall", "town_center"]
 var open_category := ""
 var _hud: Hud
 var _tray: PanelContainer
+var _bar: PanelContainer
+## The keys on the buttons.
+var _letters: Array[Label] = []
 var _scroll: ScrollContainer
 var _flow: HFlowContainer
 var _tabs: Dictionary = {}
@@ -58,16 +61,24 @@ func _ready() -> void:
 	gap.custom_minimum_size.x = 6
 	row.add_child(gap)
 	for t: Array in [
-		["road", "road", "tool_road", "Road ({tool_road})\nDrag to lay a road. It bridges shallows too.\n%s" % Ui.colored("Hold Shift to remove roads.", Ui.MUTED)],
-		["wall", "wall", "", "Walls\nDrag a line of stone walls. Place a gate to let your people through."],
-		["demolish", "demolish", "tool_demolish", "Demolish ({tool_demolish})\nClick a building to tear it down. You get some of the materials back."],
+		["road", "road", "tool_road", "Road ({tool_road})\n<<Drag|Mark both ends>> to lay a road. It bridges shallows too.%s" % Ui.colored("<<\nHold Shift to remove roads.|>>", Ui.MUTED)],
+		["wall", "wall", "tool_wall", "Walls<< ({tool_wall})|>>\n<<Drag|Mark both ends of>> a line of stone walls. Place a gate to let your people through."],
+		["demolish", "demolish", "tool_demolish", "Demolish ({tool_demolish})\n<<Click|Pick>> a building to tear it down. You get some of the materials back."],
 	]:
 		var b := _tab(str(t[1]), Ui.key(str(t[2])))
 		b.pressed.connect(tool.bind(str(t[0])))
-		Ui.tip(b, Ui.keyed(str(t[3])))
+		Ui.tip(b, Ui.keyed.bind(str(t[3])))
 		_tools[str(t[0])] = b
 		row.add_child(b)
 	var bar := PanelContainer.new()
+	_bar = bar
+	add_to_group(Navigator.SCOPE)
+	Pad.changed.connect(_shelf)
+	Pad.changed.connect(_show_letters)
+	Settings.changed.connect(func(key: String) -> void:
+		if key == "hints":
+			_show_letters())
+	_show_letters()
 	bar.add_theme_stylebox_override("panel", ThemeBuilder._pad(Ui.panel("dark"), 8, 6, 8, 8))
 	bar.add_child(row)
 	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -76,6 +87,7 @@ func _ready() -> void:
 	Game.civs_updated.connect(_refresh)
 	_hud.view.mode_changed.connect(_on_mode)
 	Ui.scale_changed.connect(_fit)
+	_shelf()
 	_fit()
 
 
@@ -86,12 +98,62 @@ func _tab(icon_id: String, key: String) -> Button:
 	if not key.is_empty():
 		var l := Ui.label(key, "Shadowed")
 		l.position = Vector2(4, 1)
-		l.visible = Settings.on("hints")
-		Settings.changed.connect(func(k: String) -> void:
-			if k == "hints" and is_instance_valid(l):
-				l.visible = Settings.on("hints"))
+		_letters.append(l)
 		b.add_child(l)
 	return b
+
+
+## What stands in a drawer, in order.
+static func cards_of(category: String) -> Array[String]:
+	var out: Array[String] = []
+	for d: Dictionary in Db.list("buildings"):
+		if str(d["category"]) == category and not str(d["id"]) in NOT_CARDS and (Wild.awake() or not bool(d["wild"])):
+			out.append(str(d["id"]))
+	return out
+
+
+# With a gamepad the bar is a shelf that opens on a button, and a window of its own as far as the focus is concerned.
+
+func _show_letters() -> void:
+	for l in _letters:
+		l.visible = Settings.on("hints") and not Pad.on
+
+
+func _shelf() -> void:
+	var up := _tray.visible
+	_bar.visible = up or not Pad.on
+	if up and Pad.on:
+		remove_meta("nav_off")
+	else:
+		set_meta("nav_off", true)
+	Pad.nav.look_again()
+
+
+func first_focus() -> Control:
+	return _cards.values()[0] if not _cards.is_empty() else null
+
+
+func pad_action(action: String, pressed: bool) -> bool:
+	match action:
+		"nav_prev_tab", "nav_next_tab":
+			if pressed:
+				var ids := CATEGORIES.keys()
+				open(str(ids[posmod(ids.find(open_category) + (1 if action == "nav_next_tab" else -1), ids.size())]))
+				remove_meta("nav_last")
+				Pad.nav.keep()
+				Pad.nav.focus(first_focus(), true)
+			return true
+		"back", "pad_build":
+			if pressed:
+				open("")
+			return true
+		"nav_prev_window", "nav_next_window":
+			return true
+	return false
+
+
+func pad_hints() -> Array[Array]:
+	return [["nav_accept", "Take it"], ["nav_prev_tab+nav_next_tab", "Drawers"], ["back", "Close"], ["nav_tips", "Hide tips" if Pad.tips else "Show tips"]]
 
 
 func toggle(id: String) -> void:
@@ -103,6 +165,7 @@ func open(id: String) -> void:
 	for k: String in _tabs:
 		(_tabs[k] as Button).set_pressed_no_signal(k == id)
 	_tray.visible = not id.is_empty()
+	_shelf()
 	if id.is_empty():
 		Ui.hide_tip()
 		return
@@ -114,12 +177,11 @@ func open(id: String) -> void:
 	_cards.clear()
 	_last.clear()
 	var n := 1
-	for d: Dictionary in Db.list("buildings"):
-		if str(d["category"]) == id and not str(d["id"]) in NOT_CARDS:
-			var card := _card(d, str(n % 10) if n <= 10 and id != "wonder" else "")
-			_cards[str(d["id"])] = card
-			_flow.add_child(card)
-			n += 1
+	for kind in cards_of(id):
+		var card := _card(Db.building(kind), str(n % 10) if n <= 10 and id != "wonder" else "")
+		_cards[kind] = card
+		_flow.add_child(card)
+		n += 1
 	_refresh()
 	_fit()
 	Ui.pop_in(_tray)
@@ -146,20 +208,25 @@ func _fit() -> void:
 	if open_category.is_empty():
 		return
 	var s := Ui.screen()
-	var columns := clampi(int((_hud.free_width() - 12.0) / 171.0), 2, 6)
+	var card := _size()
+	var columns := clampi(int((_hud.free_width() - 12.0) / (card.x + 4.0)), 2, 6)
 	columns = mini(columns, maxi(2, _cards.size()))
 	var rows := ceili(float(_cards.size()) / columns)
-	var h := rows * 54.0 - 4.0
-	var room := s.y - 190.0
+	var h := rows * (card.y + 4.0) - 4.0
+	var room := s.y - 190.0 - HintBar.room()
 	var bar := 24.0 if h > room else 0.0
-	_scroll.custom_minimum_size = Vector2(columns * 171.0 - 4.0 + bar, minf(h, room))
+	_scroll.custom_minimum_size = Vector2(columns * (card.x + 4.0) - 4.0 + bar, minf(h, room))
 	_tray.reset_size()
+
+
+static func _size() -> Vector2:
+	return Vector2(Ui.em(167.0), Ui.em(50.0))
 
 
 func _card(d: Dictionary, key: String) -> Button:
 	var id := str(d["id"])
 	var b := Ui.button("", "", _place.bind(id), "CardButton")
-	b.custom_minimum_size = Vector2(167, 50)
+	b.custom_minimum_size = _size()
 	var name := Ui.label(str(d["name"]).trim_prefix("The "), "Ink")
 	name.clip_text = true
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -171,7 +238,7 @@ func _card(d: Dictionary, key: String) -> Button:
 	why.clip_text = true
 	why.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var top := Ui.hbox(2, [name])
-	if not key.is_empty() and Settings.on("hints"):
+	if not key.is_empty() and Settings.on("hints") and not Pad.on:
 		top.add_child(Ui.label(key, "InkMuted"))
 	var locked := Ui.hbox(4, [Ui.img(Ui.icon("lock"), 16), why])
 	why.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -221,27 +288,29 @@ func _place(id: String) -> void:
 		return
 	_hud.view.begin_placement(id)
 	_hud.set_prompt("[i building/%s] %s   %s" % [id, Db.label("buildings", id),
-		Ui.colored("Click to build. Hold Shift to place more. Right click to stop.", Ui.MUTED)])
+		Ui.colored("<<Click to build. Hold Shift to place more. Right click to stop.|>>", Ui.MUTED)])
+	_hud._pad.shelf_at(open_category)
 
 
 ## Takes up a tool, or puts it away when it is already in hand.
 func tool(id: String) -> void:
-	var remove := id == "road" and Input.is_key_pressed(KEY_SHIFT)
+	var remove := id == "remove_road" or id == "road" and Input.is_key_pressed(KEY_SHIFT)
 	if _mode == ("remove_road" if remove else id):
 		_hud.view.cancel_mode()
 		return
 	_hud.close_panels()
 	open("")
+	var how := "<<%s|Mark both ends>>" % ("Click both ends" if Settings.on("tap_drag") else "Drag")
 	match id:
-		"road":
+		"road", "remove_road":
 			_hud.view.begin_road(remove)
-			_hud.set_prompt("[i road] %s" % ("Drag over roads to remove them." if remove else "Drag to lay a road. Right click to stop."))
+			_hud.set_prompt("[i road] %s" % ("%s over roads to remove them." if remove else "%s to lay a road.<< Right click to stop.|>>") % how)
 		"wall":
 			_hud.view.begin_wall()
-			_hud.set_prompt("[i wall] Drag to raise a wall. Right click to stop.")
+			_hud.set_prompt("[i wall] %s to raise a wall.<< Right click to stop.|>>" % how)
 		"demolish":
 			_hud.view.begin_demolish()
-			_hud.set_prompt("[i demolish] Click a building to tear it down. Right click to stop.")
+			_hud.set_prompt("[i demolish] <<Click|Pick>> a building to tear it down.<< Right click to stop.|>>")
 
 
 func _on_mode(mode: String) -> void:
@@ -249,8 +318,10 @@ func _on_mode(mode: String) -> void:
 	# Get out of the way while something is being placed.
 	if mode.is_empty() and _done:
 		open("")
-	_done = false
+	# With a gamepad one building is swapped for the next without a pause between them.
+	_done = _done and Pad.on and not mode.is_empty()
 	_tray.visible = not open_category.is_empty() and mode.is_empty()
+	_shelf()
 	if _tray.visible:
 		_refresh()
 	else:

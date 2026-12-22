@@ -30,6 +30,7 @@ pub struct Client {
     pub own: Option<OwnCiv>,
     pub civs: Vec<CivPublic>,
     pub chronicle: Option<ChronicleView>,
+    pub folk: Option<FolkView>,
     pub world: WorldInfo,
     pub players: Vec<PlayerInfo>,
     pub lobby: Option<Lobby>,
@@ -107,6 +108,7 @@ impl Client {
             own: None,
             civs: vec![],
             chronicle: None,
+            folk: None,
             world: WorldInfo::default(),
             players: vec![],
             lobby: None,
@@ -178,6 +180,31 @@ impl Client {
             {
                 return result;
             }
+        }
+    }
+
+    /// Who is to be found somewhere. Asks again until somebody is.
+    pub async fn who_is_at(&mut self, place: BuildingId) -> Vec<PasserBy> {
+        loop {
+            self.send(ClientMsg::Folk(FolkQuery::Places(vec![place]))).await;
+            let answer = self.until(|_, m| matches!(m, ServerMsg::Places(_))).await;
+            if let ServerMsg::Places(p) = answer
+                && let Some(p) = p.into_iter().find(|p| !p.people.is_empty())
+            {
+                return p.people;
+            }
+            self.watch(Duration::from_millis(300)).await;
+        }
+    }
+
+    pub async fn ask_about(&mut self, who: PersonId) -> Option<PersonView> {
+        self.send(ClientMsg::Folk(FolkQuery::Person(who))).await;
+        let answer = self
+            .until(|_, m| matches!(m, ServerMsg::Person { id, .. } if *id == who))
+            .await;
+        match answer {
+            ServerMsg::Person { person, .. } => person.map(|p| *p),
+            _ => unreachable!(),
         }
     }
 
@@ -276,6 +303,7 @@ impl Client {
             ServerMsg::Own(o) => self.own = Some(*o),
             ServerMsg::Civs(c) => self.civs = c,
             ServerMsg::Chronicle(c) => self.chronicle = Some(*c),
+            ServerMsg::Folk(f) => self.folk = Some(*f),
             ServerMsg::World(w) => self.world = w,
             ServerMsg::PlayerList(p) => self.players = p,
             ServerMsg::Notices(n) => self.notices.extend(n.into_iter().map(|n| n.text)),

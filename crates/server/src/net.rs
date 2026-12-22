@@ -358,6 +358,21 @@ async fn next_binary<S: AsyncRead + AsyncWrite + Unpin>(source: &mut Source<S>) 
     }
 }
 
+/// The next frame, unless none comes for `idle`. Time is counted in short naps, so that a computer that was put to sleep, and
+/// this server with it, does not wake up to find everybody timed out: however long it slept, that was one nap.
+async fn quiet<S: AsyncRead + AsyncWrite + Unpin>(
+    idle: Duration,
+    source: &mut Source<S>,
+) -> anyhow::Result<Option<Result<Message, tungstenite::Error>>> {
+    const NAPS: u32 = 10;
+    for _ in 0..NAPS {
+        if let Ok(frame) = timeout(idle / NAPS, source.next()).await {
+            return Ok(frame);
+        }
+    }
+    anyhow::bail!("nothing heard for {} seconds", idle.as_secs())
+}
+
 async fn read_loop<S: AsyncRead + AsyncWrite + Unpin>(
     id: ConnId,
     source: &mut Source<S>,
@@ -372,7 +387,7 @@ async fn read_loop<S: AsyncRead + AsyncWrite + Unpin>(
     let mut orders = Bucket::new(60.0, 300.0);
     loop {
         let frame = tokio::select! {
-            f = timeout(idle, source.next()) => f?,
+            f = quiet(idle, source) => f?,
             () = out.kill.cancelled() => return Ok(()),
         };
         if !frames.take(1.0) {

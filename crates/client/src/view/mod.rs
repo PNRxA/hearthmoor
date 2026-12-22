@@ -10,22 +10,28 @@
 //! | `pane` | draws the ground and the fog once per art pixel |
 //! | `sky` | time of day, season, weather |
 //! | `scene`, `units`, `ships`, `ambient`, `effects`, `labels` | what is drawn on top |
+//! | `street` | the people of the towns, on their real errands |
 //! | `camera`, `input`, `placement`, `preview`, `overlay` | what the player does |
 //! | `advice` | where a building would do well |
+//! | `comfort` | reduced motion and flashing, colours for the colour-blind: ask it anywhere |
 
 mod advice;
 mod ambient;
 mod art;
 mod batch;
 mod camera;
+pub mod comfort;
 mod effects;
 #[cfg(feature = "fixture")]
 mod fixture;
+#[cfg(feature = "fixture")]
+mod fixture_wild;
 mod ground;
 mod input;
 mod labels;
 mod life;
 mod overlay;
+mod pad;
 mod pane;
 pub mod perf;
 mod placement;
@@ -34,15 +40,17 @@ mod scene;
 mod ships;
 mod sky;
 mod stage;
+mod street;
 mod units;
 mod util;
 mod wardrobe;
+mod wild;
 
 use crate::{game_client::GameClient, mirror::mirror};
 use art::Loader;
 use godot::{
     classes::{INode2D, Input, InputEvent, Node2D, Texture2D},
-    global::{Key, MouseButton},
+    global::MouseButton,
     prelude::*,
 };
 use hm_content::*;
@@ -96,11 +104,12 @@ impl INode2D for WorldView {
         };
         let Some(stage) = &mut self.stage else { return };
         let input = Input::singleton();
-        stage.controls.held.retain(|k| input.is_physical_key_pressed(*k));
-        let down = |keys: [Key; 2]| f32::from(stage.controls.held.iter().any(|k| keys.contains(k)));
+        stage.controls.held.retain(|k| input.is_physical_key_pressed(k.0));
+        // Two keys for the same direction do not push twice as hard.
+        let toward = |way: Vector2| f32::from(stage.controls.held.iter().any(|k| k.1 == way));
         let push = Vector2::new(
-            down([Key::D, Key::RIGHT]) - down([Key::A, Key::LEFT]),
-            down([Key::S, Key::DOWN]) - down([Key::W, Key::UP]),
+            toward(Vector2::RIGHT) - toward(Vector2::LEFT),
+            toward(Vector2::DOWN) - toward(Vector2::UP),
         );
         stage.check_buttons(
             input.is_mouse_button_pressed(MouseButton::LEFT),
@@ -143,7 +152,7 @@ impl INode2D for WorldView {
 
 #[godot_api]
 impl WorldView {
-    /// `{type:"none"|"building"|"units"|"tile", ids: PackedInt32Array, tile: Vector2i}`
+    /// `{type:"none"|"building"|"units"|"person"|"tile", ids: PackedInt32Array, tile: Vector2i}`
     #[signal]
     fn selection_changed(sel: VarDictionary);
     /// "" when back to selecting; otherwise "place:<kind>", "road", "remove_road", "wall", "demolish" or
@@ -152,7 +161,7 @@ impl WorldView {
     fn mode_changed(mode: GString);
     #[signal]
     fn placement_info(valid: bool, reason: GString, detail: GString);
-    /// `{tile, sight:0..2, terrain, feature, road, owner, building, unit}`; ids are -1 when absent.
+    /// `{tile, sight:0..2, terrain, feature, road, owner, building, unit, person}`; ids are -1 when absent.
     #[signal]
     fn hover_changed(info: VarDictionary);
     /// Something was heard: a sound effect id and where, in tiles.
@@ -198,8 +207,7 @@ impl WorldView {
     #[func]
     fn focus_tile(&mut self, tile: Vector2i) {
         if let Some(s) = &mut self.stage {
-            s.camera
-                .go_to((Vector2::new(tile.x as f32, tile.y as f32) + Vector2::ONE * 0.5) * T);
+            s.fly_to((Vector2::new(tile.x as f32, tile.y as f32) + Vector2::ONE * 0.5) * T);
         }
     }
 
@@ -207,7 +215,7 @@ impl WorldView {
     fn focus_home(&mut self) {
         if let Some(s) = &mut self.stage {
             let home = s.home(&mirror().borrow());
-            s.camera.go_to(home);
+            s.fly_to(home);
         }
     }
 
@@ -227,6 +235,19 @@ impl WorldView {
     #[func]
     fn select_building(&mut self, id: i64) {
         self.select(Selection::Buildings(vec![BuildingId(id as u32)]));
+    }
+
+    /// Somebody who lives in a town, in the street or not.
+    #[func]
+    fn select_person(&mut self, id: i64) {
+        self.select(Selection::Person(PersonId(id as u32)));
+    }
+
+    /// Where somebody is walking right now, in tiles, or (-1, -1) if they are not to be seen.
+    #[func]
+    fn person_spot(&self, id: i64) -> Vector2 {
+        let spot = self.stage.as_ref().and_then(|s| s.street.find(PersonId(id as u32)));
+        spot.map_or(-Vector2::ONE, |s| s / T)
     }
 
     #[func]
@@ -265,6 +286,18 @@ impl WorldView {
             }
             return;
         }
+        if name == "palette" {
+            match comfort::Palette::parse(&value.to_string()) {
+                Some(p) => comfort::set_palette(p),
+                None => godot_warn!("unknown palette '{value}'"),
+            }
+            s.repaint();
+            return;
+        }
+        if name == "text_size" {
+            comfort::set_text_scale(value.try_to::<f64>().unwrap_or(1.0) as f32);
+            return;
+        }
         let on = value.booleanize();
         match name.to_string().as_str() {
             "edge_scroll" => s.options.edge_scroll = on,
@@ -272,7 +305,114 @@ impl WorldView {
             "weather" => s.options.weather = on,
             "grid" => s.options.grid = on,
             "show_health" => s.options.show_health = on,
+            "tap_drag" => s.controls.tap_drag = on,
+            "reduced_motion" => comfort::set_motion(on),
+            "reduced_flashing" => comfort::set_flashing(on),
+            "markers" => {
+                comfort::set_marks(on);
+                s.overlay_changed();
+            }
             _ => godot_warn!("unknown option '{name}'"),
+        }
+    }
+
+    // A gamepad has a cursor of its own on the map. `MapPad` in the interface decides which button does what.
+
+    /// Shows the cursor of a gamepad instead of following the mouse, or the other way round.
+    #[func]
+    fn set_pad(&mut self, on: bool) {
+        if let Some(s) = &mut self.stage {
+            s.use_pad(&mirror().borrow(), on);
+        }
+        self.emit_events();
+    }
+
+    /// The stick, up to 1 in length, every frame.
+    #[func]
+    fn pad_push(&mut self, dir: Vector2) {
+        if let Some(s) = &mut self.stage {
+            s.push_pad(dir);
+        }
+    }
+
+    /// What the left mouse button does: selects, builds, or begins and ends a line.
+    #[func]
+    fn pad_press(&mut self, down: bool) {
+        if let Some(s) = &mut self.stage {
+            s.press_pad(&mut mirror().borrow_mut(), down);
+        }
+        self.emit_events();
+    }
+
+    /// What the right mouse button does to whoever is selected.
+    #[func]
+    fn pad_order(&mut self) {
+        if let Some(s) = &mut self.stage {
+            s.order_pad(&mut mirror().borrow_mut());
+        }
+        self.emit_events();
+    }
+
+    /// Spans a selection box while held. A tap selects every soldier in view.
+    #[func]
+    fn pad_box(&mut self, down: bool) {
+        if let Some(s) = &mut self.stage {
+            s.box_pad(&mut mirror().borrow_mut(), down);
+        }
+        self.emit_events();
+    }
+
+    /// Moves the cursor by whole tiles.
+    #[func]
+    fn pad_nudge(&mut self, by: Vector2i) {
+        if let Some(s) = &mut self.stage {
+            s.nudge_pad(&mirror().borrow(), by);
+        }
+        self.emit_events();
+    }
+
+    /// Zooms around the cursor.
+    #[func]
+    fn pad_zoom(&mut self, steps: i32) {
+        if let Some(s) = &mut self.stage {
+            let at = s.controls.mouse;
+            s.camera.zoom_by(steps, at);
+        }
+    }
+
+    /// Forgets a line or box that was begun. False if there was none.
+    #[func]
+    fn pad_cancel(&mut self) -> bool {
+        (self.stage.as_mut()).is_some_and(|s| s.controls.drop_line())
+    }
+
+    /// One end of a road or wall has been set.
+    #[func]
+    fn pad_drawing(&self) -> bool {
+        (self.stage.as_ref()).is_some_and(|s| s.controls.drawing())
+    }
+
+    /// Where the cursor is, in tiles. With a mouse, what it points at.
+    #[func]
+    fn pad_tile(&self) -> Vector2 {
+        let at = (self.stage.as_ref()).map_or(Vector2::ZERO, |s| s.camera.to_world(s.controls.mouse));
+        at / T
+    }
+
+    /// Where the cursor is on the screen, in canvas units.
+    #[func]
+    fn pad_screen(&self) -> Vector2 {
+        self.stage.as_ref().map_or(Vector2::ZERO, |s| s.controls.mouse)
+    }
+
+    /// Begins a selection box at the pointer. The next click ends it, so nothing has to be held.
+    #[func]
+    fn begin_box(&mut self) {
+        self.set_mode(Mode::Select);
+        if let Some(s) = &mut self.stage
+            && let Some(tile) = s.controls.hover.tile
+        {
+            s.controls.start_box(tile);
         }
     }
 
@@ -422,6 +562,7 @@ impl WorldView {
             Selection::None => ("none", vec![]),
             Selection::Buildings(b) => ("building", b.iter().map(|b| b.0 as i32).collect()),
             Selection::Units(u) => ("units", u.iter().map(|u| u.0 as i32).collect()),
+            Selection::Person(p) => ("person", vec![p.0 as i32]),
             Selection::Tile(t) => {
                 tile = vec2i(t);
                 ("tile", vec![])
@@ -439,11 +580,13 @@ impl WorldView {
             "tile" => h.tile.map_or(Vector2i::new(-1, -1), vec2i),
             "sight" => h.tile.map_or(0, |t| m.sight_at(t) as i32),
             "terrain" => known.map_or("", |t| t.terrain.id()),
+            "cover" => known.map_or("", |t| t.cover.id()),
             "feature" => known.map_or("", |t| t.feature.id()),
             "road" => known.is_some_and(|t| t.road),
             "owner" => known.and_then(|t| t.owner).map_or(-1, |o| o.0 as i64),
             "building" => h.building.map_or(-1, |b| b.0 as i64),
             "unit" => h.unit.map_or(-1, |u| u.0 as i64),
+            "person" => h.person.map_or(-1, |p| p.0 as i64),
         }
     }
 }

@@ -1,14 +1,11 @@
 //! Map overlays: what each tile is tinted with when the player asks a question of the land.
 
-use super::{batch::Tint, ground::Ground, placement};
+use super::{batch::Tint, comfort, ground::Ground, placement};
 use crate::mirror::Mirror;
 use hm_content::*;
 use hm_protocol::*;
 use std::collections::HashMap;
 
-const RED: [u8; 4] = [0xdd, 0x4a, 0x3e, 255];
-const AMBER: [u8; 4] = [0xf0, 0xb9, 0x3f, 255];
-const GREEN: [u8; 4] = [0x4f, 0xd0, 0x6a, 255];
 const BLUE: [u8; 4] = [0x62, 0xbc, 0xcf, 170];
 const UNDECIDED: [u8; 4] = [0x4d, 0x50, 0x66, 150];
 
@@ -43,6 +40,7 @@ impl Overlay {
     /// Tints the ground, and returns the buildings to outline.
     pub fn paint(self, m: &Mirror, ground: &mut Ground) -> HashMap<BuildingId, Tint> {
         let mut marks = HashMap::new();
+        let [red, amber, green] = comfort::verdicts().map(|[r, g, b]| [r, g, b, 255]);
         let mine = || m.buildings.values().filter(|b| Some(b.owner) == m.my_civ);
         match self {
             Overlay::Fertility => ground.paint_overlay(|p| fertility(m.tile(p)?.terrain)),
@@ -65,12 +63,12 @@ impl Overlay {
                 for b in mine().filter(|b| b.kind == BuildingKind::House) {
                     let size = b.kind.def().size;
                     let (c, mark) = if served(placement::center(b.at, size)) {
-                        (GREEN, Tint::Good)
+                        (green, Tint::Good)
                     } else {
-                        (RED, Tint::Bad)
+                        (red, Tint::Bad)
                     };
                     marks.insert(b.id, mark);
-                    ground.paint_tiles(placement::footprint(b.at, size), c);
+                    paint_mark(ground, b, c, mark);
                 }
             }
             Overlay::Workers => {
@@ -78,12 +76,12 @@ impl Overlay {
                 for b in mine().filter(|b| b.kind.def().workers > 0) {
                     let have = b.detail.as_ref().map_or(0, |d| d.workers as u32);
                     let (c, mark) = match have {
-                        0 => (RED, Tint::Bad),
-                        n if n < b.kind.def().workers => (AMBER, Tint::Warn),
-                        _ => (GREEN, Tint::Good),
+                        0 => (red, Tint::Bad),
+                        n if n < b.kind.def().workers => (amber, Tint::Warn),
+                        _ => (green, Tint::Good),
                     };
                     marks.insert(b.id, mark);
-                    ground.paint_tiles(placement::footprint(b.at, b.kind.def().size), c);
+                    paint_mark(ground, b, c, mark);
                 }
             }
             Overlay::Faith => paint_faith(m, ground),
@@ -91,6 +89,18 @@ impl Overlay {
         }
         marks
     }
+}
+
+/// The ground under a building. Where colour is not enough, only the good ones are filled: bad ones are a chequerboard and
+/// the others striped.
+fn paint_mark(ground: &mut Ground, b: &BuildingView, c: [u8; 4], mark: Tint) {
+    let on = |x: i32, y: i32| match mark {
+        Tint::Bad => (x + y) % 2 == 0,
+        Tint::Warn => (y - b.at.y as i32) % 2 == 0,
+        _ => true,
+    };
+    let tiles = placement::footprint(b.at, b.kind.def().size);
+    ground.paint_tiles(tiles.filter(|(x, y)| !comfort::marks() || on(*x, *y)), c);
 }
 
 /// The land around each town in the colour of the faith it keeps.
@@ -120,10 +130,19 @@ fn within(c: Pos, r: f32) -> impl Iterator<Item = (i32, i32)> {
     span(c.y).flat_map(move |y| span(c.x).filter(move |x| near(*x, y)).map(move |x| (x, y)))
 }
 
-/// From barren red through gold to rich green.
+/// From barren red through gold to rich green. For the colour-blind from dark blue to light yellow, which also gets
+/// steadily brighter.
 fn fertility(t: Terrain) -> Option<[u8; 4]> {
     Some(match (t.fertility() * 100.0) as i32 {
         ..=0 => return None,
+        n if comfort::palette() != comfort::Palette::Usual => match n {
+            1..=30 => [0x12, 0x20, 0x52, 215],
+            31..=50 => [0x3c, 0x4a, 0x6c, 210],
+            51..=65 => [0x74, 0x75, 0x76, 205],
+            66..=80 => [0xa8, 0x9c, 0x6e, 205],
+            81..=110 => [0xdc, 0xc6, 0x58, 215],
+            _ => [0xff, 0xee, 0x5a, 235],
+        },
         1..=30 => [0xa3, 0x43, 0x40, 200],
         31..=50 => [0xbf, 0x5a, 0x35, 200],
         51..=65 => [0xe0, 0x8a, 0x3c, 200],

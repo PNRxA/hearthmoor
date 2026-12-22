@@ -95,6 +95,10 @@ pub enum ChronicleKind {
     Era,
     Faith,
     Agent,
+    /// Floods, fires and beasts.
+    Wild,
+    /// Those who became known, and those who are missed.
+    People,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

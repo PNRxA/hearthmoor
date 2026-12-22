@@ -11,7 +11,7 @@ const FORAGED: f32 = crate::economy::IDLE_FOOD;
 const FARM_YEAR: f32 = 0.98;
 
 /// Something worth building, and how much it matters. Above 90 is an emergency.
-type Wish = (f32, BuildingKind);
+pub(super) type Wish = (f32, BuildingKind);
 
 /// Units of `r` made per minute by a fully staffed workplace of average quality.
 fn output(kind: BuildingKind, r: Resource) -> f32 {
@@ -176,15 +176,22 @@ impl Mind<'_> {
         if have >= need && !(short && have < need * 1.35) {
             return;
         }
-        let kinds = [B::Farm, B::Fishery, B::Forager];
+        let kinds = [B::Farm, B::Fishery, B::Forager, B::HuntingLodge];
         let best = kinds
             .into_iter()
             .filter(|k| k.def().tech.is_none_or(|t| self.knows(t)) && !self.sim.sworn_off(self.me, *k))
+            .filter(|k| !k.is_wild() || self.sim.wildness().is_some())
             .filter(|k| self.mem.due(Chore::Site(*k), self.now))
             .filter_map(|k| {
                 let (at, _) = self.find_site(k)?;
                 let year = if k == B::Farm { FARM_YEAR } else { 1.0 };
                 let food = output(k, R::Food) * self.quality(k, at) * year;
+                // A lodge with nothing in sight to hunt brings home mushrooms.
+                let food = match k {
+                    B::HuntingLodge if self.count(k) > 0 => 0.0,
+                    B::HuntingLodge => food * self.sim.game_near(center(k, at)),
+                    _ => food,
+                };
                 // A varied table keeps people happy and carries them through winter.
                 let variety = if self.count(k) == 0 { 1.35 } else { 1.0 };
                 Some((k, food * variety / (k.def().workers as f32 + 0.6)))
@@ -372,6 +379,7 @@ impl Mind<'_> {
             if (n(B::Bathhouse) as f32) < pop / 80.0 {
                 out.push((41.0, B::Bathhouse));
             }
+            self.wild_wishes(&mut out);
             self.military_wishes(&mut out);
             self.wonder_wish(&mut out);
         }
@@ -379,7 +387,7 @@ impl Mind<'_> {
     }
 
     /// No unfinished building of this kind, whose effect we should wait for.
-    fn all_done(&self, kind: BuildingKind) -> bool {
+    pub(super) fn all_done(&self, kind: BuildingKind) -> bool {
         self.count(kind) == self.count_done(kind)
     }
 

@@ -55,6 +55,8 @@ struct Conn {
     joins: Bucket,
     chat: Bucket,
     map_pings: Bucket,
+    /// Questions about people.
+    glances: Bucket,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -244,8 +246,8 @@ impl Game {
                 () = sleep_until(wake) => (allowance, spent) = (MESSAGES_PER_TURN, Duration::ZERO),
             }
             let now = Instant::now();
-            let rate = TICKS_PER_SECOND * u32::from(speed.max(1)) * self.shared.tuning.time_lapse.max(1);
-            let period = Duration::from_secs(1) / rate;
+            let lapse = self.shared.tuning.time_lapse.max(1) as f32;
+            let period = Duration::from_secs(1).div_f32(TICKS_PER_SECOND as f32 * pace_of(speed.max(1)) * lapse);
             if speed == 0 {
                 next_step = now + period;
             } else if now >= next_step {
@@ -429,7 +431,7 @@ impl Game {
         let changed =
             (old.speed, old.weather, old.season, old.year) != (world.speed, world.weather, world.season, world.year);
         // Clients run their own clock in between.
-        if changed || world.tick.abs_diff(old.tick) >= u64::from(TICKS_PER_SECOND * world.speed.max(1) as u32) {
+        if changed || world.tick.abs_diff(old.tick) >= (TICKS_PER_SECOND as f32 * world.pace().max(0.5)) as u64 {
             self.world = world;
             self.tell_all(&ServerMsg::World(world));
         }
@@ -586,6 +588,7 @@ impl Game {
                     joins: Bucket::new(0.5, 4.0),
                     chat: Bucket::new(0.7, 5.0),
                     map_pings: Bucket::new(1.0, 4.0),
+                    glances: Bucket::new(6.0, 24.0),
                 };
                 self.send_lobby(&self.lobby(), &c);
                 self.conns.insert(conn, c);
@@ -666,6 +669,19 @@ impl Game {
                     );
                 }
             }
+            ClientMsg::Folk(query) => {
+                // Clients ask again by themselves, so whoever asks too often is simply not answered.
+                if !c.glances.take(1.0) || c.hello.out.congested() {
+                    return;
+                }
+                c.hello.out.send(&match query {
+                    FolkQuery::Places(places) => ServerMsg::Places(self.sim.folk_places(civ, &places)),
+                    FolkQuery::Person(id) => ServerMsg::Person {
+                        id,
+                        person: self.sim.person(civ, id).map(Box::new),
+                    },
+                });
+            }
             ClientMsg::Cursor { at } => player.cursor = on_map(&self.sim, at),
             ClientMsg::AnswerCoRule { player: asker, accept } => {
                 let asks = |c: &Conn| c.player == asker && matches!(c.stage, Stage::Asking(to, _) if to == civ);
@@ -691,7 +707,7 @@ impl Game {
                     self.refuse_join(asking, "Your request to share the throne was declined");
                 }
             }
-            ClientMsg::SetSpeed(speed @ 0..=3) => {
+            ClientMsg::SetSpeed(speed @ 0..=HALF_SPEED) => {
                 let alone = self.online().count() == 1;
                 if alone && (self.cfg.solo || self.host() == Some(id)) {
                     self.chosen_speed = speed;

@@ -22,7 +22,7 @@ func _init(owner_hud: Hud) -> void:
 
 func build() -> void:
 	_tabs = tabs([PackedStringArray(["realms", "Realms", "score"]), PackedStringArray(["legacy", "Legacy", "laurel"]),
-		PackedStringArray(["story", "The story so far", "chronicle"])], open_page)
+		PackedStringArray(["story", "The story so far", "chronicle"]), PackedStringArray(["gazette", "The gazette", "gazette"])], open_page)
 	body.add_child(_tabs)
 	_page = Ui.vbox(8)
 	_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -51,6 +51,10 @@ func open_page(id: String) -> void:
 				again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 				_page.add_child(again)
 			_update = Callable()
+		"gazette":
+			var sheet := GazettePage.new()
+			_page.add_child(sheet)
+			_update = sheet.refresh
 	refresh()
 
 

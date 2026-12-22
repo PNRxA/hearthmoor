@@ -53,6 +53,7 @@ var _raze: Button
 var _raze_armed := false
 var _hall: HallStrip
 var _faith: Rich
+var _folk: FaceRow
 
 
 func _init(hud: Hud) -> void:
@@ -69,8 +70,10 @@ func _ready() -> void:
 	_rename = Ui.button("", "edit", _begin_rename, "SmallButton")
 	_rename.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	Ui.tip(_rename, "Rename this town")
+	_rename.set_meta("nav_late", true)
 	_edit = Form.line("", "Town name", 24)
 	_edit.visible = false
+	_edit.set_meta("type_now", true)
 	_edit.text_submitted.connect(_finish_rename)
 	_edit.focus_exited.connect(func() -> void: _end_rename())
 	var close := Ui.button("", "close", func() -> void: _hud.view.clear_selection(), "SmallButton")
@@ -95,6 +98,8 @@ func _ready() -> void:
 	_faith = Rich.new().wrap()
 	Ui.tip(_faith, func() -> String: return Creed.tip(_hud, str(_view["faith"])) if _view.get("faith") != null else "")
 	add_child(_faith)
+	_folk = FaceRow.new(_hud)
+	add_child(_folk)
 	_detail = Ui.vbox(6)
 	add_child(_detail)
 	_hall = HallStrip.new(_hud)
@@ -158,7 +163,8 @@ func _build_training() -> void:
 	_queue_row = Ui.hbox(4)
 	_queue_bar = Meter.new(16, "blue")
 	_rally = Ui.button("", "rally", _set_rally, "SmallButton")
-	Ui.tip(_rally, "Rally point\nNew units walk here. Right click to clear.")
+	Ui.tip(_rally, "Rally point\nNew units walk here. <<Right click|{nav_second}>> to clear.")
+	Pad.second(_rally, "Clear", func() -> void: Game.command("set_rally", {"building": _id, "at": null}))
 	_rally.gui_input.connect(func(e: InputEvent) -> void:
 		var b := e as InputEventMouseButton
 		if b != null and b.pressed and b.button_index == MOUSE_BUTTON_RIGHT:
@@ -231,6 +237,8 @@ func refresh() -> void:
 	_faith.visible = b.get("faith") != null
 	if _faith.visible:
 		_faith.set_rich("[i faith/%s] Keeps %s" % [b["faith"], Db.label("faiths", str(b["faith"]))])
+	var home := kind == "house" or town
+	_folk.show_place(_id if _ids.size() == 1 and (home or mine) else -1, home and str((b["state"] as Dictionary)["type"]) != "constructing")
 	var d := _det()
 	_detail.visible = mine
 	if d.is_empty():
@@ -249,9 +257,15 @@ func _refresh_state(b: Dictionary) -> void:
 	if type == "passive" and hp < 0.95:
 		text = "Damaged"
 		spec = ["", "Amber", "repair"]
+	var det: Variant = b.get("detail")
+	var trouble: Variant = (det as Dictionary).get("trouble") if det is Dictionary else null
+	if trouble != null and type in ["working", "passive", "no_workers"]:
+		text = Db.label("troubles", str(trouble))
+		spec = ["", "Amber", "trouble/" + str(trouble)]
 	_state.text = text
 	_state.theme_type_variation = str(spec[1])
 	_state_icon.texture = Ui.icon(str(spec[2]))
+	Ui.tip(_state_icon, "" if trouble == null else "%s\n%s" % [Db.label("troubles", str(trouble)), Db.entry("troubles", str(trouble))["desc"]])
 	_hp.set_value(hp)
 	_hp.fill = "green" if hp > 0.6 else ("gold" if hp > 0.3 else "red")
 	_progress.visible = type == "constructing"
@@ -413,7 +427,7 @@ func _refresh_training(d: Dictionary) -> void:
 
 func _set_rally() -> void:
 	var id := _id
-	_hud.pick_target("rally", "[i rally] Click where new units should gather.", func(tile: Vector2i, _u: int, _b: int) -> void:
+	_hud.pick_target("rally", "[i rally] <<Click|Pick>> where new units should gather.", func(tile: Vector2i, _u: int, _b: int) -> void:
 		Game.command("set_rally", {"building": id, "at": Vector2(tile) + Vector2(0.5, 0.5)}))
 
 

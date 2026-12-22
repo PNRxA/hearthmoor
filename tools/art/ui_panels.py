@@ -393,6 +393,21 @@ def highlight():
     return p
 
 
+def focus():
+    """Around whatever has the focus. Gold between two lines of ink, so that it stands out on wood, on paper and on itself."""
+    p = Pix(16, 16)
+    for inset, c in ((0, P.INK), (1, G[5]), (2, G[3]), (3, P.INK)):
+        n = 16 - 2 * inset
+        for i in range(n):
+            for x, y in ((inset + i, inset), (inset + i, 15 - inset), (inset, inset + i), (15 - inset, inset + i)):
+                p.dot(x, y, c)
+    for x, y in ((0, 0), (15, 0), (0, 15), (15, 15)):
+        p.dot(x, y, P.CLEAR)
+    for x, y in ((1, 1), (14, 1), (1, 14), (14, 14)):
+        p.dot(x, y, P.INK)
+    return p
+
+
 def all_panels():
     """id: (image, l, t, r, b, tile)"""
     red = P.CLOTH_RED
@@ -433,6 +448,7 @@ def all_panels():
         "slider_grab": (slider_grab(), 0, 0, 0, 0),
         "minimap_frame": (minimap_frame(), 16, 16, 16, 16),
         "highlight": (highlight(), 8, 8, 8, 8),
+        "focus": (focus(), 5, 5, 5, 5),
         "divider": (divider(), 9, 0, 9, 0),
         "flourish": (flourish(), 0, 0, 0, 0),
         "seal": (seal(), 0, 0, 0, 0),

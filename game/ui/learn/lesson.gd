@@ -27,37 +27,37 @@ func _init(owner_hud: Hud) -> void:
 
 func _write() -> void:
 	_step("hello", "Good morning. Perpetua Quill, adviser. I have served three rulers. Two of them listened, and one of those is still spoken of. This is your village. It is small, but so was I once.", Callable(), Callable(), "Good morning")
-	_step("pan", "First, have a look around. Hold {cam_up} {cam_left} {cam_down} {cam_right}, push the mouse against an edge of the screen, or drag with the middle button. The dark parts are not night. They are places nobody has told you about yet.",
+	_step("pan", "First, have a look around. <<Hold {cam_up} {cam_left} {cam_down} {cam_right}, push the mouse against an edge of the screen, or drag with the middle button.|Push {cam} and your golden brackets wander over the land. Whatever they stand on is what your buttons are about.>> The dark parts are not night. They are places nobody has told you about yet.",
 		func() -> bool: return _camera().distance_to(_from) > 6.0)
-	_step("zoom", "Turn the wheel to look closer, or to pretend you are above it all.",
+	_step("zoom", "<<Turn the wheel|Tilt the other stick up and down>> to look closer, or to pretend you are above it all.",
 		func() -> bool: return hud.view.zoom_level() != _zoom)
-	_step("home", "When you get lost, and you will, this button brings you home. So does {home}. Try it.",
+	_step("home", "When you get lost, and you will, <<this button brings you home. So does {home}.|press {home} and you are home.>> Try it.",
 		func() -> bool: return hud.view.is_home(),
 		func() -> Variant: return _small_button("home"))
-	_step("lumber", "Now to work. A village is a pile of wood that has been talked into something. Open Gathering, take the Lumber Camp and put it down where I point. It wants trees around it.",
+	_step("lumber", "Now to work. A village is a pile of wood that has been talked into something. <<Open Gathering, take the Lumber Camp|Press {pad_build} for the shelf, turn to Gathering with {pad_prev_town} and {pad_next_town}, take the Lumber Camp>> and put it down where I point. It wants trees around it.",
 		_has.bind("lumber_camp"), _build.bind("lumber_camp"))
 	_step("food", "People also insist on eating. A Forager's Hut lives off bushes and woods, in every season. Same drawer as before.",
 		_has.bind("forager"), _build.bind("forager"))
-	_step("houses", "Your people only multiply when there are empty beds. Two Houses, please, from Homes. Hold Shift to place more than one at a time.",
+	_step("houses", "Your people only multiply when there are empty beds. Two Houses, please, from Homes. <<Hold Shift to place more than one at a time.|You keep the plan in hand until you press {back}.>>",
 		_has.bind("house", 2), _build.bind("house"))
-	_step("workplace", "While they hammer: click your Lumber Camp. Every building will tell you what is the matter with it, if you ask.",
+	_step("workplace", "While they hammer: <<click|go and press {pad_select} on>> your Lumber Camp. Every building will tell you what is the matter with it, if you ask.",
 		func() -> bool: return _selected_workplace(), func() -> Variant: return _building_rect("lumber_camp"))
-	_step("workers", "Here is who works in it. They come and go by themselves, which is usually wiser than we are. Take one away with minus or add one with plus, just to have done it.",
+	_step("workers", "Here is who works in it. <<|Press {focus_hud} to get to the card, and {back} to leave it.>> They come and go by themselves, which is usually wiser than we are. Take one away with minus or add one with plus, just to have done it.",
 		func() -> bool: return _fixed_crew(), func() -> Variant: return _card("_staff", "lumber_camp"))
 	_step("auto", "Splendid. From now on that number is an order, and they will stand by it until they starve. Press Auto to give them their freedom back. They always know where they are needed.",
 		func() -> bool: return not _fixed_crew(), _auto)
 	_step("larder", "Up here is your larder: what is in it, and what comes in or goes out each minute. A green number is a good number. Anything red here is tomorrow's shouting.",
 		Callable(), func() -> Variant: return _chip("food"), "Noted")
-	_step("seasons", "And this is the year. Farms do best in autumn and next to nothing in winter, so nobody should meet the snow with an empty larder. The buttons beside it pause time or hurry it along. Space and + work too.",
+	_step("seasons", "And this is the year. Farms do best in autumn and next to nothing in winter, so nobody should meet the snow with an empty larder. <<The buttons beside it pause time or hurry it along. {pause_game} and + work too.|Hold {pad_wheel} for a wheel that can pause time or hurry it along.>>",
 		Callable(), func() -> Variant: return _calendar(), "Winter. Noted")
-	_step("research", "Your people know things. Not many, so let us add one. Open the book of technologies and pick Agriculture.",
+	_step("research", "Your people know things. Not many, so let us add one. Open the book of technologies<<| on the wheel of {pad_windows}>> and pick Agriculture.",
 		func() -> bool: return _studies("agriculture"), func() -> Variant: return _tech("agriculture"))
 	_step("plan", _plan_text, func() -> bool: return _studies("carpentry") and _studies("agriculture"), _plan)
-	_step("scouts", "Close the book. You have one squad of scouts, and they are bored. Click them.",
+	_step("scouts", "Close the book. You have one squad of scouts, and they are bored. <<Click them.|Press {next_idle} and there they are.>>",
 		func() -> bool: return _exploring() or _selected_unit("scout"), func() -> Variant: return _scout())
-	_step("explore", "Tell them to explore on their own. They like nothing better, and it keeps them out of the pantry.",
+	_step("explore", "Tell them to explore on their own<<|, with {pad_wheel}>>. They like nothing better, and it keeps them out of the pantry.",
 		func() -> bool: return _exploring() or Game.my_units("scout").is_empty(), func() -> Variant: return _explore())
-	_step("law", "You may also pass a law. It costs nothing the first time, which is how it starts. Open the realm, turn to Laws and choose one that sounds like you.",
+	_step("law", "You may also pass a law. It costs nothing the first time, which is how it starts. Open the realm<<| on the wheel of {pad_windows}>>, turn to Laws and choose one that sounds like you.",
 		func() -> bool: return (Db.own()["policies"] as Array).any(func(p: Variant) -> bool: return p != null), func() -> Variant: return _law())
 	_step("well", "Now for comfort. Huts turn into cottages by themselves once they have clean water and somewhere to be grateful. Water first: a Well, in reach of your houses.",
 		_has.bind("well"), _build.bind("well"))
@@ -108,7 +108,7 @@ func aside() -> String:
 	if hud.dilemma_open():
 		return "Ah, one of these. People will bring you things to decide. There is no wrong answer, only consequences, and if you say nothing for long enough they will choose the cheapest one for you."
 	if _early and _raid_on() and _militia() < MILITIA:
-		return "Raiders, and they have not even knocked. Click your Town Hall and train two squads of Militia. It shoots arrows as well, so stay close to it. They only want what is in the larder. The rest of the lesson can wait."
+		return "Raiders, and they have not even knocked. <<Click|Select>> your Town Hall and train two squads of Militia. It shoots arrows as well, so stay close to it. They only want what is in the larder. The rest of the lesson can wait."
 	return ""
 
 
@@ -199,9 +199,9 @@ func _raid_on() -> bool:
 func _plan_text() -> String:
 	if not _studies("agriculture"):
 		if _studies("carpentry"):
-			return "Ah. Without Shift, scholars drop one book to open another, and now nobody is studying Agriculture. Hold Shift and click it, and it goes back on the pile."
-		return "Agriculture first, since we do like to eat. Click it, and then we shall make a plan."
-	return "Scholars dislike surprises. Hold Shift and click Carpentry, and they will study it next without being asked."
+			return "Ah. <<Without Shift|Unless you tell them to plan it>>, scholars drop one book to open another, and now nobody is studying Agriculture. <<Hold Shift and click|Go and press {nav_second} on>> it, and it goes back on the pile."
+		return "Agriculture first, since we do like to eat. <<Click|Pick>> it, and then we shall make a plan."
+	return "Scholars dislike surprises. <<Hold Shift and click|Press {nav_second} on>> Carpentry, and they will study it next without being asked."
 
 
 func _market_text() -> String:
@@ -212,7 +212,7 @@ func _market_text() -> String:
 
 func _farm_text() -> String:
 	if not _studies("agriculture"):
-		return "A Farm would be next, but nobody is studying Agriculture. Open the book of technologies and pick it. Hold Shift if you do not want to interrupt anybody."
+		return "A Farm would be next, but nobody is studying Agriculture. Open the book of technologies and pick it. <<Hold Shift|Use {nav_second}>> if you do not want to interrupt anybody."
 	if not _known("agriculture") and str(Db.own().get("researching")) != "agriculture":
 		return "Agriculture is on your scholars' list, right after what they are reading now. Do as you please until then. I will be here, not tapping my foot."
 	if not _known("agriculture"):
@@ -222,7 +222,7 @@ func _farm_text() -> String:
 
 func _neighbour_text() -> String:
 	if Game.my_units("scout").is_empty():
-		return "Ah. The scouts are no more. It happens to the curious. Click your Town Hall and train new ones, and tell them to explore."
+		return "Ah. The scouts are no more. It happens to the curious. <<Click|Select>> your Town Hall and train new ones, and tell them to explore."
 	if not _exploring():
 		return "Somebody else lives in this valley. I have seen their smoke. Send your scouts exploring until they find out who it is."
 	return "Somebody else lives in this valley. I have seen their smoke. Your scouts will run into them any moment now. Use the time: more houses are never wrong, and neither is a Quarry on a stone outcrop."
@@ -238,14 +238,14 @@ func _deal_text() -> String:
 
 func _militia_text() -> String:
 	if _raid_on():
-		return "Somebody has heard about your market. Never mind the timing. Click your Town Hall and train two squads of Militia, now would be good."
-	return "One unpleasant matter. A village with a market is a village worth robbing. Click your Town Hall and train two squads of Militia. They are bakers with clubs, but they are your bakers."
+		return "Somebody has heard about your market. Never mind the timing. <<Click|Select>> your Town Hall and train two squads of Militia, now would be good."
+	return "One unpleasant matter. A village with a market is a village worth robbing. <<Click|Select>> your Town Hall and train two squads of Militia. They are bakers with clubs, but they are your bakers."
 
 
 func _raid_text() -> String:
 	if not _raid_on():
-		return "Good. There is a band of ruffians in the hills who will want to meet them. Your Town Hall shoots arrows, so stay close to it. Drag a box around your squads to select them."
-	return "There they are! Select your Militia and right-click the raiders. Fight near the Town Hall, which has archers in the attic."
+		return "Good. There is a band of ruffians in the hills who will want to meet them. Your Town Hall shoots arrows, so stay close to it. <<Drag a box around your squads to select them.|Tap {pad_box} to select every soldier in view, or hold it to draw a box around them.>>"
+	return "There they are! Select your Militia and <<right-click|press {pad_order} on>> the raiders. Fight near the Town Hall, which has archers in the attic."
 
 
 # --- What she points at -------------------------------------------------------------
@@ -275,7 +275,8 @@ func _build(kind: String) -> Variant:
 	var category := str(Db.building(kind)["category"])
 	if bar.open_category == category and bar._cards.has(kind) and bar._tray.visible:
 		return bar._cards[kind]
-	return bar._tabs[category]
+	# With a gamepad there is no bar until it is called for.
+	return bar._tabs[category] if (bar._tabs[category] as Control).is_visible_in_tree() else null
 
 
 ## A good place for a building. Looked up again only once in a while, and when what was found is taken.
