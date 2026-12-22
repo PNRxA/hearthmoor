@@ -32,7 +32,7 @@ impl Rng {
         if n == 0 {
             0
         } else {
-            (u64::from(self.u32()) * n as u64 >> 32) as usize
+            ((u64::from(self.u32()) * n as u64) >> 32) as usize
         }
     }
     pub fn range(&mut self, lo: f32, hi: f32) -> f32 {

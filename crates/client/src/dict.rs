@@ -166,6 +166,7 @@ pub fn civ(c: &CivPublic) -> VarDictionary {
         "trade_pact": c.trade_pact,
         "opinion": c.opinion,
         "met": c.met,
+        "wonders": strings(c.wonders.iter().map(|w| w.id())),
     }
 }
 

@@ -258,8 +258,10 @@ pub struct CivPublic {
     pub trade_pact: bool,
     /// AI attitude to the receiver, -100..100. 0 for humans.
     pub opinion: i8,
-    /// Whether the receiver has met them. Unmet civs hide everything but their name.
+    /// Whether the receiver has met them. Unmet civs hide everything but their name and wonders.
     pub met: bool,
+    /// Finished wonders they hold. Known to all, met or not: word of a wonder travels.
+    pub wonders: Vec<BuildingKind>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

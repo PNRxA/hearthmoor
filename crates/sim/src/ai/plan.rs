@@ -4,8 +4,9 @@ use super::*;
 use BuildingKind as B;
 use Resource as R;
 
-/// Food eaten per citizen per minute.
-const APPETITE: f32 = 2.0;
+/// Food eaten per citizen per minute, and scraped together by an idle one.
+const APPETITE: f32 = crate::economy::FOOD_PER_CITIZEN;
+const FORAGED: f32 = crate::economy::IDLE_FOOD;
 /// A farm's yearly average compared with spring.
 const FARM_YEAR: f32 = 0.98;
 
@@ -113,7 +114,10 @@ impl Mind<'_> {
         let mut out = Vec::new();
         self.food_wish(&mut out);
         let pop = self.own.population;
-        if pop >= self.beds() && self.stock(R::Food) > pop as f32 * APPETITE {
+        // No beds for people there would be no work for.
+        let posts: u32 = self.mine.iter().map(|b| b.kind.def().workers).sum();
+        let work = posts as f32 * 1.2 + 14.0;
+        if pop >= self.beds() && (pop as f32) < work && self.stock(R::Food) > pop as f32 * APPETITE {
             out.push((80.0, B::House));
         }
         if self.unserved(Service::Water) >= 4 {
@@ -166,7 +170,7 @@ impl Mind<'_> {
             .population
             .saturating_sub(self.own.employed + self.own.builders)
             .min(10) as f32;
-        let have = self.capacity(R::Food) + idle * 0.8;
+        let have = self.capacity(R::Food) + idle * FORAGED * 0.6;
         let short = self.stock(R::Food) < pop * 3.0 && self.rate(R::Food) < 0.0;
         if have >= need && !(short && have < need * 1.35) {
             return;
@@ -209,7 +213,7 @@ impl Mind<'_> {
         let fed = self.stock(R::Food) > pop * 1.0 || self.rate(R::Food) >= 0.0;
         let room = self.beds() as f32 - pop;
         // Grow with the work there is; idle crowds only eat.
-        let work = posts as f32 * 1.25 + self.own.builders as f32 + 20.0;
+        let work = posts as f32 * 1.2 + self.own.builders as f32 + 14.0;
         if room < 3.0 + pop * 0.14 && pop < work && fed && self.own.happiness > 24.0 {
             out.push((if room <= 1.0 { 88.0 } else { 76.0 }, B::House));
         }
@@ -403,7 +407,7 @@ impl Mind<'_> {
         if pop < 90.0 || self.at_war() || self.mine.iter().any(|b| b.kind.is_wonder() && !done(b)) {
             return;
         }
-        let gone = |k: BuildingKind| self.mine.iter().chain(&self.theirs).any(|b| b.kind == k && done(b));
+        let gone = |k: BuildingKind| self.civs.iter().any(|c| c.wonders.contains(&k));
         let next = B::ALL
             .iter()
             .copied()

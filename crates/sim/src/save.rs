@@ -4,13 +4,15 @@ const MAGIC: &[u8; 4] = b"HMSV";
 /// The save format is the exact shape of [`Sim`] and everything in it, including the enums in `hm-content` and
 /// `hm-protocol`. **Every change to that shape must bump this**: a field added, removed, reordered or retyped, or an
 /// enum variant inserted. Otherwise older saves are reported as damaged instead of as belonging to another version.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
     #[error("this is not a Hearthmoor save")]
     NotASave,
-    #[error("this save was made by a different version of Hearthmoor (save format {found}, this game reads {expected})")]
+    #[error(
+        "this save was made by a different version of Hearthmoor (save format {found}, this game reads {expected})"
+    )]
     Version { found: u32, expected: u32 },
     #[error("the save is damaged: {0}")]
     Damaged(String),

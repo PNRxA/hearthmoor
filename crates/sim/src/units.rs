@@ -11,6 +11,10 @@ const PATHS_PER_TICK: usize = 4;
 pub(crate) const PATH_NODES: usize = 14_000;
 /// Elbow room between units, in tiles.
 const PERSONAL_SPACE: f32 = 0.75;
+/// Squads at rest keep this far apart, so that each can be seen and clicked.
+const REST_SPACE: f32 = 1.2;
+/// How far a squad looks for a place to rest.
+const REST_REACH: f32 = 8.0;
 const MAX_QUEUE: usize = 8;
 const MAX_UNITS: usize = 200;
 /// Side of a spatial bucket, in tiles.
@@ -104,6 +108,63 @@ impl Sim {
             self.units[i].run = 0;
         }
         self.rest(i);
+        self.make_room(i);
+    }
+
+    /// Where a unit is, or will be once it has done what it was told.
+    fn place_of(u: &Unit) -> Pos {
+        match u.order {
+            Order::Move { to, .. } => to,
+            Order::Return => u.post,
+            Order::Idle | Order::Attack(_) => u.pos,
+        }
+    }
+
+    /// An idle squad standing in another's spot, or in the middle of a road, steps aside.
+    fn make_room(&mut self, i: usize) {
+        let u = &self.units[i];
+        let at_ease = u.order == Order::Idle
+            && u.target.is_none()
+            && u.path.is_empty()
+            && u.want.is_none()
+            && u.route.is_none()
+            && !u.explore
+            && self.tick > u.last_fight + 50;
+        if !at_ease || !(self.tick + u64::from(u.id.0)).is_multiple_of(10) || self.tick < u.calm_until {
+            return;
+        }
+        // The one that was there first stays.
+        let crowded = (self.units.iter())
+            .any(|o| o.id < u.id && o.route.is_none() && Self::place_of(o).dist(u.pos) < REST_SPACE - 0.05);
+        let on_road = u.stance != Stance::HoldGround && self.tile(u.pos.tile()).road;
+        if !crowded && !on_road {
+            return;
+        }
+        let (owner, pos, military) = (u.owner, u.pos, u.kind.is_military());
+        match self.resting_place(owner, pos, Some(u.id)) {
+            Some(to) => {
+                let u = &mut self.units[i];
+                u.order = Order::Move { to, attack: military };
+                self.send(i, to);
+            }
+            // Nowhere to go; no need to keep asking.
+            None => self.units[i].calm_until = self.tick + 200,
+        }
+    }
+
+    /// The free spot nearest to `near`: open ground off the road, clear of everyone else's.
+    fn resting_place(&self, owner: Option<CivId>, near: Pos, me: Option<UnitId>) -> Option<Pos> {
+        let taken: Vec<Pos> = (self.units.iter())
+            .filter(|u| Some(u.id) != me && u.route.is_none())
+            .map(Self::place_of)
+            .filter(|p| p.dist(near) < REST_REACH + REST_SPACE)
+            .collect();
+        (self.land.disc(near, REST_REACH))
+            .filter(|t| !self.tile(*t).road && self.step_cost(owner, *t).is_some())
+            .map(TilePos::center)
+            .filter(|p| taken.iter().all(|o| o.dist(*p) >= REST_SPACE))
+            .filter(|p| self.clear_line(owner, near, *p))
+            .min_by(|a, b| a.dist(near).total_cmp(&b.dist(near)))
     }
 
     /// Units at peace in their own land recover, faster near a healer.
@@ -389,9 +450,9 @@ impl Sim {
             );
             let at = self.open_spot(Some(civ), door).unwrap_or(door);
             let id = self.add_unit(kind, Some(civ), at);
-            if let Some(to) = rally
-                && let Some(n) = self.units.index(id.0)
-            {
+            // Without a rally point, new squads line up around their building.
+            let to = rally.or_else(|| self.resting_place(Some(civ), at, Some(id)));
+            if let (Some(to), Some(n)) = (to, self.units.index(id.0)) {
                 self.units[n].order = Order::Move { to, attack: false };
                 self.send(n, to);
             }
@@ -462,18 +523,64 @@ impl Sim {
     pub(crate) fn order_move(&mut self, civ: CivId, ids: &[UnitId], to: Pos, attack: bool) -> Result<(), CommandError> {
         let units = self.own_units(civ, ids)?;
         let to = self.on_map(to).ok_or(Er::Invalid)?;
-        for (k, i) in units.into_iter().enumerate() {
-            self.free_unit(i);
-            // A loose spiral, so a crowd ends up as a block rather than a pile.
-            let (r, a) = (0.85 * (k as f32).sqrt(), k as f32 * 2.399_963);
-            let spot = Pos::new(to.x + r * a.cos(), to.y + r * a.sin());
-            let spot = (self.on_map(spot))
-                .filter(|s| k > 0 && self.clear_line(Some(civ), to, *s))
-                .unwrap_or(to);
+        for i in &units {
+            self.free_unit(*i);
+        }
+        for (i, spot) in self.formation(civ, units, to) {
             self.units[i].order = Order::Move { to: spot, attack };
             self.send(i, spot);
         }
         Ok(())
+    }
+
+    /// Gives every unit its own slot around the destination: fighters in front, archers behind them, engines and
+    /// civilians at the back. A single unit goes exactly where it is told.
+    fn formation(&self, civ: CivId, mut units: Vec<usize>, to: Pos) -> Vec<(usize, Pos)> {
+        if units.len() == 1 {
+            return vec![(units[0], to)];
+        }
+        let anchor = match self.step_cost(Some(civ), to.tile()) {
+            Some(_) => to,
+            None => self.open_spot(Some(civ), to).unwrap_or(to),
+        };
+        // A sunflower spiral packs evenly; slots on roads are kept for when nothing else is left.
+        let (mut slots, mut roads) = (Vec::new(), Vec::new());
+        for k in 0..units.len() * 3 + 12 {
+            if slots.len() == units.len() {
+                break;
+            }
+            let (r, a) = (1.3 * (k as f32).sqrt(), k as f32 * 2.399_963);
+            let Some(p) = self.on_map(Pos::new(anchor.x + r * a.cos(), anchor.y + r * a.sin())) else {
+                continue;
+            };
+            if self.clear_line(Some(civ), anchor, p) {
+                if self.tile(p.tile()).road {
+                    roads.push(p)
+                } else {
+                    slots.push(p)
+                }
+            }
+        }
+        slots.extend(roads);
+        slots.truncate(units.len());
+        // No room for everyone: the rest crowd in and sort themselves out on arrival.
+        slots.resize(units.len(), anchor);
+        let n = units.len() as f32;
+        let from = units.iter().fold(Pos::default(), |s, i| {
+            Pos::new(s.x + self.units[*i].pos.x / n, s.y + self.units[*i].pos.y / n)
+        });
+        let (dx, dy) = (anchor.x - from.x, anchor.y - from.y);
+        slots.sort_by(|a, b| (b.x * dx + b.y * dy).total_cmp(&(a.x * dx + a.y * dy)));
+        units.sort_by_key(|i| {
+            let class = self.units[*i].def().class;
+            let row = match class {
+                UnitClass::Infantry | UnitClass::Spear | UnitClass::Cavalry => 0,
+                UnitClass::Ranged => 1,
+                UnitClass::Siege | UnitClass::Civilian => 2,
+            };
+            (row, self.units[*i].id)
+        });
+        units.into_iter().zip(slots).collect()
     }
 
     pub(crate) fn order_attack(&mut self, civ: CivId, ids: &[UnitId], target: Target) -> Result<(), CommandError> {

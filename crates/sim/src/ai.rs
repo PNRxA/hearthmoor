@@ -18,6 +18,8 @@ use std::collections::BTreeMap;
 
 const SECOND: u64 = TICKS_PER_SECOND as u64;
 const MINUTE: u64 = 60 * SECOND;
+/// Side of the squares in which foreign borders are remembered.
+const CLAIM: i32 = 4;
 
 /// What a ruler remembers between two calls to [`think`].
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -32,6 +34,8 @@ pub struct Memory {
     bad_sites: Vec<(BuildingKind, TilePos, u64)>,
     /// Goods the plan has been waiting for: which, and since when.
     waiting: Option<(Resource, u64)>,
+    /// Foreign borders as last seen: owner + 1 for each square of `CLAIM` tiles, 0 for none.
+    claims: Vec<u16>,
     /// Foreign town halls and trading places seen so far.
     places: BTreeMap<BuildingId, Place>,
     /// Where enemies last came close, and when.
@@ -348,6 +352,9 @@ impl<'a> Mind<'a> {
         // Halves in about ten minutes.
         self.mem.menace *= 0.9977;
         self.mem.forget_old(now);
+        if self.mem.beats % 4 == 1 {
+            self.note_borders();
+        }
         for (kind, at) in std::mem::take(&mut self.mem.ordered) {
             if !self.mine.iter().any(|b| b.at == at && b.kind == kind) {
                 self.mem.bad_sites.push((kind, at, now + 5 * MINUTE));
@@ -375,6 +382,28 @@ impl<'a> Mind<'a> {
             let c = center(p.kind, p.at).tile();
             !sim.can_see(me, c) || theirs.iter().any(|b| b.id == *id)
         });
+    }
+
+    /// Remembers whose land is where, for when nobody is looking.
+    fn note_borders(&mut self) {
+        let columns = (self.w + CLAIM - 1) / CLAIM;
+        let rows = (self.h + CLAIM - 1) / CLAIM;
+        self.mem.claims.resize((columns * rows) as usize, 0);
+        let sight = self.sim.sight(self.me);
+        // One tile near the middle of each square speaks for all of it.
+        for cy in 0..rows {
+            for cx in 0..columns {
+                let (x, y) = (
+                    (cx * CLAIM + CLAIM / 2).min(self.w - 1),
+                    (cy * CLAIM + CLAIM / 2).min(self.h - 1),
+                );
+                if sight[(y * self.w + x) as usize] == Sight::Visible {
+                    let owner = self.sim.tile(TilePos::new(x as u16, y as u16)).owner;
+                    self.mem.claims[(cy * columns + cx) as usize] =
+                        owner.filter(|o| *o != self.me).map_or(0, |o| o.0 + 1);
+                }
+            }
+        }
     }
 
     // -- small helpers --
@@ -416,13 +445,26 @@ impl<'a> Mind<'a> {
             self.purse[r.index()] -= a;
         }
     }
-    /// The tile, if this ruler has ever seen it.
+    /// The tile as this ruler knows it, if it has ever been seen. Out of sight, the lie of the land is remembered,
+    /// foreign borders only roughly, and foreign roads not at all.
     fn tile(&self, x: i32, y: i32) -> Option<Tile> {
         if x < 0 || y < 0 || x >= self.w || y >= self.h {
             return None;
         }
-        (self.sim.sight(self.me).get((y * self.w + x) as usize)).filter(|s| **s != Sight::Unknown)?;
-        Some(self.sim.tile(TilePos::new(x as u16, y as u16)))
+        let sight = *self.sim.sight(self.me).get((y * self.w + x) as usize)?;
+        let mut t = self.sim.tile(TilePos::new(x as u16, y as u16));
+        match sight {
+            Sight::Unknown => return None,
+            // Rulers always know their own land.
+            Sight::Explored if t.owner != Some(self.me) => {
+                let columns = (self.w + CLAIM - 1) / CLAIM;
+                let claim = self.mem.claims.get((y / CLAIM * columns + x / CLAIM) as usize);
+                t.owner = claim.and_then(|c| c.checked_sub(1)).map(CivId);
+                t.road &= t.owner.is_none();
+            }
+            _ => {}
+        }
+        Some(t)
     }
     fn capital(&self) -> Pos {
         let at = self.sim.capital(self.me).map(TilePos::center);

@@ -411,7 +411,7 @@ impl Mind<'_> {
         let ratio = self.own.score.total() as f32 / (them.score as f32).max(1.0);
         // Old grievances, an easy prize, and the restlessness of an idle army.
         let grudge = -feeling / 40.0;
-        let greed = (ratio - 0.9).clamp(0.0, 1.0) * 0.9;
+        let greed = (ratio - 1.0).clamp(0.0, 1.0) * 1.2;
         let ambition = (p - 1.0).max(0.0) + (force / 40.0).min(0.3);
         let bound = if them.relation == Relation::NonAggression {
             0.4
@@ -419,7 +419,7 @@ impl Mind<'_> {
             0.0
         };
         let will = (grudge + greed + ambition) * p - bound;
-        will > 0.5 && ratio > 0.8 && self.roll(3) < will * 0.4
+        will > 0.5 && ratio > 1.1 && self.roll(3) < will * 0.4
     }
 
     fn theirs_in_sight(&self, them: CivId) -> f32 {

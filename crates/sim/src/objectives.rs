@@ -22,7 +22,6 @@ pub(crate) enum Goal {
     Culture,
     Soldiers,
     Allies,
-    Wonders,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -217,7 +216,6 @@ impl Sim {
             Goal::Allies => (0..self.civs.len())
                 .filter(|o| *o != c && self.relation(id, CivId(*o as u16)) == Relation::Allied)
                 .count() as u32,
-            Goal::Wonders => count(&|b| b.kind.is_wonder()),
         }
     }
 
@@ -404,7 +402,6 @@ fn goal_id(g: Goal) -> String {
         Goal::Culture => "culture".into(),
         Goal::Soldiers => "soldiers".into(),
         Goal::Allies => "allies".into(),
-        Goal::Wonders => "wonders".into(),
     }
 }
 
@@ -427,7 +424,6 @@ fn title(a: &Ambition) -> String {
         Goal::Culture => format!("{n} culture"),
         Goal::Soldiers => format!("An army of {n} squads"),
         Goal::Allies => "Win an ally".into(),
-        Goal::Wonders => format!("Hold {n} wonders"),
     }
 }
 
@@ -451,6 +447,5 @@ fn hint(g: Goal) -> String {
         Goal::Culture => "Shrines, monuments and theatres make culture, which pushes out your borders.".into(),
         Goal::Soldiers => "Barracks, ranges and stables train soldiers. Mind the upkeep.".into(),
         Goal::Allies => "Gifts, trade pacts and common enemies win friends.".into(),
-        Goal::Wonders => "Each wonder can be built only once in the whole world.".into(),
     }
 }

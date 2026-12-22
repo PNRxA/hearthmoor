@@ -4,6 +4,8 @@ use crate::*;
 
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
 const MAX_GUARDS: usize = 9;
+/// Quiet time between the end of a newcomer's protection and the first raid.
+pub(crate) const GRACE: u64 = 3 * MINUTE;
 /// Raids give up after this long.
 const RAID_TICKS: u64 = 4 * MINUTE;
 /// How far raiders will walk for loot.
@@ -124,7 +126,11 @@ impl Sim {
         for b in self.buildings.iter().filter(|b| b.is_town() && b.done) {
             let c = usize::from(b.owner.0);
             let d = b.center().dist(at);
-            if d > RAID_RANGE || self.civs[c].protected_until > self.tick || self.civs[c].pop < 18 {
+            if d > RAID_RANGE
+                || self.civs[c].protected_until > self.tick
+                || self.tick < self.civs[c].next_raid
+                || self.civs[c].pop < 18
+            {
                 continue;
             }
             let want = self.temptation(c);
@@ -148,7 +154,20 @@ impl Sim {
             return;
         }
         let civ = CivId(c as u16);
-        let n = (want * self.rng.range(0.75, 1.15)).round().clamp(2.0, 14.0) as usize;
+        // Word of easy pickings spreads slowly: the first raid is a single band, and each one after may bring one
+        // more, up to what the realm's size can bear. Realms minded by a steward are left mostly in peace.
+        let steward = self.civs[c].controller == Controller::Steward;
+        let past = self.civs[c].raids as usize;
+        let cap = if steward {
+            3
+        } else {
+            (2 + self.civs[c].pop as usize / 25).min(12)
+        };
+        let bold = want * self.rng.range(0.75, 1.15) * if steward { 0.5 } else { 1.0 };
+        let n = (bold.round().max(1.0) as usize).min(1 + past).min(cap);
+        let rest = self.rng.range(6.0, 10.0) * if steward { 2.0 } else { 1.0 };
+        self.civs[c].raids += 1;
+        self.civs[c].next_raid = self.tick + (rest * MINUTE as f32) as u64;
         let phase = RaidPhase::Raid {
             on: civ,
             until: self.tick + RAID_TICKS,
@@ -161,7 +180,12 @@ impl Sim {
             };
             self.add_raider(kind, camp, at, phase);
         }
-        let text = format!("Raiders have been sighted: {n} bands are heading for your lands!");
+        let text = match n {
+            1 => "A small band of raiders has been sighted, heading for your lands. Your town hall and a few militia \
+                  should see them off."
+                .to_string(),
+            _ => format!("Raiders have been sighted: {n} bands are heading for your lands!"),
+        };
         let tile = Some(at.tile());
         self.nag(civ, Nag::RaidSighted, 30, NoticeKind::Danger, text, tile);
     }

@@ -222,7 +222,7 @@ impl Mind<'_> {
         let tiles: Vec<TilePos> = tiles
             .into_iter()
             .rev()
-            .filter(|t| !self.sim.tile(*t).road)
+            .filter(|t| !self.tile(i32::from(t.x), i32::from(t.y)).is_some_and(|t| t.road))
             .take(budget.max(0.0) as usize)
             .collect();
         if !tiles.is_empty() {

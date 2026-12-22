@@ -1,6 +1,8 @@
 //! Plays a world without humans and prints how it went, to tune the pace of the game.
 //!
-//! `cargo run --release -p hm-sim --example balance -- [seed] [minutes] [ai civs]`
+//! `cargo run --release -p hm-sim --example balance -- [seed] [minutes] [ai civs] [steward]`
+//!
+//! `steward` is the minute at which the extra realm, played by the AI until then, is left to a steward (0: never played).
 
 use hm_content::*;
 use hm_protocol::*;
@@ -12,7 +14,7 @@ const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
 
 fn main() {
     let arg = |n: usize, d: u64| std::env::args().nth(n).and_then(|a| a.parse().ok()).unwrap_or(d);
-    let (seed, minutes, ai) = (arg(1, 1), arg(2, 180), arg(3, 5));
+    let (seed, minutes, ai, steward) = (arg(1, 1), arg(2, 180), arg(3, 5), arg(4, 0));
     let mut sim = Sim::new(SimConfig {
         seed,
         ai_civs: ai as u16,
@@ -23,14 +25,19 @@ fn main() {
         .spawn_civ(CivSpec {
             name: "Unattended".into(),
             culture: Culture::Aldermoor,
-            controller: Controller::Human,
+            controller: if steward > 0 { Controller::Ai } else { Controller::Human },
         })
         .expect("room for one more");
     let civs = ai as u16 + 1;
     let mut firsts: BTreeMap<(u16, String), u64> = BTreeMap::new();
     let mut spent = 0.0;
     let mut worst = 0.0f64;
+    // Raids and lost squads, per realm.
+    let mut trouble: BTreeMap<u16, (u32, u32)> = BTreeMap::new();
     for t in 1..=minutes * MINUTE {
+        if t == steward * MINUTE {
+            sim.set_controller(idle, Controller::Steward);
+        }
         let clock = Instant::now();
         sim.step();
         let ms = clock.elapsed().as_secs_f64() * 1e3;
@@ -38,19 +45,24 @@ fn main() {
         worst = worst.max(ms);
         for e in sim.drain_events() {
             if let SimEvent::Notice(who, n) = e {
+                if let Audience::Civ(c) = who {
+                    let t = trouble.entry(c.0).or_default();
+                    t.0 += u32::from(n.text.contains("sighted"));
+                    t.1 += u32::from(n.text.contains("have fallen"));
+                }
                 let show = n.kind == NoticeKind::Epic || matches!(who, Audience::All) && n.kind != NoticeKind::Info;
                 if show {
                     println!("{:>5.1} min  * {}", t as f64 / MINUTE as f64, n.text);
                 }
             }
         }
-        if t % 100 == 0 {
+        if t.is_multiple_of(100) {
             for c in 0..civs {
                 note_firsts(&sim, CivId(c), t, &mut firsts);
             }
         }
         let m = t / MINUTE;
-        if t % MINUTE == 0 && (m <= 10 && m % 2 == 0 || m % 15 == 0) {
+        if t.is_multiple_of(MINUTE) && (m <= 10 && m.is_multiple_of(2) || m.is_multiple_of(15)) {
             println!(
                 "--- {m} min, {:?}, {:?}",
                 sim.world_info().season,
@@ -73,6 +85,7 @@ fn main() {
             v.iter().map(|s| format!("{s:>7}")).collect::<String>()
         );
     }
+    println!("\nraids and notices of lost squads: {trouble:?}");
     let n = (minutes * MINUTE) as f64;
     println!("\nstep: {:.3} ms on average, {worst:.1} ms at worst", spent / n);
     println!(

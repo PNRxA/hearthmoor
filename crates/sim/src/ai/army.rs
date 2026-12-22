@@ -140,7 +140,8 @@ impl Mind<'_> {
     /// How many squads this realm wants under arms.
     fn army_goal(&self) -> f32 {
         let pop = self.own.population as f32;
-        let mut n = pop / 26.0 * (0.55 + 0.45 * self.persona.war);
+        // A watch in peacetime; trouble, not wealth, is what raises an army.
+        let mut n = 1.0 + pop / 42.0 * (0.55 + 0.45 * self.persona.war);
         // Be ready by the time the truce for newcomers runs out.
         if u64::from(self.own.protected_ticks) < 4 * MINUTE && pop > 18.0 {
             n += 1.5;
@@ -152,9 +153,11 @@ impl Mind<'_> {
         if self.at_war() {
             n = n * 1.4 + 2.0;
         }
-        // An overflowing treasury buys safety.
-        n *= 1.0 + (self.stock(Resource::Gold) / 8000.0).min(0.5);
-        n.min(if self.steward { 10.0 } else { 26.0 })
+        n.min(if self.steward {
+            10.0
+        } else {
+            20.0 + 7.0 * self.persona.war
+        })
     }
 
     /// Trains scouts and soldiers.
@@ -220,6 +223,10 @@ impl Mind<'_> {
                     UnitClass::Ranged => 1.5 - 1.4 * count(&|c| c == UnitClass::Ranged) / all,
                     UnitClass::Cavalry => 1.2 - 2.5 * count(&|c| c == UnitClass::Cavalry) / all,
                     UnitClass::Siege if self.at_war() => 2.6 - 9.0 * count(&|c| c == UnitClass::Siege) / all,
+                    // Warlike rulers keep a few engines ready.
+                    UnitClass::Siege if self.persona.war > 1.1 && all > 7.0 => {
+                        1.1 - 12.0 * count(&|c| c == UnitClass::Siege) / all
+                    }
                     UnitClass::Siege => 0.0,
                     _ => 1.4 - 0.9 * count(&|c| matches!(c, UnitClass::Infantry | UnitClass::Spear)) / all,
                 };

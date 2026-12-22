@@ -43,7 +43,6 @@ pub(crate) struct Civ {
     pub controller: Controller,
     pub color: u8,
     pub fallen: bool,
-    pub founded: u64,
 
     pub stock: Stock,
     pub rates: Stock,
@@ -87,6 +86,9 @@ pub(crate) struct Civ {
     pub protected_until: u64,
     /// Raiders fight back against a protected realm that attacked them until this tick.
     pub provoked_until: u64,
+    /// Raids suffered so far, and the earliest tick of the next one.
+    pub raids: u32,
+    pub next_raid: u64,
     /// Seconds without food, and without money for upkeep.
     pub hungry: u32,
     pub broke: u32,
@@ -201,7 +203,6 @@ pub(crate) struct Building {
     /// Construction progress, 0..1.
     pub built: f32,
     pub builders: u8,
-    pub paid: bool,
 
     pub tier: u8,
     /// Seconds towards the next tier (positive) or losing this one (negative).
@@ -259,7 +260,6 @@ impl Building {
             done: false,
             built: 0.0,
             builders: 0,
-            paid: true,
             tier: 1,
             tier_secs: 0,
             residents: 0,

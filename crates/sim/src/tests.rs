@@ -420,12 +420,11 @@ fn caravans_earn_and_routes_close_with_war() {
     let home = sim.capital(A).unwrap().center();
     let caravan = army(&mut sim, A, UnitKind::Caravan, 1, home)[0];
     let (from, to) = (hall(&sim, A), hall(&sim, Z));
-    let route = sim.command(A, &Command::CreateRoute { caravan, from, to });
-    if route.is_err() {
-        // The two landed on different islands: a bridge of convenience.
-        return;
-    }
-    let gold = sim.civs[1].has(Resource::Gold);
+    sim.command(A, &Command::CreateRoute { caravan, from, to }).unwrap();
+    // With taxes off, only the host's share of the trade can fill Zinc's purse.
+    sim.civs[1].stock[Resource::Gold.index()] = 500.0;
+    sim.command(Z, &Command::SetTaxes { rate: TaxRate::None }).unwrap();
+    let gold = 500.0;
     run(&mut sim, 200);
     assert!(sim.own(A).routes[0].gold_per_minute > 0.0);
     assert!(sim.civs[1].has(Resource::Gold) > gold);
@@ -535,6 +534,8 @@ fn a_finished_wonder_is_gone_for_everyone_else() {
     sim.drain_events();
     sim.finish(id, false);
     assert!(sim.land.building_at(z).is_none());
+    sim.civs[1].met.clear();
+    assert_eq!(sim.civs_for(Z)[0].wonders, [kind], "everyone hears of a wonder");
     assert_eq!(sim.civs[1].has(Resource::Metal), 1e5, "materials come back");
     assert_eq!(sim.command(Z, &Command::Build { kind, at: z }), Err(Er::WonderTaken));
     let epic = |e: &SimEvent| matches!(e, SimEvent::Notice(Audience::All, n) if n.kind == NoticeKind::Epic);
@@ -617,15 +618,57 @@ fn rich_realms_get_raided() {
         .find(|t| sim.step_cost(None, *t).is_some())
         .unwrap();
     let camp = sim.add_poi(PoiKind::RaiderCamp, at);
-    if let Some(c) = &mut sim.pois.get_mut(camp.0).unwrap().camp {
-        c.next_raid = 0;
-    }
+    let raid = |sim: &mut Sim| {
+        sim.civs[0].next_raid = 0;
+        if let Some(c) = &mut sim.pois.get_mut(camp.0).unwrap().camp {
+            c.next_raid = 0;
+        }
+        let on_the_march = |u: &&Unit| u.raider.is_some_and(|r| matches!(r.phase, RaidPhase::Raid { .. }));
+        for _ in 0..10 {
+            sim.step();
+        }
+        sim.units.iter().filter(on_the_march).count()
+    };
+    // One band to begin with, and never many more than last time.
+    assert_eq!(raid(&mut sim), 1);
     run(&mut sim, 120);
     let struck = sim.buildings.iter().any(|b| b.owner == A && b.last_hit > 0);
-    assert!(
-        struck || sim.units.iter().filter(|u| u.owner.is_none()).count() < 4,
-        "nobody came"
-    );
+    let beaten = !sim
+        .units
+        .iter()
+        .any(|u| u.raider.is_some_and(|r| r.phase != RaidPhase::Guard));
+    assert!(struck || beaten, "nobody came");
+    sim.units.iter_mut().filter(|u| u.owner.is_none()).for_each(|u| {
+        if let Some(r) = &mut u.raider {
+            r.phase = RaidPhase::Guard;
+        }
+    });
+    assert_eq!(raid(&mut sim), 2);
+}
+
+#[test]
+fn idle_crowds_are_unhappy_and_pay_nothing() {
+    let mut sim = duel();
+    for _ in 0..12 {
+        raise(&mut sim, A, B::House);
+    }
+    sim.civs[0].pop = 60;
+    run(&mut sim, 2);
+    let idle = sim.own(A);
+    let weight = |o: &OwnCiv| {
+        o.happiness_factors
+            .iter()
+            .find(|f| f.0 == "Too little work")
+            .map_or(0.0, |f| f.1)
+    };
+    assert!(weight(&idle) < -15.0, "{:?}", idle.happiness_factors);
+    for _ in 0..15 {
+        raise(&mut sim, A, B::LumberCamp);
+    }
+    run(&mut sim, 2);
+    let busy = sim.own(A);
+    assert!(weight(&busy) > -3.0);
+    assert!(busy.rates[Resource::Gold.index()] > idle.rates[Resource::Gold.index()]);
 }
 
 #[test]
@@ -664,10 +707,7 @@ fn late_joiners_start_behind_the_median() {
     for t in &own.known {
         assert!(t.def().requires.iter().all(|r| own.known.contains(r)));
     }
-    assert_eq!(
-        sim.civs[usize::from(civ.0)].age.techs_needed() as usize <= own.known.len(),
-        true
-    );
+    assert!(sim.civs[usize::from(civ.0)].age.techs_needed() as usize <= own.known.len());
 }
 
 #[test]
@@ -705,4 +745,72 @@ fn lessons_are_rewarded_and_give_way_to_ambitions() {
             .iter()
             .all(|g| !g.title.is_empty() && !g.hint.is_empty() && g.goal > 0)
     );
+}
+
+/// Smallest distance between any two of a civ's squads.
+fn closest(sim: &Sim, civ: CivId) -> f32 {
+    let at: Vec<Pos> = sim
+        .units
+        .iter()
+        .filter(|u| u.owner == Some(civ))
+        .map(|u| u.pos)
+        .collect();
+    (0..at.len())
+        .flat_map(|i| (0..i).map(move |j| (i, j)))
+        .map(|(i, j)| at[i].dist(at[j]))
+        .fold(f32::MAX, f32::min)
+}
+
+#[test]
+fn resting_squads_keep_their_distance() {
+    let mut sim = duel();
+    let home = sim.capital(A).unwrap().center();
+    // A heap on one spot, on a road at that.
+    let heap = sim.open_spot(Some(A), Pos::new(home.x, home.y + 4.0)).unwrap();
+    sim.land.set_road(heap.tile(), true);
+    for _ in 0..12 {
+        sim.add_unit(UnitKind::Spearman, Some(A), heap);
+    }
+    run(&mut sim, 25);
+    assert!(closest(&sim, A) > 1.1, "{}", closest(&sim, A));
+    assert!(sim.units.iter().all(|u| !sim.tile(u.pos.tile()).road));
+    let still: Vec<Pos> = sim.units.iter().map(|u| u.pos).collect();
+    run(&mut sim, 20);
+    assert!(
+        sim.units.iter().zip(still).all(|(u, p)| u.pos == p),
+        "they settle for good"
+    );
+
+    // Marching as a group ends in a loose block, whatever the spot.
+    let ids: Vec<UnitId> = sim.units.iter().filter(|u| u.owner == Some(A)).map(|u| u.id).collect();
+    let to = sim.open_spot(Some(A), Pos::new(home.x + 7.0, home.y)).unwrap();
+    let go = Command::Move {
+        units: ids,
+        to,
+        attack: false,
+    };
+    sim.command(A, &go).unwrap();
+    run(&mut sim, 40);
+    assert!(closest(&sim, A) > 1.1, "{}", closest(&sim, A));
+}
+
+#[test]
+fn recruits_gather_around_their_building() {
+    let mut sim = duel();
+    sim.civs[0].pop = 60;
+    let building = hall(&sim, A);
+    for _ in 0..6 {
+        let unit = UnitKind::Militia;
+        sim.command(A, &Command::Train { building, unit }).unwrap();
+    }
+    run(&mut sim, 100);
+    let home = sim.capital(A).unwrap().center();
+    let squads: Vec<&Unit> = sim
+        .units
+        .iter()
+        .filter(|u| u.kind == UnitKind::Militia && u.owner == Some(A))
+        .collect();
+    assert_eq!(squads.len(), 6);
+    assert!(squads.iter().all(|u| u.pos.dist(home) < 10.0));
+    assert!(closest(&sim, A) > 1.1, "{}", closest(&sim, A));
 }

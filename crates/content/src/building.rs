@@ -676,7 +676,6 @@ impl BuildingKind {
                 cost: &[(Wood, 60.0), (Gold, 30.0)],
                 build_secs: 25.0,
                 workers: 1,
-                radius: 6.0,
                 trains: &[UnitKind::Caravan],
                 tech: Some(Tech::Trade),
                 ..BASE
@@ -684,7 +683,7 @@ impl BuildingKind {
             // Wonders
             BuildingDef {
                 desc: "Every book ever copied. All knowledge gained is increased by 25%.",
-                cost: &[(Planks, 1350.0), (Stone, 1350.0), (Gold, 1800.0)],
+                cost: &[(Planks, 1800.0), (Stone, 1800.0), (Gold, 2450.0)],
                 knowledge: 20.0,
                 culture: 8.0,
                 tech: Some(Tech::Philosophy),
@@ -692,14 +691,14 @@ impl BuildingKind {
             },
             BuildingDef {
                 desc: "It watches the horizon. All gold income is increased by 20%.",
-                cost: &[(Metal, 1200.0), (Stone, 1350.0), (Gold, 1800.0)],
+                cost: &[(Metal, 1600.0), (Stone, 1800.0), (Gold, 2450.0)],
                 culture: 10.0,
                 tech: Some(Tech::Currency),
                 ..WONDER
             },
             BuildingDef {
                 desc: "A mountain of flowers. Food output +20% and every citizen is happier.",
-                cost: &[(Bricks, 1350.0), (Planks, 1050.0), (Food, 1650.0)],
+                cost: &[(Bricks, 1800.0), (Planks, 1400.0), (Food, 2250.0)],
                 culture: 12.0,
                 services: &[Service::Beauty],
                 radius: 25.0,

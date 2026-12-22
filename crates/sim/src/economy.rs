@@ -6,7 +6,7 @@ use crate::*;
 /// Food eaten by one citizen per minute.
 pub(crate) const FOOD_PER_CITIZEN: f32 = 3.0;
 /// What an idle citizen scrapes together per minute, for the first `IDLE_FORAGERS` of them.
-const IDLE_FOOD: f32 = 2.4;
+pub(crate) const IDLE_FOOD: f32 = 2.4;
 const IDLE_FORAGERS: u32 = 10;
 /// Citizens a town hall shelters.
 const TOWN_CAPACITY: f32 = 10.0;
@@ -15,6 +15,10 @@ const TOOL_BONUS: f32 = 1.2;
 const TOOL_WEAR: f32 = 0.015;
 const ROAD_BONUS: f32 = 1.1;
 const MILL_BONUS: f32 = 1.33;
+/// Share of the people who may be between jobs without anyone minding.
+const IDLE_POOL: f32 = 0.25;
+/// Each further market, dock or mint earns this much less than the one before.
+const COIN_FALLOFF: f32 = 0.8;
 /// Ale poured per tavern per minute.
 const TAVERN_ALE: f32 = 0.8;
 const KNOWLEDGE_PER_CITIZEN: f32 = 0.03;
@@ -286,7 +290,7 @@ impl Sim {
         let tools = civ.has(Resource::Tools) >= 1.0;
         let gold_mult = mult(civ.mods.gold);
         let mut crew = 0;
-        let mut schools: [f32; BuildingKind::COUNT] = [1.0; BuildingKind::COUNT];
+        let mut repeats: [f32; BuildingKind::COUNT] = [1.0; BuildingKind::COUNT];
         let mut knowledge = 0.0;
         let mut culture = 0.0;
         let mut town_culture: Vec<(BuildingId, f32)> = Vec::new();
@@ -313,6 +317,11 @@ impl Sim {
                 eff *= if b.connected { ROAD_BONUS } else { 1.0 };
                 crew += u32::from(b.workers);
             }
+            if def.recipe.is_some_and(|r| r.outputs[0].0 == Resource::Gold) {
+                let share = &mut repeats[b.kind.index()];
+                eff *= *share;
+                *share *= COIN_FALLOFF;
+            }
             b.efficiency = eff;
             if !b.operating() {
                 continue;
@@ -320,7 +329,7 @@ impl Sim {
             let staff = b.staffing();
             // Scholars feel the mood of the realm, but tools do not help them think.
             if def.knowledge > 0.0 {
-                let share = &mut schools[b.kind.index()];
+                let share = &mut repeats[b.kind.index()];
                 b.efficiency = *share * spirit;
                 knowledge += def.knowledge * staff * b.efficiency;
                 *share *= LEARNING_FALLOFF;
@@ -471,7 +480,8 @@ impl Sim {
         for (cover, n) in civ.coverage.iter_mut().zip(reached) {
             *cover = n as f32 / pop;
         }
-        let tax = tax * civ.taxes.income_mult() * mult(civ.mods.gold);
+        // People without work have nothing to tax.
+        let tax = tax * (1.0 - idlers(civ)) * civ.taxes.income_mult() * mult(civ.mods.gold);
         civ.rates[Resource::Gold.index()] += tax;
         civ.gain(Resource::Gold, tax / MIN);
 
@@ -494,14 +504,20 @@ impl Sim {
             .filter(|b| b.done && !b.paused)
             .map(|b| b.def().upkeep)
             .sum();
+        let towns = self.town_count(mine);
         let army: f32 = (self.units.iter())
             .filter(|u| u.owner == Some(id))
             .map(|u| u.def().upkeep)
             .sum();
         let civ = &mut self.civs[c];
         // Clerks, sheriffs and road wardens: governing many costs more per head than governing few.
-        let administration = 0.024 * (civ.pop as f32).powf(1.5);
-        civ.upkeep = (buildings + army + administration) * mult(civ.mods.upkeep);
+        let towns = towns.max(1) as f32 - 1.0;
+        let grandeur = (1.0 + 0.1 * towns) * (1.0 + 0.2 * civ.age.index() as f32);
+        let administration = 0.02 * (civ.pop as f32).powf(1.5) * grandeur;
+        // A great hoard needs guards, clerks and vaults, and never quite adds up.
+        let hoard = civ.has(Resource::Gold) - 1500.0 - 8.0 * civ.pop as f32;
+        let vaults = hoard.max(0.0) * 0.04;
+        civ.upkeep = (buildings + army + administration + vaults) * mult(civ.mods.upkeep);
         civ.rates[Resource::Gold.index()] -= civ.upkeep;
         civ.rates[Resource::Gold.index()] += (self.routes.iter())
             .filter(|r| r.civ == id)
@@ -606,7 +622,6 @@ impl Sim {
         };
         let pop = civ.pop.max(1) as f32;
         let homeless = civ.pop.saturating_sub(civ.housing) as f32;
-        let idle = civ.pop.saturating_sub(civ.employed + civ.builders) as f32 / pop;
         let cover = |s: Service| civ.coverage[s.index()];
         let hunger = (civ.hungry as f32 / 40.0).min(1.0);
 
@@ -641,9 +656,7 @@ impl Sim {
         // Each age brings grander expectations.
         add("Rising expectations", -7.0 * civ.age.index() as f32);
         add("Homeless families", -(homeless / pop * 60.0).min(20.0));
-        if civ.pop > 15 {
-            add("Too little work", -((idle - 0.35).max(0.0) * 16.0).min(8.0));
-        }
+        add("Too little work", -40.0 * idlers(civ));
         if winter {
             add("Winter gloom", -2.0);
         }
@@ -728,7 +741,7 @@ impl Sim {
         } else if civ.pop < civ.housing && civ.hungry == 0 {
             let cheer = ((civ.happiness - 18.0) / 34.0).clamp(0.0, 1.4);
             let vigour = (0.4 + civ.health / 85.0).clamp(0.4, 1.4);
-            (1.9 + 0.25 * towns) * cheer * vigour * mult(civ.mods.growth)
+            (1.9 + 0.25 * towns) * cheer * vigour * mult(civ.mods.growth) * (1.0 - 1.3 * idlers(civ)).max(0.1)
         } else {
             0.0
         };
@@ -818,6 +831,15 @@ impl Sim {
 /// How hard people work, given their happiness and health. 1.0 at an ordinary mood.
 fn productivity(happiness: f32, health: f32) -> f32 {
     (0.7 + 0.006 * happiness) * (0.75 + health / 160.0).min(1.0)
+}
+
+/// Share of the people out of work beyond what is healthy. Closed or overstocked workplaces still count as work,
+/// and a young village is given time.
+fn idlers(civ: &Civ) -> f32 {
+    let pop = civ.pop.max(1) as f32;
+    let busy = civ.jobs.max(civ.employed) + civ.builders;
+    let idle = civ.pop.saturating_sub(busy) as f32 / pop;
+    (idle - IDLE_POOL).max(0.0) * ((pop - 12.0) / 30.0).clamp(0.0, 1.0)
 }
 
 fn builder_room(b: &Building) -> u32 {

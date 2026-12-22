@@ -43,7 +43,7 @@ impl Sim {
     /// A storm may set one unlucky building alight somewhere in the world.
     fn lightning(&mut self) {
         let i = self.rng.below(self.buildings.len());
-        let Some(b) = self.buildings.iter().nth(i) else { return };
+        let Some(b) = self.buildings[..].get(i) else { return };
         let spared = !b.done
             || b.is_town()
             || b.kind.is_wonder()

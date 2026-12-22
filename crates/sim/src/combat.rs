@@ -433,6 +433,10 @@ impl Sim {
                 self.nag(o, Nag::CaravanLost, 20, NoticeKind::Danger, text, at);
             }
         } else if let Some(o) = u.owner {
+            // Close to home, half of a beaten squad limps back to its families.
+            if self.tile(u.pos.tile()).owner == Some(o) {
+                self.civs[usize::from(o.0)].pop += u.def().pop / 2;
+            }
             let text = format!("Your {} have fallen.", u.kind.name());
             self.nag(o, Nag::UnitLost, 15, NoticeKind::Danger, text, at);
         }

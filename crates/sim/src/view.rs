@@ -269,6 +269,10 @@ impl Sim {
         let Some(me) = self.civs.get(usize::from(civ.0)) else {
             return Vec::new();
         };
+        let mut wonders: Vec<Vec<BuildingKind>> = vec![Vec::new(); self.civs.len()];
+        for b in self.buildings.iter().filter(|b| b.done && b.kind.is_wonder()) {
+            wonders[usize::from(b.owner.0)].push(b.kind);
+        }
         (self.civs.iter())
             .map(|o| {
                 let met = o.id == civ || me.met.contains(&o.id.0);
@@ -296,6 +300,7 @@ impl Sim {
                         self.opinion(o.id, civ) as i8
                     },
                     met,
+                    wonders: std::mem::take(&mut wonders[usize::from(o.id.0)]),
                 }
             })
             .collect()
