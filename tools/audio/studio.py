@@ -31,7 +31,9 @@ import dsp
 import looping
 import verify
 from dsp import SR
+from instruments import HARP
 from studio_prompts import AMBIENCE, AVOID, EFFECTS, FLOWING, MUSIC, MUSIC_MODEL, NO_ENDING, PALETTE, REFERENCE, SERVED_BY, SOUND_MODEL, TITLE
+from theory import hertz, midi
 
 API = "https://api.elevenlabs.io"
 ROOT = Path(__file__).resolve().parents[2]
@@ -107,19 +109,22 @@ def music_request(name):
         return {"prompt": TITLE, "music_length_ms": TITLE_SECONDS * 1000, "force_instrumental": True, "model_id": MUSIC_MODEL}
     entry = MUSIC[name]
     looped = "loop" in entry
-    reference = {"song_id": reference_song(), "range": {"start_ms": 0, "end_ms": int((REFERENCE["end"] - REFERENCE["start"]) * 1000)}}
+    guide = entry.get("guide", (0, REFERENCE["end"] - REFERENCE["start"], "medium"))
+    steer = {}
+    if guide:
+        start, end, strength = guide
+        span = {"start_ms": int(start * 1000), "end_ms": int(end * 1000)}
+        steer = {"conditioning_ref": {"song_id": reference_song(), "range": span}, "condition_strength": strength}
     chunks = []
     for i, piece in enumerate(entry["parts"]):
-        styles = [*piece["styles"], *(FLOWING if looped else [])]
+        styles = [*piece["styles"], *(entry.get("flow", FLOWING) if looped else [])]
         chunks.append({
             "text": f"[{piece['name']}]\n{{instrumental}}",
             "duration_ms": piece["seconds"] * 1000,
-            "positive_styles": [*PALETTE, *styles] if i == 0 else ["instrumental", *styles],
-            "negative_styles": [*AVOID, *(NO_ENDING if looped else []), *piece["avoid"]],
+            "positive_styles": [*entry.get("palette", PALETTE), *styles] if i == 0 else ["instrumental", *styles],
+            "negative_styles": [*entry.get("avoid", [*AVOID, *(NO_ENDING if looped else [])]), *piece["avoid"]],
             "context_adherence": "high",
-            "conditioning_ref": reference,
-            "condition_strength": "medium",
-        })
+        } | steer)
     return {"composition_plan": {"chunks": chunks}, "model_id": MUSIC_MODEL}
 
 
@@ -218,14 +223,32 @@ def master_music(name):
     elif "loop" in MUSIC[name]:
         entry = MUSIC[name]
         spans, target = entry.get("cut") or looping.best_cut(x, entry["bpm"], entry["beats"], entry["loop"])
-        x, back, detail = looping.assemble(x, spans, target)
-        x = level(dsp.fade(x, 0.005, 0), MUSIC_LUFS)
+        x, back, detail = looping.assemble(x, spans, target, entry.get("blend", 0.3))
+        if "harp" in entry:
+            x = add_harp(x, entry["harp"])
+        x = level(dsp.fade(x, 1.5 if entry.get("blend", 0) > 1 else 0.005, 0), MUSIC_LUFS)
     else:
         x = trim(x, -50)
         x, detail = level(dsp.fade(x, 0.002, min(1.0, x.shape[1] / SR / 6)), STINGER_LUFS), "stinger"
     dsp.write_ogg(OUT / "music" / f"{name}.ogg", x, QUALITY)
     LOOP_POINTS[f"music/{name}.ogg"] = round(back, 6)
     return detail
+
+
+def add_harp(x, tune):
+    """Lay notes of our own harp over a recording. They must have died away before the end."""
+    rng = dsp.rng_for("studio harp")
+    dry = np.zeros((2, x.shape[1] + 8 * SR))
+    for at, note, strength in tune:
+        sound = HARP.render(hertz(midi(note)), 4.0, strength, rng) * strength
+        dsp.mix_into(dry, dsp.pan(sound, 0.15), int(at * SR), False)
+    harp = dry + 0.6 * dsp.convolve(dry, dsp.hall_impulse("studio harp", 3.0, 4200), False)
+    tail = harp[:, x.shape[1] :].copy()
+    harp = harp[:, : x.shape[1]]
+    if np.abs(tail).max() > 1e-4:
+        raise SystemExit("The last harp notes still ring at the loop point: place them earlier.")
+    harp *= dsp.db(dsp.loudness(x) + 5 - dsp.peak_loudness(harp.mean(axis=0)))
+    return x + harp
 
 
 def master_ambience(name):
@@ -363,12 +386,15 @@ def check(report):
 
 
 def pack():
-    """A backup of the folder, with paths relative to game/assets. Godot's .import files stay out."""
+    """A backup of the folder, with paths relative to game/assets, and of the raw downloads. Godot's .import files stay out."""
     ZIP.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(ZIP, "w", zipfile.ZIP_DEFLATED) as out:
         for file in sorted(OUT.rglob("*")):
             if file.is_file() and file.suffix in (".ogg", ".wav", ".json", ".md"):
                 out.write(file, file.relative_to(ASSETS))
+        for file in sorted(RAW.rglob("*")):  # Asking for them again would cost credits and give something else.
+            if file.is_file() and file.suffix in (".mp3", ".json", ".jsonl"):
+                out.write(file, file.relative_to(RAW.parent))
         print(f"{ZIP}: {len(out.namelist())} files")
 
 

@@ -9,11 +9,14 @@ Hearthmoor has two layers of audio.
 
 The first is complete by itself. The second replaces some of it: each has a `manifest.json`, and an id in the studio
 manifest wins over the same id in the base one. If the folder, an id or a file is missing, the synthesised sound plays.
-`game/ui/sound.gd` does the merging. Stingers and interface sounds are synthesised only.
+`game/ui/sound.gd` does the merging. Interface sounds are synthesised only.
 
-Several ids may name the same file. Spring and summer share `bright.ogg`, and autumn, winter and night share
-`mellow.ogg`; the music plays straight on when one gives way to the other. `loop_from` in the manifest is the second a
-track returns to after its first pass, so its opening is heard once.
+Several ids may name the same file. Spring and summer share `bright.ogg`; the music plays straight on when one gives way
+to the other. `loop_from` in the manifest is the second a track returns to after its first pass, so its opening is heard
+once. `night.ogg` is a recorded drone with notes of our own harp (`instruments.py`) laid over it.
+
+A new sound effect needs a synthesised version in `tools/audio/sfx.py`, so that the game is complete without this folder,
+and may then get a studio version in `studio_prompts.py`.
 
 ## Licence of the studio audio
 
@@ -47,8 +50,11 @@ python3 tools/audio/studio.py --zip                                    # a backu
 - Music costs about 30 credits a second and effects about 10 (December 2026).
 - The title track was made from the prompt `TITLE`. A 30-second excerpt is uploaded once and guides the other tracks, so
   they share its instruments and theme.
-- Prompts for separate spring, summer, autumn, winter and night tracks and for the stingers are ready. Once generated and
-  mastered, a season's own track takes over from the shared one by itself.
+- `guide` in the prompts sets which part of that excerpt steers a track. The whole of it also hands down its opening
+  phrase, and its drum pulse, so quiet pieces go without.
+- Prompts for separate spring, summer and autumn tracks are ready. Once generated and mastered, a season's own track takes
+  over from the shared one by itself.
+- `--zip` also packs the raw downloads, which `--master` needs.
 
 Nothing measures whether it sounds good. Listen before you commit, and commit only final versions, because git keeps every
 one for ever. Levels: music -18 LUFS, stingers -16.5, ambience -28; effects match the synthesised ones.

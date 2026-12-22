@@ -403,6 +403,93 @@ def thunder(rng):
     return fade(layer((0, 1, body), (0.05, 0.4, crack)), 0.005, 0.8)
 
 
+# --- Ships and the sea -----------------------------------------------------------------------------
+
+
+def creak(rng, length, pitch=420):
+    """Timber under strain: wood sticking and slipping at an uneven rate."""
+    out, at = np.zeros(int((length + 0.05) * SR)), 0.0
+    while at < length:
+        x = struck(rng, ((pitch, 1, 0.008), (pitch * 2.2, 0.6, 0.005), (pitch * 3.9, 0.3, 0.003)), 0.03)
+        start = int(at * SR)
+        out[start : start + len(x)] += x * np.sin(np.pi * at / length) ** 0.5
+        at += rng.uniform(0.008, 0.02) * (1.6 - at / length)
+    return level(out)
+
+
+def splash(rng, length, size=1.0):
+    """Water thrown up and falling back as drops."""
+    body = whoosh(rng, length, (500, 1500, 900), 0.8, 0.12)
+    drops = debris(rng, length, int(40 * size), 900, 3500, 0.45, 0.008)
+    return level(layer((0, 1, body), (0.08, 0.35, drops), (0, 0.6 * size, thump(rng, 130, 55, 0.3, 0.08))))
+
+
+def ship_launch(rng):
+    return room(layer((0, 0.5, creak(rng, 0.9, 330)), (0.1, 0.4, burst(rng, 1.0, 0.5, bandpass(260, 0.7), attack=0.3)), (0.95, 1, splash(rng, 1.5, 1.6))), 0.25, 0.9)
+
+
+def ship_move(rng):
+    sail = whoosh(rng, 0.5, (300, 700, 380), 1.0, 0.35)
+    return room(layer((0, 0.6, creak(rng, 0.45, rng.uniform(340, 460))), (0.15, 0.6, sail), (0.3, 0.3, splash(rng, 0.5, 0.3))), 0.15, 0.5)
+
+
+def ship_cannon(rng):
+    echo = burst(rng, 0.8, 0.2, lowpass(420), highpass(50), attack=0.04)
+    return room(layer((0, 1, cannon(rng)), (0.45, 0.22, echo)), 0.4, 1.4, 2200)
+
+
+def ship_sink(rng):
+    bubbles = [(rng.uniform(0.9, 2.5), rng.uniform(0.15, 0.4), fade(np.sin(2 * np.pi * rng.uniform(260, 620) * (t := seconds(0.07)) * (1 + 3 * t)), 0.005, 0.04)) for _ in range(26)]
+    rush = burst(rng, 2.4, 0.9, bandpass(600, 0.5), attack=0.5)
+    return room(layer((0, 0.8, debris(rng, 0.9, 40, 250, 2500)), (0, 0.8, wood_hit(rng, 0.5, 0.3)), (0.2, 0.5, creak(rng, 0.9, 260)), (0.3, 0.7, rush), *bubbles), 0.25, 0.9)
+
+
+def harbour_bell(rng):
+    ring = lambda power: cut(notes(HANDBELL, "D5", 0.1, 1.2, power, rng), 1.3)
+    return room(layer((0, 0.9, ring(0.8)), (0.42 + rng.uniform(-0.03, 0.03), 0.7, ring(0.6))), 0.35, 1.2)
+
+
+def pirate_horn(rng):
+    return room(sung(HORN, "D3:.25 A2:1.3 + D3:.25 D3:1.3", rng), 0.5, 1.6, 2600)
+
+
+def oars(rng):
+    return layer((0, 0.45, creak(rng, 0.22, rng.uniform(480, 620))), (0.2, 0.7, splash(rng, 0.45, 0.4)))
+
+
+def seagulls(rng):
+    calls, at = [], 0.0
+    for _ in range(rng.integers(3, 6)):
+        t = seconds(rng.uniform(0.2, 0.34))
+        x = t / t[-1]
+        pitch = rng.uniform(1050, 1300) * (1 + 0.45 * np.sin(np.pi * x**0.6))
+        phase = 2 * np.pi * np.cumsum(pitch) / SR
+        cry = sum(np.sin(k * phase) / k**0.8 for k in range(1, 6)) * np.sin(np.pi * x) ** 0.7
+        calls.append((at, rng.uniform(0.5, 1), apply(cry, bandpass(2300, 0.8))))
+        at += len(t) / SR + rng.uniform(0.05, 0.16)
+    return room(layer(*calls), 0.5, 1.2)
+
+
+# --- Town life -------------------------------------------------------------------------------------
+
+
+def governor_arrives(rng):
+    horn = sung(HORN, "D4:.16 D4:.16 G4:.32 A4:.8 + A3:.16 A3:.16 D4:.32 E4:.8", rng)
+    drums = [(at, 0.5, level(FIELD_DRUM.render("D", 0.8, rng))) for at in (0, 0.32, 0.64)]
+    return room(layer((0, 0.9, horn), *drums), 0.35, 1.1)
+
+
+def deed(rng):
+    bell = cut(notes(CHURCH_BELL, "D4+A4", 0.1, 1.8, 0.7, rng), 1.9)
+    cheer = burst(rng, 1.3, 0.5, bandpass(1100, 0.8), attack=0.2) + 0.7 * burst(rng, 1.3, 0.45, bandpass(2400, 1), attack=0.25)
+    return room(layer((0, 0.8, bell), (0.25, 0.22, cheer), (0.1, 0.45, notes(HARP, "D5 G5 A5 D6", 0.08, 0.6, 0.6, rng))), 0.35, 1.2)
+
+
+def torch(rng):
+    crackles = [(rng.uniform(0.15, 0.85), 0.2 + 0.6 * rng.random() ** 2, burst(rng, 0.03, 0.002, bandpass(rng.uniform(1200, 4500), 1.2))) for _ in range(16)]
+    return layer((0, 0.9, whoosh(rng, 0.6, (300, 900, 450), 1.0, 0.25)), (0.1, 0.35, burst(rng, 0.8, 0.3, bandpass(260, 0.6), attack=0.1)), *crackles)
+
+
 # --- Catalogue -------------------------------------------------------------------------------------
 
 
@@ -469,5 +556,16 @@ SFX = {
         Effect(chop, 3, -16),
         Effect(thunder, 2, -8),
         Effect(victory, 1, -4),
+        Effect(ship_launch, 1, -8),
+        Effect(ship_move, 3, -14),
+        Effect(ship_cannon, 2, -8),
+        Effect(ship_sink, 2, -7),
+        Effect(harbour_bell, 2, -11),
+        Effect(pirate_horn, 2, -7),
+        Effect(oars, 3, -16),
+        Effect(seagulls, 3, -18),
+        Effect(governor_arrives, 1, -8),
+        Effect(deed, 2, -8),
+        Effect(torch, 2, -14),
     )
 }

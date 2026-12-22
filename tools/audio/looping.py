@@ -64,17 +64,17 @@ def best_cut(x, near_bpm, beats, shortest):
     return [(0, b)], a
 
 
-def assemble(x, spans, target):
+def assemble(x, spans, target, blend=0.3):
     """Join `spans` of x so that each runs on into the next, and the last one into `target`.
 
-    Returns (audio, seconds into it to loop back to, description). `target` lies in the first span.
+    `blend` is the length of each crossfade. Returns (audio, seconds into it to loop back to, description). `target` lies in the first span.
     """
     points = [[int(t * SR) for t in span] for span in spans]
     goals = [start for start, _ in points[1:]] + [int(target * SR)]
     out, notes = [], []
     for (start, stop), goal in zip(points, goals):
         stop += align(x, goal, stop)
-        size = min(int(0.3 * SR), goal, stop - start)
+        size = min(int(blend * SR), goal, stop - start)
         piece, match = join(x, start, stop, goal, size)
         out.append(piece)
         notes.append(f"{stop / SR:.2f} s runs on to {goal / SR:.2f} s (overlap match {match:.2f})")

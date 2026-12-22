@@ -390,6 +390,84 @@
         "sfx/victory_1.wav"
       ],
       "volume_db": -4
+    },
+    "ship_launch": {
+      "files": [
+        "sfx/ship_launch_1.wav"
+      ],
+      "volume_db": -8
+    },
+    "ship_move": {
+      "files": [
+        "sfx/ship_move_1.wav",
+        "sfx/ship_move_2.wav",
+        "sfx/ship_move_3.wav"
+      ],
+      "volume_db": -14
+    },
+    "ship_cannon": {
+      "files": [
+        "sfx/ship_cannon_1.wav",
+        "sfx/ship_cannon_2.wav"
+      ],
+      "volume_db": -8
+    },
+    "ship_sink": {
+      "files": [
+        "sfx/ship_sink_1.wav",
+        "sfx/ship_sink_2.wav"
+      ],
+      "volume_db": -7
+    },
+    "harbour_bell": {
+      "files": [
+        "sfx/harbour_bell_1.wav",
+        "sfx/harbour_bell_2.wav"
+      ],
+      "volume_db": -11
+    },
+    "pirate_horn": {
+      "files": [
+        "sfx/pirate_horn_1.wav",
+        "sfx/pirate_horn_2.wav"
+      ],
+      "volume_db": -7
+    },
+    "oars": {
+      "files": [
+        "sfx/oars_1.wav",
+        "sfx/oars_2.wav",
+        "sfx/oars_3.wav"
+      ],
+      "volume_db": -16
+    },
+    "seagulls": {
+      "files": [
+        "sfx/seagulls_1.wav",
+        "sfx/seagulls_2.wav",
+        "sfx/seagulls_3.wav"
+      ],
+      "volume_db": -18
+    },
+    "governor_arrives": {
+      "files": [
+        "sfx/governor_arrives_1.wav"
+      ],
+      "volume_db": -8
+    },
+    "deed": {
+      "files": [
+        "sfx/deed_1.wav",
+        "sfx/deed_2.wav"
+      ],
+      "volume_db": -8
+    },
+    "torch": {
+      "files": [
+        "sfx/torch_1.wav",
+        "sfx/torch_2.wav"
+      ],
+      "volume_db": -14
     }
   }
 }

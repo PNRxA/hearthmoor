@@ -31,6 +31,10 @@ FLOWING = ["steady tempo throughout", "even dynamics", "music keeps flowing"]
 NO_ENDING = ["fade out", "ending", "final chord", "ritardando", "silence", "long pause"]
 
 
+# For pieces that must stay sparse: the palette's drums and tune, and the pull of the excerpt, make those too busy.
+QUIET = ["instrumental medieval folk", "game soundtrack", "acoustic, organic, warm room sound", "great production quality"]
+
+
 def part(name, seconds, *styles, avoid=()):
     return {"name": name, "seconds": seconds, "styles": list(styles), "avoid": list(avoid)}
 
@@ -50,6 +54,10 @@ SERVED_BY = {
     "age_up": ["age_up"],
 }
 
+# guide is the part of the title excerpt (seconds) that steers a track, and how strongly; None leaves it to the words.
+# Without one the whole excerpt does, which also hands down its opening recorder phrase.
+# blend is how many seconds the end takes to melt into the loop point, for music without attacks. harp is (seconds, note,
+# strength from 0 to 1) for notes our own harp adds on top.
 # bpm and beats describe the bar, and loop is the shortest loop in seconds worth taking. The game plays a track from the
 # start once, then keeps returning to its loop point. `--master` picks that by itself unless `cut` pins it, in seconds of
 # the raw file: the spans to join, and where the last one runs on to. `--seams` lists the candidates.
@@ -69,38 +77,40 @@ MUSIC = {
         ],
     },
     "spring": {
-        "bpm": 92, "beats": 3, "loop": 60, "parts": [
+        "bpm": 92, "beats": 3, "loop": 60, "guide": (19, 30, "low"), "parts": [
             part("Morning", 24, "92 BPM", "3/4 time", "D mixolydian", "bright, fresh and hopeful", "lute and recorder lead", "light dulcimer"),
             part("Blossom", 48, "strings and fiddle join", "gentle dancing lilt", "melody answered between recorder and fiddle", "light tambourine"),
             part("Morning again", 24, "same texture as the opening", "lute and recorder lead", "light dulcimer"),
         ],
     },
     "summer": {
-        "bpm": 104, "beats": 3, "loop": 60, "parts": [
+        "bpm": 104, "beats": 3, "loop": 60, "guide": (19, 30, "low"), "parts": [
             part("Fields", 24, "104 BPM", "3/4 time", "D major", "sunny, warm and contented", "strummed lute and dulcimer", "fiddle melody", "soft hand drum"),
             part("Harvest dance", 48, "fuller ensemble", "whistle and fiddle in thirds", "relaxed village dance", "warm cello line"),
             part("Fields again", 24, "same texture as the opening", "strummed lute and dulcimer", "fiddle melody"),
         ],
     },
     "autumn": {
-        "bpm": 76, "beats": 3, "loop": 60, "parts": [
+        "bpm": 76, "beats": 3, "loop": 60, "guide": (19, 30, "low"), "parts": [
             part("Falling leaves", 24, "76 BPM", "3/4 time", "D dorian", "wistful, golden and nostalgic", "fingerpicked lute", "low recorder melody", "soft cello"),
             part("Hearth", 48, "warm strings swell gently", "viola carries the melody", "sparse dulcimer", "soft frame drum pulse"),
             part("Falling leaves again", 24, "same texture as the opening", "fingerpicked lute", "low recorder melody"),
         ],
     },
     "winter": {
-        "bpm": 66, "beats": 3, "loop": 60, "parts": [
-            part("Snow", 24, "66 BPM", "3/4 time", "D aeolian", "still, cold outside and cosy within", "delicate harp and dulcimer", "hushed sustained strings", "gentle bells"),
-            part("Firelight", 48, "solo recorder melody", "soft lute arpeggios", "tender warm strings", "no percussion"),
-            part("Snow again", 24, "same texture as the opening", "delicate harp and dulcimer", "hushed sustained strings"),
+        "bpm": 66, "beats": 3, "loop": 50, "cut": ([(0, 69.58)], 15.94), "palette": QUIET, "guide": None, "parts": [
+            part("Snow", 80, "66 BPM", "3/4 time", "D aeolian", "still and clear, cold outside and cosy within", "opens with gentle harp arpeggios", "harp arpeggios continue softly throughout", "glassy hammered dulcimer notes", "hushed sustained strings", "slow tender viola melody", "sparse arrangement", "same texture from beginning to end", avoid=["drums", "percussion", "recorder", "flute", "crescendo", "climax"]),
         ],
     },
     "night": {
-        "bpm": 60, "beats": 3, "loop": 60, "parts": [
-            part("Stars", 24, "60 BPM", "3/4 time", "D dorian", "very sparse and quiet", "solo lute with space between phrases", "soft low string drone", "calm, sleepy", avoid=["drums", "percussion"]),
-            part("Watch fire", 44, "distant low recorder", "a few harp notes", "soft low string drone", "still very sparse", avoid=["drums", "percussion"]),
-            part("Stars again", 24, "same texture as the opening", "solo lute", "soft low string drone", avoid=["drums", "percussion"]),
+        "bpm": 54, "beats": 3, "loop": 50, "cut": ([(1.5, 69.0)], 6.0), "blend": 4.0, "palette": QUIET,
+        # The recording is a bare drone, so the theme drifts over it, half remembered and in no particular time.
+        "harp": [
+            (5.6, "D4", 0.6), (6.9, "A4", 0.5), (14.3, "G4", 0.55), (15.8, "C5", 0.45), (24.1, "D4", 0.55), (25.7, "B4", 0.5),
+            (34.2, "D5", 0.6), (36.3, "C5", 0.45), (37.2, "B4", 0.4), (39.4, "A4", 0.5), (49.0, "E4", 0.5), (50.8, "A4", 0.4), (59.6, "D4", 0.45),
+        ],
+        "avoid": AVOID, "flow": ["very quiet from beginning to end", "never builds"], "guide": None, "parts": [
+            part("Stars", 80, "nocturne in D dorian", "free time, no beat", "extremely sparse and minimal", "opens with one soft low string drone", "solo lute plays single notes and lets them ring", "wide spaces between phrases", "calm, sleepy, starlit", avoid=["drums", "percussion", "shaker", "beat", "pulse", "ostinato", "strumming", "recorder", "flute", "full ensemble", "crescendo", "climax"]),
         ],
     },
     "war": {
@@ -116,12 +126,12 @@ MUSIC = {
         ],
     },
     "wonder": {
-        "beats": 3, "parts": [
+        "beats": 3, "guide": (19, 30, "low"), "parts": [
             part("Wonder", 12, "short majestic fanfare", "D major", "awe-inspiring full ensemble swell", "noble French horns state the melody", "bells and timpani", "starts immediately", "grand final chord that rings out"),
         ],
     },
     "defeat": {
-        "beats": 3, "parts": [
+        "beats": 3, "palette": QUIET, "guide": None, "parts": [
             part("Defeat", 10, "short sorrowful cue", "D minor", "solo cello and low recorder descend slowly", "one soft low drum", "gentle, dignified, sad", "starts immediately", "quiet final low chord that fades away"),
         ],
     },
@@ -140,21 +150,32 @@ AMBIENCE = {
 # id: (prompt, seconds, variants, low cut in Hz). Each variant is a clip of its own: the model makes one good hit at a time.
 EFFECTS = {
     "build_place": ("Heavy timber beam dropped onto packed earth, one dull wooden thud, close, dry", 1.5, 3, 40),
-    "build_complete": ("One firm mallet blow on a wooden peg and at once a small bright hand bell rings and fades, close, dry", 3, 1, 80),
-    "road_place": ("One cobblestone set into gravel, short stone clack, close, dry", 1.5, 3, 90),
-    "demolish": ("Small wooden hut knocked down, planks cracking and rubble tumbling, short, close", 3, 2, 40),
+    "build_complete": ("Carpenter gives one last mallet knock on oak, then one warm mellow brass bell note rings and fades, close", 3, 1, 80),
+    "road_place": ("Heavy flat paving stone dropped into place on packed gravel, solid stone thunk with a little grit, close", 1.5, 3, 70),
+    "demolish": ("Wooden shed collapses, heavy timbers crash down with a deep thud, planks splinter and debris settles, close", 3, 2, 35),
     "coins": ("Small handful of gold coins dropped onto a wooden table, short bright clinks, close, dry", 1.5, 3, 300),
     "sword_hit": ("Steel sword striking another sword, one short clang, close, dry", 1.5, 3, 150),
     "arrow_shot": ("Longbow string released, one short twang and arrow whoosh, close, dry", 1.5, 3, 90),
     "arrow_hit": ("One arrow thudding into a wooden shield, short hit, close, dry", 1.5, 3, 80),
     "catapult": ("Wooden catapult arm released, rope snap, heavy wooden thump and creak, close", 3, 2, 40),
     "boulder_hit": ("Large boulder smashing into the ground, deep impact with falling stones and dirt", 3, 2, 35),
-    "cannon": ("Old black powder cannon fired once outdoors, deep boom with a short echo", 3, 2, 35),
+    "cannon": ("Black powder cannon fired once, sharp crack and huge deep boom, rolling echo", 3, 2, 35),
     "unit_death": ("Leather armour and cloth falling softly onto grass, one muffled body fall, no voice", 1.5, 3, 50),
-    "building_destroyed": ("Timber and stone house collapsing, deep crash, splintering beams, falling rubble", 4, 2, 35),
+    "building_destroyed": ("Huge stone tower collapses, very deep heavy rumble and crash, tons of masonry and timber falling, dust settling", 5, 2, 30),
     "fire": ("Wood fire crackling and burning, warm flames, close, steady", 4, 1, 60),
     "hammer": ("Blacksmith hammer striking hot iron on an anvil, one short strike, close, dry", 1.5, 3, 120),
     "chop": ("Axe chopping into a tree trunk, one short solid chop, close, dry", 1.5, 3, 60),
-    "thunder": ("Thunder clap followed by a deep rolling rumble fading away, distant storm, no rain", 5, 2, 30),
+    "thunder": ("Powerful close thunder crack followed by very deep long bass rumble rolling away, no rain", 5, 2, 25),
     "festival": ("Happy medieval village crowd cheering and clapping outdoors, joyful, no clear words", 4, 2, 100),
+    "ship_launch": ("Wooden ship sliding down a timber slipway into the sea, creaking hull, then a big splash", 4, 1, 40),
+    "ship_move": ("Wooden sailing ship hull creaking and a canvas sail catching the wind, soft water, close", 3, 3, 60),
+    "ship_cannon": ("Ship's cannon fired once over open water, sharp boom with echo across the sea", 3, 2, 35),
+    "ship_sink": ("Wooden ship breaking apart and sinking, timbers cracking, water rushing in, bubbles", 5, 2, 40),
+    "harbour_bell": ("Brass harbour bell rung twice, clear ring fading, calm water behind it", 3, 2, 120),
+    "pirate_horn": ("Low ominous war horn blown once from a distant ship at sea, long raw note", 3, 2, 60),
+    "oars": ("Wooden oars of a rowing boat, one stroke, creak of the rowlock and a dip in the water, close", 2, 3, 80),
+    "seagulls": ("A few seagulls calling over a harbour, natural, no people", 4, 3, 400),
+    "governor_arrives": ("Short noble medieval trumpet fanfare, a small ceremony, two trumpets and one drum hit, ends cleanly", 4, 1, 60),
+    "deed": ("A big church bell strikes once, loud and clear, and rings on while a small crowd cheers in the background, no clear words", 4, 2, 100),
+    "torch": ("Wooden torch catching fire, soft whoosh and a short crackle, close", 2, 2, 60),
 }
