@@ -247,6 +247,9 @@ impl Sim {
         self.refresh_mods(c);
         self.territory_step();
         self.shelter(id, at, pop.saturating_sub(START_POP));
+        if pop > START_POP {
+            self.starter_works(id, at);
+        }
         self.look(c);
         self.reveal(c, at.center(), 17.0);
         let door = Pos::new(f32::from(at.x) + 0.5, f32::from(at.y) + 3.0);
@@ -289,6 +292,53 @@ impl Sim {
         let civ = &mut self.civs[usize::from(id.0)];
         civ.housing += people.div_ceil(HOUSE_TIERS[0].capacity).saturating_sub(left) * HOUSE_TIERS[0].capacity;
         civ.pop = civ.pop.min(civ.housing);
+    }
+
+    /// A well, a shrine, fields and a lumber camp, already running, so that a late joiner's families are fed from the first day.
+    fn starter_works(&mut self, id: CivId, at: TilePos) {
+        let c = usize::from(id.0);
+        let need = self.civs[c].pop as f32 * economy::FOOD_PER_CITIZEN;
+        let farming = self.civs[c].knows(Tech::Agriculture);
+        let food = if farming {
+            BuildingKind::Farm
+        } else {
+            BuildingKind::Forager
+        };
+        for kind in [BuildingKind::Well, BuildingKind::Shrine, BuildingKind::LumberCamp] {
+            self.starter_work(id, at, kind);
+        }
+        let mut made = 0.0;
+        for kind in [BuildingKind::Forager, food, food, food, food, food] {
+            if made > need * 1.5 {
+                break;
+            }
+            if let (Some(quality), Some(r)) = (self.starter_work(id, at, kind), kind.def().recipe) {
+                made += r.outputs[0].1 * 60.0 / r.secs * quality;
+            }
+        }
+    }
+
+    /// Puts one finished workplace on the best spot near the town hall. Returns how good that spot is.
+    fn starter_work(&mut self, id: CivId, at: TilePos, kind: BuildingKind) -> Option<f32> {
+        let mut best: Option<(f32, f32, TilePos)> = None;
+        for p in self.land.disc(at.center(), 9.5) {
+            let size = kind.def().size;
+            let lane = self.land.edge(p, size).all(|q| self.land.building_at(q).is_none());
+            if !lane || self.check_ground(kind, p, |o| o == Some(id), Some(id)).is_err() {
+                continue;
+            }
+            let Some(q) = self.land.site_quality(kind, p) else {
+                continue;
+            };
+            let score = q - center(p, size).dist(at.center()) * 0.03;
+            if best.is_none_or(|b| score > b.0) {
+                best = Some((score, q, p));
+            }
+        }
+        let (_, quality, p) = best?;
+        let b = self.place(id, kind, p);
+        self.finish(b, true);
+        Some(quality)
     }
 
     /// No camp sits on a newcomer's doorstep.

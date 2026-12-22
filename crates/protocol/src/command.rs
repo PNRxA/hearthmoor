@@ -208,4 +208,6 @@ pub enum CommandError {
     NotNow,
     #[error("That order makes no sense")]
     Invalid,
+    #[error("They must have fair warning. War can begin in {0} seconds")]
+    Truce(u32),
 }

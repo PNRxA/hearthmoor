@@ -63,7 +63,7 @@ BANNERS = {name: _ramp(r) for name, r in {
     "umber": "37222c 64403a 97684a cb9f70",
     "plum": "3a1838 6b2a5a a04a80 d489ae",
     "jade": "14402f 237a55 48b378 a4e3a5",
-    "onyx": "15131f 2c2a3d 4a4860 85849c",
+    "onyx": "29253a 4d4866 958fb0 e8e4f6",
 }.items()}
 
 RAMPS = {k: v for k, v in globals().items() if isinstance(v, list) and k.isupper() and k not in ("SKIN", "HAIR")}

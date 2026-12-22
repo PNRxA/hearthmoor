@@ -318,7 +318,7 @@ func dilemma_open() -> bool:
 
 ## Never pushes in front of a ruler in the middle of something; a reminder waits at the top instead.
 func _on_dilemma(_id: String) -> void:
-	if _mode.is_empty() and _windows.is_empty() and _build.open_category.is_empty():
+	if _mode.is_empty() and _windows.is_empty() and _build.open_category.is_empty() and not _selection.has_units():
 		open_dilemma.call_deferred()
 	else:
 		Sound.play("dilemma")

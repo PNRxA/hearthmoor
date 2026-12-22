@@ -77,6 +77,13 @@ pub fn figure_count(u: &UnitView) -> usize {
     ((full * u.hp / u.max_hp.max(1.0)).ceil() as usize).clamp(1, full as usize)
 }
 
+impl Squad {
+    /// Figures drawn: a crowded squad shows no more than three, or neighbours would run together.
+    fn shown(&self, u: &UnitView) -> usize {
+        figure_count(u).min(if self.tight < 0.8 { 3 } else { MAX_FIGURES })
+    }
+}
+
 impl Squads {
     pub fn clear(&mut self) {
         self.map.clear();
@@ -113,6 +120,7 @@ impl Squads {
             s.seen = self.frame;
             let tight = if near < 1.9 { 0.66 } else { 1.0 };
             s.tight += (tight - s.tight) * (1.0 - (-dt * 3.0).exp());
+            let n = s.shown(u);
             s.pos = pos;
             if u.hp < s.hp - 0.01 {
                 s.flash = 0.13;
@@ -180,7 +188,7 @@ impl Squads {
             }
             let u = &track.view;
             let def = u.kind.def();
-            let n = figure_count(u);
+            let n = s.shown(u);
             let team = team_of(c.m, u.owner);
             let chosen = c.chosen.contains(id);
             let hovered = c.hovered_unit == Some(*id);

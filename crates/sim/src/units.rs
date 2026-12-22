@@ -356,11 +356,15 @@ impl Sim {
                     continue;
                 }
                 let d = a.pos.dist(b.pos);
-                let room = if a.owner == b.owner { PERSONAL_SPACE } else { ARMS_LENGTH };
+                let room = if a.owner == b.owner {
+                    PERSONAL_SPACE
+                } else {
+                    ARMS_LENGTH
+                };
                 if d >= room {
                     continue;
                 }
-                let push = (room - d) * 0.25;
+                let push = (room - d) * 0.4;
                 if d > 0.01 {
                     px += (a.pos.x - b.pos.x) / d * push;
                     py += (a.pos.y - b.pos.y) / d * push;
@@ -375,7 +379,7 @@ impl Sim {
                 continue;
             }
             let len = px.hypot(py).max(0.001);
-            let k = len.min(0.12) / len;
+            let k = len.min(0.2) / len;
             let p = Pos::new(a.pos.x + px * k, a.pos.y + py * k);
             if p.x > 0.0 && p.y > 0.0 && self.step_cost(a.owner, p.tile()).is_some() {
                 self.units[i].pos = p;

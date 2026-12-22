@@ -301,7 +301,7 @@ fn war_needs_a_declaration_and_respects_pacts() {
     sim.command(Z, &Command::Respond { offer, accept: true }).unwrap();
     assert_eq!(sim.command(A, &Command::DeclareWar { on: Z }), Err(Er::PactInForce));
     sim.command(A, &Command::BreakPact { with: Z }).unwrap();
-    assert_eq!(sim.command(A, &Command::DeclareWar { on: Z }), Err(Er::PactInForce));
+    assert_eq!(sim.command(A, &Command::DeclareWar { on: Z }), Err(Er::Truce(60)));
     run(&mut sim, 61);
     sim.civs[1].protected_until = sim.tick + 10;
     assert_eq!(sim.command(A, &Command::DeclareWar { on: Z }), Err(Er::Protected));
@@ -704,6 +704,10 @@ fn late_joiners_start_behind_the_median() {
     assert!(own.known.len() > 20 && own.known.len() < 40);
     assert!((20..80).contains(&own.population) && own.housing >= own.population);
     assert!(own.policies.len() >= 3);
+    // Whoever drops in late has fed people from the first day, even before giving an order.
+    run(&mut sim, 5 * 60);
+    let later = sim.own(civ);
+    assert!(later.stock[Resource::Food.index()] > 60.0 && later.population >= own.population);
     for t in &own.known {
         assert!(t.def().requires.iter().all(|r| own.known.contains(r)));
     }

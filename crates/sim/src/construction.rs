@@ -43,7 +43,7 @@ impl Sim {
     }
 
     /// The part of placement that depends only on the land.
-    fn check_ground(
+    pub(crate) fn check_ground(
         &self,
         kind: BuildingKind,
         at: TilePos,

@@ -1,7 +1,10 @@
 //! Plays the first half hour the way an attentive newcomer would: one order every few seconds, following the goals on
 //! screen. Prints when each goal was reached, how often there was nothing to do, and what the realm looked like.
 //!
-//! `cargo run --release -p hm-sim --example newcomer -- [seeds] [minutes] [verbose seed]`
+//! `cargo run --release -p hm-sim --example newcomer -- [seeds] [minutes] [verbose seed] [join at minute] [idle: 1]`
+//!
+//! With a joining time, the newcomer drops into a world that has been running that long; when idle, without ever
+//! giving an order.
 
 use hm_content::{BuildingKind as B, Resource as R, *};
 use hm_protocol::*;
@@ -48,11 +51,15 @@ struct Newcomer {
 }
 
 impl Newcomer {
-    fn new(seed: u64) -> Self {
+    fn new(seed: u64, join: u64) -> Self {
         let mut sim = Sim::new(SimConfig {
             seed,
             ..Default::default()
         });
+        for _ in 0..join * MINUTE {
+            sim.step();
+            sim.drain_events();
+        }
         let culture = Culture::ALL[seed as usize % Culture::COUNT];
         let me = sim
             .spawn_civ(CivSpec {
@@ -348,9 +355,10 @@ impl Newcomer {
 fn main() {
     let arg = |n: usize, d: u64| std::env::args().nth(n).and_then(|a| a.parse().ok()).unwrap_or(d);
     let (seeds, minutes, talk) = (arg(1, 8), arg(2, 35), arg(3, 0));
+    let (join, idle) = (arg(4, 0), arg(5, 0) == 1);
     let mut table: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     for seed in 1..=seeds {
-        let mut p = Newcomer::new(seed);
+        let mut p = Newcomer::new(seed, join);
         let me = p.me;
         let mut seen: Vec<String> = Vec::new();
         let mut last_deed = 0;
@@ -381,7 +389,8 @@ fn main() {
                     }
                 }
             }
-            if t % PACE == 0
+            if !idle
+                && t % PACE == 0
                 && let Some(deed) = p.act()
             {
                 if talk == seed {

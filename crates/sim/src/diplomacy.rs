@@ -245,7 +245,8 @@ impl Sim {
             Relation::Neutral => {}
         }
         if p.truce_until > self.tick {
-            return Err(Er::PactInForce);
+            let left = (p.truce_until - self.tick).div_ceil(u64::from(TICKS_PER_SECOND));
+            return Err(Er::Truce(left as u32));
         }
         if self.civs[usize::from(on.0)].protected_until > self.tick {
             return Err(Er::Protected);
