@@ -13,6 +13,7 @@ use crate::mirror::Mirror;
 use godot::builtin::{Rect2, Vector2};
 use hm_content::*;
 use hm_protocol::*;
+use std::collections::HashMap;
 
 pub const T: f32 = TILE_PX as f32;
 
@@ -54,6 +55,8 @@ pub struct Ctx<'a> {
     pub hovered_unit: Option<UnitId>,
     /// Points that tall buildings must not hide, in art pixels.
     pub focus: &'a [Vector2],
+    /// Outlines asked for by the current overlay.
+    pub marks: &'a HashMap<BuildingId, Tint>,
     pub show_health: bool,
     /// Buildings are being placed or an overlay is up: drop decoration that distracts.
     pub planning: bool,
@@ -64,7 +67,12 @@ impl Ctx<'_> {
     pub fn tiles(&self) -> (i32, i32, i32, i32) {
         let (a, b) = (self.view.position / T, self.view.end() / T);
         let (w, h) = (self.m.map_w as i32, self.m.map_h as i32);
-        ((a.x as i32).max(0), (a.y as i32).max(0), (b.x as i32 + 1).min(w), (b.y as i32 + 1).min(h))
+        (
+            (a.x as i32).max(0),
+            (a.y as i32).max(0),
+            (b.x as i32 + 1).min(w),
+            (b.y as i32 + 1).min(h),
+        )
     }
     pub fn mine(&self, owner: CivId) -> bool {
         self.m.my_civ == Some(owner)
@@ -83,7 +91,11 @@ pub fn is_field(k: BuildingKind) -> bool {
 /// Ground line used for sorting, in art pixels.
 pub fn depth_of(kind: BuildingKind, at: TilePos) -> f32 {
     let y = at.y as f32 * T;
-    if is_field(kind) { y + 1.0 } else { y + kind.def().size as f32 * T - 1.0 }
+    if is_field(kind) {
+        y + 1.0
+    } else {
+        y + kind.def().size as f32 * T - 1.0
+    }
 }
 
 /// Which wall-like neighbours a tile has: N=1 E=2 S=4 W=8.
@@ -91,9 +103,15 @@ pub fn wall_mask(ground: &Ground, m: &Mirror, at: TilePos, planned: &dyn Fn(i32,
     let joins = |dx: i32, dy: i32| {
         let (x, y) = (at.x as i32 + dx, at.y as i32 + dy);
         planned(x, y)
-            || ground.building_on(x, y).and_then(|id| m.buildings.get(&id)).is_some_and(|b| {
-                matches!(b.kind, BuildingKind::Wall | BuildingKind::Gate | BuildingKind::Watchtower)
-            })
+            || ground
+                .building_on(x, y)
+                .and_then(|id| m.buildings.get(&id))
+                .is_some_and(|b| {
+                    matches!(
+                        b.kind,
+                        BuildingKind::Wall | BuildingKind::Gate | BuildingKind::Watchtower
+                    )
+                })
     };
     usize::from(joins(0, -1))
         | usize::from(joins(1, 0)) << 1
@@ -141,12 +159,53 @@ fn deco_for(t: Terrain, s: Season) -> &'static [&'static str] {
         (Snow, _) | (Grass | Meadow | Hills | Marsh | Tundra, Season::Winter) => {
             &["snow_lump", "snow_tufts", "snow_tufts", "rock", "stump"]
         }
-        (Marsh, _) => &["cattails", "cattails", "tall_grass", "lily_pads", "log", "mushrooms_red", "fern"],
-        (Savanna, _) => &["tuft_dry", "tuft_dry", "cactus", "ant_hill", "bones", "rock", "dead_bush"],
-        (Grass, Season::Autumn) => &["fallen_leaves", "fallen_leaves", "mushrooms", "tuft_dry", "stump", "log"],
+        (Marsh, _) => &[
+            "cattails",
+            "cattails",
+            "tall_grass",
+            "lily_pads",
+            "log",
+            "mushrooms_red",
+            "fern",
+        ],
+        (Savanna, _) => &[
+            "tuft_dry",
+            "tuft_dry",
+            "cactus",
+            "ant_hill",
+            "bones",
+            "rock",
+            "dead_bush",
+        ],
+        (Grass, Season::Autumn) => &[
+            "fallen_leaves",
+            "fallen_leaves",
+            "mushrooms",
+            "tuft_dry",
+            "stump",
+            "log",
+        ],
         (Meadow, Season::Autumn) => &["fallen_leaves", "tall_grass", "tuft_dry", "mushrooms_red", "poppies"],
-        (Grass, _) => &["tuft", "tuft", "clover", "tall_grass", "flowers_white", "bush", "pebbles", "flowers_yellow"],
-        (Meadow, _) => &["flowers_white", "flowers_yellow", "flowers_violet", "flowers_blue", "flowers_pink", "poppies", "clover", "tall_grass"],
+        (Grass, _) => &[
+            "tuft",
+            "tuft",
+            "clover",
+            "tall_grass",
+            "flowers_white",
+            "bush",
+            "pebbles",
+            "flowers_yellow",
+        ],
+        (Meadow, _) => &[
+            "flowers_white",
+            "flowers_yellow",
+            "flowers_violet",
+            "flowers_blue",
+            "flowers_pink",
+            "poppies",
+            "clover",
+            "tall_grass",
+        ],
         (Tundra, _) => &["tuft_dry", "rock_mossy", "pebbles", "snow_lump", "dead_bush"],
         (Hills, _) => &["rock", "pebbles", "tuft", "rock_mossy", "flowers_violet"],
     }
@@ -186,7 +245,9 @@ pub fn draw_nature(c: &Ctx, l: &mut Layers) {
                 // Neighbouring tiles tend to share a kind, so flowers grow in drifts.
                 let patch = hash(x >> 2, y >> 2, 4) as usize;
                 let pick = if h & 7 < 5 { patch } else { (h >> 3) as usize };
-                let Some(&s) = c.art.deco.get(groups[pick % groups.len()]) else { continue };
+                let Some(&s) = c.art.deco.get(groups[pick % groups.len()]) else {
+                    continue;
+                };
                 let (jx, jy) = ((h >> 12 & 7) as f32 - 3.0, (h >> 16 & 7) as f32 - 3.0);
                 l.flat.push(Quad::new(s, px + jx, py + jy).flags(flag::SWAY));
                 continue;
@@ -200,10 +261,16 @@ pub fn draw_nature(c: &Ctx, l: &mut Layers) {
                 l.flat.push(Quad::new(s.at(c.t + hf * 5.0), px, py).alpha(0.9));
             } else if tile.feature.is_tree() {
                 let (jx, jy) = ((h >> 8 & 7) as f32 - 3.0, (h >> 12 & 7) as f32 - 4.0);
-                l.sorted.push_at(py + jy + 13.0, Quad::new(s, px + jx, py + jy).flags(flag::SWAY));
+                l.sorted
+                    .push_at(py + jy + 13.0, Quad::new(s, px + jx, py + jy).flags(flag::SWAY));
             } else {
-                let sway = if matches!(tile.feature, Feature::Reeds | Feature::Berries) { flag::SWAY } else { 0 };
-                l.sorted.push_at(py + 12.0, Quad::new(s.at(c.t + hf * 9.0), px, py).flags(sway));
+                let sway = if matches!(tile.feature, Feature::Reeds | Feature::Berries) {
+                    flag::SWAY
+                } else {
+                    0
+                };
+                l.sorted
+                    .push_at(py + 12.0, Quad::new(s.at(c.t + hf * 9.0), px, py).flags(sway));
             }
         }
     }
@@ -219,7 +286,11 @@ pub fn draw_nature(c: &Ctx, l: &mut Layers) {
             if !p.spent && p.kind != PoiKind::RaiderCamp {
                 let tw = (c.t * 0.7 + hashf(p.at.x as i32, p.at.y as i32, 9)).fract();
                 if tw < 0.4 {
-                    let q = Quad::new(c.art.fx.sparkle.once(tw / 0.4), at.x + 8.0 + (tw * 20.0).round(), at.y - 6.0);
+                    let q = Quad::new(
+                        c.art.fx.sparkle.once(tw / 0.4),
+                        at.x + 8.0 + (tw * 20.0).round(),
+                        at.y - 6.0,
+                    );
                     l.over.push(q.flags(flag::UNLIT));
                 }
             }
@@ -274,11 +345,14 @@ fn draw_building(c: &Ctx, l: &mut Layers, b: &BuildingView, at: Vector2) {
     } else if hovered {
         Some(Tint::White)
     } else {
-        None
+        c.marks.get(&b.id).copied()
     };
     // Look through towers and wonders that stand in front of what matters.
-    let behind = Rect2::new(Vector2::new(at.x, at.y - sprite.oy as f32), Vector2::new(size * T, sprite.oy as f32 - 6.0));
-    let see_through = sprite.oy > 40 && c.focus.iter().any(|p| behind.contains_point(*p));
+    let behind = Rect2::new(
+        Vector2::new(at.x, at.y - sprite.oy as f32),
+        Vector2::new(size * T, sprite.oy as f32 - 6.0),
+    );
+    let see_through = sprite.oy > 40 && !hovered && !selected && c.focus.iter().any(|p| behind.contains_point(*p));
     let body = if see_through { 0.38 } else { 1.0 };
     let (sx, sy) = c.effects.pop(b.at).map_or((1.0, 1.0), pop_scale);
     // Re-anchor at the middle of the south edge, so scaling grows from the ground.
@@ -288,11 +362,17 @@ fn draw_building(c: &Ctx, l: &mut Layers, b: &BuildingView, at: Vector2) {
         s
     };
     let quad = |l: &mut Layers, s: Sprite, night: bool, alpha: f32| {
-        let mut q = Quad::new(plant(s), foot.x, foot.y).team(team).scale(sx, sy).alpha(alpha);
+        let mut q = Quad::new(plant(s), foot.x, foot.y)
+            .team(team)
+            .scale(sx, sy)
+            .alpha(alpha);
         if night {
             q.flags |= flag::UNLIT;
         } else {
-            q.flags |= flag::SNOWCAP;
+            // Fields have winter art, and snow would cut a wall into blocks where it runs north.
+            if b.kind != BuildingKind::Farm && walls & 1 == 0 {
+                q.flags |= flag::SNOWCAP;
+            }
             if let Some(t) = outline {
                 q.flags |= flag::OUTLINE;
                 q.tint = t;
@@ -303,7 +383,9 @@ fn draw_building(c: &Ctx, l: &mut Layers, b: &BuildingView, at: Vector2) {
     let low = is_field(b.kind) || matches!(b.kind, BuildingKind::Wall | BuildingKind::Gate | BuildingKind::Garden);
     let mut shadow = |s: Sprite, alpha: f32| {
         if !low {
-            let mut q = Quad::new(plant(s), foot.x + 1.0, foot.y - 2.0).scale(sx, 0.42 * sy).tint(Tint::Shadow);
+            let mut q = Quad::new(plant(s), foot.x + 1.0, foot.y - 2.0)
+                .scale(sx, 0.42 * sy)
+                .tint(Tint::Shadow);
             q.flags = flag::SOLID;
             q.lean = 0.85;
             l.flat.push(q.alpha(alpha));
@@ -353,7 +435,10 @@ fn draw_building(c: &Ctx, l: &mut Layers, b: &BuildingView, at: Vector2) {
         for i in 0..n {
             let (fx, fy) = (hashf(b.id.0 as i32, i, 51), hashf(b.id.0 as i32, i, 52));
             let p = Vector2::new(at.x + 4.0 + fx * (size * T - 8.0), foot.y - 5.0 - fy * size * T * 0.8);
-            l.sorted.push_at(depth + 0.5, Quad::new(c.art.fx.fire.at(c.t + fx * 3.0), p.x.round(), p.y.round()).flags(flag::UNLIT));
+            l.sorted.push_at(
+                depth + 0.5,
+                Quad::new(c.art.fx.fire.at(c.t + fx * 3.0), p.x.round(), p.y.round()).flags(flag::UNLIT),
+            );
             if i < 2 {
                 smoke(c, l, p - Vector2::new(0.0, 7.0), depth, 5, fx, Tint::Soot, 0.8);
             }
@@ -362,17 +447,32 @@ fn draw_building(c: &Ctx, l: &mut Layers, b: &BuildingView, at: Vector2) {
 
     if selected && b.kind != BuildingKind::Wall {
         let frame = c.art.fx.frame[(size as usize).clamp(1, 4) - 1].at(c.wall);
-        l.over.push(Quad::new(frame, at.x, at.y).tint(Tint::Select).flags(flag::UNLIT));
+        l.over
+            .push(Quad::new(frame, at.x, at.y).tint(Tint::Select).flags(flag::UNLIT));
     }
 
     let top = at.y - sprite.oy as f32;
     let mine = c.mine(b.owner);
     if b.max_hp > 0.0 && (hurt > 0.01 || c.show_health || (selected && b.kind != BuildingKind::Wall)) {
         let w = (size * T - 6.0).clamp(12.0, 40.0);
-        bar(c.art, &mut l.over, foot.x - w / 2.0, top - 3.0, w, 1.0 - hurt, health_tint(1.0 - hurt));
+        bar(
+            c.art,
+            &mut l.over,
+            foot.x - w / 2.0,
+            top - 3.0,
+            w,
+            1.0 - hurt,
+            health_tint(1.0 - hurt),
+        );
     }
     if mine {
-        badge(c, l, b, Vector2::new(foot.x, top - if hurt > 0.01 { 5.0 } else { 0.0 }), h);
+        badge(
+            c,
+            l,
+            b,
+            Vector2::new(foot.x, top - if hurt > 0.01 { 5.0 } else { 0.0 }),
+            h,
+        );
     }
 }
 
@@ -409,7 +509,10 @@ fn smoke(c: &Ctx, l: &mut Layers, from: Vector2, depth: f32, n: i32, seed: f32, 
         let y = from.y - a * 25.0;
         let s = c.art.fx.smoke.once(a);
         let fade = ramp(0.0, 0.12, a) * (1.0 - ramp(0.55, 1.0, a));
-        l.sorted.push_at(depth + 1.0, Quad::new(s, x.round(), y.round()).tint(tint).alpha(alpha * fade));
+        l.sorted.push_at(
+            depth + 1.0,
+            Quad::new(s, x.round(), y.round()).tint(tint).alpha(alpha * fade),
+        );
     }
 }
 

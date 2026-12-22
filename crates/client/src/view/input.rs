@@ -18,8 +18,17 @@ use hm_protocol::*;
 /// Mouse travel, in canvas units, that turns a click into a drag.
 const DRAG: f32 = 6.0;
 const DOUBLE_CLICK: f32 = 0.32;
-const DIGITS: [Key; 9] =
-    [Key::KEY_1, Key::KEY_2, Key::KEY_3, Key::KEY_4, Key::KEY_5, Key::KEY_6, Key::KEY_7, Key::KEY_8, Key::KEY_9];
+const DIGITS: [Key; 9] = [
+    Key::KEY_1,
+    Key::KEY_2,
+    Key::KEY_3,
+    Key::KEY_4,
+    Key::KEY_5,
+    Key::KEY_6,
+    Key::KEY_7,
+    Key::KEY_8,
+    Key::KEY_9,
+];
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub enum Mode {
@@ -167,7 +176,9 @@ fn hostile(m: &Mirror, owner: Option<CivId>) -> bool {
 }
 
 fn mine(m: &Mirror, u: UnitId) -> bool {
-    m.units.get(&u).is_some_and(|t| t.view.owner.is_some() && t.view.owner == m.my_civ)
+    m.units
+        .get(&u)
+        .is_some_and(|t| t.view.owner.is_some() && t.view.owner == m.my_civ)
 }
 
 fn kind_of(m: &Mirror, u: UnitId) -> Option<UnitKind> {
@@ -176,13 +187,18 @@ fn kind_of(m: &Mirror, u: UnitId) -> Option<UnitKind> {
 
 /// Where goods can be carried to and from.
 fn trades(k: BuildingKind) -> bool {
-    matches!(k, BuildingKind::TownCenter | BuildingKind::Market | BuildingKind::Dock | BuildingKind::TradingPost)
+    matches!(
+        k,
+        BuildingKind::TownCenter | BuildingKind::Market | BuildingKind::Dock | BuildingKind::TradingPost
+    )
 }
 
 impl Stage {
     /// Tiles covered by the current road or wall drag.
     pub fn drag_line(&self, m: &Mirror) -> Vec<TilePos> {
-        let Some(to) = self.controls.hover.tile else { return Vec::new() };
+        let Some(to) = self.controls.hover.tile else {
+            return Vec::new();
+        };
         let from = self.controls.press.map_or(to, |p| p.1);
         let wall = self.controls.mode == Mode::Wall;
         placement::run(from, to, |p| {
@@ -280,7 +296,9 @@ impl Stage {
                 }
             }
             MouseButton::LEFT if down => {
-                let Some(tile) = self.controls.hover.tile else { return true };
+                let Some(tile) = self.controls.hover.tile else {
+                    return true;
+                };
                 if alt {
                     let p = self.camera.to_world(self.controls.mouse) / T;
                     self.controls.events.push(Event::Ping(Pos::new(p.x, p.y)));
@@ -381,8 +399,11 @@ impl Stage {
         let r = Rect2::from_position_end(self.camera.to_world(band.position), self.camera.to_world(band.end()));
         let mut ids = self.visible_units(r, |u| mine(m, u));
         // Soldiers first: a caravan caught in the box should not march to war.
-        let army: Vec<UnitId> =
-            ids.iter().copied().filter(|u| kind_of(m, *u).is_some_and(|k| k.is_military())).collect();
+        let army: Vec<UnitId> = ids
+            .iter()
+            .copied()
+            .filter(|u| kind_of(m, *u).is_some_and(|k| k.is_military()))
+            .collect();
         if !army.is_empty() {
             ids = army;
         }
@@ -395,7 +416,11 @@ impl Stage {
     }
 
     fn visible_units(&self, area: Rect2, want: impl Fn(UnitId) -> bool) -> Vec<UnitId> {
-        let inside = self.squads.map.iter().filter(|(id, s)| area.contains_point(s.pos) && want(**id));
+        let inside = self
+            .squads
+            .map
+            .iter()
+            .filter(|(id, s)| area.contains_point(s.pos) && want(**id));
         let mut ids: Vec<UnitId> = inside.map(|(id, _)| *id).collect();
         ids.sort();
         ids
@@ -403,10 +428,9 @@ impl Stage {
 
     fn click(&mut self, m: &Mirror) {
         let h = self.controls.hover;
-        let double = self
-            .controls
-            .last_click
-            .is_some_and(|(t, was)| self.wall_clock - t < DOUBLE_CLICK && was.unit == h.unit && was.building == h.building);
+        let double = self.controls.last_click.is_some_and(|(t, was)| {
+            self.wall_clock - t < DOUBLE_CLICK && was.unit == h.unit && was.building == h.building
+        });
         self.controls.last_click = Some((self.wall_clock, h));
         let view = self.camera.view();
         let held = self.controls.selection.units();
@@ -426,7 +450,8 @@ impl Stage {
             }
         } else if let Some(b) = h.building.and_then(|id| m.buildings.get(&id)) {
             if double && Some(b.owner) == m.my_civ {
-                let same = |o: &&BuildingView| o.kind == b.kind && o.owner == b.owner && view.contains_point(tile_px(o.at));
+                let same =
+                    |o: &&BuildingView| o.kind == b.kind && o.owner == b.owner && view.contains_point(tile_px(o.at));
                 let mut ids: Vec<BuildingId> = m.buildings.values().filter(same).map(|o| o.id).collect();
                 ids.sort();
                 Selection::Buildings(ids)
@@ -453,20 +478,36 @@ impl Stage {
             return;
         }
         if let [id] = self.controls.selection.buildings() {
-            let trains =
-                m.buildings.get(id).is_some_and(|b| Some(b.owner) == m.my_civ && !b.kind.def().trains.is_empty());
+            let trains = m
+                .buildings
+                .get(id)
+                .is_some_and(|b| Some(b.owner) == m.my_civ && !b.kind.def().trains.is_empty());
             if trains {
-                m.outbox.push(Command::SetRally { building: *id, at: Some(to) });
+                m.outbox.push(Command::SetRally {
+                    building: *id,
+                    at: Some(to),
+                });
                 self.effects.marker(p, MarkerKind::Rally);
             }
             return;
         }
-        let units: Vec<UnitId> = self.controls.selection.units().iter().copied().filter(|u| mine(m, *u)).collect();
+        let units: Vec<UnitId> = self
+            .controls
+            .selection
+            .units()
+            .iter()
+            .copied()
+            .filter(|u| mine(m, *u))
+            .collect();
         if units.is_empty() {
             return;
         }
-        if let Some(target) = h.unit.filter(|u| m.units.get(u).is_some_and(|t| hostile(m, t.view.owner))) {
-            self.effects.marker(self.squads.map.get(&target).map_or(p, |s| s.pos), MarkerKind::Attack);
+        if let Some(target) = h
+            .unit
+            .filter(|u| m.units.get(u).is_some_and(|t| hostile(m, t.view.owner)))
+        {
+            self.effects
+                .marker(self.squads.map.get(&target).map_or(p, |s| s.pos), MarkerKind::Attack);
             m.outbox.push(Command::AttackUnit { units, target });
             return;
         }
@@ -489,14 +530,19 @@ impl Stage {
                     .map(|o| o.id);
                 if let Some(from) = from {
                     self.effects.marker(mid, MarkerKind::Rally);
-                    let route = |caravan| Command::CreateRoute { caravan, from, to: target };
+                    let route = |caravan| Command::CreateRoute {
+                        caravan,
+                        from,
+                        to: target,
+                    };
                     m.outbox.extend(units.into_iter().map(route));
                     return;
                 }
             }
         }
         let attack = self.controls.ctrl;
-        self.effects.marker(p, if attack { MarkerKind::Attack } else { MarkerKind::Move });
+        self.effects
+            .marker(p, if attack { MarkerKind::Attack } else { MarkerKind::Move });
         m.outbox.push(Command::Move { units, to, attack });
     }
 
@@ -507,7 +553,10 @@ impl Stage {
         if !e.is_pressed() {
             return false;
         }
-        let pans = matches!(key, Key::W | Key::A | Key::S | Key::D | Key::UP | Key::DOWN | Key::LEFT | Key::RIGHT);
+        let pans = matches!(
+            key,
+            Key::W | Key::A | Key::S | Key::D | Key::UP | Key::DOWN | Key::LEFT | Key::RIGHT
+        );
         if pans && !e.is_ctrl_pressed() {
             if !self.controls.held.contains(&key) {
                 self.controls.held.push(key);
@@ -527,18 +576,33 @@ impl Stage {
             }
             return true;
         }
-        let Some(i) = DIGITS.iter().position(|k| *k == key) else { return false };
+        let Some(i) = DIGITS.iter().position(|k| *k == key) else {
+            return false;
+        };
         if e.is_ctrl_pressed() {
-            self.controls.groups[i] =
-                self.controls.selection.units().iter().copied().filter(|u| mine(m, *u)).collect();
+            self.controls.groups[i] = self
+                .controls
+                .selection
+                .units()
+                .iter()
+                .copied()
+                .filter(|u| mine(m, *u))
+                .collect();
             return true;
         }
-        let ids: Vec<UnitId> = self.controls.groups[i].iter().copied().filter(|u| mine(m, *u)).collect();
+        let ids: Vec<UnitId> = self.controls.groups[i]
+            .iter()
+            .copied()
+            .filter(|u| mine(m, *u))
+            .collect();
         if ids.is_empty() {
             return false;
         }
         // Tapping a group's key twice flies to it.
-        let twice = self.controls.last_group.is_some_and(|(t, g)| g == i && self.wall_clock - t < 0.4);
+        let twice = self
+            .controls
+            .last_group
+            .is_some_and(|(t, g)| g == i && self.wall_clock - t < 0.4);
         self.controls.last_group = Some((self.wall_clock, i));
         if let (true, Some(s)) = (twice, self.squads.map.get(&ids[0])) {
             self.camera.go_to(s.pos);

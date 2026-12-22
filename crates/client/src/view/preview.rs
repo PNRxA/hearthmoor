@@ -31,13 +31,26 @@ pub struct Preview {
 
 impl Preview {
     fn new(what: What, tiles: Vec<(TilePos, bool)>, verdict: Verdict) -> Self {
-        Self { what, tiles, reach: None, verdict }
+        Self {
+            what,
+            tiles,
+            reach: None,
+            verdict,
+        }
     }
 
     /// What the current mode would do under the mouse.
     pub fn of(s: &Stage, m: &Mirror) -> Option<Self> {
-        let fine = |detail: String| Verdict { ok: true, reason: String::new(), detail };
-        let sorry = |reason: &str| Verdict { ok: false, reason: reason.into(), detail: String::new() };
+        let fine = |detail: String| Verdict {
+            ok: true,
+            reason: String::new(),
+            detail,
+        };
+        let sorry = |reason: &str| Verdict {
+            ok: false,
+            reason: reason.into(),
+            detail: String::new(),
+        };
         let has_road = |t: &TilePos| m.tile(*t).is_some_and(|t| t.road);
         let free = |kind, x, y| placement::tile_problem(m, &s.ground, kind, x, y).is_none();
         let pos = |x: i32, y: i32| TilePos::new(x as u16, y as u16);
@@ -46,10 +59,15 @@ impl Preview {
                 let p = s.camera.to_world(s.controls.mouse);
                 let size = kind.def().size;
                 let at = placement::snap(m, size, p.x, p.y);
-                let tiles = placement::footprint(at, size).map(|(x, y)| (pos(x, y), free(kind, x, y))).collect();
+                let tiles = placement::footprint(at, size)
+                    .map(|(x, y)| (pos(x, y), free(kind, x, y)))
+                    .collect();
                 let verdict = placement::check(m, &s.ground, kind, at);
                 let reach = placement::reach(kind, at);
-                Some(Self { reach, ..Self::new(What::Building(kind, at), tiles, verdict) })
+                Some(Self {
+                    reach,
+                    ..Self::new(What::Building(kind, at), tiles, verdict)
+                })
             }
             Mode::Road { remove: true } => {
                 s.controls.hover.tile?;
@@ -57,20 +75,38 @@ impl Preview {
                 let n = line.iter().filter(|t| has_road(t)).count();
                 let tiles = line.iter().map(|t| (*t, has_road(t))).collect();
                 let plural = if n == 1 { "tile" } else { "tiles" };
-                let verdict = if n > 0 { fine(format!("Remove {n} {plural}")) } else { sorry("No road here") };
+                let verdict = if n > 0 {
+                    fine(format!("Remove {n} {plural}"))
+                } else {
+                    sorry("No road here")
+                };
                 Some(Self::new(What::Clear, tiles, verdict))
             }
             Mode::Road { remove: false } => {
                 s.controls.hover.tile?;
                 let line = s.drag_line(m);
-                let tiles = line.iter().map(|t| (*t, placement::road_problem(m, &s.ground, *t).is_none())).collect();
-                Some(Self::new(What::Road, tiles, placement::line_verdict(m, &s.ground, &line, false)))
+                let tiles = line
+                    .iter()
+                    .map(|t| (*t, placement::road_problem(m, &s.ground, *t).is_none()))
+                    .collect();
+                Some(Self::new(
+                    What::Road,
+                    tiles,
+                    placement::line_verdict(m, &s.ground, &line, false),
+                ))
             }
             Mode::Wall => {
                 s.controls.hover.tile?;
                 let line = s.drag_line(m);
-                let tiles = line.iter().map(|t| (*t, free(BuildingKind::Wall, t.x as i32, t.y as i32))).collect();
-                Some(Self::new(What::Wall, tiles, placement::line_verdict(m, &s.ground, &line, true)))
+                let tiles = line
+                    .iter()
+                    .map(|t| (*t, free(BuildingKind::Wall, t.x as i32, t.y as i32)))
+                    .collect();
+                Some(Self::new(
+                    What::Wall,
+                    tiles,
+                    placement::line_verdict(m, &s.ground, &line, true),
+                ))
             }
             Mode::Demolish => {
                 let tile = s.controls.hover.tile?;
@@ -78,7 +114,11 @@ impl Preview {
                 Some(match target.filter(|b| Some(b.owner) == m.my_civ) {
                     Some(b) => {
                         let tiles = placement::footprint(b.at, b.kind.def().size).map(|(x, y)| (pos(x, y), false));
-                        Self::new(What::Clear, tiles.collect(), fine(format!("Demolish {}", b.kind.name())))
+                        Self::new(
+                            What::Clear,
+                            tiles.collect(),
+                            fine(format!("Demolish {}", b.kind.name())),
+                        )
                     }
                     None if has_road(&tile) => Self::new(What::Clear, vec![(tile, false)], fine("Remove road".into())),
                     None => Self::new(What::Clear, Vec::new(), sorry("Nothing of yours here")),
@@ -90,7 +130,11 @@ impl Preview {
 
     /// `refused` is how long the ghost still shakes its head after an impossible click.
     pub fn draw(&self, c: &Ctx, refused: f32, l: &mut Layers) {
-        let sway = if refused > 0.0 { ((refused * 60.0).sin() * 2.0).round() } else { 0.0 };
+        let sway = if refused > 0.0 {
+            ((refused * 60.0).sin() * 2.0).round()
+        } else {
+            0.0
+        };
         let px = c.art.shapes.px;
         for (t, ok) in &self.tiles {
             let at = tile_px(*t);
@@ -99,8 +143,10 @@ impl Preview {
                 (true, true) => Tint::Warn,
                 (false, _) => Tint::Bad,
             };
-            l.top.push(Quad::rect(px, at.x + 1.0 + sway, at.y + 1.0, 14.0, 14.0, tint).alpha(0.38));
-            l.top.push(Quad::rect(px, at.x + sway, at.y, 16.0, 16.0, tint).alpha(0.22));
+            l.top
+                .push(Quad::rect(px, at.x + 1.0 + sway, at.y + 1.0, 14.0, 14.0, tint).alpha(0.38));
+            l.top
+                .push(Quad::rect(px, at.x + sway, at.y, 16.0, 16.0, tint).alpha(0.22));
         }
         let tint = if self.verdict.ok { Tint::Good } else { Tint::Bad };
         let team = team_of(c.m, c.m.my_civ);
@@ -135,7 +181,11 @@ impl Preview {
                     };
                     if let Some(s) = sprite {
                         let at = tile_px(*t);
-                        l.top.push(Quad::new(s, at.x + sway, at.y).tint(tint).flags(flag::GHOST | flag::UNLIT));
+                        l.top.push(
+                            Quad::new(s, at.x + sway, at.y)
+                                .tint(tint)
+                                .flags(flag::GHOST | flag::UNLIT),
+                        );
                     }
                 }
             }
@@ -146,19 +196,32 @@ impl Preview {
 
 pub fn draw_selected(c: &Ctx, s: &Controls, l: &mut Layers) {
     match &s.selection {
-        Selection::Tile(t) => corners(c.art, &mut l.top, Rect2::new(tile_px(*t), Vector2::ONE * T), Tint::Select, 1.0),
+        Selection::Tile(t) => corners(
+            c.art,
+            &mut l.top,
+            Rect2::new(tile_px(*t), Vector2::ONE * T),
+            Tint::Select,
+            1.0,
+        ),
         Selection::Buildings(ids) => {
             for b in ids.iter().filter_map(|b| c.m.buildings.get(b)) {
-                let Some(to) = b.detail.as_ref().and_then(|d| d.rally) else { continue };
+                let Some(to) = b.detail.as_ref().and_then(|d| d.rally) else {
+                    continue;
+                };
                 let from = placement::center(b.at, b.kind.def().size);
                 let (from, to) = (Vector2::new(from.x, from.y) * T, Vector2::new(to.x, to.y) * T);
                 let n = ((to - from).length() / 7.0) as i32;
                 for i in 1..n {
                     let p = from.lerp(to, (i as f32 + (c.wall * 2.0).fract()) / n as f32).round();
-                    l.top.push(Quad::rect(c.art.shapes.px, p.x, p.y, 2.0, 2.0, Tint::Select).alpha(0.8));
+                    l.top
+                        .push(Quad::rect(c.art.shapes.px, p.x, p.y, 2.0, 2.0, Tint::Select).alpha(0.8));
                 }
                 let team = team_of(c.m, Some(b.owner));
-                l.top.push(Quad::new(c.art.fx.flag.at(c.wall), to.x, to.y).team(team).flags(flag::UNLIT));
+                l.top.push(
+                    Quad::new(c.art.fx.flag.at(c.wall), to.x, to.y)
+                        .team(team)
+                        .flags(flag::UNLIT),
+                );
             }
         }
         Selection::Units(ids) => {
@@ -178,6 +241,12 @@ pub fn draw_selected(c: &Ctx, s: &Controls, l: &mut Layers) {
     }
     let idle = s.mode == Mode::Select && s.hover.building.is_none() && s.hover.unit.is_none() && s.band().is_none();
     if let Some(t) = s.hover.tile.filter(|t| idle && c.m.sight_at(*t) != Sight::Unknown) {
-        corners(c.art, &mut l.top, Rect2::new(tile_px(t), Vector2::ONE * T), Tint::White, 0.5);
+        corners(
+            c.art,
+            &mut l.top,
+            Rect2::new(tile_px(t), Vector2::ONE * T),
+            Tint::White,
+            0.5,
+        );
     }
 }

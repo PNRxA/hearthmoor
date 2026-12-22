@@ -170,7 +170,8 @@ impl WorldView {
     #[func]
     fn focus_tile(&mut self, tile: Vector2i) {
         if let Some(s) = &mut self.stage {
-            s.camera.go_to((Vector2::new(tile.x as f32, tile.y as f32) + Vector2::ONE * 0.5) * T);
+            s.camera
+                .go_to((Vector2::new(tile.x as f32, tile.y as f32) + Vector2::ONE * 0.5) * T);
         }
     }
 
@@ -184,7 +185,9 @@ impl WorldView {
 
     #[func]
     fn select_units(&mut self, ids: PackedInt32Array) {
-        self.select(Selection::Units(ids.as_slice().iter().map(|i| UnitId(*i as u32)).collect()));
+        self.select(Selection::Units(
+            ids.as_slice().iter().map(|i| UnitId(*i as u32)).collect(),
+        ));
     }
 
     #[func]
@@ -249,7 +252,8 @@ impl WorldView {
     #[func]
     fn show_ping(&mut self, from: GString, color: i64, at: Vector2) {
         if let Some(s) = &mut self.stage {
-            s.effects.ping(Pos::new(at.x, at.y), color.clamp(0, 15) as u8, from.to_string());
+            s.effects
+                .ping(Pos::new(at.x, at.y), color.clamp(0, 15) as u8, from.to_string());
         }
     }
 
@@ -278,7 +282,10 @@ impl WorldView {
         Window {
             size,
             stretch: if size.x > 0.0 { real / size.x } else { 1.0 },
-            mouse: self.base().get_viewport().map_or(Vector2::ZERO, |v| v.get_mouse_position()),
+            mouse: self
+                .base()
+                .get_viewport()
+                .map_or(Vector2::ZERO, |v| v.get_mouse_position()),
             focused: win.is_some_and(|w| w.has_focus()),
             push: Vector2::ZERO,
         }
@@ -286,7 +293,9 @@ impl WorldView {
 
     /// Emits what piled up. Nothing may be borrowed here: handlers are free to call back in.
     fn emit_events(&mut self) {
-        let Some(events) = self.stage.as_mut().map(|s| s.take_events()) else { return };
+        let Some(events) = self.stage.as_mut().map(|s| s.take_events()) else {
+            return;
+        };
         for e in events {
             match e {
                 Event::Selection => {
@@ -299,7 +308,9 @@ impl WorldView {
                 }
                 Event::Mode(name) => self.signals().mode_changed().emit(&GString::from(&name)),
                 Event::Placement(v) => {
-                    self.signals().placement_info().emit(v.ok, &GString::from(&v.reason), &GString::from(&v.detail));
+                    self.signals()
+                        .placement_info()
+                        .emit(v.ok, &GString::from(&v.reason), &GString::from(&v.detail));
                 }
                 Event::Target { tile, unit, building } => {
                     self.signals().target_picked().emit(vec2i(tile), unit, building);
@@ -316,7 +327,11 @@ impl WorldView {
     }
 
     fn selection_info(&self) -> VarDictionary {
-        let sel = self.stage.as_ref().map(|s| s.controls.selection.clone()).unwrap_or_default();
+        let sel = self
+            .stage
+            .as_ref()
+            .map(|s| s.controls.selection.clone())
+            .unwrap_or_default();
         let mut tile = Vector2i::new(-1, -1);
         let (kind, ids): (&str, Vec<i32>) = match sel {
             Selection::None => ("none", vec![]),

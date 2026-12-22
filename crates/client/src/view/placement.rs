@@ -17,7 +17,11 @@ pub struct Verdict {
 
 impl Verdict {
     fn new(reason: Option<String>, detail: String) -> Self {
-        Self { ok: reason.is_none(), reason: reason.unwrap_or_default(), detail }
+        Self {
+            ok: reason.is_none(),
+            reason: reason.unwrap_or_default(),
+            detail,
+        }
     }
 }
 
@@ -32,7 +36,9 @@ fn tile(m: &Mirror, x: i32, y: i32) -> Option<Tile> {
 
 /// Why this one tile cannot be built on.
 pub fn tile_problem(m: &Mirror, g: &Ground, kind: BuildingKind, x: i32, y: i32) -> Option<&'static str> {
-    let Some(t) = tile(m, x, y) else { return Some("Unexplored land") };
+    let Some(t) = tile(m, x, y) else {
+        return Some("Unexplored land");
+    };
     let anywhere = matches!(kind, BuildingKind::Wall | BuildingKind::Watchtower | BuildingKind::Gate);
     if t.owner.is_none() || t.owner != m.my_civ {
         return Some("Outside your borders");
@@ -99,7 +105,11 @@ fn site(m: &Mirror, kind: BuildingKind, at: TilePos) -> Result<String, String> {
     let def = kind.def();
     match def.site {
         Site::Any => Ok(String::new()),
-        Site::Near { features, radius, ideal } => {
+        Site::Near {
+            features,
+            radius,
+            ideal,
+        } => {
             let r = radius as f32 + def.size as f32 / 2.0;
             let n = count(m, at, def.size, r, features);
             let (label, none) = match kind {
@@ -123,16 +133,23 @@ fn site(m: &Mirror, kind: BuildingKind, at: TilePos) -> Result<String, String> {
             Ok(out)
         }
         Site::Fertile => {
-            let land: Vec<f32> =
-                footprint(at, def.size).filter_map(|(x, y)| tile(m, x, y)).map(|t| t.terrain.fertility()).collect();
+            let land: Vec<f32> = footprint(at, def.size)
+                .filter_map(|(x, y)| tile(m, x, y))
+                .map(|t| t.terrain.fertility())
+                .collect();
             let f = land.iter().sum::<f32>() / land.len().max(1) as f32;
-            if f <= 0.0 { Err("Nothing grows here".into()) } else { Ok(percent("Fertility", f)) }
+            if f <= 0.0 {
+                Err("Nothing grows here".into())
+            } else {
+                Ok(percent("Fertility", f))
+            }
         }
         Site::Shore => {
             let s = def.size as i32;
             let (x, y) = (at.x as i32, at.y as i32);
             let wet = |x, y| tile(m, x, y).is_some_and(|t| t.terrain.is_water());
-            let shore = (0..s).any(|i| wet(x + i, y - 1) || wet(x + i, y + s) || wet(x - 1, y + i) || wet(x + s, y + i));
+            let shore =
+                (0..s).any(|i| wet(x + i, y - 1) || wet(x + i, y + s) || wet(x - 1, y + i) || wet(x + s, y + i));
             if !shore {
                 return Err("Must stand at the water's edge".into());
             }
@@ -163,15 +180,22 @@ fn neighbourhood(m: &Mirror, kind: BuildingKind, at: TilePos) -> String {
             if have.is_empty() {
                 "No services reach this spot yet".into()
             } else {
-                format!("Within reach: {}", have.iter().map(|s| s.name()).collect::<Vec<_>>().join(", "))
+                format!(
+                    "Within reach: {}",
+                    have.iter().map(|s| s.name()).collect::<Vec<_>>().join(", ")
+                )
             }
         }
         BuildingKind::Windmill => {
-            let n = mine().filter(|b| b.kind == BuildingKind::Farm && within(b, def.radius)).count();
+            let n = mine()
+                .filter(|b| b.kind == BuildingKind::Farm && within(b, def.radius))
+                .count();
             format!("Farms in range: {n}")
         }
         _ if !def.services.is_empty() && def.radius < 200.0 => {
-            let n = mine().filter(|b| b.kind == BuildingKind::House && within(b, def.radius)).count();
+            let n = mine()
+                .filter(|b| b.kind == BuildingKind::House && within(b, def.radius))
+                .count();
             format!("Houses in range: {n}")
         }
         _ => String::new(),
@@ -189,8 +213,16 @@ pub fn check(m: &Mirror, g: &Ground, kind: BuildingKind, at: TilePos) -> Verdict
     let def = kind.def();
     let place = site(m, kind, at);
     let parts = [place.clone().unwrap_or_default(), neighbourhood(m, kind, at)];
-    let detail = parts.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(". ");
-    let own = m.buildings.values().filter(|b| Some(b.owner) == m.my_civ && b.kind == kind).count();
+    let detail = parts
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(". ");
+    let own = m
+        .buildings
+        .values()
+        .filter(|b| Some(b.owner) == m.my_civ && b.kind == kind)
+        .count();
     let reason = if let Some(t) = def.tech.filter(|t| !m.own.known.contains(t)) {
         Some(format!("Requires {}", t.name()))
     } else if def.limit > 0 && own >= def.limit as usize {
@@ -207,7 +239,9 @@ pub fn check(m: &Mirror, g: &Ground, kind: BuildingKind, at: TilePos) -> Verdict
 
 /// Whether road could be laid here, or why not.
 pub fn road_problem(m: &Mirror, g: &Ground, at: TilePos) -> Option<&'static str> {
-    let Some(t) = m.tile(at) else { return Some("Unexplored land") };
+    let Some(t) = m.tile(at) else {
+        return Some("Unexplored land");
+    };
     if t.owner.is_some() && t.owner != m.my_civ {
         Some("Outside your borders")
     } else if t.terrain == Terrain::DeepWater {
@@ -223,7 +257,13 @@ pub fn road_problem(m: &Mirror, g: &Ground, at: TilePos) -> Option<&'static str>
 
 /// Straight or L-shaped run of tiles, taking whichever corner is less obstructed.
 pub fn run(from: TilePos, to: TilePos, blocked: impl Fn(TilePos) -> bool) -> Vec<TilePos> {
-    let span = |a: u16, b: u16| -> Vec<u16> { if a <= b { (a..=b).collect() } else { (b..=a).rev().collect() } };
+    let span = |a: u16, b: u16| -> Vec<u16> {
+        if a <= b {
+            (a..=b).collect()
+        } else {
+            (b..=a).rev().collect()
+        }
+    };
     let build = |across_first: bool| {
         let (xs, ys) = (span(from.x, to.x), span(from.y, to.y));
         let mut out: Vec<TilePos> = Vec::with_capacity(xs.len() + ys.len());
@@ -243,7 +283,10 @@ pub fn run(from: TilePos, to: TilePos, blocked: impl Fn(TilePos) -> bool) -> Vec
 }
 
 fn price(cost: &[(Resource, f32)]) -> String {
-    cost.iter().map(|(r, a)| format!("{} {}", a.round() as i64, r.name().to_lowercase())).collect::<Vec<_>>().join(", ")
+    cost.iter()
+        .map(|(r, a)| format!("{} {}", a.round() as i64, r.name().to_lowercase()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Sums up a dragged line of road or wall.
@@ -276,8 +319,15 @@ pub fn line_verdict(m: &Mirror, g: &Ground, tiles: &[TilePos], wall: bool) -> Ve
         }
     }
     let plural = if new == 1 { "tile" } else { "tiles" };
-    let detail = if new > 0 { format!("{new} {plural}: {}", price(&cost)) } else { String::new() };
-    let tech = BuildingKind::Wall.def().tech.filter(|t| wall && !m.own.known.contains(t));
+    let detail = if new > 0 {
+        format!("{new} {plural}: {}", price(&cost))
+    } else {
+        String::new()
+    };
+    let tech = BuildingKind::Wall
+        .def()
+        .tech
+        .filter(|t| wall && !m.own.known.contains(t));
     let reason = if let Some(t) = tech {
         Some(format!("Requires {}", t.name()))
     } else if new == 0 {
@@ -306,7 +356,10 @@ mod tests {
         let wall = |p: TilePos| p.x == 3 && p.y == 5;
         let r = run(a, b, wall);
         assert_eq!((r[0], *r.last().unwrap(), r.len()), (a, b, 13));
-        assert!(r.windows(2).all(|w| w[0].x.abs_diff(w[1].x) + w[0].y.abs_diff(w[1].y) == 1));
+        assert!(
+            r.windows(2)
+                .all(|w| w[0].x.abs_diff(w[1].x) + w[0].y.abs_diff(w[1].y) == 1)
+        );
         assert!(!r.iter().any(|p| wall(*p)));
         assert_eq!(run(a, a, |_| false), vec![a]);
     }

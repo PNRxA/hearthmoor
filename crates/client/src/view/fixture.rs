@@ -23,7 +23,11 @@ impl Builder<'_> {
     fn free(&self, x: i32, y: i32, anywhere: bool) -> bool {
         let Some(i) = self.idx(x, y) else { return false };
         let t = self.m.tiles[i].unwrap();
-        !self.taken[i] && !t.road && (anywhere || t.terrain.buildable()) && !t.terrain.is_water() && t.feature.clearable()
+        !self.taken[i]
+            && !t.road
+            && (anywhere || t.terrain.buildable())
+            && !t.terrain.is_water()
+            && t.feature.clearable()
     }
 
     fn put(&mut self, kind: BuildingKind, x: i32, y: i32, tier: u8, state: BuildingState) -> bool {
@@ -39,7 +43,7 @@ impl Builder<'_> {
         self.next += 1;
         let def = kind.def();
         let id = BuildingId(self.next);
-        let hurt = if self.next % 17 == 0 { 0.55 } else { 1.0 };
+        let hurt = if self.next.is_multiple_of(17) { 0.55 } else { 1.0 };
         let detail = BuildingDetail {
             workers: def.workers as u8,
             workers_wanted: None,
@@ -100,7 +104,11 @@ impl Builder<'_> {
     fn road(&mut self, x: i32, y: i32) {
         if let Some(i) = self.idx(x, y) {
             let t = self.m.tiles[i].as_mut().unwrap();
-            if !self.taken[i] && t.feature.clearable() && t.terrain != Terrain::DeepWater && t.terrain != Terrain::Mountain {
+            if !self.taken[i]
+                && t.feature.clearable()
+                && t.terrain != Terrain::DeepWater
+                && t.terrain != Terrain::Mountain
+            {
                 t.road = true;
                 t.feature = Feature::None;
             }
@@ -172,7 +180,10 @@ impl Builder<'_> {
             let tier = 1 + ((hashf(i as i32, civ.0 as i32, 201) * 5.0) as u8).min(3);
             self.near(House, cx, cy, 3, tier, BuildingState::Passive);
         }
-        for (i, k) in [Farm, Farm, Pasture, Farm, Windmill, Farm, Pasture, Farm].into_iter().enumerate() {
+        for (i, k) in [Farm, Farm, Pasture, Farm, Windmill, Farm, Pasture, Farm]
+            .into_iter()
+            .enumerate()
+        {
             self.near(k, cx + if i % 2 == 0 { 9 } else { -9 }, cy + 7, 2, 1, work);
         }
         for k in [LumberCamp, Quarry, Mine, LumberCamp, Forager, ClayPit] {
@@ -186,7 +197,11 @@ impl Builder<'_> {
                 let Some(i) = self.idx(x, y) else { continue };
                 let t = self.m.tiles[i].as_mut().unwrap();
                 let was_road = std::mem::take(&mut t.road);
-                let kind = if was_road { BuildingKind::Gate } else { BuildingKind::Wall };
+                let kind = if was_road {
+                    BuildingKind::Gate
+                } else {
+                    BuildingKind::Wall
+                };
                 self.put(kind, x, y, 1, BuildingState::Passive);
                 if was_road {
                     self.m.tiles[i].as_mut().unwrap().road = true;
@@ -195,7 +210,15 @@ impl Builder<'_> {
         }
     }
 
-    fn unit(&mut self, kind: UnitKind, owner: Option<CivId>, x: f32, y: f32, hp: f32, activity: UnitActivity) -> UnitId {
+    fn unit(
+        &mut self,
+        kind: UnitKind,
+        owner: Option<CivId>,
+        x: f32,
+        y: f32,
+        hp: f32,
+        activity: UnitActivity,
+    ) -> UnitId {
         self.next += 1;
         let id = UnitId(self.next);
         let view = UnitView {
@@ -208,9 +231,16 @@ impl Builder<'_> {
             activity,
             target: None,
             stance: Stance::Defensive,
-            rank: (self.next % 4) as u8,
+            rank: if self.next.is_multiple_of(5) { 2 } else { 0 },
         };
-        self.m.units.insert(id, UnitTrack { prev: view.pos, view, updated: Instant::now() });
+        self.m.units.insert(
+            id,
+            UnitTrack {
+                prev: view.pos,
+                view,
+                updated: Instant::now(),
+            },
+        );
         id
     }
 }
@@ -229,16 +259,34 @@ impl WorldView {
         let size = opt(&opts, "size", 128i64) as u16;
         let map = hm_sim::worldgen::generate(opt(&opts, "seed", 7i64) as u64, size, size);
         let session = m.session + 1;
-        *m = Mirror { session, map_w: map.w, map_h: map.h, my_civ: Some(CivId(0)), ..Default::default() };
+        *m = Mirror {
+            session,
+            map_w: map.w,
+            map_h: map.h,
+            my_civ: Some(CivId(0)),
+            ..Default::default()
+        };
         m.tiles = map
             .terrain
             .iter()
             .zip(&map.feature)
-            .map(|(t, f)| Some(Tile { terrain: *t, feature: *f, road: false, owner: None }))
+            .map(|(t, f)| {
+                Some(Tile {
+                    terrain: *t,
+                    feature: *f,
+                    road: false,
+                    owner: None,
+                })
+            })
             .collect();
         m.own.stock = vec![500.0; Resource::COUNT];
         m.own.known = Tech::ALL.to_vec();
-        let names = [("Oakhearth Realm", 0u8), ("Isgard", 1), ("Velmora", 4), ("Stonewick", 6)];
+        let names = [
+            ("Oakhearth Realm", 0u8),
+            ("Isgard", 1),
+            ("Velmora", 4),
+            ("Stonewick", 6),
+        ];
         m.civs = names
             .iter()
             .enumerate()
@@ -257,17 +305,31 @@ impl WorldView {
                 trade_pact: false,
                 opinion: 0,
                 met: true,
+                wonders: vec![],
             })
             .collect();
         for (i, (kind, at)) in map.pois.iter().enumerate() {
             let id = PoiId(i as u32);
-            m.pois.insert(id, PoiView { id, kind: *kind, at: *at, spent: i % 5 == 4 });
+            m.pois.insert(
+                id,
+                PoiView {
+                    id,
+                    kind: *kind,
+                    at: *at,
+                    spent: i % 5 == 4,
+                },
+            );
         }
         let start = map.starts[0];
         m.start = start;
         let stress = opt(&opts, "stress", false);
         let taken = vec![false; m.tiles.len()];
-        let mut b = Builder { m: &mut m, taken, next: 0, civ: CivId(0) };
+        let mut b = Builder {
+            m: &mut m,
+            taken,
+            next: 0,
+            civ: CivId(0),
+        };
         for (i, s) in map.starts.iter().take(if stress { 12 } else { 4 }).enumerate() {
             let (x, y) = (s.x as i32, s.y as i32);
             if i == 0 {
@@ -277,25 +339,60 @@ impl WorldView {
         }
         let (sx, sy) = (start.x as f32 + 0.5, start.y as f32 + 0.5);
         use UnitKind::*;
-        let kinds = [Swordsman, Archer, Spearman, Knight, Militia, Crossbowman, Horseman, Catapult, Settler, Scout, Caravan, Cannon];
+        let kinds = [
+            Swordsman,
+            Archer,
+            Spearman,
+            Knight,
+            Militia,
+            Crossbowman,
+            Horseman,
+            Catapult,
+            Settler,
+            Scout,
+            Caravan,
+            Cannon,
+        ];
         for (i, k) in kinds.into_iter().enumerate() {
             let (x, y) = (sx - 7.0 + (i % 6) as f32 * 2.6, sy + 5.0 + (i / 6) as f32 * 2.0);
             b.unit(k, Some(CivId(0)), x, y, 1.0 - 0.06 * i as f32, UnitActivity::Idle);
         }
         for (i, k) in [Raider, RaiderArcher, Warlord].into_iter().enumerate() {
-            b.unit(k, None, sx + 1.0 + i as f32 * 2.2, sy + 11.5, 0.8, UnitActivity::Fighting);
+            b.unit(
+                k,
+                None,
+                sx + 1.0 + i as f32 * 2.2,
+                sy + 11.5,
+                0.8,
+                UnitActivity::Fighting,
+            );
         }
         if stress {
             for i in 0..285 {
                 let s = map.starts[i % map.starts.len().min(12)];
-                let (dx, dy) = (hashf(i as i32, 1, 210) * 24.0 - 12.0, hashf(i as i32, 2, 210) * 24.0 - 12.0);
+                let (dx, dy) = (
+                    hashf(i as i32, 1, 210) * 24.0 - 12.0,
+                    hashf(i as i32, 2, 210) * 24.0 - 12.0,
+                );
                 let k = UnitKind::ALL[i % UnitKind::COUNT];
-                b.unit(k, Some(CivId((i % 4) as u16)), s.x as f32 + dx, s.y as f32 + dy, 1.0, UnitActivity::Moving);
+                b.unit(
+                    k,
+                    Some(CivId((i % 4) as u16)),
+                    s.x as f32 + dx,
+                    s.y as f32 + dy,
+                    1.0,
+                    UnitActivity::Moving,
+                );
             }
         }
         let reveal = opt(&opts, "reveal", false);
-        let owned: Vec<TilePos> =
-            m.buildings.values().filter(|b| b.owner == CivId(0)).map(|b| b.at).step_by(4).collect();
+        let owned: Vec<TilePos> = m
+            .buildings
+            .values()
+            .filter(|b| b.owner == CivId(0))
+            .map(|b| b.at)
+            .step_by(4)
+            .collect();
         let w = m.map_w as usize;
         m.sight = (0..m.tiles.len())
             .map(|i| {
@@ -316,18 +413,24 @@ impl WorldView {
         }
         m.sight_revision += 1;
         m.buildings_revision += 1;
-        let season = Season::from_id(&opt(&opts, "season", GString::from("summer")).to_string()).unwrap_or(Season::Summer);
+        let season =
+            Season::from_id(&opt(&opts, "season", GString::from("summer")).to_string()).unwrap_or(Season::Summer);
         let part = opt(&opts, "year_part", 0.5f64);
         m.world = WorldInfo {
             tick: TICKS_PER_YEAR + season.index() as u64 * TICKS_PER_SEASON + (part * TICKS_PER_SEASON as f64) as u64,
             season,
             year: 2,
             time_of_day: opt(&opts, "time", 0.45f64) as f32,
-            weather: Weather::from_id(&opt(&opts, "weather", GString::from("clear")).to_string()).unwrap_or(Weather::Clear),
+            weather: Weather::from_id(&opt(&opts, "weather", GString::from("clear")).to_string())
+                .unwrap_or(Weather::Clear),
             speed: 1,
         };
         m.cursors = vec![(PlayerId(3), "Maren".into(), Pos::new(sx + 5.0, sy - 5.0))];
-        godot_print!("fixture: {} buildings, {} squads, start {start:?}", m.buildings.len(), m.units.len());
+        godot_print!(
+            "fixture: {} buildings, {} squads, start {start:?}",
+            m.buildings.len(),
+            m.units.len()
+        );
     }
 
     /// One server update's worth of movement and fighting. Call it five times a second.
@@ -337,7 +440,12 @@ impl WorldView {
         let mut m = shared.borrow_mut();
         let t = t as f32;
         let mut shots = Vec::new();
-        let foes: Vec<Pos> = m.units.values().filter(|u| u.view.owner.is_none()).map(|u| u.view.pos).collect();
+        let foes: Vec<Pos> = m
+            .units
+            .values()
+            .filter(|u| u.view.owner.is_none())
+            .map(|u| u.view.pos)
+            .collect();
         for (id, u) in m.units.iter_mut() {
             let v = &mut u.view;
             u.prev = v.pos;
@@ -347,14 +455,22 @@ impl WorldView {
                 v.pos.x += a.cos() * 0.25;
                 v.pos.y += a.sin() * 0.25;
             } else if v.kind.def().range > 1.0 && (v.owner == Some(CivId(0)) || v.owner.is_none()) {
-                let near = if v.owner.is_none() { None } else { foes.iter().min_by(|a, b| a.dist(v.pos).total_cmp(&b.dist(v.pos))) };
+                let near = if v.owner.is_none() {
+                    None
+                } else {
+                    foes.iter().min_by(|a, b| a.dist(v.pos).total_cmp(&b.dist(v.pos)))
+                };
                 let target = near.copied().or(Some(Pos::new(v.pos.x, v.pos.y - 3.0)));
                 v.activity = UnitActivity::Fighting;
                 v.target = target;
                 let every = (v.kind.def().attack_secs * 5.0) as i32;
                 if v.kind.def().range > 2.0 && ((t * 5.0) as i32 + id.0 as i32) % every == 0 {
                     let siege = v.kind.def().class == UnitClass::Siege;
-                    shots.push(Fx::Shot { from: v.pos, to: target.unwrap(), siege });
+                    shots.push(Fx::Shot {
+                        from: v.pos,
+                        to: target.unwrap(),
+                        siege,
+                    });
                 }
             }
         }
@@ -370,10 +486,22 @@ impl WorldView {
         let mut m = shared.borrow_mut();
         let p = |dx: i32, dy: i32| TilePos::new((at.x + dx) as u16, (at.y + dy) as u16);
         m.fx.extend([
-            Fx::Built { at: p(0, 0), kind: BuildingKind::House },
-            Fx::Destroyed { at: p(4, 0), kind: BuildingKind::Barracks },
-            Fx::UnitDied { at: p(2, 4).center(), kind: UnitKind::Militia },
-            Fx::Coins { at: p(-2, 1).center(), amount: 24 },
+            Fx::Built {
+                at: p(0, 0),
+                kind: BuildingKind::House,
+            },
+            Fx::Destroyed {
+                at: p(4, 0),
+                kind: BuildingKind::Barracks,
+            },
+            Fx::UnitDied {
+                at: p(2, 4).center(),
+                kind: UnitKind::Militia,
+            },
+            Fx::Coins {
+                at: p(-2, 1).center(),
+                amount: 24,
+            },
             Fx::HouseUpgraded { at: p(-4, -2) },
         ]);
     }
@@ -403,7 +531,12 @@ impl Builder<'_> {
     /// Marks where the ring road crosses first, so gates land on streets.
     fn wall_ring_after_streets(&mut self, cx: i32, cy: i32) {
         for lane in [-9, 3, 12] {
-            for (x, y) in [(cx - 14, cy + lane), (cx + 14, cy + lane), (cx + lane, cy - 14), (cx + lane, cy + 14)] {
+            for (x, y) in [
+                (cx - 14, cy + lane),
+                (cx + 14, cy + lane),
+                (cx + lane, cy - 14),
+                (cx + lane, cy + 14),
+            ] {
                 self.road(x, y);
             }
         }

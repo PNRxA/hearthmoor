@@ -220,7 +220,14 @@ impl Sheet {
                 }
             }
         }
-        Sprite { x: x as u16, y: y as u16, w: w as u16, h: h as u16, n: 1, ..Default::default() }
+        Sprite {
+            x: x as u16,
+            y: y as u16,
+            w: w as u16,
+            h: h as u16,
+            n: 1,
+            ..Default::default()
+        }
     }
     fn paint_text(&mut self, rows: &[&str], colors: &[(char, Rgb)]) -> Sprite {
         let grid: Vec<Vec<char>> = rows.iter().map(|r| r.chars().collect()).collect();
@@ -302,8 +309,12 @@ impl Art {
         let mut images = Vec::new();
         let mut heights = [0usize; 2];
         for name in ATLASES {
-            let Some(manifest) = load_json(&format!("{DIR}{name}.json")) else { continue };
-            let Some(img) = load_image(&format!("{DIR}{name}.png")) else { continue };
+            let Some(manifest) = load_json(&format!("{DIR}{name}.json")) else {
+                continue;
+            };
+            let Some(img) = load_image(&format!("{DIR}{name}.png")) else {
+                continue;
+            };
             let (w, h) = (img.get_width() as usize, img.get_height() as usize);
             if w > SHEET_W {
                 godot_warn!("atlas {name} is wider than {SHEET_W} px and was skipped");
@@ -319,7 +330,10 @@ impl Art {
                 (c * COL, heights[c] - h)
             };
             images.push((img, x, y, w, h));
-            let frames = manifest.get("frames").and_then(|v| v.try_to::<VarDictionary>().ok()).unwrap_or_default();
+            let frames = manifest
+                .get("frames")
+                .and_then(|v| v.try_to::<VarDictionary>().ok())
+                .unwrap_or_default();
             for (id, f) in frames.iter_shared() {
                 let Ok(f) = f.try_to::<VarDictionary>() else { continue };
                 let smoke = f.get("smoke").and_then(|v| v.try_to::<VarArray>().ok()).and_then(|a| {
@@ -344,7 +358,13 @@ impl Art {
             }
         }
         let top = heights[0].max(heights[1]);
-        let mut sheet = Sheet { px: vec![0; SHEET_W * top * 4], h: top, cx: 0, cy: top, row: 0 };
+        let mut sheet = Sheet {
+            px: vec![0; SHEET_W * top * 4],
+            h: top,
+            cx: 0,
+            cy: top,
+            row: 0,
+        };
         for (img, x, y, w, h) in &images {
             let data = img.get_data();
             for (r, row) in data.as_slice().chunks_exact(w * 4).take(*h).enumerate() {
@@ -365,7 +385,11 @@ impl Art {
             let (w, h) = if f.is_tree() { (16, 24) } else { (14, 12) };
             let blob = (f != Feature::None).then(|| anchored(blob(&mut sh, w, h, c), 0, h as i16 - 16));
             feature.push(std::array::from_fn(|s| {
-                let of = |prefix: String| (0..4).filter_map(|v| get(&format!("{prefix}/v{v}"))).collect::<Vec<_>>();
+                let of = |prefix: String| {
+                    (0..4)
+                        .filter_map(|v| get(&format!("{prefix}/v{v}")))
+                        .collect::<Vec<_>>()
+                };
                 let mut v = of(format!("f/{}/{}", f.id(), seasons[s]));
                 if v.is_empty() {
                     v = of(format!("f/{}", f.id()));
@@ -377,8 +401,10 @@ impl Art {
             }));
         }
 
-        let deco =
-            ids.iter().filter_map(|(k, s)| Some((k.strip_prefix("d/")?.to_string(), *s))).collect::<HashMap<_, _>>();
+        let deco = ids
+            .iter()
+            .filter_map(|(k, s)| Some((k.strip_prefix("d/")?.to_string(), *s)))
+            .collect::<HashMap<_, _>>();
 
         let mut boxes = HashMap::new();
         let mut house_box = |sh: &mut Sheet, size: u32, c: Rgb| {
@@ -387,7 +413,16 @@ impl Art {
                 let s = sh.paint(w, h, |x, y| {
                     let edge = x == 0 || y == 0 || x == w as i32 - 1 || y == h as i32 - 1;
                     let wall = y > h as i32 - 9;
-                    Some((if edge { INK } else if wall { (0xe0, 0xd0, 0xb2) } else { c }, 255))
+                    Some((
+                        if edge {
+                            INK
+                        } else if wall {
+                            (0xe0, 0xd0, 0xb2)
+                        } else {
+                            c
+                        },
+                        255,
+                    ))
                 });
                 anchored(s, 0, 8)
             })
@@ -404,21 +439,30 @@ impl Art {
         for t in 1..=4 {
             let id = |v: u32| format!("b/house/t{t}/v{v}");
             let mut v: Vec<_> = (0..3).filter_map(|v| get(&id(v))).collect();
-            house_night.push((0..3).filter(|v| get(&id(*v)).is_some()).map(|v| get(&format!("{}/night", id(v)))).collect());
+            house_night.push(
+                (0..3)
+                    .filter(|v| get(&id(*v)).is_some())
+                    .map(|v| get(&format!("{}/night", id(v))))
+                    .collect(),
+            );
             if v.is_empty() {
                 v.push(building[BuildingKind::House.index()]);
             }
             house.push(v);
         }
         let wall_box = house_box(&mut sh, 1, (0x8d, 0x94, 0xa3));
-        let wall = (0..16).map(|m| get(&format!("b/wall/{m}")).unwrap_or(wall_box)).collect();
+        let wall = (0..16)
+            .map(|m| get(&format!("b/wall/{m}")).unwrap_or(wall_box))
+            .collect();
         let gate = ["h", "v"].map(|d| get(&format!("b/gate/{d}")).unwrap_or(building[BuildingKind::Gate.index()]));
         let farm = seasons
             .iter()
             .map(|s| get(&format!("b/farm/{s}")).unwrap_or(building[BuildingKind::Farm.index()]))
             .collect();
         let mut by_size = |sh: &mut Sheet, name: &str, c: Rgb| {
-            (1..=4).map(|n| get(&format!("b/{name}/{n}")).unwrap_or_else(|| house_box(sh, n, c))).collect::<Vec<_>>()
+            (1..=4)
+                .map(|n| get(&format!("b/{name}/{n}")).unwrap_or_else(|| house_box(sh, n, c)))
+                .collect::<Vec<_>>()
         };
         let scaffold = by_size(&mut sh, "scaffold", (0xa8, 0x73, 0x4a));
         let rubble = by_size(&mut sh, "rubble", (0x58, 0x40, 0x3c));
@@ -443,12 +487,22 @@ impl Art {
         let unit = UnitKind::ALL
             .iter()
             .map(|k| {
-                let c = if k.is_military() { (0x90, 0x00, 0x90) } else { (0xc9, 0x97, 0x5d) };
-                figure(format!("u/{}", k.id()), &["idle", "walk", "attack"], c).try_into().unwrap()
+                let c = if k.is_military() {
+                    (0x90, 0x00, 0x90)
+                } else {
+                    (0xc9, 0x97, 0x5d)
+                };
+                figure(format!("u/{}", k.id()), &["idle", "walk", "attack"], c)
+                    .try_into()
+                    .unwrap()
             })
             .collect();
         let villager = (0..6)
-            .map(|v| figure(format!("u/villager/v{v}"), &["walk", "work"], (0xb8, 0x7a, 0x58)).try_into().unwrap())
+            .map(|v| {
+                figure(format!("u/villager/v{v}"), &["walk", "work"], (0xb8, 0x7a, 0x58))
+                    .try_into()
+                    .unwrap()
+            })
             .collect();
         let mut animal = |name: &str, w: usize, h: usize, c: u32| {
             let id = |a: &str| get(&format!("u/{name}/{a}"));
@@ -518,34 +572,54 @@ impl Art {
         let ground = |id: &str, seasonal: bool| {
             let wide = get(&format!("{id}/wide")).filter(|s| s.w == 256 && s.h == 256);
             let s = wide.or_else(|| get(id).filter(|s| s.w == 64 && s.h == 64))?;
-            Some(Ground { at: corner_of(s), frames: s.n, wide: wide.is_some(), seasonal })
+            Some(Ground {
+                at: corner_of(s),
+                frames: s.n,
+                wide: wide.is_some(),
+                seasonal,
+            })
         };
         let shore = ground("t/shore", false);
         let mut terrain = Vec::new();
         let mut terrain_full = Vec::new();
         for &t in Terrain::ALL {
             let c = terrain_color(t);
-            let s = get(&format!("t/{}", t.id())).filter(|s| s.w == 64 && s.h == 64).unwrap_or_else(|| {
-                sh.paint(64, 64, |x, y| {
-                    let mask = (y / 16) * 4 + x / 16;
-                    let (fx, fy) = ((x % 16) as f32 / 15.0, (y % 16) as f32 / 15.0);
-                    let on = |bit: i32| if mask & bit != 0 { 1.0 } else { 0.0 };
-                    let v = (on(1) * (1.0 - fx) + on(2) * fx) * (1.0 - fy) + (on(4) * (1.0 - fx) + on(8) * fx) * fy;
-                    (v > 0.49).then_some((c, 255))
-                })
-            });
+            let s = get(&format!("t/{}", t.id()))
+                .filter(|s| s.w == 64 && s.h == 64)
+                .unwrap_or_else(|| {
+                    sh.paint(64, 64, |x, y| {
+                        let mask = (y / 16) * 4 + x / 16;
+                        let (fx, fy) = ((x % 16) as f32 / 15.0, (y % 16) as f32 / 15.0);
+                        let on = |bit: i32| if mask & bit != 0 { 1.0 } else { 0.0 };
+                        let v = (on(1) * (1.0 - fx) + on(2) * fx) * (1.0 - fy) + (on(4) * (1.0 - fx) + on(8) * fx) * fy;
+                        (v > 0.49).then_some((c, 255))
+                    })
+                });
             terrain.push(std::array::from_fn(|i| {
                 let id = format!("t/{}", t.id());
                 ground(&format!("{id}/{}", seasons[i]), true)
                     .or_else(|| ground(&id, false))
-                    .unwrap_or(Ground { at: corner_of(s), frames: s.n, wide: false, seasonal: false })
+                    .unwrap_or(Ground {
+                        at: corner_of(s),
+                        frames: s.n,
+                        wide: false,
+                        seasonal: false,
+                    })
             }));
             let mut n = 0;
             let cells: Vec<Sprite> = (0..4)
                 .map(|v| {
                     let cell = get(&format!("t/{}/v{v}", t.id())).filter(|s| s.w == 16 && s.h == 16);
                     n = n.max(cell.map_or(s.n, |c| c.n));
-                    cell.unwrap_or(Sprite { x: s.x + 48, y: s.y + 48, w: 16, h: 16, ox: 0, oy: 0, ..s })
+                    cell.unwrap_or(Sprite {
+                        x: s.x + 48,
+                        y: s.y + 48,
+                        w: 16,
+                        h: 16,
+                        ox: 0,
+                        oy: 0,
+                        ..s
+                    })
                 })
                 .collect();
             let (x, y) = sh.alloc(64, 16 * n as usize);
@@ -557,7 +631,12 @@ impl Art {
                     } else {
                         16
                     };
-                    let src = Sprite { x: cell.x + (step * (f % cell.n as usize)) as u16, ox: 0, oy: 0, ..*cell };
+                    let src = Sprite {
+                        x: cell.x + (step * (f % cell.n as usize)) as u16,
+                        ox: 0,
+                        oy: 0,
+                        ..*cell
+                    };
                     sh.copy_cell(src, x + v * 16, y + f * 16);
                 }
             }
@@ -565,9 +644,7 @@ impl Art {
         }
         let mut row = |name: &str, fallback: &dyn Fn(i32, i32, i32) -> Option<(Rgb, u8)>| {
             let blank: Vec<Sprite> = (0..16)
-                .map(|m| {
-                    get(&format!("{name}/{m}")).unwrap_or_else(|| sh.paint(16, 16, |x, y| fallback(m, x, y)))
-                })
+                .map(|m| get(&format!("{name}/{m}")).unwrap_or_else(|| sh.paint(16, 16, |x, y| fallback(m, x, y))))
                 .collect();
             let (x, y) = sh.alloc(256, 16);
             for (m, s) in blank.iter().enumerate() {
@@ -586,16 +663,19 @@ impl Art {
         let road_row = row("road", &|m, x, y| arm(m, x, y, 5).then_some((rgb(0xbd9c70), 255)));
         let bridge_row = row("bridge", &|m, x, y| arm(m, x, y, 6).then_some((rgb(0xa8734a), 255)));
         let border_row = row("border", &|m, x, y| {
-            let hit = (m & 1 != 0 && y == 0)
-                || (m & 2 != 0 && x == 15)
-                || (m & 4 != 0 && y == 15)
-                || (m & 8 != 0 && x == 0);
+            let hit =
+                (m & 1 != 0 && y == 0) || (m & 2 != 0 && x == 15) || (m & 4 != 0 && y == 15) || (m & 8 != 0 && x == 0);
             (hit && (x + y) % 6 < 4).then_some(((0xd0, 0, 0xd0), 255))
         });
 
-        let image =
-            Image::create_from_data(SHEET_W as i32, sh.h as i32, false, Format::RGBA8, &PackedByteArray::from(&sh.px[..]))
-                .expect("sheet size matches its data");
+        let image = Image::create_from_data(
+            SHEET_W as i32,
+            sh.h as i32,
+            false,
+            Format::RGBA8,
+            &PackedByteArray::from(&sh.px[..]),
+        )
+        .expect("sheet size matches its data");
         Self {
             texture: ImageTexture::create_from_image(&image).expect("a valid image"),
             height: sh.h,
@@ -694,8 +774,10 @@ fn shapes(sh: &mut Sheet) -> Shapes {
         .map(|i| {
             let (w, h) = (i * 8, i * 4 + 2);
             let mut s = sh.paint(w, h, |x, y| {
-                let (dx, dy) =
-                    ((x as f32 + 0.5) / w as f32 * 2.0 - 1.0, (y as f32 + 0.5) / h as f32 * 2.0 - 1.0);
+                let (dx, dy) = (
+                    (x as f32 + 0.5) / w as f32 * 2.0 - 1.0,
+                    (y as f32 + 0.5) / h as f32 * 2.0 - 1.0,
+                );
                 let d = dx * dx + dy * dy;
                 let core = 1.0 - 3.0 / w as f32;
                 (d < 1.0).then_some(((0x1f, 0x1b, 0x2e), if d < core { 255 } else { 130 }))
@@ -714,7 +796,16 @@ fn shapes(sh: &mut Sheet) -> Shapes {
         };
         if (0..18).contains(&dy) && !corner(3) {
             let edge = x == 0 || x == 19 || y == 0 || y == 17 || corner(4);
-            Some((if edge { ink } else if y >= 15 { shade } else { cream }, 255))
+            Some((
+                if edge {
+                    ink
+                } else if y >= 15 {
+                    shade
+                } else {
+                    cream
+                },
+                255,
+            ))
         } else if (18..21).contains(&y) {
             let half = 20 - y;
             let d = if x < 10 { 9 - x } else { x - 10 };
@@ -726,27 +817,43 @@ fn shapes(sh: &mut Sheet) -> Shapes {
     });
     (bubble.ox, bubble.oy) = (10, 21);
     let corner = sh.paint_text(&["wwww", "w...", "w...", "w..."], &[('w', (255, 255, 255))]);
-    Shapes { px, shadow, bubble, corner }
+    Shapes {
+        px,
+        shadow,
+        bubble,
+        corner,
+    }
 }
 
 fn load_banners() -> Vec<[Color; 4]> {
     let hex = |v: Variant| {
         let a = v.try_to::<VarArray>().unwrap_or_default();
         std::array::from_fn(|i| {
-            a.get(i).and_then(|c| c.try_to::<GString>().ok()).and_then(|c| Color::from_html(&c)).unwrap_or(Color::MAGENTA)
+            a.get(i)
+                .and_then(|c| c.try_to::<GString>().ok())
+                .and_then(|c| Color::from_html(&c))
+                .unwrap_or(Color::MAGENTA)
         })
     };
     let mut out = Vec::new();
     if let Some(d) = load_json(&format!("{DIR}palette.json")) {
         out.push(hex(d.get("team").unwrap_or_default()));
-        for b in d.get("banners").and_then(|v| v.try_to::<VarArray>().ok()).unwrap_or_default().iter_shared() {
+        for b in d
+            .get("banners")
+            .and_then(|v| v.try_to::<VarArray>().ok())
+            .unwrap_or_default()
+            .iter_shared()
+        {
             let ramp = b.try_to::<VarDictionary>().ok().and_then(|b| b.get("ramp"));
             out.push(hex(ramp.unwrap_or_default()));
         }
     }
-    out.resize(17, [0x4a4f5e, 0x6b7085, 0x8d94a3, 0xdbdfdf].map(|c| {
-        let (r, g, b) = rgb(c);
-        Color::from_rgba8(r, g, b, 255)
-    }));
+    out.resize(
+        17,
+        [0x4a4f5e, 0x6b7085, 0x8d94a3, 0xdbdfdf].map(|c| {
+            let (r, g, b) = rgb(c);
+            Color::from_rgba8(r, g, b, 255)
+        }),
+    );
     out
 }

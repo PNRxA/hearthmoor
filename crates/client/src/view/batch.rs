@@ -3,8 +3,7 @@
 use super::art::Sprite;
 use godot::{
     classes::{
-        Mesh, MultiMesh, MultiMeshInstance2D, QuadMesh, RenderingServer, ShaderMaterial,
-        multi_mesh::TransformFormat,
+        Mesh, MultiMesh, MultiMeshInstance2D, QuadMesh, RenderingServer, ShaderMaterial, multi_mesh::TransformFormat,
     },
     prelude::*,
 };
@@ -75,11 +74,30 @@ pub struct Quad {
 
 impl Quad {
     pub fn new(sprite: Sprite, x: f32, y: f32) -> Self {
-        Self { sprite, x, y, sx: 1.0, sy: 1.0, rot: 0.0, lean: 0.0, flip: false, team: 0, flags: 0, tint: Tint::None, alpha: 1.0 }
+        Self {
+            sprite,
+            x,
+            y,
+            sx: 1.0,
+            sy: 1.0,
+            rot: 0.0,
+            lean: 0.0,
+            flip: false,
+            team: 0,
+            flags: 0,
+            tint: Tint::None,
+            alpha: 1.0,
+        }
     }
     /// A plain rectangle: `px` is the one-pixel sprite.
     pub fn rect(px: Sprite, x: f32, y: f32, w: f32, h: f32, tint: Tint) -> Self {
-        Self { sx: w, sy: h, tint, flags: flag::SOLID | flag::UNLIT, ..Self::new(px, x, y) }
+        Self {
+            sx: w,
+            sy: h,
+            tint,
+            flags: flag::SOLID | flag::UNLIT,
+            ..Self::new(px, x, y)
+        }
     }
     pub fn tint(mut self, tint: Tint) -> Self {
         self.tint = tint;
@@ -139,7 +157,14 @@ impl Batch {
             .canvas_item_set_custom_rect_ex(node.get_canvas_item(), true)
             .rect(Rect2::new(Vector2::new(-1e5, -1e5), Vector2::new(2e5, 2e5)))
             .done();
-        Self { quads: Vec::new(), order: Vec::new(), sorted, floats: Vec::new(), mesh, capacity: 0 }
+        Self {
+            quads: Vec::new(),
+            order: Vec::new(),
+            sorted,
+            floats: Vec::new(),
+            mesh,
+            capacity: 0,
+        }
     }
 
     pub fn clear(&mut self) {

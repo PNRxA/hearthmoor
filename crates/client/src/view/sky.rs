@@ -18,14 +18,50 @@ struct Mood {
 
 impl Mood {
     fn of(w: Weather) -> Self {
-        let base = Mood { clouds: 0.55, wind: 0.8, ..Default::default() };
+        let base = Mood {
+            clouds: 0.55,
+            wind: 0.8,
+            ..Default::default()
+        };
         match w {
             Weather::Clear => base,
-            Weather::Cloudy => Mood { clouds: 1.0, gloom: 0.45, wind: 1.1, ..base },
-            Weather::Rain => Mood { clouds: 0.5, gloom: 0.75, rain: 0.6, mist: 0.12, wind: 1.3, ..base },
-            Weather::Storm => Mood { clouds: 0.4, gloom: 1.0, rain: 1.0, mist: 0.18, wind: 2.2, ..base },
-            Weather::Snow => Mood { clouds: 0.4, gloom: 0.45, snowfall: 1.0, mist: 0.12, wind: 0.8, ..base },
-            Weather::Fog => Mood { clouds: 0.2, gloom: 0.35, mist: 0.6, wind: 0.3, ..base },
+            Weather::Cloudy => Mood {
+                clouds: 1.0,
+                gloom: 0.45,
+                wind: 1.1,
+                ..base
+            },
+            Weather::Rain => Mood {
+                clouds: 0.5,
+                gloom: 0.75,
+                rain: 0.6,
+                mist: 0.12,
+                wind: 1.3,
+                ..base
+            },
+            Weather::Storm => Mood {
+                clouds: 0.4,
+                gloom: 1.0,
+                rain: 1.0,
+                mist: 0.18,
+                wind: 2.2,
+                ..base
+            },
+            Weather::Snow => Mood {
+                clouds: 0.4,
+                gloom: 0.45,
+                snowfall: 1.0,
+                mist: 0.12,
+                wind: 0.8,
+                ..base
+            },
+            Weather::Fog => Mood {
+                clouds: 0.2,
+                gloom: 0.35,
+                mist: 0.6,
+                wind: 0.3,
+                ..base
+            },
         }
     }
     fn ease(&mut self, to: Mood, k: f32) {
@@ -130,11 +166,19 @@ impl Sky {
         self.time_of_day = (self.time_of_day + dt * speed / day).fract();
         let mut off = w.time_of_day - self.time_of_day;
         off -= off.round();
-        self.time_of_day =
-            if !self.started || off.abs() > 0.1 { w.time_of_day } else { (self.time_of_day + off * dt + 1.0).fract() };
+        self.time_of_day = if !self.started || off.abs() > 0.1 {
+            w.time_of_day
+        } else {
+            (self.time_of_day + off * dt + 1.0).fract()
+        };
 
-        let mood = if weather_on { Mood::of(w.weather) } else { Mood::of(Weather::Clear) };
-        self.mood.ease(mood, if self.started { 1.0 - (-dt * 0.8).exp() } else { 1.0 });
+        let mood = if weather_on {
+            Mood::of(w.weather)
+        } else {
+            Mood::of(Weather::Clear)
+        };
+        self.mood
+            .ease(mood, if self.started { 1.0 - (-dt * 0.8).exp() } else { 1.0 });
         self.started = true;
 
         self.season = w.season;
@@ -152,7 +196,9 @@ impl Sky {
         let m = self.mood;
         let t = self.time_of_day;
         self.night = 1.0 - ramp(0.2, 0.3, t) * (1.0 - ramp(0.72, 0.85, t));
-        self.lamps = (1.0 - ramp(0.24, 0.31, t) * (1.0 - ramp(0.70, 0.80, t))).max(m.gloom * 0.35 - 0.1).clamp(0.0, 1.0);
+        self.lamps = (1.0 - ramp(0.24, 0.31, t) * (1.0 - ramp(0.70, 0.80, t)))
+            .max(m.gloom * 0.35 - 0.1)
+            .clamp(0.0, 1.0);
 
         let mut c = daylight(t);
         let grey = [0.72, 0.77, 0.86];
@@ -166,7 +212,7 @@ impl Sky {
             c[i] *= lerp(1.0, grey[i], m.gloom * (1.0 - 0.4 * self.night)) * season[i];
         }
         self.ambient = Vector3::new(c[0], c[1], c[2]);
-        self.saturation = 1.06 - m.gloom * 0.22 - self.night * 0.12;
+        self.saturation = 1.08 - m.gloom * 0.16 - self.night * 0.04;
         self.cloud_cover = m.clouds * (1.0 - 0.8 * self.night);
         self.cloud_shift += dt * speed.min(1.0) * (7.0 + 10.0 * m.wind);
         self.mist = m.mist;

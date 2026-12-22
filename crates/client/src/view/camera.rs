@@ -146,7 +146,13 @@ impl Camera {
         }
         // Keep the map filling the view; centre it when it is too small to.
         let half = self.screen / 2.0 / self.zoom;
-        let fit = |v: f32, half: f32, size: f32| if size < half * 2.0 { size / 2.0 } else { v.clamp(half, size - half) };
+        let fit = |v: f32, half: f32, size: f32| {
+            if size < half * 2.0 {
+                size / 2.0
+            } else {
+                v.clamp(half, size - half)
+            }
+        };
         let kept = Vector2::new(fit(self.pos.x, half.x, self.map.x), fit(self.pos.y, half.y, self.map.y));
         if kept.x != self.pos.x {
             self.vel.x = 0.0;
@@ -194,7 +200,10 @@ mod tests {
 
     #[test]
     fn zoom_settles_on_whole_pixels_and_keeps_the_anchor() {
-        let mut c = Camera { pos: Vector2::new(2000.0, 2000.0), ..Default::default() };
+        let mut c = Camera {
+            pos: Vector2::new(2000.0, 2000.0),
+            ..Default::default()
+        };
         let screen = Vector2::new(1280.0, 720.0);
         for stretch in [1.0, 1.5, 1.25] {
             c.update(0.016, screen, stretch, Vector2::ZERO);

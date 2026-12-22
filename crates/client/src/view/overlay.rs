@@ -1,6 +1,6 @@
 //! Map overlays: what each tile is tinted with when the player asks a question of the land.
 
-use super::{ground::Ground, placement};
+use super::{batch::Tint, ground::Ground, placement};
 use crate::mirror::Mirror;
 use hm_content::*;
 use hm_protocol::*;
@@ -9,7 +9,7 @@ use std::collections::HashMap;
 const RED: [u8; 4] = [0xdd, 0x4a, 0x3e, 255];
 const AMBER: [u8; 4] = [0xf0, 0xb9, 0x3f, 255];
 const GREEN: [u8; 4] = [0x4f, 0xd0, 0x6a, 255];
-const BLUE: [u8; 4] = [0x62, 0xbc, 0xcf, 130];
+const BLUE: [u8; 4] = [0x62, 0xbc, 0xcf, 170];
 
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum Overlay {
@@ -37,13 +37,18 @@ impl Overlay {
         !matches!(self, Overlay::None | Overlay::Borders)
     }
 
-    pub fn paint(self, m: &Mirror, ground: &mut Ground) {
+    /// Tints the ground, and returns the buildings to outline.
+    pub fn paint(self, m: &Mirror, ground: &mut Ground) -> HashMap<BuildingId, Tint> {
+        let mut marks = HashMap::new();
         let mine = || m.buildings.values().filter(|b| Some(b.owner) == m.my_civ);
         match self {
             Overlay::Fertility => ground.paint_overlay(|p| fertility(m.tile(p)?.terrain)),
             Overlay::Service(s) => {
                 let idle = |b: &BuildingView| {
-                    matches!(b.state, BuildingState::Constructing(_) | BuildingState::Paused | BuildingState::NoWorkers)
+                    matches!(
+                        b.state,
+                        BuildingState::Constructing(_) | BuildingState::Paused | BuildingState::NoWorkers
+                    )
                 };
                 let givers: Vec<(Pos, f32)> = mine()
                     .filter(|b| b.kind.def().services.contains(&s) && !idle(b))
@@ -53,7 +58,12 @@ impl Overlay {
                 let mut homes = HashMap::new();
                 for b in mine().filter(|b| b.kind == BuildingKind::House) {
                     let size = b.kind.def().size;
-                    let c = if served(placement::center(b.at, size)) { GREEN } else { RED };
+                    let (c, mark) = if served(placement::center(b.at, size)) {
+                        (GREEN, Tint::Good)
+                    } else {
+                        (RED, Tint::Bad)
+                    };
+                    marks.insert(b.id, mark);
                     homes.extend(placement::footprint(b.at, size).map(|t| (t, c)));
                 }
                 ground.paint_overlay(|p| {
@@ -65,17 +75,19 @@ impl Overlay {
                 let mut spots = HashMap::new();
                 for b in mine().filter(|b| b.kind.def().workers > 0) {
                     let have = b.detail.as_ref().map_or(0, |d| d.workers as u32);
-                    let c = match have {
-                        0 => RED,
-                        n if n < b.kind.def().workers => AMBER,
-                        _ => GREEN,
+                    let (c, mark) = match have {
+                        0 => (RED, Tint::Bad),
+                        n if n < b.kind.def().workers => (AMBER, Tint::Warn),
+                        _ => (GREEN, Tint::Good),
                     };
+                    marks.insert(b.id, mark);
                     spots.extend(placement::footprint(b.at, b.kind.def().size).map(|t| (t, c)));
                 }
                 ground.paint_overlay(|p| spots.get(&(p.x as i32, p.y as i32)).copied());
             }
             Overlay::None | Overlay::Borders => {}
         }
+        marks
     }
 }
 

@@ -107,7 +107,17 @@ impl Effects {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn emit(&mut self, sprite: Sprite, pos: Vector2, z: f32, vel: Vector2, vz: f32, gravity: f32, life: f32, tint: Tint) {
+    fn emit(
+        &mut self,
+        sprite: Sprite,
+        pos: Vector2,
+        z: f32,
+        vel: Vector2,
+        vz: f32,
+        gravity: f32,
+        life: f32,
+        tint: Tint,
+    ) {
         if self.particles.len() < 900 {
             self.particles.push(Particle {
                 sprite,
@@ -133,7 +143,16 @@ impl Effects {
             let out = Vector2::new(a.cos(), a.sin() * 0.6);
             let speed = 14.0 + self.rand() * 16.0;
             let life = 0.4 + self.rand() * 0.35;
-            self.emit(art.fx.dust, at + out * radius, 0.0, out * speed, 5.0, 0.0, life, Tint::None);
+            self.emit(
+                art.fx.dust,
+                at + out * radius,
+                0.0,
+                out * speed,
+                5.0,
+                0.0,
+                life,
+                Tint::None,
+            );
         }
     }
 
@@ -155,7 +174,12 @@ impl Effects {
     }
 
     pub fn ping(&mut self, at: Pos, color: u8, from: String) {
-        self.pings.push(Ping { at: px(at), team: color.min(15) + 1, from, age: 0.0 });
+        self.pings.push(Ping {
+            at: px(at),
+            team: color.min(15) + 1,
+            from,
+            age: 0.0,
+        });
     }
 
     /// Age of a building's pop-in, if it is still settling.
@@ -165,21 +189,32 @@ impl Effects {
 
     /// Reacts to an event. Returns how hard the ground shook there.
     pub fn handle(&mut self, art: &Art, fx: Fx) -> Option<(Vector2, f32)> {
-        let center = |at: TilePos, size: u32| Vector2::new(at.x as f32, at.y as f32) * T + Vector2::ONE * size as f32 * T / 2.0;
+        let center =
+            |at: TilePos, size: u32| Vector2::new(at.x as f32, at.y as f32) * T + Vector2::ONE * size as f32 * T / 2.0;
         match fx {
             Fx::Built { at, kind } => {
                 let size = kind.def().size;
-                self.rubble.retain(|r| r.at != Vector2::new(at.x as f32, at.y as f32) * T);
+                self.rubble
+                    .retain(|r| r.at != Vector2::new(at.x as f32, at.y as f32) * T);
                 self.pops.push((at, 0.0));
                 let c = center(at, size);
                 self.dust(art, c, size as f32 * 7.0, 5 + size as usize * 3);
-                self.sparkle(art, c, size as f32 * 7.0, if kind.is_wonder() { 40 } else { 3 + size as usize });
+                self.sparkle(
+                    art,
+                    c,
+                    size as f32 * 7.0,
+                    if kind.is_wonder() { 40 } else { 3 + size as usize },
+                );
                 kind.is_wonder().then_some((c, 0.5))
             }
             Fx::Destroyed { at, kind } => {
                 let size = kind.def().size;
                 let c = center(at, size);
-                self.rubble.push(Rubble { at: Vector2::new(at.x as f32, at.y as f32) * T, size, age: 0.0 });
+                self.rubble.push(Rubble {
+                    at: Vector2::new(at.x as f32, at.y as f32) * T,
+                    size,
+                    age: 0.0,
+                });
                 self.dust(art, c, size as f32 * 6.0, 8 + size as usize * 5);
                 for _ in 0..size * 4 {
                     let (p, v) = (c + self.spread(size as f32 * 5.0), self.spread(16.0));
@@ -199,13 +234,25 @@ impl Effects {
                 let (from, to) = (px(from), px(to));
                 let d = (to - from).length();
                 if siege {
-                    self.shots.push(Shot { from, to, siege, age: -RELEASE, life: (d / (9.0 * T)).max(0.35) });
+                    self.shots.push(Shot {
+                        from,
+                        to,
+                        siege,
+                        age: -RELEASE,
+                        life: (d / (9.0 * T)).max(0.35),
+                    });
                     self.dust(art, from, 4.0, 4);
                 } else {
                     for i in 0..3 {
                         let (a, b) = (self.spread(5.0), self.spread(6.0));
                         let life = (d / (15.0 * T)).max(0.15);
-                        self.shots.push(Shot { from: from + a, to: to + b, siege, age: -RELEASE - 0.05 * i as f32, life });
+                        self.shots.push(Shot {
+                            from: from + a,
+                            to: to + b,
+                            siege,
+                            age: -RELEASE - 0.05 * i as f32,
+                            life,
+                        });
                     }
                 }
                 None
@@ -327,8 +374,20 @@ impl Effects {
             let d = s.to - s.from;
             let peak = d.length() * if s.siege { 0.34 } else { 0.16 } + 5.0;
             let z = 4.0 * peak * t * (1.0 - t) + lerp(9.0, 5.0, t);
-            flat.push(Quad::new(art.shapes.shadow[0], g.x, g.y).flags(flag::SOLID).tint(Tint::Shadow));
-            let mut q = Quad::new(if s.siege { art.fx.boulder.at(s.age) } else { art.fx.arrow }, g.x, g.y - z);
+            flat.push(
+                Quad::new(art.shapes.shadow[0], g.x, g.y)
+                    .flags(flag::SOLID)
+                    .tint(Tint::Shadow),
+            );
+            let mut q = Quad::new(
+                if s.siege {
+                    art.fx.boulder.at(s.age)
+                } else {
+                    art.fx.arrow
+                },
+                g.x,
+                g.y - z,
+            );
             if !s.siege {
                 q.rot = (d.y / s.life - 4.0 * peak * (1.0 - 2.0 * t) / s.life).atan2(d.x / s.life);
             }
@@ -348,7 +407,13 @@ impl Effects {
             // Four corners closing in on the spot.
             let r = (11.0 * (1.0 - ramp(0.0, 0.45, t)) + 4.0).round();
             let a = 1.0 - ramp(0.55, 1.0, t);
-            corners(art, top, Rect2::new(m.at - Vector2::new(r, r * 0.75), Vector2::new(r * 2.0, r * 1.5)), tint, a);
+            corners(
+                art,
+                top,
+                Rect2::new(m.at - Vector2::new(r, r * 0.75), Vector2::new(r * 2.0, r * 1.5)),
+                tint,
+                a,
+            );
         }
         for p in &self.pings {
             let beat = (p.age % 1.0).min(1.0);
@@ -360,7 +425,12 @@ impl Effects {
                     .alpha(a * (1.0 - ramp(0.8, 1.0, beat) * 0.6)),
             );
             let hop = (1.0 - (beat * 2.0 - 1.0).powi(2)) * 5.0;
-            top.push(Quad::new(art.fx.flag.at(p.age), p.at.x, (p.at.y - hop).round()).team(p.team).flags(flag::UNLIT).alpha(a));
+            top.push(
+                Quad::new(art.fx.flag.at(p.age), p.at.x, (p.at.y - hop).round())
+                    .team(p.team)
+                    .flags(flag::UNLIT)
+                    .alpha(a),
+            );
         }
     }
 }
@@ -369,9 +439,20 @@ impl Effects {
 pub fn corners(art: &Art, b: &mut Batch, r: Rect2, tint: Tint, alpha: f32) {
     let c = art.shapes.corner;
     let (a, z) = (r.position.round(), r.end().round());
-    for (x, y, sx, sy) in [(a.x, a.y, 1.0, 1.0), (z.x, a.y, -1.0, 1.0), (a.x, z.y, 1.0, -1.0), (z.x, z.y, -1.0, -1.0)] {
+    for (x, y, sx, sy) in [
+        (a.x, a.y, 1.0, 1.0),
+        (z.x, a.y, -1.0, 1.0),
+        (a.x, z.y, 1.0, -1.0),
+        (z.x, z.y, -1.0, -1.0),
+    ] {
         for (d, tint) in [(1.0, Tint::Ink), (0.0, tint)] {
-            b.push(Quad::new(c, x, y + d).scale(sx, sy).tint(tint).flags(flag::SOLID | flag::UNLIT).alpha(alpha));
+            b.push(
+                Quad::new(c, x, y + d)
+                    .scale(sx, sy)
+                    .tint(tint)
+                    .flags(flag::SOLID | flag::UNLIT)
+                    .alpha(alpha),
+            );
         }
     }
 }

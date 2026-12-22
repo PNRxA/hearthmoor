@@ -29,13 +29,13 @@ vec3 grade(vec3 c, vec2 p) {
 	float d = bayer(p);
 	vec3 a = ambient;
 	if (cloud_cover > 0.0) {
-		float n = texture(noise_tex, (p + cloud_shift) / 1400.0).r * 0.75 + texture(noise_tex, (p + cloud_shift * 1.2) / 420.0).g * 0.25;
-		float s = smoothstep(0.55, 0.61, n + (d - 0.5) * 0.03);
+		float n = texture(noise_tex, (p + cloud_shift) / 2600.0).r * 0.88 + texture(noise_tex, (p + cloud_shift * 1.15) / 900.0).g * 0.12;
+		float s = smoothstep(0.52, 0.60, n + (d - 0.5) * 0.02);
 		a *= mix(vec3(1.0), vec3(0.80, 0.83, 0.92), floor(s * 2.0 + 0.5) * 0.5 * cloud_cover);
 	}
 	if (lamp_power > 0.0) {
 		float l = texture(light_map, p / map_px).r * (0.97 + 0.03 * sin(clock * 5.0 + p.x * 0.02));
-		l = floor(l * 7.0 + d) / 7.0 * lamp_power;
+		l = floor(l * 8.0 + 0.5 + (d - 0.5) * 0.7) / 8.0 * lamp_power;
 		a = mix(a, max(a, lamp), clamp(l, 0.0, 1.0));
 	}
 	c *= a;

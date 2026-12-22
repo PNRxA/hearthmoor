@@ -41,19 +41,33 @@ pub struct Squads {
 
 /// Loose formation around the centre, in art pixels, nearest places first.
 fn place(kind: UnitKind, id: UnitId, i: usize, n: usize) -> Vector2 {
-    let wide = if kind.def().class == UnitClass::Cavalry { 1.45 } else { 1.0 };
+    let wide = if kind.def().class == UnitClass::Cavalry {
+        1.45
+    } else {
+        1.0
+    };
     const SPOTS: [&[(f32, f32)]; 6] = [
         &[(0.0, 0.0)],
         &[(-5.0, -1.0), (5.0, 1.0)],
         &[(0.0, 4.0), (-7.0, -3.0), (7.0, -3.0)],
         &[(-5.0, 4.0), (6.0, 4.0), (-6.0, -4.0), (5.0, -4.0)],
         &[(0.0, 0.0), (-9.0, 4.0), (9.0, 5.0), (-7.0, -5.0), (7.0, -5.0)],
-        &[(-5.0, 1.0), (5.0, 0.0), (-10.0, -5.0), (10.0, 6.0), (0.0, -7.0), (0.0, 7.0)],
+        &[
+            (-5.0, 1.0),
+            (5.0, 0.0),
+            (-10.0, -5.0),
+            (10.0, 6.0),
+            (0.0, -7.0),
+            (0.0, 7.0),
+        ],
     ];
     let (x, y) = SPOTS[n.clamp(1, 6) - 1][i];
     let h = hash(id.0 as i32, i as i32, 71);
     let j = if n > 1 { 1.0 } else { 0.0 };
-    Vector2::new(x * wide + ((h & 3) as f32 - 1.5) * j, y * wide.sqrt() + ((h >> 4 & 3) as f32 - 1.5) * j)
+    Vector2::new(
+        x * wide + ((h & 3) as f32 - 1.5) * j,
+        y * wide.sqrt() + ((h >> 4 & 3) as f32 - 1.5) * j,
+    )
 }
 
 pub fn figure_count(u: &UnitView) -> usize {
@@ -95,7 +109,10 @@ impl Squads {
             s.hp = u.hp;
             s.flash -= dt;
             s.swing += dt;
-            let target = u.target.filter(|_| u.activity == UnitActivity::Fighting).map(|t| Vector2::new(t.x, t.y) * T);
+            let target = u
+                .target
+                .filter(|_| u.activity == UnitActivity::Fighting)
+                .map(|t| Vector2::new(t.x, t.y) * T);
             let marching = u.activity != UnitActivity::Idle && u.activity != UnitActivity::Fighting;
             for (i, f) in s.figures.iter_mut().enumerate().take(n) {
                 let goal = pos + place(u.kind, *id, i, n);
@@ -131,7 +148,10 @@ impl Squads {
 
     /// Someone at `from` just loosed a shot.
     pub fn strike(&mut self, m: &crate::mirror::Mirror, from: Pos) {
-        let near = m.units.values().filter(|t| t.view.kind.def().range > 2.0 && t.view.pos.dist(from) < 1.0);
+        let near = m
+            .units
+            .values()
+            .filter(|t| t.view.kind.def().range > 2.0 && t.view.pos.dist(from) < 1.0);
         let shooter = near.min_by(|a, b| a.view.pos.dist(from).total_cmp(&b.view.pos.dist(from)));
         if let Some(s) = shooter.and_then(|t| self.map.get_mut(&t.view.id)) {
             s.swing = 0.0;
@@ -188,14 +208,17 @@ impl Squads {
                     l.flat.push(Quad::new(ring, x, y).tint(tint).flags(flag::UNLIT));
                 }
                 let shade = c.art.shapes.shadow[usize::from(big)];
-                l.flat.push(Quad::new(shade, x, y).flags(flag::SOLID).tint(Tint::Shadow));
+                l.flat
+                    .push(Quad::new(shade, x, y).flags(flag::SOLID).tint(Tint::Shadow));
                 let mut q = Quad::new(sprite, x, y).team(team).flip(f.left && f.dir == Dir::East);
                 if s.flash > 0.0 {
                     q.flags |= flag::FLASH;
                 }
                 l.sorted.push_at(f.pos.y, q);
-                // The same again, faintly, over everything: people behind a house still show through it.
-                l.over.push(q.alpha(0.3));
+                // The same again, faintly, over everything: the chosen are never lost behind a house.
+                if chosen || hovered {
+                    l.over.push(q.alpha(0.4));
+                }
             }
 
             let (x, y) = (s.pos.x.round(), s.pos.y.round());
@@ -204,7 +227,7 @@ impl Squads {
             if f < 0.995 || chosen || hovered || c.show_health {
                 bar(c.art, &mut l.over, x - 8.0, head, 16.0, f, health_tint(f));
             }
-            if u.rank > 0 && c.cam.level() >= 2 {
+            if u.rank > 0 && (chosen || hovered || c.cam.level() > 2) {
                 let pips = c.art.fx.rank[(u.rank.min(3) - 1) as usize];
                 l.over.push(Quad::new(pips, x, head - 3.0).flags(flag::UNLIT));
             }
@@ -212,7 +235,8 @@ impl Squads {
                 // The standard rides just behind the squad.
                 let at = s.figures[0].pos + Vector2::new(-3.0, -3.0);
                 let flag = c.art.fx.flag.at(c.t + hashf(id.0 as i32, 0, 75));
-                l.sorted.push_at(at.y, Quad::new(flag, c.cam.snap(at.x), c.cam.snap(at.y)).team(team));
+                l.sorted
+                    .push_at(at.y, Quad::new(flag, c.cam.snap(at.x), c.cam.snap(at.y)).team(team));
             }
         }
     }

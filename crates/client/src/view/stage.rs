@@ -20,6 +20,7 @@ use crate::mirror::Mirror;
 use godot::prelude::*;
 use hm_content::*;
 use hm_protocol::*;
+use std::collections::HashMap;
 
 pub struct Options {
     pub edge_scroll: bool,
@@ -31,7 +32,13 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Self { edge_scroll: true, screen_shake: true, weather: true, grid: false, show_health: false }
+        Self {
+            edge_scroll: true,
+            screen_shake: true,
+            weather: true,
+            grid: false,
+            show_health: false,
+        }
     }
 }
 
@@ -60,6 +67,8 @@ pub struct Stage {
     labels: Labels,
     overlay: Overlay,
     overlay_stale: bool,
+    /// Buildings the overlay outlines.
+    marks: HashMap<BuildingId, Tint>,
     overlay_wait: f32,
     session: Option<u32>,
     /// Banner colours the tile texture was painted with.
@@ -96,10 +105,16 @@ impl Stage {
             squads: Squads::default(),
             options: Options::default(),
             ambient: Ambient::default(),
-            layers: Layers { flat, sorted, over, top },
+            layers: Layers {
+                flat,
+                sorted,
+                over,
+                top,
+            },
             labels: Labels::new(parent),
             overlay: Overlay::None,
             overlay_stale: false,
+            marks: HashMap::new(),
             overlay_wait: 0.0,
             session: None,
             colors: Vec::new(),
@@ -114,6 +129,7 @@ impl Stage {
 
     pub fn set_overlay(&mut self, o: Overlay) {
         self.overlay = o;
+        self.marks.clear();
         self.overlay_stale = true;
         self.overlay_wait = 0.0;
     }
@@ -191,13 +207,13 @@ impl Stage {
     }
 
     fn refresh_overlay(&mut self, m: &Mirror, dt: f32) {
-        let want = if self.overlay.paints() { 0.62 } else { 0.0 };
+        let want = if self.overlay.paints() { 0.75 } else { 0.0 };
         self.ground.overlay_alpha += (want - self.ground.overlay_alpha) * (1.0 - (-dt * 12.0).exp());
         self.overlay_wait -= dt;
         if self.overlay.paints() && self.overlay_stale && self.overlay_wait <= 0.0 {
             self.overlay_stale = false;
             self.overlay_wait = 0.4;
-            self.overlay.paint(m, &mut self.ground);
+            self.marks = self.overlay.paint(m, &mut self.ground);
         }
     }
 
@@ -219,7 +235,11 @@ impl Stage {
 
         let ring = match (&preview, self.controls.selection.buildings()) {
             (Some(p), _) => {
-                let good = if p.verdict.ok { (0.65, 0.88, 0.45) } else { (0.94, 0.42, 0.36) };
+                let good = if p.verdict.ok {
+                    (0.65, 0.88, 0.45)
+                } else {
+                    (0.94, 0.42, 0.36)
+                };
                 p.reach.map(|r| (r, Color::from_rgb(good.0, good.1, good.2)))
             }
             (None, [id]) => {
@@ -237,8 +257,21 @@ impl Stage {
         view.size += Vector2::new(5.0 * T, 6.0 * T);
         // Whatever the player is attending to should not hide behind a tower.
         let mut focus = vec![self.camera.to_world(self.controls.mouse)];
-        focus.extend(self.controls.selection.units().iter().filter_map(|u| self.squads.map.get(u)).map(|s| s.pos));
-        for b in self.controls.selection.buildings().iter().filter_map(|b| m.buildings.get(b)) {
+        focus.extend(
+            self.controls
+                .selection
+                .units()
+                .iter()
+                .filter_map(|u| self.squads.map.get(u))
+                .map(|s| s.pos),
+        );
+        for b in self
+            .controls
+            .selection
+            .buildings()
+            .iter()
+            .filter_map(|b| m.buildings.get(b))
+        {
             focus.push(tile_px(b.at) + Vector2::ONE * b.kind.def().size as f32 * T / 2.0);
         }
         let hovering = matches!(self.controls.mode, Mode::Select | Mode::Demolish | Mode::Target(_));
@@ -258,6 +291,7 @@ impl Stage {
             chosen: self.controls.selection.units(),
             hovered_unit: self.controls.hover.unit.filter(|_| hovering),
             focus: &focus,
+            marks: &self.marks,
             show_health: self.options.show_health,
             planning,
         };
@@ -267,7 +301,8 @@ impl Stage {
         scene::draw_buildings(&c, l);
         self.squads.draw(&c, l);
         self.ambient.draw(&c, l);
-        self.effects.draw(&self.art, view, &mut l.flat, &mut l.sorted, &mut l.over);
+        self.effects
+            .draw(&self.art, view, &mut l.flat, &mut l.sorted, &mut l.over);
         ambient::weather(&c, l);
         draw_selected(&c, &self.controls, l);
         if let Some(p) = &preview {
@@ -278,7 +313,8 @@ impl Stage {
             let (a, b) = (self.camera.to_world(band.position), self.camera.to_world(band.end()));
             let line = 2.0 / self.camera.zoom;
             let (px, size) = (self.art.shapes.px, b - a);
-            l.top.push(Quad::rect(px, a.x, a.y, size.x, size.y, Tint::Good).alpha(0.14));
+            l.top
+                .push(Quad::rect(px, a.x, a.y, size.x, size.y, Tint::Good).alpha(0.14));
             let sides = [
                 (a.x, a.y, size.x, line),
                 (a.x, b.y - line, size.x, line),
@@ -292,7 +328,8 @@ impl Stage {
         for b in l.all() {
             b.upload();
         }
-        self.labels.draw(m, &self.camera, &self.effects, &self.art, self.controls.hover.building);
+        self.labels
+            .draw(m, &self.camera, &self.effects, &self.art, self.controls.hover.building);
         self.refused = (self.refused - dt).max(0.0);
         if let Some(p) = preview {
             self.controls.report(p.verdict);
@@ -303,7 +340,9 @@ impl Stage {
         let capital = m.my_civ.and_then(|c| m.civ(c)).and_then(|c| c.capital);
         let is_mine = |b: &&BuildingView| b.kind == BuildingKind::TownCenter && Some(b.owner) == m.my_civ;
         let town = || m.buildings.values().find(is_mine).map(|b| b.at);
-        capital.or_else(town).map_or(tile_px(m.start), |at| tile_px(at) + Vector2::ONE * 1.5 * T)
+        capital
+            .or_else(town)
+            .map_or(tile_px(m.start), |at| tile_px(at) + Vector2::ONE * 1.5 * T)
     }
 
     pub fn take_events(&mut self) -> Vec<Event> {
@@ -319,5 +358,9 @@ fn edge_push(w: &Window) -> Vector2 {
         _ => 0.0,
     };
     let inside = Rect2::new(Vector2::ZERO, w.size).grow(1.0).contains_point(w.mouse);
-    if inside { Vector2::new(axis(w.mouse.x, w.size.x), axis(w.mouse.y, w.size.y)) } else { Vector2::ZERO }
+    if inside {
+        Vector2::new(axis(w.mouse.x, w.size.x), axis(w.mouse.y, w.size.y))
+    } else {
+        Vector2::ZERO
+    }
 }

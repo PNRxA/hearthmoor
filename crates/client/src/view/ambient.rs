@@ -61,13 +61,15 @@ fn heading(d: Vector2) -> (Dir, bool) {
 fn wander(seed: i32, t: f32, reach: Vector2, period: f32) -> (Vector2, Option<Vector2>) {
     let t = t / period + hashf(seed, 0, 81) * 10.0;
     let (leg, f) = (t.floor() as i32, t.fract());
-    let stop = |i: i32| {
-        Vector2::new(hashf(seed, i, 82) * 2.0 - 1.0, hashf(seed, i, 83) * 2.0 - 1.0) * reach
-    };
+    let stop = |i: i32| Vector2::new(hashf(seed, i, 82) * 2.0 - 1.0, hashf(seed, i, 83) * 2.0 - 1.0) * reach;
     let (a, b) = (stop(leg), stop(leg + 1));
     // Walk for the first part of each leg, then graze.
     let share = ((b - a).length() / (period * 9.0)).clamp(0.15, 0.8);
-    if f < share { (a.lerp(b, f / share), Some(b - a)) } else { (b, None) }
+    if f < share {
+        (a.lerp(b, f / share), Some(b - a))
+    } else {
+        (b, None)
+    }
 }
 
 fn draw_animal(c: &Ctx, l: &mut Layers, a: &Animal, at: Vector2, step: Option<Vector2>, seed: i32, lift: f32) {
@@ -80,22 +82,43 @@ fn draw_animal(c: &Ctx, l: &mut Layers, a: &Animal, at: Vector2, step: Option<Ve
         None => (a.idle.at(c.t + phase), hash(seed, (c.t * 0.1) as i32, 85) & 1 == 0),
     };
     let (x, y) = (c.cam.snap(at.x), c.cam.snap(at.y));
-    l.flat.push(Quad::new(c.art.shapes.shadow[0], x, y).flags(flag::SOLID).tint(Tint::Shadow));
+    l.flat.push(
+        Quad::new(c.art.shapes.shadow[0], x, y)
+            .flags(flag::SOLID)
+            .tint(Tint::Shadow),
+    );
     l.sorted.push_at(at.y + lift, Quad::new(sprite, x, y).flip(left));
 }
 
-fn draw_person(c: &Ctx, l: &mut Layers, looks: &Facings, at: Vector2, dir: Dir, left: bool, t: f32, alpha: f32) {
+fn draw_person(c: &Ctx, l: &mut Layers, looks: &Facings, at: Vector2, face: (Dir, bool), t: f32, alpha: f32) {
+    let (dir, left) = face;
     let (x, y) = (c.cam.snap(at.x), c.cam.snap(at.y));
-    l.flat.push(Quad::new(c.art.shapes.shadow[0], x, y).flags(flag::SOLID).tint(Tint::Shadow).alpha(alpha));
-    let q = Quad::new(looks[dir as usize].at(t), x, y).flip(left && dir == Dir::East).alpha(alpha);
+    l.flat.push(
+        Quad::new(c.art.shapes.shadow[0], x, y)
+            .flags(flag::SOLID)
+            .tint(Tint::Shadow)
+            .alpha(alpha),
+    );
+    let q = Quad::new(looks[dir as usize].at(t), x, y)
+        .flip(left && dir == Dir::East)
+        .alpha(alpha);
     l.sorted.push_at(at.y, q);
 }
 
 /// Tile a person steps out onto: in front of the building if possible.
 fn door(c: &Ctx, b: &BuildingView) -> Option<TilePos> {
     let (x, y, s) = (b.at.x as i32, b.at.y as i32, b.kind.def().size as i32);
-    let spots = [(x + s / 2, y + s), (x, y + s), (x - 1, y + s - 1), (x + s, y + s - 1), (x + s / 2, y - 1)];
-    spots.into_iter().find(|&(x, y)| walk_cost(c, x, y).is_some()).map(|(x, y)| TilePos::new(x as u16, y as u16))
+    let spots = [
+        (x + s / 2, y + s),
+        (x, y + s),
+        (x - 1, y + s - 1),
+        (x + s, y + s - 1),
+        (x + s / 2, y - 1),
+    ];
+    spots
+        .into_iter()
+        .find(|&(x, y)| walk_cost(c, x, y).is_some())
+        .map(|(x, y)| TilePos::new(x as u16, y as u16))
 }
 
 fn walk_cost(c: &Ctx, x: i32, y: i32) -> Option<u32> {
@@ -104,7 +127,12 @@ fn walk_cost(c: &Ctx, x: i32, y: i32) -> Option<u32> {
     }
     let t = c.m.tile(TilePos::new(x as u16, y as u16))?;
     if let Some(id) = c.ground.building_on(x, y) {
-        return c.m.buildings.get(&id).filter(|b| b.kind == BuildingKind::Gate).map(|_| 10);
+        return c
+            .m
+            .buildings
+            .get(&id)
+            .filter(|b| b.kind == BuildingKind::Gate)
+            .map(|_| 10);
     }
     if t.road {
         return Some(10);
@@ -164,23 +192,30 @@ impl Ambient {
         let near = c.view.grow(6.0 * T);
         self.walkers.retain(|w| w.trips > 0 && near.contains_point(w.pos));
 
-        let towns: Vec<&BuildingView> = c
-            .m
-            .buildings
-            .values()
-            .filter(|b| {
-                near.contains_point(tile_px(b.at))
-                    && c.m.sight_at(b.at) == Sight::Visible
-                    && !matches!(b.state, BuildingState::Constructing(_))
-                    && !matches!(b.kind, BuildingKind::Wall | BuildingKind::Gate)
-            })
+        let towns: Vec<&BuildingView> =
+            c.m.buildings
+                .values()
+                .filter(|b| {
+                    near.contains_point(tile_px(b.at))
+                        && c.m.sight_at(b.at) == Sight::Visible
+                        && !matches!(b.state, BuildingState::Constructing(_))
+                        && !matches!(b.kind, BuildingKind::Wall | BuildingKind::Gate)
+                })
+                .collect();
+        let homes: Vec<&BuildingView> = towns
+            .iter()
+            .copied()
+            .filter(|b| matches!(b.kind, BuildingKind::House | BuildingKind::TownCenter))
             .collect();
-        let homes: Vec<&BuildingView> =
-            towns.iter().copied().filter(|b| matches!(b.kind, BuildingKind::House | BuildingKind::TownCenter)).collect();
         // Streets empty after dark and in foul weather, but never entirely.
         let folk: f32 = homes
             .iter()
-            .map(|b| b.detail.as_ref().map_or(5.0 + 3.0 * b.tier as f32, |d| d.residents as f32) * 0.4)
+            .map(|b| {
+                b.detail
+                    .as_ref()
+                    .map_or(5.0 + 3.0 * b.tier as f32, |d| d.residents as f32)
+                    * 0.4
+            })
             .sum();
         let mood = (1.0 - 0.85 * c.sky.night) * (1.0 - 0.45 * c.sky.rain.max(c.sky.snowfall * 0.5));
         let want = ((folk * mood) as usize).min(MAX_WALKERS);
@@ -198,7 +233,9 @@ impl Ambient {
             if goal.kind == BuildingKind::House && self.rand() < 0.75 {
                 continue;
             }
-            let (Some(a), Some(b)) = (door(c, home), door(c, goal)) else { continue };
+            let (Some(a), Some(b)) = (door(c, home), door(c, goal)) else {
+                continue;
+            };
             let Some(path) = find_path(c, a, b) else { continue };
             // Keep to one side of the road, not all to the same line.
             let lane = Vector2::new(self.rand() - 0.5, self.rand() - 0.5) * 7.0;
@@ -258,9 +295,17 @@ impl Ambient {
             self.next_flock = 14.0 + self.rand() * 25.0;
             let east = self.rand() < 0.5;
             let y = c.view.position.y + c.view.size.y * (0.1 + 0.8 * self.rand());
-            let x = if east { c.view.position.x - 40.0 } else { c.view.end().x + 40.0 };
+            let x = if east {
+                c.view.position.x - 40.0
+            } else {
+                c.view.end().x + 40.0
+            };
             let vel = Vector2::new(if east { 1.0 } else { -1.0 }, self.rand() * 0.5 - 0.25) * 52.0;
-            self.flock = Some(Flock { pos: Vector2::new(x, y), vel, n: 5 + (self.rand() * 6.0) as usize });
+            self.flock = Some(Flock {
+                pos: Vector2::new(x, y),
+                vel,
+                n: 5 + (self.rand() * 6.0) as usize,
+            });
         }
         if let Some(f) = &mut self.flock {
             f.pos += f.vel * dt;
@@ -279,7 +324,15 @@ impl Ambient {
             // Step in and out of doorways rather than blinking.
             let left = (w.path.len() - 1 - w.leg.min(w.path.len() - 1)) as f32;
             let alpha = ramp(0.0, 0.4, w.age).min(if left == 0.0 { 0.0 } else { 1.0 });
-            draw_person(c, l, &c.art.villager[w.variant][0], w.pos, w.dir, w.left, c.t + w.phase, alpha);
+            draw_person(
+                c,
+                l,
+                &c.art.villager[w.variant][0],
+                w.pos,
+                (w.dir, w.left),
+                c.t + w.phase,
+                alpha,
+            );
         }
         self.draw_flock(c, l);
         workers(c, l);
@@ -297,7 +350,11 @@ impl Ambient {
             let sway = (c.t * 1.3 + i as f32).sin() * 2.0;
             let p = f.pos - ahead * rank * 10.0 + side * (arm * rank * 8.0 + sway);
             let s = c.art.fx.bird.at(c.t + hashf(i as i32, 0, 91));
-            l.flat.push(Quad::new(s, p.x.round() + 14.0, p.y.round() + 40.0).flags(flag::SOLID).tint(Tint::Shadow));
+            l.flat.push(
+                Quad::new(s, p.x.round() + 14.0, p.y.round() + 40.0)
+                    .flags(flag::SOLID)
+                    .tint(Tint::Shadow),
+            );
             l.over.push(Quad::new(s, p.x.round(), p.y.round()).flip(f.vel.x < 0.0));
         }
     }
@@ -314,20 +371,20 @@ fn workers(c: &Ctx, l: &mut Layers) {
         }
         let size = b.kind.def().size as f32 * T;
         let seed = hash(b.at.x as i32, b.at.y as i32, 100) as i32 & 0xffff;
-        let toil = |l: &mut Layers, i: i32, p: Vector2, dir: Dir, left: bool| {
+        let toil = |l: &mut Layers, i: i32, p: Vector2, face: (Dir, bool)| {
             // Builders and gatherers swing hammers; field hands use hoes.
             let who = match b.kind {
                 BuildingKind::Farm => [1, 5][(hash(seed, i, 101) & 1) as usize],
                 _ => 0,
             };
-            draw_person(c, l, &c.art.villager[who][1], p, dir, left, c.t + i as f32 * 0.37, 1.0);
+            draw_person(c, l, &c.art.villager[who][1], p, face, c.t + i as f32 * 0.37, 1.0);
         };
         if let BuildingState::Constructing(p) = b.state {
             if p > 0.01 && awake && b.kind != BuildingKind::Wall {
                 let n = if size > 40.0 { 3 } else { 2 };
                 for i in 0..n {
                     let x = at.x + size * (i as f32 + 0.5) / n as f32;
-                    toil(l, i, Vector2::new(x, at.y + size + 3.0), Dir::North, false);
+                    toil(l, i, Vector2::new(x, at.y + size + 3.0), (Dir::North, false));
                 }
             }
             continue;
@@ -341,23 +398,46 @@ fn workers(c: &Ctx, l: &mut Layers) {
                     let t = c.t / 9.0 + hashf(seed, i, 102) * 8.0;
                     let (leg, f) = (t.floor() as i32, t.fract());
                     let spot = |k: i32| {
-                        Vector2::new(7.0 + hashf(seed + i, k, 103) * (size - 14.0), 12.0 + hashf(seed + i, k, 104) * (size - 16.0))
+                        Vector2::new(
+                            7.0 + hashf(seed + i, k, 103) * (size - 14.0),
+                            12.0 + hashf(seed + i, k, 104) * (size - 16.0),
+                        )
                     };
                     let (from, to) = (spot(leg), spot(leg + 1));
                     if f < 0.72 {
-                        toil(l, i, at + from, Dir::East, hash(seed, leg, 105) & 1 == 0);
+                        toil(l, i, at + from, (Dir::East, hash(seed, leg, 105) & 1 == 0));
                     } else {
-                        let (dir, left) = heading(to - from);
                         let who = &c.art.villager[[1, 5][(hash(seed, i, 101) & 1) as usize]][0];
-                        draw_person(c, l, who, at + from.lerp(to, smooth((f - 0.72) / 0.28)), dir, left, c.t, 1.0);
+                        draw_person(
+                            c,
+                            l,
+                            who,
+                            at + from.lerp(to, smooth((f - 0.72) / 0.28)),
+                            heading(to - from),
+                            c.t,
+                            1.0,
+                        );
                     }
                 }
             }
             BuildingKind::Pasture => {
                 for i in 0..5 {
                     let mid = at + Vector2::ONE * size / 2.0;
-                    let (off, step) = wander(seed + i * 7, c.t, Vector2::new(size / 2.0 - 9.0, size / 2.0 - 10.0), 7.0);
-                    draw_animal(c, l, &c.art.sheep, mid + off + Vector2::new(0.0, 3.0), step, seed + i, 0.0);
+                    let (off, step) = wander(
+                        seed + i * 7,
+                        c.t,
+                        Vector2::new(size / 2.0 - 9.0, size / 2.0 - 10.0),
+                        7.0,
+                    );
+                    draw_animal(
+                        c,
+                        l,
+                        &c.art.sheep,
+                        mid + off + Vector2::new(0.0, 3.0),
+                        step,
+                        seed + i,
+                        0.0,
+                    );
                 }
             }
             BuildingKind::House if b.tier <= 2 && seed % 5 < 2 => {
@@ -369,7 +449,15 @@ fn workers(c: &Ctx, l: &mut Layers) {
             }
             BuildingKind::House if seed % 11 == 3 => {
                 let (off, step) = wander(seed, c.t, Vector2::new(26.0, 8.0), 6.0);
-                draw_animal(c, l, &c.art.dog, at + Vector2::new(size * 0.5, size + 9.0) + off, step, seed, 0.0);
+                draw_animal(
+                    c,
+                    l,
+                    &c.art.dog,
+                    at + Vector2::new(size * 0.5, size + 9.0) + off,
+                    step,
+                    seed,
+                    0.0,
+                );
             }
             _ if busy => {
                 if let Site::Near { features, radius, .. } = b.kind.def().site {
@@ -386,7 +474,7 @@ fn workers(c: &Ctx, l: &mut Layers) {
                         }
                         let p = TilePos::new(x as u16, y as u16);
                         if c.m.tile(p).is_some_and(|t| features.contains(&t.feature)) {
-                            toil(l, k, tile_px(p) + Vector2::new(1.0, 16.0), Dir::East, false);
+                            toil(l, k, tile_px(p) + Vector2::new(1.0, 16.0), (Dir::East, false));
                             left -= 1;
                             if left == 0 {
                                 break;
@@ -405,7 +493,7 @@ fn wildlife(c: &Ctx, l: &mut Layers) {
     for y in y0..y1 {
         for x in x0..x1 {
             let h = hash(x, y, 110);
-            if h % 64 != 0 {
+            if !h.is_multiple_of(64) {
                 continue;
             }
             let p = TilePos::new(x as u16, y as u16);
@@ -423,8 +511,13 @@ fn wildlife(c: &Ctx, l: &mut Layers) {
                 let g = mid + Vector2::new(a.cos(), a.sin()) * r;
                 let rise = 30.0 + (a * 0.7).sin() * 5.0;
                 let s = c.art.gull.walk[1].at(c.t * 0.8 + seed as f32);
-                l.flat.push(Quad::new(s, g.x.round(), g.y.round()).flags(flag::SOLID).tint(Tint::Shadow));
-                l.over.push(Quad::new(s, g.x.round(), (g.y - rise).round()).flip(a.sin() > 0.0));
+                l.flat.push(
+                    Quad::new(s, g.x.round(), g.y.round())
+                        .flags(flag::SOLID)
+                        .tint(Tint::Shadow),
+                );
+                l.over
+                    .push(Quad::new(s, g.x.round(), (g.y - rise).round()).flip(a.sin() > 0.0));
             } else if t.feature.is_tree() && t.owner.is_none() && h >> 6 & 3 == 0 && t.feature != Feature::Palm {
                 for i in 0..1 + (h >> 10 & 1) as i32 {
                     let (off, step) = wander(seed + i, c.t, Vector2::new(22.0, 16.0), 8.0);
@@ -457,7 +550,11 @@ pub fn weather(c: &Ctx, l: &mut Layers) {
             if f < 0.5 {
                 let x = wrap(hashf(i, lap, 121) * 4096.0, o.x, size.x);
                 let y = wrap(hashf(i, lap, 122) * 4096.0, o.y, size.y);
-                l.flat.push(Quad::new(c.art.fx.splash.once(f * 2.0), x.round(), y.round()).alpha(0.55).scale(0.5, 0.5));
+                l.flat.push(
+                    Quad::new(c.art.fx.splash.once(f * 2.0), x.round(), y.round())
+                        .alpha(0.55)
+                        .scale(0.5, 0.5),
+                );
             }
         }
     }
@@ -465,7 +562,11 @@ pub fn weather(c: &Ctx, l: &mut Layers) {
         let (a, b, v) = (hashf(i, 0, 123), hashf(i, 1, 123), 0.6 + 0.8 * hashf(i, 2, 123));
         let fall = c.t * 30.0 * v;
         let y = wrap(b * 4096.0 + fall, o.y, size.y);
-        let x = wrap(a * 4096.0 - fall * 0.35 * c.sky.wind + (c.t * v + a * 9.0).sin() * 7.0, o.x, size.x);
+        let x = wrap(
+            a * 4096.0 - fall * 0.35 * c.sky.wind + (c.t * v + a * 9.0).sin() * 7.0,
+            o.x,
+            size.x,
+        );
         let s = c.art.fx.snow.frame(i as usize);
         l.over.push(Quad::new(s, x.round(), y.round()).alpha(lerp(0.6, 1.0, a)));
     }
@@ -473,8 +574,13 @@ pub fn weather(c: &Ctx, l: &mut Layers) {
         for i in 0..count(16.0 * c.sky.wind.min(1.6)) {
             let (a, b, v) = (hashf(i, 0, 124), hashf(i, 1, 124), 0.7 + 0.6 * hashf(i, 2, 124));
             let y = wrap(b * 4096.0 + c.t * 15.0 * v, o.y, size.y);
-            let x = wrap(a * 4096.0 + c.t * 26.0 * v * c.sky.wind + (c.t * 1.7 * v + a * 9.0).sin() * 9.0, o.x, size.x);
-            l.over.push(Quad::new(c.art.fx.leaf.at(c.t * v + a), x.round(), y.round()));
+            let x = wrap(
+                a * 4096.0 + c.t * 26.0 * v * c.sky.wind + (c.t * 1.7 * v + a * 9.0).sin() * 9.0,
+                o.x,
+                size.x,
+            );
+            l.over
+                .push(Quad::new(c.art.fx.leaf.at(c.t * v + a), x.round(), y.round()));
         }
     }
 }

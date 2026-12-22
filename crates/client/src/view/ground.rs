@@ -35,14 +35,22 @@ impl Buffer {
         let data = vec![0; w * h * bytes];
         let image = Self::image(&data, w, h, format);
         let texture = ImageTexture::create_from_image(&image).expect("a valid image");
-        Self { data, w, h, format, texture, dirty: true }
+        Self {
+            data,
+            w,
+            h,
+            format,
+            texture,
+            dirty: true,
+        }
     }
     fn image(data: &[u8], w: usize, h: usize, format: Format) -> Gd<Image> {
         Image::create_from_data(w as i32, h as i32, false, format, &PackedByteArray::from(data)).expect("size matches")
     }
     fn flush(&mut self) {
         if std::mem::take(&mut self.dirty) {
-            self.texture.update(&Self::image(&self.data, self.w, self.h, self.format));
+            self.texture
+                .update(&Self::image(&self.data, self.w, self.h, self.format));
         }
     }
 }
@@ -183,8 +191,11 @@ impl Ground {
             })
             .collect();
         set(&mut self.sprites, "tints", &tints.to_variant());
-        let full: PackedVector4Array =
-            art.terrain_full.iter().map(|(p, n)| Vector4::new(p.x, p.y, *n as f32, 0.0)).collect();
+        let full: PackedVector4Array = art
+            .terrain_full
+            .iter()
+            .map(|(p, n)| Vector4::new(p.x, p.y, *n as f32, 0.0))
+            .collect();
         set(&mut self.ground, "terrain_full", &full.to_variant());
         if let Some(s) = art.shore {
             set(&mut self.ground, "shore", &sheet_param(&s, false).to_variant());
@@ -240,7 +251,9 @@ impl Ground {
         if x < 0 || y < 0 || x >= self.w as i32 || y >= self.h as i32 {
             return None;
         }
-        self.occupied[y as usize * self.w + x as usize].checked_sub(1).map(BuildingId)
+        self.occupied[y as usize * self.w + x as usize]
+            .checked_sub(1)
+            .map(BuildingId)
     }
 
     fn write_tile(&mut self, m: &Mirror, x: usize, y: usize) {
@@ -267,7 +280,11 @@ impl Ground {
             }
         }
         let banner = t.owner.map_or(0, |o| team_of(m, Some(o)));
-        let flags = if t.road { ROAD | if t.terrain.is_water() { BRIDGE } else { 0 } } else { 0 };
+        let flags = if t.road {
+            ROAD | if t.terrain.is_water() { BRIDGE } else { 0 }
+        } else {
+            0
+        };
         out.copy_from_slice(&[t.terrain as u8, roads | border << 4, banner, flags]);
     }
 
@@ -283,7 +300,13 @@ impl Ground {
         } else if !dirty.is_empty() {
             for &i in dirty {
                 let (x, y) = (i as usize % self.w, i as usize / self.w);
-                for (nx, ny) in [(x, y), (x + 1, y), (x, y + 1), (x.wrapping_sub(1), y), (x, y.wrapping_sub(1))] {
+                for (nx, ny) in [
+                    (x, y),
+                    (x + 1, y),
+                    (x, y + 1),
+                    (x.wrapping_sub(1), y),
+                    (x, y.wrapping_sub(1)),
+                ] {
                     if nx < self.w && ny < self.h {
                         self.write_tile(m, nx, ny);
                     }
@@ -311,7 +334,13 @@ impl Ground {
             self.minimap_wait = 0.4;
             self.paint_minimap(m);
         }
-        for b in [&mut self.tiles, &mut self.overlay, &mut self.sight, &mut self.light, &mut self.minimap] {
+        for b in [
+            &mut self.tiles,
+            &mut self.overlay,
+            &mut self.sight,
+            &mut self.light,
+            &mut self.minimap,
+        ] {
             b.flush();
         }
         buildings_changed
@@ -332,7 +361,10 @@ impl Ground {
             let Some((radius, power)) = glow(b) else { continue };
             // Light spills from the front of a building, a little south of its middle.
             let r = LIGHT_RES as f32;
-            let (cx, cy) = ((b.at.x as f32 + size as f32 / 2.0) * r, (b.at.y as f32 + size as f32 * 0.72) * r);
+            let (cx, cy) = (
+                (b.at.x as f32 + size as f32 / 2.0) * r,
+                (b.at.y as f32 + size as f32 * 0.72) * r,
+            );
             let reach = radius * r;
             let span = |c: f32, n: usize| ((c - reach).max(0.0) as usize, ((c + reach) as usize + 1).min(n));
             let ((x0, x1), (y0, y1)) = (span(cx, lw), span(cy, lh));
@@ -356,10 +388,17 @@ impl Ground {
         self.sight_moving = false;
         for (i, px) in self.sight.data.chunks_exact_mut(2).enumerate() {
             let s = m.sight.get(i).copied().unwrap_or_default();
-            let want = [if s == Sight::Unknown { 0 } else { 255 }, if s == Sight::Visible { 255 } else { 0u8 }];
+            let want = [
+                if s == Sight::Unknown { 0 } else { 255 },
+                if s == Sight::Visible { 255 } else { 0u8 },
+            ];
             for (p, w) in px.iter_mut().zip(want) {
                 if *p != w {
-                    *p = if *p < w { p.saturating_add(step).min(w) } else { p.saturating_sub(step).max(w) };
+                    *p = if *p < w {
+                        p.saturating_add(step).min(w)
+                    } else {
+                        p.saturating_sub(step).max(w)
+                    };
                     self.sight_moving = true;
                 }
             }
@@ -398,7 +437,11 @@ impl Ground {
                     if self.occupied[i] > 0 {
                         c = mix(banner_rgb(banner), [255, 255, 255], 0.35);
                     }
-                    if sight == Sight::Explored { mix(c, unknown, 0.45) } else { c }
+                    if sight == Sight::Explored {
+                        mix(c, unknown, 0.45)
+                    } else {
+                        c
+                    }
                 }
             };
             self.minimap.data[i * 3..i * 3 + 3].copy_from_slice(&px);
@@ -472,7 +515,10 @@ fn sheet_param(s: &Sheet, winter: bool) -> Vector4 {
 /// Radius in tiles and strength of the light around a building at night.
 fn glow(b: &BuildingView) -> Option<(f32, f32)> {
     use BuildingKind::*;
-    if matches!(b.state, BuildingState::Constructing(_) | BuildingState::Paused | BuildingState::NoWorkers) {
+    if matches!(
+        b.state,
+        BuildingState::Constructing(_) | BuildingState::Paused | BuildingState::NoWorkers
+    ) {
         return None;
     }
     let size = b.kind.def().size as f32;

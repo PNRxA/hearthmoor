@@ -27,7 +27,8 @@ struct Pen {
 
 impl Pen {
     fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: Color) {
-        self.rs.canvas_item_add_rect(self.item, Rect2::new(Vector2::new(x, y), Vector2::new(w, h)), c);
+        self.rs
+            .canvas_item_add_rect(self.item, Rect2::new(Vector2::new(x, y), Vector2::new(w, h)), c);
     }
     fn width(&self, text: &str) -> f32 {
         self.font.get_string_size_ex(text).font_size(self.size).done().x
@@ -36,8 +37,17 @@ impl Pen {
     fn text(&mut self, text: &str, x: f32, y: f32, c: Color) {
         let at = Vector2::new((x - self.width(text) / 2.0).round(), y.round());
         let ink = Color { a: c.a, ..INK };
-        self.font.draw_string_outline_ex(self.item, at, text).font_size(self.size).size(4).modulate(ink).done();
-        self.font.draw_string_ex(self.item, at, text).font_size(self.size).modulate(c).done();
+        self.font
+            .draw_string_outline_ex(self.item, at, text)
+            .font_size(self.size)
+            .size(4)
+            .modulate(ink)
+            .done();
+        self.font
+            .draw_string_ex(self.item, at, text)
+            .font_size(self.size)
+            .modulate(c)
+            .done();
     }
 }
 
@@ -53,23 +63,39 @@ impl Labels {
             let files = ResourceLoader::singleton().list_directory(FONT_DIR);
             let is_font = |f: &String| [".ttf", ".otf", ".fnt", ".woff2"].iter().any(|e| f.ends_with(e));
             let names: Vec<String> = files.as_slice().iter().map(|f| f.to_string()).filter(is_font).collect();
-            names.iter().find_map(|f| try_load::<Font>(&format!("{FONT_DIR}{f}")).ok())
+            names
+                .iter()
+                .find_map(|f| try_load::<Font>(&format!("{FONT_DIR}{f}")).ok())
         };
-        let size = theme.map(|t| t.get_default_font_size()).filter(|s| *s > 0).unwrap_or(16);
-        Self { node, font: themed.or_else(on_disk).or_else(|| db.get_fallback_font()), size }
+        let size = theme
+            .map(|t| t.get_default_font_size())
+            .filter(|s| *s > 0)
+            .unwrap_or(16);
+        Self {
+            node,
+            font: themed.or_else(on_disk).or_else(|| db.get_fallback_font()),
+            size,
+        }
     }
 
     pub fn draw(&mut self, m: &Mirror, cam: &Camera, fx: &Effects, art: &Art, hovered: Option<BuildingId>) {
         let Some(font) = self.font.clone() else { return };
         self.node.set_transform(cam.transform().affine_inverse());
-        let mut pen = Pen { rs: RenderingServer::singleton(), item: self.node.get_canvas_item(), font, size: self.size };
+        let mut pen = Pen {
+            rs: RenderingServer::singleton(),
+            item: self.node.get_canvas_item(),
+            font,
+            size: self.size,
+        };
         pen.rs.canvas_item_clear(pen.item);
         let view = cam.view().grow(5.0 * T);
         let banner = |team: u8, shade: usize| art.banners[(team as usize).min(16)][shade];
 
         for b in m.buildings.values().filter(|b| b.kind == BuildingKind::TownCenter) {
             let at = Vector2::new(b.at.x as f32 + 1.5, b.at.y as f32) * T;
-            let Some(name) = b.name.as_ref().filter(|n| !n.is_empty() && view.contains_point(at)) else { continue };
+            let Some(name) = b.name.as_ref().filter(|n| !n.is_empty() && view.contains_point(at)) else {
+                continue;
+            };
             if m.sight_at(b.at) == Sight::Unknown {
                 continue;
             }
@@ -78,23 +104,47 @@ impl Labels {
             let (w, h) = ((pen.width(name) + 22.0).round(), self.size as f32 + 8.0);
             let (x, y) = ((p.x - w / 2.0).round(), p.y.round());
             let a = if hovered == Some(b.id) { 1.0 } else { 0.86 };
-            let cloth = |shade| Color { a, ..banner(team, shade) };
+            let cloth = |shade| Color {
+                a,
+                ..banner(team, shade)
+            };
             // A small nameplate: ink edge, banner cloth, lighter hem and tails.
             pen.rect(x - 2.0, y - 2.0, w + 4.0, h + 4.0, Color { a, ..INK });
             pen.rect(x, y, w, h, cloth(1));
             pen.rect(x, y, w, 2.0, cloth(2));
             pen.rect(x, y, 5.0, h, cloth(2));
             pen.rect(x + w - 5.0, y, 5.0, h, cloth(2));
-            pen.text(name, p.x, y + h / 2.0 + self.size as f32 * 0.36, Color::from_rgb(0.99, 0.97, 0.91));
+            pen.text(
+                name,
+                p.x,
+                y + h / 2.0 + self.size as f32 * 0.36,
+                Color::from_rgb(0.99, 0.97, 0.91),
+            );
         }
 
         for t in fx.texts.iter().filter(|t| view.contains_point(t.at)) {
             let p = cam.to_screen(t.at);
-            pen.text(&t.text, p.x, p.y, Color { a: 1.0 - ramp(0.8, 1.3, t.age), ..t.color });
+            pen.text(
+                &t.text,
+                p.x,
+                p.y,
+                Color {
+                    a: 1.0 - ramp(0.8, 1.3, t.age),
+                    ..t.color
+                },
+            );
         }
         for g in &fx.pings {
             let p = cam.to_screen(g.at);
-            pen.text(&g.from, p.x, p.y + 26.0, Color { a: 1.0 - ramp(3.4, 4.0, g.age), ..banner(g.team, 3) });
+            pen.text(
+                &g.from,
+                p.x,
+                p.y + 26.0,
+                Color {
+                    a: 1.0 - ramp(3.4, 4.0, g.age),
+                    ..banner(g.team, 3)
+                },
+            );
         }
         let team = team_of(m, m.my_civ);
         for (_, name, at) in &m.cursors {

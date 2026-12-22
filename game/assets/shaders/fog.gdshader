@@ -51,19 +51,21 @@ void fragment() {
 	s.r = min(s.r, 1.0 - smoothstep(-24.0, 4.0, max(beyond.x, beyond.y)));
 	float ragged = n * 0.42 + n2 * 0.18;
 	float d = bayer(p);
-	float hidden = 1.0 - smoothstep(0.66, 0.90, s.r + min(ragged, 0.08) + (d - 0.5) * 0.10);
-	float dim = 1.0 - smoothstep(0.35, 0.75, s.g + ragged * 0.5 + (d - 0.5) * 0.16);
+	// The noise only counts along the edge, never in the open.
+	vec2 slope = 4.0 * s * (1.0 - s);
+	float hidden = 1.0 - smoothstep(0.66, 0.90, s.r + min(ragged * 1.3, 0.08) * slope.r + (d - 0.5) * 0.10 * slope.r);
+	float dim = 1.0 - smoothstep(0.30, 0.75, s.g + (ragged * 0.6 + (d - 0.5) * 0.16) * slope.g);
 	hidden = floor(hidden * 8.0 + 0.5) / 8.0;
 	dim = floor(dim * 4.0 + 0.5) / 4.0;
 
-	// Explored but out of view: pulled toward a dusky grey, which both dims and desaturates.
-	vec4 c = vec4(vec3(0.235, 0.224, 0.310) * (0.45 + 0.55 * ambient), dim * 0.50);
+	// Explored but out of view: sunk into dusk, always darker than what lies in view.
+	vec4 c = vec4(vec3(0.115, 0.102, 0.165) * (0.25 + 0.75 * ambient), dim * 0.54);
 	if (mist > 0.0) {
 		float m = texture(noise_tex, p / vec2(900.0, 420.0) + vec2(clock * 0.012, 0.0)).r * 0.6
 			+ texture(noise_tex, p / vec2(380.0, 170.0) - vec2(clock * 0.02, 0.0)).g * 0.4;
-		float a = smoothstep(0.30, 0.68, m + (d - 0.5) * 0.06);
-		a = floor(a * 5.0 + 0.5) / 5.0 * mist;
-		vec3 mc = vec3(0.86, 0.90, 0.93) * (0.25 + 0.75 * ambient);
+		float a = smoothstep(0.30, 0.68, m + (d - 0.5) * 0.04);
+		a = floor(a * 6.0 + 0.5) / 6.0 * mist * (0.3 + 0.7 * ambient.g);
+		vec3 mc = vec3(0.86, 0.90, 0.93) * ambient;
 		float out_a = a + c.a * (1.0 - a);
 		c.rgb = (mc * a + c.rgb * c.a * (1.0 - a)) / max(out_a, 0.001);
 		c.a = out_a;

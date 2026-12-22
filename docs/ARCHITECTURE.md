@@ -128,6 +128,12 @@ Methods
 - `minimap_texture() -> Texture2D` one pixel per tile, kept up to date; `camera_rect() -> Rect2` visible area in tiles
 - `set_overlay(name: String)` "" | "fertility" | "service:<id>" | "borders" | "workers"
 - `set_option(name: String, value: Variant)` "edge_scroll", "screen_shake", "weather", "grid", "show_health"
+- `set_zoom_level(level: int)` 1..5; `zoom_level() -> int`; `show_ping(from: String, color: int, at: Vector2)` (already connected to `Game.map_ping`)
+
+Mouse: Alt-click pings the map, Ctrl+right-click attack-moves, right-clicking a trade stop with caravans selected starts a route,
+right-clicking with a training building selected sets its rally point.
+`mode_changed` sends "", "place:<kind>", "road", "remove_road", "wall", "demolish" or "target:<purpose>".
+`hover_changed` keys: `tile, sight, terrain, feature, road, owner, building, unit`.
 
 Signals
 `selection_changed(sel: Dictionary)` `{type:"none"|"building"|"units"|"tile", ids: PackedInt32Array, tile: Vector2i}`,
