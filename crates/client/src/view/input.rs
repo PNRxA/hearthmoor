@@ -4,6 +4,7 @@ use super::{
     effects::MarkerKind,
     placement::{self, Verdict},
     scene::{T, building_sprite, depth_of, tile_px},
+    ships,
     stage::Stage,
 };
 use crate::mirror::Mirror;
@@ -213,6 +214,33 @@ fn trades(k: BuildingKind) -> bool {
     )
 }
 
+/// Routes shorter than this are refused by the server.
+const MIN_ROUTE: f32 = 12.0;
+
+/// The place of ours from which a trader at `here` should start a route to `goal`: the nearest finished one, unless it
+/// is too close to the goal, and for ships only docks on the same water.
+pub fn route_start(m: &Mirror, here: Pos, by_sea: bool, goal: &BuildingView) -> Option<BuildingId> {
+    let mid = |b: &BuildingView| {
+        let half = b.kind.def().size as f32 / 2.0;
+        Pos::new(f32::from(b.at.x) + half, f32::from(b.at.y) + half)
+    };
+    let sea = by_sea.then(|| ships::waters(m, here));
+    let stop = |b: &&BuildingView| match &sea {
+        Some(sea) => b.kind == BuildingKind::Dock && ships::on_waters(m, sea, b),
+        None => trades(b.kind),
+    };
+    let key = |b: &BuildingView| (mid(b).dist(mid(goal)) < MIN_ROUTE, mid(b).dist(here));
+    (m.buildings.values())
+        .filter(|b| Some(b.owner) == m.my_civ && b.id != goal.id)
+        .filter(|b| !matches!(b.state, BuildingState::Constructing(_)))
+        .filter(stop)
+        .min_by(|a, b| {
+            let ((x, d), (y, e)) = (key(a), key(b));
+            x.cmp(&y).then(d.total_cmp(&e)).then(a.id.cmp(&b.id))
+        })
+        .map(|b| b.id)
+}
+
 impl Stage {
     /// Tiles covered by the current road or wall drag.
     pub fn drag_line(&self, m: &Mirror) -> Vec<TilePos> {
@@ -396,7 +424,12 @@ impl Stage {
                 }
             }
             Mode::Target(_) => {
-                let h = self.controls.hover;
+                let mut h = self.controls.hover;
+                if h.unit.is_some() {
+                    // Masts and sails hide a good part of a dock. Whoever asked takes what they need.
+                    let p = self.camera.to_world(self.controls.mouse);
+                    h.building = self.pick_building(m, p);
+                }
                 self.controls.events.push(Event::Target {
                     tile,
                     unit: h.unit.map_or(-1, |u| u.0 as i64),
@@ -572,12 +605,12 @@ impl Stage {
             m.outbox.push(Command::Embark { units: squads, ship });
             return;
         }
-        // And off it, when a shore is pointed at.
-        let ashore = (h.tile.and_then(|t| m.tile(t))).is_some_and(|t| !t.terrain.is_water());
+        // The unit under the pointer is no target, so whatever stands behind it may be.
+        let building = h.building.or_else(|| self.pick_building(m, p));
+        // And off it, when a shore is pointed at, built over or not.
+        let ashore = building.is_some() || (h.tile.and_then(|t| m.tile(t))).is_some_and(|t| !t.terrain.is_water());
         let laden = |u: &UnitId| m.units.get(u).is_some_and(|t| !t.view.cargo.is_empty());
-        let (ships, units): (Vec<UnitId>, Vec<UnitId>) = units
-            .into_iter()
-            .partition(|u| ashore && h.building.is_none() && laden(u));
+        let (ships, units): (Vec<UnitId>, Vec<UnitId>) = units.into_iter().partition(|u| ashore && laden(u));
         if !ships.is_empty() {
             self.effects.marker(p, MarkerKind::Move);
             m.outbox.push(Command::Disembark {
@@ -589,7 +622,7 @@ impl Stage {
                 return;
             }
         }
-        if let Some(b) = h.building.and_then(|b| m.buildings.get(&b)) {
+        if let Some(b) = building.and_then(|b| m.buildings.get(&b)) {
             let mid = tile_px(b.at) + Vector2::ONE * b.kind.def().size as f32 * T / 2.0;
             let target = b.id;
             if hostile(m, Some(b.owner)) {
@@ -597,29 +630,22 @@ impl Stage {
                 m.outbox.push(Command::AttackBuilding { units, target });
                 return;
             }
-            // Caravans sent to a trading place, and trade ships sent to a dock, start a route from the nearest other
-            // one of ours.
+            // Caravans sent to a trading place, and trade ships sent to a dock, start a route.
             let all = |k: UnitKind| units.iter().all(|u| kind_of(m, *u) == Some(k));
             let by_sea = all(UnitKind::TradeShip);
             let trades = |k: BuildingKind| if by_sea { k == BuildingKind::Dock } else { trades(k) };
-            if trades(b.kind) && (by_sea || all(UnitKind::Caravan)) {
-                let here = m.units[&units[0]].view.pos;
-                let from = m
-                    .buildings
-                    .values()
-                    .filter(|o| trades(o.kind) && Some(o.owner) == m.my_civ && o.id != target)
-                    .min_by(|x, y| x.at.center().dist(here).total_cmp(&y.at.center().dist(here)))
-                    .map(|o| o.id);
-                if let Some(from) = from {
-                    self.effects.marker(mid, MarkerKind::Rally);
-                    let route = |caravan| Command::CreateRoute {
-                        caravan,
-                        from,
-                        to: target,
-                    };
-                    m.outbox.extend(units.into_iter().map(route));
-                    return;
-                }
+            if trades(b.kind)
+                && (by_sea || all(UnitKind::Caravan))
+                && let Some(from) = route_start(m, m.units[&units[0]].view.pos, by_sea, b)
+            {
+                self.effects.marker(mid, MarkerKind::Rally);
+                let route = |caravan| Command::CreateRoute {
+                    caravan,
+                    from,
+                    to: target,
+                };
+                m.outbox.extend(units.into_iter().map(route));
+                return;
             }
         }
         let attack = self.controls.ctrl;
@@ -697,6 +723,69 @@ impl Stage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A coast at x = 40 with the sea to its right, and a pond inland.
+    fn coast() -> Mirror {
+        let tile = |x: u16, y: u16| Tile {
+            terrain: if x >= 40 || (10..14).contains(&x) && (10..14).contains(&y) {
+                Terrain::Water
+            } else {
+                Terrain::Grass
+            },
+            feature: Feature::None,
+            road: false,
+            owner: None,
+        };
+        let mut m = Mirror {
+            map_w: 64,
+            map_h: 64,
+            my_civ: Some(CivId(0)),
+            ..Mirror::default()
+        };
+        m.tiles = (0..64 * 64).map(|i| Some(tile(i % 64, i / 64))).collect();
+        m
+    }
+    fn dock(m: &mut Mirror, id: u32, x: u16, y: u16, state: BuildingState) -> BuildingView {
+        let b = BuildingView {
+            id: BuildingId(id),
+            kind: BuildingKind::Dock,
+            owner: CivId(0),
+            at: TilePos::new(x, y),
+            tier: 1,
+            hp: 1.0,
+            max_hp: 1.0,
+            state,
+            name: None,
+            focus: None,
+            detail: None,
+        };
+        m.buildings.insert(b.id, b.clone());
+        b
+    }
+
+    #[test]
+    fn sea_routes_start_at_a_dock_that_the_ship_can_use() {
+        let mut m = coast();
+        let here = Pos::new(41.5, 12.5);
+        let goal = dock(&mut m, 1, 37, 50, BuildingState::Working);
+        assert_eq!(route_start(&m, here, true, &goal), None);
+        dock(&mut m, 2, 37, 44, BuildingState::Working);
+        assert_eq!(
+            route_start(&m, here, true, &goal),
+            Some(BuildingId(2)),
+            "better too close than none"
+        );
+        dock(&mut m, 3, 37, 26, BuildingState::Working);
+        dock(&mut m, 4, 37, 12, BuildingState::Constructing(0.5));
+        // Beside the pond, and much closer.
+        dock(&mut m, 5, 14, 10, BuildingState::Working);
+        assert_eq!(route_start(&m, Pos::new(41.5, 6.5), true, &goal), Some(BuildingId(3)));
+        assert_eq!(
+            route_start(&m, Pos::new(18.5, 10.5), false, &goal),
+            Some(BuildingId(5)),
+            "caravans do not care"
+        );
+    }
 
     #[test]
     fn trackpad_movements_add_up_to_whole_zoom_steps() {

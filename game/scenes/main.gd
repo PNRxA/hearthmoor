@@ -188,6 +188,8 @@ func _clear_lobby() -> void:
 
 
 func _clear_game() -> void:
+	# A fanfare or the ending theme belongs to the world it was played in.
+	Sound.hush_sting()
 	if _hud != null:
 		_hud.queue_free()
 		_hud = null

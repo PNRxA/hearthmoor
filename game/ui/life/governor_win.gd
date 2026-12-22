@@ -6,11 +6,12 @@ var _cards: HBoxContainer
 var _left: Meter
 var _note: Label
 var _key := ""
+var _hire: Array[Button] = []
 static var _longest := 0.0
 
 
 func _init() -> void:
-	super("Three at the Gate", Vector2(900, 508))
+	super("Three at the Gate", Vector2(900, 540))
 
 
 func build() -> void:
@@ -21,6 +22,8 @@ func build() -> void:
 	_left = Meter.new(16, "gold")
 	_note = Ui.para("", "Bad")
 	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# On a low screen the faces matter more than the introduction.
+	intro.visible = Ui.screen().y >= 560.0
 	for c: Control in [intro, _cards, _note, _left]:
 		body.add_child(c)
 	Game.own_updated.connect(refresh)
@@ -43,13 +46,17 @@ func refresh() -> void:
 	_note.visible = full
 	_note.text = "Every chair is taken. Found another town, or say goodbye to somebody in the Realm window."
 	var fee := int(l["fee"])
-	var key := "%s|%s|%s" % [all.map(func(g: Dictionary) -> String: return str(g["name"])), full, Game.can_afford({"gold": fee})]
+	for b in _hire:
+		b.disabled = full or not Game.can_afford({"gold": fee})
+	# The same three keep their cards, whatever happens to the treasury.
+	var key := "%s|%d" % [all.map(func(g: Dictionary) -> String: return str(g["name"])), fee]
 	if key == _key:
 		return
 	if _key.is_empty():
 		_longest = left
 	_key = key
 	HudWin.clear(_cards)
+	_hire.clear()
 	for g: Dictionary in all:
 		_cards.add_child(_card(g, fee, full))
 
@@ -62,7 +69,7 @@ func _card(g: Dictionary, fee: int, full: bool) -> Control:
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var kind := Ui.hbox(6, [Ui.img(Ui.icon("trait/" + trait_id), 16), Ui.label(str(about["name"]), "Gold"), Life.studs(int(g["level"]), 5)])
 	kind.alignment = BoxContainer.ALIGNMENT_CENTER
-	var face := Life.portrait(int(g["face"]), 96)
+	var face := Life.portrait(int(g["face"]), 96.0 if Ui.screen().y >= 560.0 else 48.0)
 	face.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var desc := Ui.para(str(about["desc"]), "")
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -75,6 +82,7 @@ func _card(g: Dictionary, fee: int, full: bool) -> Control:
 		close())
 	hire.disabled = full or not Game.can_afford({"gold": fee})
 	hire.add_theme_constant_override("icon_max_width", 16)
+	_hire.append(hire)
 	var v := Ui.vbox(5, [name, kind, face, desc, quirk, Ui.spacer(), does, hire])
 	var box := Ui.box("CardPanel", v)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL

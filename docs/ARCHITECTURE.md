@@ -76,7 +76,8 @@ median living civ (never better than it), and `protection_ticks` of truce that e
 - `Dilemma::ALL` holds ordinary dilemmas, sequels (raised only by an earlier answer) and festivals (`Dilemma::feast`). The
   last option of each must be free: it is what silence means.
 - The first era ends when the Hearth Tree is finished, each later one when every deed that can be outdone has been.
-  `Sim::end_era` names it after the winner, who keeps a laurel, and the world plays on.
+  `Sim::end_era` names it after the winner, who keeps a laurel, and the world plays on. `raise_goals` sets each deed of the new
+  era beyond what anyone has reached by then. A deed nobody can do in this world (`deed_open`) is left out.
 - `chronicle_for` shows a realm its own story, that of realms it has met, and public news. When an era ends, everything up to
   that moment becomes known to all. The server sends it as `ServerMsg::Chronicle` when `chronicle_revision` changes.
 
@@ -198,7 +199,8 @@ Draws the whole world and handles world input: camera pan (WASD, edges, middle d
 
 Methods
 - `begin_placement(kind_id: String)`; `begin_road(remove: bool)`; `begin_wall()`; `begin_demolish()`; `cancel_mode()`
-- `begin_target(purpose: String)` next click emits `target_picked`
+- `begin_target(purpose: String)` next click emits `target_picked`, with the unit and whatever building stands behind it
+- `route_start(trader: int, goal: int) -> int` the place of ours from which a caravan or trade ship had better trade with `goal`, or -1
 - `focus_tile(tile: Vector2i)`; `focus_home()`; `select_units(ids: PackedInt32Array)`; `select_building(id: int)`; `clear_selection()`
 - `minimap_texture() -> Texture2D` one pixel per tile, kept up to date; `camera_rect() -> Rect2` visible area in tiles
 - `set_overlay(name: String)` "" | "fertility" | "service:<id>" | "borders" | "workers"

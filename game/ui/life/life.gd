@@ -106,6 +106,7 @@ static func hall_refusal(next: Dictionary) -> String:
 ## Something at court or in a hall that waits for its ruler.
 static func waiting() -> bool:
 	var l := own()
-	if not (l.get("candidates", []) as Array).is_empty():
+	var all: Array = l.get("governors", [])
+	if not (l.get("candidates", []) as Array).is_empty() and all.size() < int(l["seats"]):
 		return true
-	return (l.get("governors", []) as Array).any(func(g: Dictionary) -> bool: return g["plea"] != null)
+	return all.any(func(g: Dictionary) -> bool: return g["plea"] != null)

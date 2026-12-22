@@ -21,7 +21,8 @@ pub struct DeedDef {
     /// Told to the whole world, after the name of the realm.
     pub news: &'static str,
     pub goal: u32,
-    /// How much more it takes in each later era. Those with 0 are done once in the history of the world.
+    /// What it takes in each later era, on top of what had been reached when it began. Those with 0 are done once in
+    /// the history of the world.
     pub again: u32,
 }
 
@@ -43,13 +44,13 @@ impl Deed {
                 desc: "Rule over five hundred citizens.",
                 news: "is home to more people than anyone thought could share a pump.",
                 goal: 500,
-                again: 250,
+                again: 150,
             },
             DeedDef {
                 desc: "Earn 8,000 gold with caravans that call on other realms.",
                 news: "has worn grooves in the road with coin.",
                 goal: 8000,
-                again: 8000,
+                again: 12000,
             },
             DeedDef {
                 desc: "Be allied with three realms at once.",
@@ -83,10 +84,6 @@ impl Deed {
             },
         ];
         &T[self as usize]
-    }
-    /// What it takes in an era, the first being 1.
-    pub const fn goal(self, era: u32) -> u32 {
-        self.def().goal + self.def().again * era.saturating_sub(1)
     }
 }
 

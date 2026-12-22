@@ -253,6 +253,19 @@ impl WorldView {
         self.stage.as_ref().map_or(3, |s| s.camera.level())
     }
 
+    /// Where `trader` had better start a route to the building `goal`: one of our places of trade, or -1.
+    #[func]
+    fn route_start(&self, trader: i64, goal: i64) -> i64 {
+        let m = mirror();
+        let m = m.borrow();
+        let trader = m.units.get(&UnitId(trader as u32)).map(|t| &t.view);
+        let goal = m.buildings.get(&BuildingId(goal as u32));
+        let start = trader
+            .zip(goal)
+            .and_then(|(u, b)| input::route_start(&m, u.pos, u.kind.is_ship(), b));
+        start.map_or(-1, |b| i64::from(b.0))
+    }
+
     /// Flashes a marker on the map. Connected to `GameClient.map_ping`.
     #[func]
     fn show_ping(&mut self, from: GString, color: i64, at: Vector2) {

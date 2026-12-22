@@ -101,7 +101,7 @@ impl Sim {
         let house = b.kind == BuildingKind::House;
         let mut missing = Vec::new();
         if b.residents > 0 {
-            let tier = &HOUSE_TIERS[usize::from(b.tier.clamp(1, 4)) - 1];
+            let tier = b.home_tier();
             let n = b.residents as f32;
             flow(Resource::Gold, tier.tax * n * owner.taxes.income_mult() * gold);
             flow(Resource::Food, -FOOD_PER_CITIZEN * n);

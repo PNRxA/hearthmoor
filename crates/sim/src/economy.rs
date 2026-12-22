@@ -434,7 +434,7 @@ impl Sim {
         civ.housing = 0;
         for i in homes {
             let b = &mut self.buildings[i];
-            let tier = &HOUSE_TIERS[usize::from(b.tier.clamp(1, 4)) - 1];
+            let tier = b.home_tier();
             let beds = if b.is_town() {
                 TOWN_CAPACITY + b.grandeur() * HALL_BEDS
             } else {
@@ -552,12 +552,19 @@ impl Sim {
         let text = "The treasury is empty. Raise taxes, sell goods or trim your upkeep before soldiers desert.";
         self.nag(id, Nag::Broke, 120, NoticeKind::Danger, text.into(), None);
         if deserts {
+            // Below deck is no place to hide from an empty purse. Passengers leave where their ship is.
             let costliest = (self.units.iter())
-                .filter(|u| u.owner == Some(id) && u.kind.is_military() && u.cargo.is_empty())
-                .max_by(|a, b| a.def().upkeep.total_cmp(&b.def().upkeep))
-                .map(|u| (u.id, u.kind, u.pos));
-            if let Some((unit, kind, pos)) = costliest {
-                self.units.remove(unit.0);
+                .filter(|u| u.owner == Some(id))
+                .flat_map(|u| std::iter::once((u, u)).chain(u.cargo.iter().map(move |c| (c, u))))
+                .filter(|(u, _)| u.kind.is_military() && u.cargo.is_empty())
+                .max_by(|a, b| a.0.def().upkeep.total_cmp(&b.0.def().upkeep))
+                .map(|(u, at)| (u.id, u.kind, at.id, at.pos));
+            if let Some((unit, kind, ship, pos)) = costliest {
+                if ship == unit {
+                    self.units.remove(unit.0);
+                } else if let Some(s) = self.units.get_mut(ship.0) {
+                    s.cargo.retain(|c| c.id != unit);
+                }
                 self.civs[c].pop += kind.def().pop / 2;
                 let text = format!("Unpaid, your {} went home.", kind.name());
                 self.tell(id, NoticeKind::Danger, text, Some(pos.tile()));

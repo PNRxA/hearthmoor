@@ -8,6 +8,8 @@ var _deeds: VBoxContainer
 var _title: Label
 var _era: Label
 var _key := ""
+var _bar: Meter
+var _bars: Dictionary = {}
 
 
 func _init(hud: Hud) -> void:
@@ -29,10 +31,25 @@ func refresh() -> void:
 	var l := Life.own()
 	if l.is_empty():
 		return
-	var key := str([l["saga"], l["saga_progress"], l["deeds"]])
-	if key == _key:
-		return
-	_key = key
+	var key := str([l["saga"], (l["deeds"] as Array).map(func(d: Dictionary) -> Array: return [d["deed"], d["holder"], d["goal"]])])
+	if key != _key:
+		_key = key
+		_fill(l)
+	# Progress moves the bars and leaves the lists where they are.
+	if _bar != null:
+		var goal := float((Db.list("saga")[int(l["saga"])] as Dictionary)["goal"])
+		_bar.set_value(float(l["saga_progress"]) / maxf(1.0, goal))
+		_bar.caption = "%s of %s" % [Ui.num(float(l["saga_progress"])), Ui.num(goal)]
+	for d: Dictionary in l["deeds"]:
+		var bar: Meter = _bars.get(d["deed"])
+		if bar != null:
+			bar.set_value(float(d["progress"]) / maxf(1.0, float(d["goal"])))
+			bar.caption = "%d%%" % int(d["progress"]) if str(d["deed"]) == "round_the_world" else "%s of %s" % [Ui.num(float(d["progress"])), Ui.num(float(d["goal"]))]
+
+
+func _fill(l: Dictionary) -> void:
+	_bar = null
+	_bars.clear()
 	var at := int(l["saga"])
 	var chapters := Db.list("saga")
 	_title.text = "Our saga, chapter %d of %d" % [mini(at + 1, chapters.size()), chapters.size()]
@@ -40,7 +57,7 @@ func refresh() -> void:
 	HudWin.clear(_saga)
 	# The current one first, then what is ahead, then what is written.
 	for i in range(at, mini(at + 5, chapters.size())):
-		_saga.add_child(_chapter(chapters[i] as Dictionary, i == at, int(l["saga_progress"])))
+		_saga.add_child(_chapter(chapters[i] as Dictionary, i == at))
 	if at > 0:
 		_saga.add_child(Ui.label("Already written", "Muted"))
 	for i in range(at - 1, -1, -1):
@@ -60,17 +77,15 @@ static func ordinal(n: int) -> String:
 	return ["first", "second", "third"][n - 1] if n >= 1 and n <= 3 else "%dth" % n
 
 
-func _chapter(c: Dictionary, now: bool, progress: int) -> Control:
+func _chapter(c: Dictionary, now: bool) -> Control:
 	var name := Ui.label(str(c["name"]), "" if now else "Muted")
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var top := Ui.hbox(6, [Ui.img(Ui.icon("age/" + str(c["age"])), 16), name, Ui.label("+%d" % int(c["prestige"]), "Good" if now else "Muted"), Ui.img(Ui.icon("prestige"), 16)])
 	if not now:
 		Ui.tip(top, "%s\n%s" % [c["name"], c["desc"]])
 		return Ui.box("CardOffPanel", top)
-	var bar := Meter.new(16, "gold")
-	bar.set_value(float(progress) / maxf(1.0, float(c["goal"])))
-	bar.caption = "%s of %s" % [Ui.num(progress), Ui.num(float(c["goal"]))]
-	return Ui.box("CardOnPanel", Ui.vbox(4, [top, Ui.para(str(c["desc"])), bar]))
+	_bar = Meter.new(16, "gold")
+	return Ui.box("CardOnPanel", Ui.vbox(4, [top, Ui.para(str(c["desc"])), _bar]))
 
 
 func _deed(d: Dictionary) -> Control:
@@ -82,7 +97,6 @@ func _deed(d: Dictionary) -> Control:
 	var v := Ui.vbox(2, [name])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := Ui.hbox(8, [Ui.img(Ui.icon("deed/" + str(d["deed"])), 32), v])
-	var goal := maxf(1.0, float(d["goal"]))
 	if taken:
 		var who := _hud.civ(int(d["holder"]))
 		var ours: bool = int(d["holder"]) == Game.my_civ()
@@ -92,8 +106,7 @@ func _deed(d: Dictionary) -> Control:
 		row.add_child(crest)
 	else:
 		var bar := Meter.new(16, "blue")
-		bar.set_value(float(d["progress"]) / goal)
-		bar.caption = "%d%%" % int(d["progress"]) if str(d["deed"]) == "round_the_world" else "%s of %s" % [Ui.num(float(d["progress"])), Ui.num(goal)]
+		_bars[d["deed"]] = bar
 		v.add_child(bar)
 	var card := Ui.box("CardOnPanel" if taken and int(d["holder"]) == Game.my_civ() else ("CardOffPanel" if taken else "CardPanel"), row)
 	Ui.tip(card, "%s\n%s\n---\n[i prestige] +%d prestige for the first%s" % [def["name"], def["desc"], int(def["prestige"]),

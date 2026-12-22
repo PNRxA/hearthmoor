@@ -604,12 +604,13 @@ impl Sim {
         Ok(())
     }
 
-    /// Squads of a kind, those in training included.
+    /// Squads of a kind, those in training and aboard ships included.
     fn count_kind(&self, civ: CivId, kind: UnitKind) -> usize {
         let is = |k: &UnitKind| *k == kind;
-        self.units
-            .iter()
-            .filter(|u| u.owner == Some(civ) && is(&u.kind))
+        (self.units.iter())
+            .filter(|u| u.owner == Some(civ))
+            .flat_map(|u| std::iter::once(u).chain(&u.cargo))
+            .filter(|u| is(&u.kind))
             .count()
             + (self.buildings.iter())
                 .filter(|b| b.owner == civ)

@@ -680,6 +680,8 @@ impl Sim {
         self.civs[c].fallen = true;
         self.civs[c].pop = 0;
         self.civs[c].dilemma = None;
+        self.civs[c].life.governors.clear();
+        self.civs[c].life.candidates.clear();
         let doomed: Vec<BuildingId> = (self.buildings.iter())
             .filter(|b| b.owner == civ)
             .map(|b| b.id)

@@ -200,6 +200,7 @@ func _ships(hud: Node) -> void:
 	orders._land.pressed.emit()
 	_check(hud._mode == "target:disembark", "landing asks where")
 	hud.view.cancel_mode()
+	_check(hud.view.route_start(-5, -5) == -1, "nobody can trade with nothing")
 	units = [{"id": 4, "kind": "militia", "cargo": []}]
 	orders.show_units(units)
 	_check(not orders._land.visible and orders._list.get_child_count() == 0, "squads ashore have nobody to land")
@@ -252,6 +253,62 @@ func _laws(hud: Node) -> void:
 	hud.toggle_panel("realm")
 
 
+## Everything that changes by itself leaves the cards where they are: a card replaced under the mouse swallows the click.
+func _steady_towns(hud: Node, town: int) -> void:
+	var page: Node = hud._windows[0]._page.get_child(0)
+	var card: Button = page._projects[3].button
+	var list: ScrollContainer = page._lists[1]
+	list.scroll_vertical = 40
+	var t: Dictionary = root.get_node("Db").own().life.towns[0]
+	for i in 5:
+		t.weight = i
+		t.renown = 10.0 * i
+		t.work = null if i % 2 == 0 else {"id": "new_ballad", "progress": 0.1 * i}
+		page.refresh()
+		await _frames(2)
+	_check(is_instance_valid(card) and page._projects[3].button == card, "project cards outlive changes of stock and work")
+	_check(list == page._lists[1] and list.scroll_vertical == 40, "the list of works stays where it was scrolled to")
+	t.done = ["root_cellar"]
+	page.refresh()
+	await _frames(4)
+	_check(page._lists[1].scroll_vertical == 40, "and also when a project is done")
+	for p: Dictionary in page._projects + page._focuses:
+		var b: Button = p.button
+		var need: float = (b.get_child(0) as Control).get_combined_minimum_size().y
+		_check(b.size.y >= need + 15.0, "%s fits on its card" % p.id)
+	# Losing a name takes two clicks.
+	t.renown = 30.0
+	t.focus = "arts"
+	page._pick_focus("trade")
+	_check(page._armed == "trade" and root.get_node("Db").own().life.towns[0].town == town, "a town asks before it forgets its name")
+	page._armed = ""
+
+
+func _steady_court(hud: Node, life: Dictionary) -> void:
+	var popups: Node = hud._popups
+	life.seats = 3
+	life.governors[0].plea.ticks_left = 900
+	popups.refresh()
+	_check(popups._plea_first and popups._court.text.contains("Nan"), "the plea that runs out first is shown first")
+	life.governors[0].plea.ticks_left = 1500
+	popups.refresh()
+	_check(popups._court.text.begins_with("Three"), "strangers at the gate who leave sooner come first")
+	life.seats = 1
+	popups.refresh()
+	_check(popups._plea_first, "nobody is announced for whom there is no chair")
+	hud.open_realm("court")
+	await _frames(3)
+	var page: Node = hud._windows[0]._page.get_child(0)
+	var card: Dictionary = page._cards[0]
+	card.post.show_popup()
+	for i in 6:
+		life.governors[0].progress = 0.15 * i
+		life.governors[0].loyalty = 10 * i
+		page.refresh()
+	_check(page._cards[0].box == card.box and card.post.get_popup().visible, "a list of towns stays open while its governor learns")
+	card.post.get_popup().hide()
+
+
 ## Towns, governors, the saga and the chronicle.
 func _late(hud: Node) -> void:
 	var own := func() -> Dictionary: return root.get_node("Db").own().life
@@ -267,6 +324,7 @@ func _late(hud: Node) -> void:
 	_check(await _until(func() -> bool: return own.call().towns[0].work != null), "the hall gets to work")
 	hud.open_realm("towns")
 	await _frames(4)
+	await _steady_towns(hud, town)
 	hud.toggle_panel("realm")
 	hud.view.select_building(town)
 	await _frames(4)
@@ -295,8 +353,7 @@ func _late(hud: Node) -> void:
 		hud.open_window(w)
 		_check(w.body.get_child_count() > 0, "%s has something to show" % w.title)
 		w.close()
-	hud._popups.refresh()
-	hud.open_realm("court")
+	await _steady_court(hud, life)
 	hud._close_all()
 	for i in 24:
 		_check(root.get_node("Ui").sprite("ui", "portrait/governor_%d" % i) != null, "governor %d has a face" % i)

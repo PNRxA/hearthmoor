@@ -51,6 +51,8 @@ pub struct Memory {
     voyage: Option<sea::Voyage>,
     /// When hostile ships were last seen near ours.
     pirates_seen: u64,
+    /// Ground being cleared for a wonder: which, where, since when.
+    clearing: Option<(BuildingKind, TilePos, u64)>,
     /// The war being fought: against whom, since when, and the army's strength at the start.
     war: Option<(CivId, u64, f32)>,
 }
@@ -99,6 +101,7 @@ enum Chore {
     Scout,
     Policy,
     Life,
+    Clear,
     Repair(BuildingId),
     /// Joining this building to the road network.
     Road(BuildingId),

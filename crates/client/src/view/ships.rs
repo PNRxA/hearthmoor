@@ -100,6 +100,35 @@ pub fn draw(c: &Ctx, l: &mut Layers, id: UnitId, u: &UnitView, s: &Squad) {
     }
 }
 
+/// Every tile that a ship at `from` could sail to, as far as we know the sea. One entry per tile of the map.
+pub fn waters(m: &Mirror, from: Pos) -> Vec<bool> {
+    let (w, h) = (i32::from(m.map_w), i32::from(m.map_h));
+    let mut seen = vec![false; (w * h) as usize];
+    let start = from.tile();
+    let mut open = vec![(i32::from(start.x), i32::from(start.y))];
+    while let Some((x, y)) = open.pop() {
+        if x < 0 || y < 0 || x >= w || y >= h || seen[(y * w + x) as usize] {
+            continue;
+        }
+        // What nobody has charted yet may well be sea; the server has the last word.
+        if (m.tile(TilePos::new(x as u16, y as u16))).is_none_or(|t| t.terrain.is_water()) {
+            seen[(y * w + x) as usize] = true;
+            open.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+        }
+    }
+    seen
+}
+
+/// Whether a building stands beside any of those waters.
+pub fn on_waters(m: &Mirror, sea: &[bool], b: &BuildingView) -> bool {
+    let (w, h) = (i32::from(m.map_w), i32::from(m.map_h));
+    let (x, y, s) = (i32::from(b.at.x), i32::from(b.at.y), b.kind.def().size as i32);
+    (0..s)
+        .flat_map(|i| [(x + i, y - 1), (x + i, y + s), (x - 1, y + i), (x + s, y + i)])
+        .filter(|&(x, y)| x >= 0 && y >= 0 && x < w && y < h)
+        .any(|(x, y)| sea[(y * w + x) as usize])
+}
+
 /// What a ship that has just come into sight sounds like, if anything.
 pub fn hail(m: &Mirror, u: &UnitView) -> Option<&'static str> {
     if u.kind == UnitKind::PirateShip {

@@ -17,6 +17,8 @@ const BRIDGE: f32 = 2.6;
 const MOORING: f32 = 14.0;
 /// How far squads jump between ship and shore.
 const GANGWAY: f32 = 2.4;
+/// How close to its berth a ship has arrived; another may lie in the very spot.
+const ALONGSIDE: f32 = 3.0;
 /// How long squads wait for a ship that cannot be reached, and ships for a beach that is not free.
 const PATIENCE: u64 = 90 * TICKS_PER_SECOND as u64;
 /// Ticks between two steps of loading, landing or fishing.
@@ -142,40 +144,34 @@ impl Sim {
             .min_by(|a, b| a.dist(to).total_cmp(&b.dist(to)))
     }
 
-    /// The best beach near `near` for a ship: where it lies, and the dry tile beside it. The beach must be on the same
-    /// landmass as `ashore`, if given, and clear of the berths in `busy`.
-    fn beach(
-        &self,
-        ship: Pos,
-        who: Option<CivId>,
-        ashore: Option<TilePos>,
-        near: Pos,
-        busy: &[Pos],
-    ) -> Option<(Pos, Pos)> {
-        let mut best: Option<(f32, Pos, Pos)> = None;
+    /// Every place where a ship could lie beside dry ground that `who` can stand on: the water, and the land beside it.
+    /// Only on the landmass of `ashore`, if given. Looks at the whole map, so ask once for each order.
+    fn beaches(&self, who: Option<CivId>, ashore: Option<TilePos>) -> Vec<(Pos, Pos)> {
+        let mut out = Vec::new();
         for i in 0..self.land.tiles.len() {
             let w = self.land.pos_of(i);
-            if !self.land.surf(w) || self.land.tiles[i].road || !self.land.sea_joined(ship.tile(), w) {
+            if !self.land.surf(w) || self.land.tiles[i].road {
                 continue;
             }
-            let sea = w.center();
-            let crowd = busy.iter().filter(|b| b.dist(sea) < 2.5).count() as f32 * 6.0;
-            let base = sea.dist(ship) * 0.3 + crowd;
-            if best.is_some_and(|b| base + sea.dist(near) - 1.5 >= b.0) {
-                continue;
-            }
-            for l in self.land.edge(w, 1) {
-                let score = l.center().dist(near) + base;
-                if best.is_none_or(|b| score < b.0)
-                    && ashore.is_none_or(|a| self.land.joined(a, l))
-                    && !self.tile(l).terrain.is_water()
-                    && self.step_cost(who, l).is_some()
-                {
-                    best = Some((score, sea, l.center()));
-                }
-            }
+            let dry = (self.land.edge(w, 1))
+                .filter(|l| ashore.is_none_or(|a| self.land.joined(a, *l)))
+                .filter(|l| !self.tile(*l).terrain.is_water() && self.step_cost(who, *l).is_some());
+            out.extend(dry.map(|l| (w.center(), l.center())));
         }
-        best.map(|(_, sea, land)| (sea, land))
+        out
+    }
+
+    /// The best of `beaches` near `near` for a ship, clear of the berths in `busy`.
+    fn beach(&self, beaches: &[(Pos, Pos)], ship: Pos, near: Pos, busy: &[Pos]) -> Option<(Pos, Pos)> {
+        let score = |&(sea, land): &(Pos, Pos)| {
+            let crowd = busy.iter().filter(|b| b.dist(sea) < 2.5).count() as f32 * 6.0;
+            land.dist(near) + sea.dist(ship) * 0.3 + crowd
+        };
+        (beaches.iter())
+            .filter(|b| self.land.sea_joined(ship.tile(), b.0.tile()))
+            .map(|b| (score(b), *b))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|b| b.1)
     }
 
     /// Ships at rest beside a friendly dock or shipyard are mended, pirates in their cove.
@@ -271,9 +267,8 @@ impl Sim {
         units.truncate(room);
         let first = self.units[units[0]].pos;
         // The ship comes to meet them.
-        let (berth, land) = self
-            .beach(at, Some(civ), Some(first.tile()), first, &[])
-            .ok_or(Er::NoSeaWay)?;
+        let beaches = self.beaches(Some(civ), Some(first.tile()));
+        let (berth, land) = self.beach(&beaches, at, first, &[]).ok_or(Er::NoSeaWay)?;
         let here = self.gangway(at, Some(civ), Some(first.tile()));
         let goal = match here {
             Some(l) if !resting || l.dist(first) < land.dist(first) + 4.0 => l,
@@ -318,7 +313,9 @@ impl Sim {
         let u = &self.units[i];
         let (id, pos, owner) = (u.id, u.pos, u.owner);
         let at_rest = u.path.is_empty() && u.want.is_none();
-        let late = self.tick > u.balked_until;
+        // Nobody loses patience while the ship, or the squad itself, is still on its way.
+        let coming = u.moving || self.units.get(ship.0).is_some_and(|s| s.moving);
+        let late = !coming && self.tick > u.balked_until;
         let open = (self.units.get(ship.0)).filter(|s| s.owner == owner && s.cargo.len() < s.kind.hold());
         let Some(s) = open.filter(|_| !late) else {
             let u = &mut self.units[i];
@@ -333,6 +330,9 @@ impl Sim {
             return;
         };
         let (at, waiting) = (s.pos, s.path.is_empty() && s.want.is_none());
+        if coming {
+            self.units[i].balked_until = self.tick + PATIENCE;
+        }
         if waiting && pos.dist(at) <= GANGWAY {
             let Some(mut u) = self.units.remove(id.0) else { return };
             u.order = Order::Idle;
@@ -373,10 +373,11 @@ impl Sim {
             None => self.open_spot(Some(civ), at),
         }
         .map(Pos::tile);
+        let beaches = self.beaches(Some(civ), ashore);
         let mut busy = Vec::new();
         for i in ships {
             let ship = self.units[i].pos;
-            let Some((berth, _)) = self.beach(ship, Some(civ), ashore, at, &busy) else {
+            let Some((berth, _)) = self.beach(&beaches, ship, at, &busy) else {
                 continue;
             };
             busy.push(berth);
@@ -395,16 +396,30 @@ impl Sim {
     /// At the beach, one squad after another goes ashore.
     fn land_step(&mut self, i: usize, at: Pos, only: Option<UnitId>) {
         let u = &self.units[i];
+        let (owner, pos, berth) = (u.owner, u.pos, u.post);
+        let late = self.tick > u.balked_until;
+        let next = (u.cargo.iter()).position(|c| only.is_none_or(|o| c.id == o));
+        // Long voyages are planned in legs. Only real headway counts, so a ship that cannot get there gives up in time.
+        if u.moving {
+            self.units[i].balked_until = self.tick + PATIENCE;
+        }
+        let u = &self.units[i];
         if !u.path.is_empty() || u.want.is_some() {
-            let u = &mut self.units[i];
-            u.balked_until = self.tick + PATIENCE;
             return;
         }
-        let (owner, pos, late) = (u.owner, u.pos, self.tick > u.balked_until);
-        let next = (u.cargo.iter()).position(|c| only.is_none_or(|o| c.id == o));
+        if pos.dist(berth) > ALONGSIDE && !late && next.is_some() {
+            if (self.tick / EVERY).is_multiple_of(4) {
+                self.send(i, berth);
+            }
+            return;
+        }
+        // Never onto some other shore that happens to be within reach.
+        let shore = self.gangway(berth, owner, None).map(Pos::tile);
         let taken = |p: Pos| (self.units.iter()).any(|o| !o.kind.is_ship() && o.pos.dist(p) < 0.7);
         let spot = (self.land.disc(pos, GANGWAY))
+            .filter(|_| pos.dist(berth) <= ALONGSIDE)
             .filter(|t| !self.tile(*t).terrain.is_water() && self.step_cost(owner, *t).is_some())
+            .filter(|t| shore.is_some_and(|s| self.land.joined(s, *t)))
             .map(TilePos::center)
             .filter(|p| !taken(*p))
             .min_by(|a, b| a.dist(pos).total_cmp(&b.dist(pos)));

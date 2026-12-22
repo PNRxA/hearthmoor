@@ -4,7 +4,7 @@ const MAGIC: &[u8; 4] = b"HMSV";
 /// The save format is the exact shape of [`Sim`] and everything in it, including the enums in `hm-content` and
 /// `hm-protocol`. **Every change to that shape must bump this**: a field added, removed, reordered or retyped, or an
 /// enum variant inserted. Otherwise older saves are reported as damaged instead of as belonging to another version.
-const VERSION: u32 = 6;
+const VERSION: u32 = 7;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {

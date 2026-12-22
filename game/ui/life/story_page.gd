@@ -14,6 +14,7 @@ var _legend: HFlowContainer
 var _lanes: Timeline
 var _text: VBoxContainer
 var _seg: Segments
+var _written := "-"
 
 
 func _init(hud: Hud) -> void:
@@ -69,6 +70,10 @@ func refresh() -> void:
 		_legend.add_child(Ui.hbox(4, [chip, Ui.label(str(civ["name"]), "" if int(civ["id"]) == mine else "Muted")]))
 	var events: Array = c["events"]
 	_lanes.set_events(shown, events, int(Game.world().get("tick", 1)))
+	var written := "%d %s" % [events.size(), str((events[events.size() - 1] as Dictionary)["tick"]) if not events.is_empty() else ""]
+	if written == _written:
+		return
+	_written = written
 	HudWin.clear(_text)
 	var n := 0
 	for i in range(events.size() - 1, -1, -1):

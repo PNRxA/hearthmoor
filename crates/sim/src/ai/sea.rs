@@ -185,6 +185,7 @@ impl Mind<'_> {
             .map(|u| u.id)
             .collect();
         if self.mem.voyage.is_none()
+            && self.waters_safe()
             && !idle.is_empty()
             && self.now < 160 * MINUTE
             && self.mem.take(Chore::Charts, self.now, 30 * SECOND)
@@ -312,6 +313,16 @@ impl Mind<'_> {
             .any(|p| !self.walkable(hall, center(p.kind, p.at)))
     }
 
+    /// No hostile sail near our harbours or ships lately. Families and mapmakers stay in port until then.
+    pub(super) fn waters_safe(&self) -> bool {
+        self.mem.pirates_seen == 0 || self.now > self.mem.pirates_seen + 90 * SECOND
+    }
+
+    /// Whether this squad is waiting to go aboard. Nobody should call it away.
+    pub(super) fn booked(&self, id: UnitId) -> bool {
+        (self.mem.voyage.as_ref()).is_some_and(|v| !v.sailing && v.squads.contains(&id))
+    }
+
     pub(super) fn has_transport(&self) -> bool {
         self.cogs().any(|u| u.cargo.is_empty())
     }
@@ -379,13 +390,13 @@ impl Mind<'_> {
             }
             return;
         };
-        if self.now > v.since + 6 * MINUTE {
+        if self.now > v.since + 9 * MINUTE {
             self.mem.voyage = None;
             return;
         }
         let ashore = v.squads.iter().any(|s| self.units.iter().any(|u| u.id == *s));
         if !v.sailing {
-            let patient = self.now < v.since + 80 * SECOND;
+            let patient = self.now < v.since + 150 * SECOND;
             if ashore && patient {
                 if self.mem.take(Chore::Boarding, self.now, 12 * SECOND) {
                     self.board();

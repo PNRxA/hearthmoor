@@ -8,6 +8,8 @@ use Resource::*;
 
 const DAY: u64 = TICKS_PER_DAY;
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
+/// Between an answer and a sequel or festival that is due.
+const BREATH: u64 = 90 * TICKS_PER_SECOND as u64;
 /// A dilemma does not come back while it is among this many of the latest.
 const FRESH: usize = 11;
 
@@ -45,7 +47,8 @@ impl Sim {
     pub(crate) fn next_story(&mut self, c: usize) -> Option<D> {
         let now = self.tick;
         // Room to breathe after the last one.
-        if self.civs[c].next_dilemma > now + 7 * MINUTE {
+        let last = self.civs[c].life.last_story;
+        if last > 0 && now < last + BREATH {
             return None;
         }
         if let Some(i) = self.civs[c].life.sequels.iter().position(|s| s.1 <= now) {
@@ -109,6 +112,11 @@ impl Sim {
         !is_sequel(d) && d.feast().is_none() && !self.civs[c].life.recent.contains(&d)
     }
 
+    /// Whether the bandits took their last payment and opened an inn.
+    pub(crate) fn bandits_retired(&self, c: usize) -> bool {
+        self.civs[c].life.answers.get(&(D::SameRope.index() as u8)) == Some(&0)
+    }
+
     fn neighbours(&self, c: usize) -> impl Iterator<Item = CivId> + '_ {
         let me = CivId(c as u16);
         (self.civs[c].met.iter().map(|o| CivId(*o)))
@@ -149,6 +157,7 @@ impl Sim {
         }
         let life = &mut self.civs[c].life;
         life.about = about;
+        life.last_story = self.tick;
         life.recent.push(d);
         if life.recent.len() > FRESH {
             life.recent.remove(0);
@@ -188,6 +197,7 @@ impl Sim {
         let now = self.tick;
         let life = &mut self.civs[c].life;
         life.answers.insert(d.index() as u8, option);
+        life.last_story = now;
         if let Some((next, mins)) = sequel(d, option) {
             life.sequels.retain(|s| s.0 != next);
             life.sequels.push((next, now + mins * MINUTE));

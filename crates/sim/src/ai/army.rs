@@ -19,6 +19,9 @@ pub(super) fn total<'u>(units: impl Iterator<Item = &'u UnitView>) -> f32 {
     units.map(power).sum()
 }
 
+/// Towns this close to the sea can be stormed from ships.
+const COASTAL: f32 = 14.0;
+
 impl Mind<'_> {
     pub(super) fn army_power(&self) -> f32 {
         total(self.soldiers())
@@ -266,7 +269,7 @@ impl Mind<'_> {
         let post = self.mem.mission.map_or(self.capital(), |m| m.at.center());
         let army: Vec<(UnitId, Pos, UnitActivity)> = self
             .soldiers()
-            .filter(|u| u.kind != UnitKind::Scout && self.walkable(u.pos, post))
+            .filter(|u| u.kind != UnitKind::Scout && self.walkable(u.pos, post) && !self.booked(u.id))
             .map(|u| (u.id, u.pos, u.activity))
             .collect();
         if army.is_empty() {
@@ -314,10 +317,12 @@ impl Mind<'_> {
         }
     }
 
-    /// Whether to come by ship: when there is no other way, and now and then to surprise a town on the coast.
+    /// Whether to come by ship: when there is no other way, and in some wars to surprise a town near the coast.
     fn by_sea(&self, at: TilePos) -> bool {
-        let coast = (self.sim.land.disc(at.center(), 9.0)).any(|p| self.sim.land.open_water(p));
-        !self.walkable(self.capital(), at.center()) || coast && self.has_transport() && self.roll(4) < 0.35
+        let coast = || (self.sim.land.disc(at.center(), COASTAL)).any(|p| self.sim.land.open_water(p));
+        // One decision for each war, or sooner or later everyone would sail.
+        let bold = self.mem.war.is_some_and(|w| chance(self.me, w.1) < 0.5);
+        !self.walkable(self.capital(), at.center()) || bold && self.has_transport() && coast()
     }
 
     /// Puts the best of the army aboard whatever transports there are.

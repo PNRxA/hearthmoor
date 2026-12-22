@@ -34,7 +34,8 @@ func build() -> void:
 	var title := Ui.label("The Era of %s" % era["winner_name"], "Title" if str(era["winner_name"]).length() < 22 else "Head")
 	var sub := "Your name is on it. People will argue about the spelling for centuries." if ours else \
 		"%s has given the age its name. Somebody has to do the next one." % era["winner_name"]
-	var words := Ui.vbox(0, [title, Ui.para("%s, after %d years. %s" % [Timeline.when(until), maxi(1, (until - from) / 10800), sub], "")])
+	var years := (until - from) / 10800
+	var words := Ui.vbox(0, [title, Ui.para("%s, after %s. %s" % [Timeline.when(until), "%d years" % years if years > 1 else "a year", sub], "")])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	body.add_child(Ui.hbox(14, [Ui.img(Ui.icon("laurel"), 64), crest, Ui.img(Ui.icon("laurel"), 64), words]))
@@ -104,7 +105,8 @@ func _fill_lanes(box: VBoxContainer, c: Dictionary, until: int) -> void:
 		return int(e["tick"]) <= until and e["kind"] != "town"), until)
 	var scroll := Ui.scroll(lanes)
 	scroll.size_flags_vertical = Control.SIZE_FILL
-	scroll.custom_minimum_size.y = minf(civs.size(), 6.0) * Timeline.LANE
+	# On a low screen the lanes scroll, and the way out stays in sight.
+	scroll.custom_minimum_size.y = clampf(Ui.screen().y - 500.0, 2.0 * Timeline.LANE, minf(civs.size(), 6.0) * Timeline.LANE)
 	box.add_child(scroll)
 
 
@@ -117,14 +119,17 @@ func _fill_standings(box: VBoxContainer, c: Dictionary, until: int) -> void:
 		var points: PackedFloat32Array = l["score"]
 		if civ.is_empty() or points.is_empty():
 			continue
-		var i := clampi(at - int(l["skip"]), 0, points.size() - 1)
-		rows.append({"civ": civ, "score": points[i], "people": (l["population"] as PackedFloat32Array)[i]})
+		# Not there yet when the book closed. A line that stops before it is that of a fallen realm.
+		if at < int(l["skip"]):
+			continue
+		var i := mini(at - int(l["skip"]), points.size() - 1)
+		rows.append({"fallen": at - int(l["skip"]) >= points.size(), "civ": civ, "score": points[i], "people": (l["population"] as PackedFloat32Array)[i]})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["score"]) > float(b["score"]))
 	for r in rows.slice(0, 6):
 		var civ: Dictionary = r["civ"]
 		var crest := Crest.new(32)
 		crest.custom_minimum_size = Vector2(24, 24)
-		crest.set_civ(str(civ["culture"]), int(civ["color"]), str(civ["ruler"]) == "fallen")
+		crest.set_civ(str(civ["culture"]), int(civ["color"]), bool(r["fallen"]))
 		var name := Ui.label(str(civ["name"]), "" if int(civ["id"]) == Game.my_civ() else "Muted")
 		name.clip_text = true
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL

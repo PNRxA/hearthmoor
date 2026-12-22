@@ -95,7 +95,7 @@ impl Sim {
             }
             Dilemma::BanditToll => {
                 let fair_game = self.cfg.raiders && civ.protected_until <= self.tick;
-                fair_game && self.routes.iter().any(|r| r.civ == id)
+                fair_game && !self.bandits_retired(c) && self.routes.iter().any(|r| r.civ == id)
             }
             Dilemma::OldTree => self.capital(id).is_some_and(|t| {
                 let trees = [Feature::Forest, Feature::Pine, Feature::Palm];

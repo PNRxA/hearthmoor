@@ -6,8 +6,6 @@ signal leave_requested
 ## The realm has fallen and its ruler wants another go in the same world.
 signal afresh_requested
 
-## Stops closer than this cannot trade; the same as MIN_ROUTE in the simulation.
-const MIN_ROUTE := 12.0
 const PANELS := {
 	"tech": ["research", "panel_tech", "Technologies ({panel_tech})\nPlan what your scholars study."],
 	"realm": ["crown", "panel_realm", "Realm ({panel_realm})\nEconomy, laws, towns and governors."],
@@ -455,34 +453,11 @@ func pick_route(caravan: int) -> void:
 			if building < 0 or goal.is_empty() or by_sea and str(goal["kind"]) != "dock":
 				toast("Pick %s" % where)
 				return
-			var start := _nearest_trade_place(caravan, building)
+			var start: int = view.route_start(caravan, building)
 			if start < 0:
 				toast("You need a dock of your own to sail from" if by_sea else "You need a town to trade from")
 				return
 			Game.command("create_route", {"caravan": caravan, "from": start, "to": building}))
-
-
-## Our trade stop closest to the caravan. Stops too close to `goal` for a route count only if there is no other.
-func _nearest_trade_place(caravan: int, goal: int) -> int:
-	var at: Vector2 = Game.unit(caravan).get("pos", Vector2.ZERO)
-	var goal_at := Vector2(Game.building(goal)["at"] as Vector2i)
-	var best := -1
-	var best_d := INF
-	var stops: Array[String] = ["town_center", "market", "dock", "trading_post"]
-	if str(Game.unit(caravan).get("kind", "")) == "trade_ship":
-		stops = ["dock"]
-	for kind in stops:
-		for id: int in Game.my_buildings(kind):
-			if id == goal:
-				continue
-			var stop := Vector2(Game.building(id)["at"] as Vector2i)
-			var d := at.distance_to(stop)
-			if stop.distance_to(goal_at) < MIN_ROUTE:
-				d += 10000.0
-			if d < best_d:
-				best = id
-				best_d = d
-	return best
 
 
 # --- Lookups ----------------------------------------------------------------
@@ -702,7 +677,7 @@ func _listen_for_news() -> void:
 
 func _on_notice(kind: String, text: String, _tile: Vector2i) -> void:
 	var me := str(civ(Game.my_civ()).get("name", ""))
-	if text.contains("sighted") and text.contains("heading for your lands"):
+	if text.contains("sighted") and text.contains("heading for your "):
 		Sound.sting("raiders")
 	elif not me.is_empty() and text.contains(me) and (text.ends_with(" have made peace.") or text.ends_with(" are now allies.")):
 		Sound.sting("peace")

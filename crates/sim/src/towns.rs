@@ -223,6 +223,11 @@ impl Sim {
 }
 
 impl Building {
+    /// How the people in it live. A finer hall is no finer home.
+    pub fn home_tier(&self) -> &'static HouseTier {
+        let tier = if self.is_town() { 1 } else { self.tier.clamp(1, 4) };
+        &HOUSE_TIERS[usize::from(tier) - 1]
+    }
     /// How many levels its hall is above the plain one. 0 for everything else.
     pub fn grandeur(&self) -> f32 {
         if self.is_town() {

@@ -167,7 +167,9 @@ impl Sim {
 
     fn wonder_finished(&mut self, civ: CivId, kind: BuildingKind, at: TilePos) {
         let name = self.civs[usize::from(civ.0)].name.clone();
-        let text = if kind == BuildingKind::WorldTree {
+        // It can be lost and grown again, but it closes only the first era.
+        let last = kind == BuildingKind::WorldTree && self.annals.era == 1;
+        let text = if last {
             format!("The Hearth Tree is in bloom. {name} has won the age for its people!")
         } else {
             format!("{name} has completed {}!", kind.name())
@@ -178,7 +180,7 @@ impl Sim {
             ChronicleKind::Wonder,
             format!("{name} completed {}.", kind.name()),
         );
-        if kind == BuildingKind::WorldTree {
+        if last {
             self.end_era(civ);
         }
         // Everyone else still building it gets their materials back.

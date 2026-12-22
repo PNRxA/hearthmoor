@@ -310,7 +310,7 @@ impl Sim {
     }
 
     /// New outlaws gather far from any town as old camps are cleared.
-    fn settle_camp(&mut self) {
+    pub(crate) fn settle_camp(&mut self) {
         let camps = (self.pois.iter())
             .filter(|p| p.kind == PoiKind::RaiderCamp && p.spent.is_none())
             .count();
@@ -328,7 +328,10 @@ impl Sim {
                 && !t.road
                 && self.land.building_at(at).is_none();
             let p = at.center();
+            // They walk to their victims, so islands are of no use to them.
+            let mainland = self.starts.first().is_none_or(|s| self.land.joined(*s, at));
             let lonely = wild
+                && mainland
                 && !(self.buildings.iter()).any(|b| b.is_town() && b.center().dist(p) < 32.0)
                 && !self.pois.iter().any(|o| o.at.center().dist(p) < 12.0)
                 && !(self.civs.iter()).any(|c| !c.fallen && c.sight[i] == Sight::Visible);

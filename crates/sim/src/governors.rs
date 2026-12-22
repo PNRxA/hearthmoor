@@ -178,6 +178,12 @@ impl Sim {
         let names = GOVERNOR_NAMES.len();
         let first = self.rng.below(names);
         let name = (0..names).map(|k| ((first + k) % names) as u8).find(|n| !taken(*n));
+        // In a world full of governors two may share a name, but never at the same court.
+        let ours = |n: u8| (self.civs[c].life.governors.iter().chain(others)).any(|g| g.name == n);
+        let spare = (0..names)
+            .map(|k| ((first + k) % names) as u8)
+            .find(|n| !ours(*n))
+            .unwrap_or(first as u8);
         let mut faces: Vec<u8> = (0..GOVERNOR_FACES).collect();
         faces.retain(|f| !(self.civs[c].life.governors.iter().chain(others)).any(|g| g.face == *f));
         let face = match faces.len() {
@@ -188,7 +194,7 @@ impl Sim {
         let seasoned = self.rng.chance(self.civs[c].age.index() as f32 * 0.2);
         Governor {
             id: self.new_id(),
-            name: name.unwrap_or(first as u8),
+            name: name.unwrap_or(spare),
             quirk: self.rng.below(GOVERNOR_QUIRKS.len()) as u8,
             face,
             character,

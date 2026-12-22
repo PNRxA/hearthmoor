@@ -13,6 +13,92 @@ impl Mind<'_> {
         }
         self.hire();
         self.town_works();
+        self.make_room();
+    }
+
+    /// An old realm has no empty ground left for a wonder. When everything else is there and no site was found, a few
+    /// streets make way for it.
+    fn make_room(&mut self) {
+        if let Some((kind, at, since)) = self.mem.clearing {
+            if self.sim.check_build(self.me, kind, at).is_ok() {
+                self.mem.clearing = None;
+                self.out.push(Command::Build { kind, at });
+            } else if self.now > since + MINUTE {
+                self.mem.clearing = None;
+            }
+            return;
+        }
+        if self.at_war() || self.mine.iter().any(|b| b.kind.is_wonder() && !done(b)) {
+            return;
+        }
+        let gone = |k: BuildingKind| self.civs.iter().any(|c| c.wonders.contains(&k));
+        let wish = (BuildingKind::ALL.iter().rev().copied())
+            .filter(|k| k.is_wonder() && k.def().tech.is_some_and(|t| self.knows(t)) && !gone(*k))
+            // The search for empty ground has failed lately.
+            .find(|k| !self.mem.due(Chore::Site(*k), self.now) && self.affords(k.def().cost));
+        let Some(kind) = wish else { return };
+        if !self.mem.take(Chore::Clear, self.now, 4 * MINUTE) {
+            return;
+        }
+        if let Some((at, homes, roads)) = self.cheapest_block(kind) {
+            self.mem.clearing = Some((kind, at, self.now));
+            let homes = homes.into_iter().map(|building| Command::Demolish { building });
+            self.out.extend(homes);
+            if !roads.is_empty() {
+                self.out.push(Command::RemoveRoad { tiles: roads });
+            }
+        }
+    }
+
+    /// The footprint in our land that costs the least to clear, with what stands on it.
+    fn cheapest_block(&self, kind: BuildingKind) -> Option<(TilePos, Vec<BuildingId>, Vec<TilePos>)> {
+        let worth = |b: &BuildingView| match b.kind {
+            BuildingKind::House => Some(2.0 + f32::from(b.tier)),
+            BuildingKind::Garden | BuildingKind::Monument => Some(2.0),
+            BuildingKind::Farm | BuildingKind::Pasture | BuildingKind::LumberCamp => Some(3.5),
+            _ => None,
+        };
+        let mut on: BTreeMap<(i32, i32), &BuildingView> = BTreeMap::new();
+        for b in &self.mine {
+            on.extend(square(b.kind, b.at).map(|p| (p, b)));
+        }
+        let mut best: Option<(f32, TilePos)> = None;
+        for t in &self.towns {
+            for (dy, dx) in (-14..=14).flat_map(|y| (-14..=14).map(move |x| (y, x))) {
+                let (x, y) = (t.x + dx, t.y + dy);
+                if x < 0 || y < 0 {
+                    continue;
+                }
+                let at = TilePos::new(x as u16, y as u16);
+                let mut price = 0.02 * center(kind, at).dist(t.center);
+                let mut seen: Vec<BuildingId> = Vec::new();
+                let fits = square(kind, at).all(|(x, y)| {
+                    let Some(tile) = self.tile(x, y) else { return false };
+                    price += if tile.road { 0.4 } else { 0.0 };
+                    let stands = on.get(&(x, y));
+                    if let Some(b) = stands
+                        && !seen.contains(&b.id)
+                    {
+                        seen.push(b.id);
+                        price += worth(b).unwrap_or(f32::INFINITY);
+                    }
+                    let free = stands.is_some() || !self.taken[(y * self.w + x) as usize];
+                    let ground = tile.terrain.buildable() && tile.feature.clearable();
+                    tile.owner == Some(self.me) && ground && free && price.is_finite()
+                });
+                if fits && best.is_none_or(|b| price < b.0) {
+                    best = Some((price, at));
+                }
+            }
+        }
+        let (_, at) = best?;
+        let mut homes: Vec<BuildingId> = square(kind, at).filter_map(|p| on.get(&p).map(|b| b.id)).collect();
+        homes.sort();
+        homes.dedup();
+        let roads = (square(kind, at).filter(|(x, y)| self.tile(*x, *y).is_some_and(|t| t.road)))
+            .map(|(x, y)| TilePos::new(x as u16, y as u16))
+            .collect();
+        Some((at, homes, roads))
     }
 
     /// Gives governors what they ask for if it is not missed.

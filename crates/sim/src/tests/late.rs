@@ -296,11 +296,20 @@ fn the_saga_moves_on() {
 #[test]
 fn only_the_first_does_a_great_deed() {
     let mut sim = duel();
+    sim.cfg.raiders = true;
+    sim.drain_events();
     for c in 0..2 {
         sim.civs[c].camps_cleared = 8;
         sim.deeds_step(c);
     }
     let i = Deed::QuietRoads.index();
+    // Everyone hears of it, but not where they live.
+    let events = sim.drain_events();
+    let told = events.iter().find_map(|e| match e {
+        SimEvent::Notice(Audience::All, n) if n.text.starts_with("Great deed") => Some(n),
+        _ => None,
+    });
+    assert_eq!(told.expect("news of the deed").at, None);
     assert_eq!(sim.annals.deeds[i].unwrap().0, A);
     assert_eq!(
         (sim.civs[0].life.prestige, sim.civs[1].life.prestige),
@@ -314,6 +323,10 @@ fn only_the_first_does_a_great_deed() {
 #[test]
 fn the_hearth_tree_ends_an_era_and_the_world_goes_on() {
     let mut sim = duel();
+    sim.cfg.raiders = true;
+    sim.pois = Table::default();
+    sim.civs[0].protected_until = u64::MAX;
+    sim.civs[1].protected_until = u64::MAX;
     sim.civs[0].met.clear();
     sim.civs[1].met.clear();
     sim.chronicle(Some(A), ChronicleKind::Feast, "Ash held a feast.");
@@ -342,11 +355,30 @@ fn the_hearth_tree_ends_an_era_and_the_world_goes_on() {
     assert!(told.events.iter().any(|e| e.text.contains("feast")));
     assert_eq!(sim.civs_for(Z)[0].laurels, 1);
     assert!(sim.annals.deeds[Deed::QuietRoads.index()].is_none(), "open again");
-    assert_eq!(sim.own(A).life.deeds[Deed::QuietRoads.index()].goal, 16);
+    // The largest realm there is does not end the new era by being what it already was.
+    sim.civs[0].pop = 700;
+    sim.raise_goals();
+    let people = sim.own(A).life.deeds[Deed::FiveHundredHearths.index()];
+    assert_eq!((people.progress, people.goal), (700, 850));
+    sim.civs[0].pop = 40;
     run(&mut sim, 5);
+    assert_eq!(sim.annals.era, 2);
+    let camps = |sim: &Sim| sim.civs[0].life.deeds[Deed::QuietRoads.index()];
+    assert_eq!(camps(&sim), 0, "a fresh count for everyone");
 
-    // A later era ends with the last of its deeds.
-    for d in Deed::ALL.iter().filter(|d| d.def().again > 0) {
+    // Felling the tree and growing it again is only a wonder.
+    let prestige = sim.civs[0].life.prestige;
+    sim.command(A, &Command::Demolish { building: tree }).unwrap();
+    let at = spot(&sim, A, B::WorldTree).unwrap();
+    let again = sim.place(A, B::WorldTree, at);
+    sim.finish(again, false);
+    assert_eq!((sim.annals.era, sim.civs[0].life.prestige), (2, prestige));
+
+    // A later era ends with the last of its deeds. Without raiders, nobody waits for camps to be cleared.
+    sim.cfg.raiders = false;
+    let open = |d: &&Deed| d.def().again > 0 && **d != Deed::QuietRoads;
+    assert!(!sim.own(A).life.deeds.iter().any(|d| d.deed == Deed::QuietRoads));
+    for d in Deed::ALL.iter().filter(open) {
         assert_eq!(sim.annals.era, 2);
         sim.claim_deed(Z, *d);
     }
@@ -422,4 +454,132 @@ fn rulers_of_every_kind_live_with_it() {
     let mine = sim.own(me).life;
     assert!(mine.governors.is_empty() && mine.towns.iter().all(|t| t.focus.is_none() && t.done.is_empty()));
     assert!(mine.towns.iter().all(|t| t.hall == 1 && t.work.is_none()));
+}
+
+#[test]
+fn the_edge_of_the_world_is_walked_not_looked_at() {
+    let mut sim = duel();
+    let i = Deed::RoundTheWorld.index();
+    sim.deeds_step(0);
+    let before = sim.civs[0].life.deeds[i];
+    sim.civs[0].stock = [1e5; Resource::COUNT];
+    teach_all(&mut sim, 0);
+    let tower = raise(&mut sim, A, B::SkyObservatory);
+    run(&mut sim, 6);
+    assert!(sim.civs[0].all_seeing);
+    sim.command(A, &Command::Demolish { building: tower }).unwrap();
+    run(&mut sim, 12);
+    assert!(!sim.civs[0].all_seeing && sim.explored(0, TilePos::new(4, 4)));
+    assert!(sim.civs[0].life.deeds[i] <= before + 2, "seeing is not walking");
+    assert!(sim.annals.deeds[i].is_none());
+    // Going there still counts.
+    let rim = sim.civs[0].life.rim.iter().filter(|r| **r).count();
+    let home = sim.capital(A).unwrap().center();
+    let scout = army(&mut sim, A, UnitKind::Scout, 1, home)[0];
+    sim.units.get_mut(scout.0).unwrap().pos = Pos::new(4.5, 4.5);
+    sim.deeds_step(0);
+    assert!(sim.civs[0].life.rim.iter().filter(|r| **r).count() > rim);
+}
+
+#[test]
+fn a_fallen_court_gives_its_names_back() {
+    let mut sim = duel();
+    hire(&mut sim);
+    let full = sim.civs[0].life.governors[0].clone();
+    sim.civs[1].life.governors = (0..GOVERNOR_NAMES.len() as u8)
+        .map(|name| Governor { name, ..full.clone() })
+        .collect();
+    // Even in a world where every name is taken, nobody at one court shares theirs.
+    for _ in 0..40 {
+        sim.civs[0].life.candidates.clear();
+        sim.civs[0].life.next_candidates = 0;
+        sim.governors_step(0);
+        let life = &sim.civs[0].life;
+        let mut names: Vec<u8> = life.governors.iter().chain(&life.candidates).map(|g| g.name).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 4);
+    }
+    sim.fall(Z);
+    assert!(sim.civs[1].life.governors.is_empty());
+}
+
+#[test]
+fn sequels_leave_room_to_breathe() {
+    let mut sim = duel();
+    sim.civs[0].life.feast_year = u32::MAX;
+    sim.civs[0].life.sequels = vec![(Dilemma::DebtRepaid, 0), (Dilemma::FoundlingGrown, 0)];
+    run(&mut sim, 2);
+    let (d, _) = sim.civs[0].dilemma.unwrap();
+    let answer = Command::AnswerDilemma { dilemma: d, option: 2 };
+    sim.command(A, &answer).unwrap();
+    run(&mut sim, 60);
+    assert!(sim.civs[0].dilemma.is_none());
+    run(&mut sim, 40);
+    assert!(sim.civs[0].dilemma.is_some());
+}
+
+#[test]
+fn bandits_who_were_paid_twice_open_an_inn() {
+    let mut sim = duel();
+    assert!(!sim.bandits_retired(0));
+    sim.remember(0, Dilemma::SameRope, 2);
+    assert!(!sim.bandits_retired(0));
+    sim.remember(0, Dilemma::SameRope, 0);
+    assert!(sim.bandits_retired(0));
+}
+
+#[test]
+fn a_finer_hall_is_no_finer_home() {
+    let mut sim = duel();
+    let town = hall(&sim, A);
+    for tier in 1..=4 {
+        sim.buildings.get_mut(town.0).unwrap().tier = tier;
+        assert_eq!(sim.buildings.get(town.0).unwrap().home_tier().tax, HOUSE_TIERS[0].tax);
+    }
+}
+
+#[test]
+fn friends_who_quarrel_all_day_do_not_fill_the_book() {
+    let mut sim = duel();
+    for _ in 0..50 {
+        for (a, b) in [(A, Z), (Z, A)] {
+            let deal = Deal::Alliance;
+            sim.command(a, &Command::Propose { to: b, deal }).unwrap();
+        }
+        assert_eq!(sim.relation(A, Z), Relation::Allied);
+        sim.command(A, &Command::BreakPact { with: Z }).unwrap();
+    }
+    let events = sim.annals.events.iter();
+    assert_eq!(events.filter(|e| e.kind == ChronicleKind::Peace).count(), 1);
+}
+
+/// An old realm has no empty ground left; it clears some.
+#[test]
+fn computer_realms_make_room_for_the_hearth_tree() {
+    let mut sim = Sim::new(SimConfig {
+        seed: 12,
+        width: 128,
+        height: 128,
+        ai_civs: 1,
+        raiders: false,
+        ..Default::default()
+    });
+    teach_all(&mut sim, 0);
+    sim.civs[0].pop = 100;
+    // Huts wherever there is room for the tree.
+    while let Some(at) = spot(&sim, A, B::House) {
+        let id = sim.place(A, B::House, at);
+        sim.finish(id, true);
+        sim.civs[0].stock = [2e4; Resource::COUNT];
+    }
+    for _ in 0..15 * 60 {
+        sim.civs[0].stock = [2e4; Resource::COUNT];
+        sim.civs[0].pop = 150;
+        run(&mut sim, 1);
+        if sim.buildings.iter().any(|b| b.kind.is_wonder()) {
+            return;
+        }
+    }
+    panic!("no wonder was ever begun");
 }

@@ -78,10 +78,11 @@ impl Sim {
     }
 
     pub(crate) fn deeds_step(&mut self, c: usize) {
+        self.walk_rim(c);
         for d in Deed::ALL {
             let progress = self.deed_progress(c, *d);
             self.civs[c].life.deeds[d.index()] = progress;
-            if self.annals.deeds[d.index()].is_none() && progress >= d.goal(self.annals.era) {
+            if self.annals.deeds[d.index()].is_none() && progress >= self.annals.goals[d.index()] {
                 self.claim_deed(CivId(c as u16), *d);
             }
         }
@@ -93,8 +94,8 @@ impl Sim {
         me.life.prestige += DEED_PRESTIGE;
         let text = format!("Great deed: {}. {} {}", d.name(), me.name, d.def().news);
         let entry = format!("{}: {} {}", d.name(), me.name, d.def().news);
-        let at = self.capital(civ);
-        self.notice(Audience::All, NoticeKind::Epic, text, at);
+        // Not everyone has met them, and where they live is theirs to tell.
+        self.notice(Audience::All, NoticeKind::Epic, text, None);
         self.chronicle(Some(civ), ChronicleKind::Deed, entry);
         for c in 0..self.civs.len() {
             if c != usize::from(civ.0) {
@@ -107,7 +108,7 @@ impl Sim {
     /// Only the first era ends with the Hearth Tree. Each later one ends once every deed in it is done, and is named
     /// after whoever did the most of them; if that is several, after the one of most prestige.
     fn close_later_era(&mut self) {
-        let race = || Deed::ALL.iter().filter(|d| d.def().again > 0);
+        let race = || (Deed::ALL.iter()).filter(|d| d.def().again > 0 && self.deed_open(**d));
         let holder = |d: &Deed| self.annals.deeds[d.index()].map(|h| h.0);
         if self.annals.era < 2 || race().any(|d| holder(d).is_none()) {
             return;
@@ -120,7 +121,7 @@ impl Sim {
             .map(|c| (c.id, c.name.clone()));
         if let Some((winner, name)) = best {
             let text = format!("Every great deed is done. {name} has won the age for its people!");
-            self.notice(Audience::All, NoticeKind::Epic, text, self.capital(winner));
+            self.notice(Audience::All, NoticeKind::Epic, text, None);
             self.end_era(winner);
         }
     }
@@ -131,41 +132,88 @@ impl Sim {
         match d {
             Deed::RoundTheWorld => self.rim_walked(c),
             Deed::FiveHundredHearths => civ.pop,
-            Deed::TenAlliesTrade => civ.life.foreign_gold as u32,
+            Deed::TenAlliesTrade => (civ.life.foreign_gold as u32).saturating_sub(civ.life.trade_before),
             Deed::TheLongTable => (self.civs.iter())
                 .filter(|o| o.id != id && !o.fallen && self.relation(id, o.id) == Relation::Allied)
                 .count() as u32,
-            Deed::QuietRoads => civ.camps_cleared,
+            Deed::QuietRoads => civ.camps_cleared.saturating_sub(civ.life.camps_before),
             Deed::ThreeWonders => self.wonders_of(id).count() as u32,
             Deed::CrownOfTowns => civ.life.towns.values().filter(|t| t.rank >= CROWN_RANK).count() as u32,
             Deed::EveryPageTurned => civ.tech_count(),
         }
     }
 
-    /// How much of the edge of the map a realm has seen, in percent. Looking through the great observatory is
-    /// cheating, and leaves the count as it was.
-    fn rim_walked(&self, c: usize) -> u32 {
-        let civ = &self.civs[c];
-        if civ.all_seeing {
-            return civ.life.deeds[Deed::RoundTheWorld.index()];
+    /// Sets the great deeds of a new era beyond what anyone has reached. What adds up over time starts from nothing for
+    /// everyone; how large a realm is counts as it stands.
+    pub(crate) fn raise_goals(&mut self) {
+        for civ in &mut self.civs {
+            civ.life.trade_before = civ.life.foreign_gold as u32;
+            civ.life.camps_before = civ.camps_cleared;
         }
+        for d in Deed::ALL.iter().filter(|d| d.def().again > 0) {
+            let best = (0..self.civs.len())
+                .filter(|c| !self.civs[*c].fallen)
+                .map(|c| self.deed_progress(c, *d))
+                .max();
+            let least = match d {
+                Deed::FiveHundredHearths | Deed::CrownOfTowns => d.def().goal,
+                _ => 0,
+            };
+            self.annals.goals[d.index()] = best.unwrap_or(0).max(least) + d.def().again;
+        }
+        for c in 0..self.civs.len() {
+            for d in Deed::ALL {
+                self.civs[c].life.deeds[d.index()] = self.deed_progress(c, *d);
+            }
+        }
+    }
+
+    /// Whether anyone can do this in this world. There are no camps to destroy where no raiders roam.
+    fn deed_open(&self, d: Deed) -> bool {
+        d != Deed::QuietRoads || self.cfg.raiders
+    }
+
+    /// Notes which places along the edge of the map a realm has been to. Looking through the great observatory is
+    /// cheating, so whoever has ever owned it has to go there in person.
+    fn walk_rim(&mut self, c: usize) {
         let (w, h) = (self.land.w, self.land.h);
         let (far_x, far_y) = (w.saturating_sub(1 + RIM), h.saturating_sub(1 + RIM));
         let across = (0..w).step_by(RIM_STEP).flat_map(|x| [(x, RIM), (x, far_y)]);
         let down = (0..h).step_by(RIM_STEP).flat_map(|y| [(RIM, y), (far_x, y)]);
-        let (mut seen, mut all) = (0, 0);
-        for (x, y) in across.chain(down) {
-            all += 1;
-            seen += u32::from(self.explored(c, TilePos::new(x, y)));
+        let civ = &self.civs[c];
+        let looked = civ.life.saw_all;
+        let me = Some(CivId(c as u16));
+        let eyes: Vec<(Pos, f32)> = (self.units.iter())
+            .filter(|u| looked && u.owner == me)
+            .map(|u| (u.pos, u.def().vision + civ.mods.vision))
+            .collect();
+        let mut rim = std::mem::take(&mut self.civs[c].life.rim);
+        for (i, (x, y)) in across.chain(down).enumerate() {
+            let p = TilePos::new(x, y);
+            if rim.len() <= i {
+                rim.push(false);
+            }
+            rim[i] |= if looked {
+                eyes.iter().any(|(at, r)| at.dist(p.center()) <= *r)
+            } else {
+                self.explored(c, p)
+            };
         }
-        // Nobody has to look into the very last corner.
-        (seen * 100 / (all * 95 / 100).max(1)).min(100)
+        self.civs[c].life.rim = rim;
+    }
+
+    /// In percent. Nobody has to look into the very last corner.
+    fn rim_walked(&self, c: usize) -> u32 {
+        let rim = &self.civs[c].life.rim;
+        let seen = rim.iter().filter(|s| **s).count();
+        (seen * 100 / (rim.len() * 95 / 100).max(1)).min(100) as u32
     }
 
     pub(crate) fn deed_views(&self, c: usize) -> Vec<DeedView> {
         (Deed::ALL.iter())
+            .filter(|d| self.deed_open(**d) || self.annals.deeds[d.index()].is_some())
             .map(|d| {
-                let goal = d.goal(self.annals.era);
+                let goal = self.annals.goals[d.index()];
                 DeedView {
                     deed: *d,
                     holder: self.annals.deeds[d.index()].map(|h| h.0),

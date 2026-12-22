@@ -18,7 +18,7 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"HEARTHSV";
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 const HEADER: usize = 20;
 const BACKUPS: u32 = 3;
 
@@ -193,7 +193,7 @@ fn unpack(bytes: &[u8]) -> Result<(Sessions, Vec<u8>)> {
     let format = u32::from_le_bytes(bytes[8..12].try_into()?);
     ensure!(
         format == FORMAT,
-        "save format {format} is not supported (expected {FORMAT})"
+        "this save was made by a different version of Hearthmoor (file format {format}, this game reads {FORMAT})"
     );
     let (body, sum) = bytes.split_at(bytes.len() - 32);
     ensure!(Sha256::digest(body)[..] == *sum, "the file is damaged");
@@ -278,5 +278,13 @@ mod tests {
             assert!(unpack(&bad).is_err());
             assert!(unpack(&good[..i]).is_err());
         }
+    }
+
+    #[test]
+    fn older_files_say_so() {
+        let mut old = pack(&sessions(), b"world");
+        old[8] = 2;
+        let text = unpack(&old).err().expect("cannot be read").to_string();
+        assert!(text.contains("different version"), "{text}");
     }
 }

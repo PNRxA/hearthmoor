@@ -212,7 +212,10 @@ impl Sim {
                     format!("{an} and {bn} are now allies."),
                     None,
                 );
-                self.chronicle(Some(a), ChronicleKind::Peace, format!("{an} and {bn} became allies."));
+                // Two who break up and make up all day are not worth the ink.
+                if !self.told_lately(ChronicleKind::Peace, [&an, &bn]) {
+                    self.chronicle(Some(a), ChronicleKind::Peace, format!("{an} and {bn} became allies."));
+                }
             }
             Deal::Exchange { give, take } => {
                 let worth = |v: &[(Resource, u32)]| v.iter().map(|(r, n)| r.base_price() * *n as f32).sum::<f32>();

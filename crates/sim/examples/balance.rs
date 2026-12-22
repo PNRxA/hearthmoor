@@ -34,6 +34,7 @@ fn main() {
     let mut worst = 0.0f64;
     // Raids and lost squads, per realm.
     let mut trouble: BTreeMap<u16, (u32, u32)> = BTreeMap::new();
+    let mut landings = Landings::default();
     for t in 1..=minutes * MINUTE {
         if t == steward * MINUTE {
             sim.set_controller(idle, Controller::Steward);
@@ -55,6 +56,9 @@ fn main() {
                     println!("{:>5.1} min  * {}", t as f64 / MINUTE as f64, n.text);
                 }
             }
+        }
+        if t.is_multiple_of(10) {
+            landings.watch(&sim, civs, t);
         }
         if t.is_multiple_of(100) {
             for c in 0..civs {
@@ -93,6 +97,56 @@ fn main() {
         idle.0,
         sim.save().len() / 1024
     );
+}
+
+/// Notices armies that go aboard and come ashore on enemy soil.
+#[derive(Default)]
+struct Landings {
+    /// Whose squads are at sea.
+    aboard: BTreeMap<UnitId, CivId>,
+    /// When each realm last landed on another.
+    last: BTreeMap<(CivId, CivId), u64>,
+}
+
+impl Landings {
+    fn watch(&mut self, sim: &Sim, civs: u16, t: u64) {
+        for civ in (0..civs).map(CivId) {
+            let units = sim.units_for(civ);
+            for u in units.iter().filter(|u| u.owner == Some(civ)) {
+                let squads = u.cargo.iter().filter(|c| c.kind.is_military());
+                self.aboard.extend(squads.map(|c| (c.id, civ)));
+                if self.aboard.remove(&u.id).is_none() {
+                    continue;
+                }
+                // Whose land is this, or the closest to it?
+                let foes = sim.civs_for(civ);
+                let foe = foes
+                    .iter()
+                    .filter(|c| c.relation == Relation::War)
+                    .find(|c| sim.capital(c.id).is_some() && near_land_of(sim, u.pos, c.id));
+                let Some(foe) = foe else { continue };
+                let last = self.last.insert((civ, foe.id), t).unwrap_or(0);
+                if last == 0 || t > last + 5 * MINUTE {
+                    let me = &foes[usize::from(civ.0)].name;
+                    println!(
+                        "{:>5.1} min  > {me} has landed an army on {}",
+                        t as f64 / MINUTE as f64,
+                        foe.name
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn near_land_of(sim: &Sim, at: Pos, civ: CivId) -> bool {
+    let t = at.tile();
+    (-8..=8).any(|dy: i32| {
+        (-8..=8).any(|dx: i32| {
+            let p = Pos::new(f32::from(t.x) + dx as f32, f32::from(t.y) + dy as f32);
+            sim.tile(p.tile()).owner == Some(civ)
+        })
+    })
 }
 
 fn note_firsts(sim: &Sim, civ: CivId, t: u64, firsts: &mut BTreeMap<(u16, String), u64>) {

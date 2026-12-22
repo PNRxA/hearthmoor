@@ -75,7 +75,14 @@ impl Mind<'_> {
                 Tech::Shipbuilding if self.mem.pirates_seen > 0 => 5.0,
                 _ => 0.0,
             };
-            lean + salt - place as f32
+            // The last wonder is in sight, and everyone knows what it takes.
+            let last = match t {
+                Tech::Astronomy | Tech::Medicine | Tech::Banking | Tech::Enlightenment if self.age == Age::Reason => {
+                    14.0
+                }
+                _ => 0.0,
+            };
+            lean + salt + last - place as f32
         };
         let open = |t: &Tech| t.def().age <= self.age && !self.knows(*t);
         let best = (STUDIES.iter().copied().enumerate())
@@ -640,6 +647,10 @@ impl Mind<'_> {
                 let full = self.towns.len() as f32 >= self.mainland_towns();
                 let near = self.town_site(pos, false).filter(|_| !full);
                 let isle = self.town_site(pos, true).filter(|_| self.has_transport());
+                if isle.is_some() && near.is_none() && !self.waters_safe() {
+                    return;
+                }
+                let isle = isle.filter(|_| self.waters_safe());
                 if let Some((s, at)) = isle
                     && near.is_none_or(|n| s + 4.0 > n.0)
                     && self.set_sail(sea::Purpose::Settle, at, vec![id])
@@ -686,7 +697,7 @@ impl Mind<'_> {
             .find(|b| b.kind == BuildingKind::TownCenter && done(b))
             .map(|b| b.id);
         // Leave room in the world for those who come later. Islands are for whoever has the ships.
-        let ready = self.mem.due(Chore::Settle, self.now) && self.has_transport();
+        let ready = self.mem.due(Chore::Settle, self.now) && self.has_transport() && self.waters_safe();
         let isle = ready.then(|| self.town_site(self.capital(), true)).flatten();
         let most = self.mainland_towns() + if isle.is_some() { 1.0 } else { 0.0 };
         let wanted = self.knows(Tech::Wayfinding)

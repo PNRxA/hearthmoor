@@ -12,6 +12,8 @@ pub(crate) struct Annals {
     pub past: Vec<EraView>,
     /// Who did each great deed first, and when.
     pub deeds: [Option<(CivId, u64)>; Deed::COUNT],
+    /// What each takes in this era.
+    pub goals: [u32; Deed::COUNT],
     /// Ticks between two measurements. Doubles whenever there are too many.
     pub every: u64,
     /// One line for each realm, in order.
@@ -27,6 +29,7 @@ impl Default for Annals {
             era: 1,
             past: Vec::new(),
             deeds: Default::default(),
+            goals: std::array::from_fn(|i| Deed::ALL[i].def().goal),
             every: 2 * MINUTE,
             lines: Vec::new(),
             events: Vec::new(),
@@ -55,6 +58,14 @@ impl Sim {
             text: text.into(),
         });
         a.rev += 1;
+    }
+
+    /// Whether the book already says this about two realms, in a kind of news, not long ago.
+    pub(crate) fn told_lately(&self, kind: ChronicleKind, names: [&str; 2]) -> bool {
+        let since = self.tick.saturating_sub(6 * TICKS_PER_DAY);
+        (self.annals.events.iter().rev())
+            .take_while(|e| e.tick >= since)
+            .any(|e| e.kind == kind && names.iter().all(|n| e.text.contains(n)))
     }
 
     /// Measures every realm now and then. Point `n` of the world is taken at tick `(n + 1) * every`.
@@ -156,6 +167,7 @@ impl Sim {
         for d in Deed::ALL.iter().filter(|d| d.def().again > 0) {
             a.deeds[d.index()] = None;
         }
+        self.raise_goals();
         let text = "A new era begins. Great deeds that can be outdone are open to all again.";
         self.notice(Audience::All, NoticeKind::Info, text, None);
     }

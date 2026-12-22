@@ -27,6 +27,8 @@ pub(crate) struct Life {
     pub sequels: Vec<(Dilemma, u64)>,
     /// The latest dilemmas, oldest first.
     pub recent: Vec<Dilemma>,
+    /// When a dilemma was last raised or answered.
+    pub last_story: u64,
     /// Who the open dilemma is about.
     pub about: About,
     /// The last year in which a festival was offered.
@@ -41,6 +43,13 @@ pub(crate) struct Life {
     pub deeds: [u32; Deed::COUNT],
     /// Gold earned by caravans calling on other realms.
     pub foreign_gold: f32,
+    /// That, and the camps destroyed, when the present era began.
+    pub trade_before: u32,
+    pub camps_before: u32,
+    /// Places along the edge of the map they have been to.
+    pub rim: Vec<bool>,
+    /// Has owned the great observatory at some time.
+    pub saw_all: bool,
     pub laurels: u8,
 }
 
@@ -90,7 +99,9 @@ impl Sim {
             }
         }
         let people: u32 = halls.iter().map(|h| h.1).sum();
+        let sees_all = self.civs[c].all_seeing;
         let life = &mut self.civs[c].life;
+        life.saw_all |= sees_all;
         life.local.clear();
         life.moods = [[0.0; 2]; 2];
         for &(id, lives) in &halls {

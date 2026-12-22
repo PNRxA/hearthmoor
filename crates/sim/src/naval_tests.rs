@@ -592,3 +592,211 @@ fn sixty_ships_cost_little() {
     time(60, false);
     time(60, true);
 }
+
+/// A default world with nobody in it but one realm, and the sea tile nearest to its capital.
+fn world(seed: u64) -> (Sim, Pos) {
+    let mut sim = Sim::new(SimConfig {
+        seed,
+        ai_civs: 0,
+        raiders: false,
+        protection_ticks: 0,
+        ..Default::default()
+    });
+    sim.spawn_civ(CivSpec {
+        name: "Ash".into(),
+        culture: Culture::Aldermoor,
+        controller: Controller::Human,
+    })
+    .unwrap();
+    sim.civs[0].next_dilemma = u64::MAX;
+    let home = sim.capital(A).unwrap().center();
+    let port = (0..sim.land.tiles.len())
+        .map(|i| sim.land.pos_of(i))
+        .filter(|p| sim.land.open_water(*p))
+        .map(TilePos::center)
+        .min_by(|a, b| a.dist(home).total_cmp(&b.dist(home)))
+        .unwrap();
+    (sim, port)
+}
+fn load(sim: &mut Sim, cog: UnitId, kind: UnitKind) -> UnitId {
+    let id = sim.add_unit(kind, Some(A), Pos::new(1.0, 1.0));
+    let u = sim.units.remove(id.0).unwrap();
+    sim.units.get_mut(cog.0).unwrap().cargo.push(u);
+    id
+}
+
+#[test]
+fn long_voyages_land_where_they_were_sent() {
+    let mut far = 0;
+    for seed in 1..=4 {
+        let (mut sim, port) = world(seed);
+        let home = sim.capital(A).unwrap();
+        // The middle of every island large enough to matter, as far away as the map allows.
+        let mut goals: Vec<TilePos> = Vec::new();
+        for i in 0..sim.land.tiles.len() {
+            let p = sim.land.pos_of(i);
+            let dry = sim.step_cost(None, p).is_some() && !sim.land.joined(home, p);
+            if dry && !goals.iter().any(|g| sim.land.joined(*g, p)) {
+                goals.push(p);
+            }
+        }
+        for goal in goals {
+            far += usize::from(goal.center().dist(port) > 170.0);
+            let cog = add(&mut sim, A, UnitKind::TransportCog, port.x, port.y);
+            let squad = load(&mut sim, cog, UnitKind::Militia);
+            let go = Command::Disembark {
+                ships: vec![cog],
+                at: goal.center(),
+                only: None,
+            };
+            if sim.command(A, &go) == Err(Er::NoSeaWay) {
+                // An island in a lake.
+                sim.units.remove(cog.0);
+                continue;
+            }
+            for _ in 0..400 {
+                run(&mut sim, 1);
+                if sim.units.get(squad.0).is_some() {
+                    break;
+                }
+            }
+            let at = unit(&sim, squad).pos;
+            assert!(
+                sim.land.joined(at.tile(), goal),
+                "seed {seed}: sent to {goal:?}, landed at {at:?}"
+            );
+            sim.units.remove(cog.0);
+            sim.units.remove(squad.0);
+        }
+    }
+    assert!(far >= 4, "only {far} long voyages tried");
+}
+
+#[test]
+fn a_ship_that_cannot_reach_its_berth_gives_up() {
+    let mut sim = strait();
+    let cog = add(&mut sim, A, UnitKind::TransportCog, 70.5, 64.5);
+    load(&mut sim, cog, UnitKind::Militia);
+    let go = Command::Disembark {
+        ships: vec![cog],
+        at: FAR,
+        only: None,
+    };
+    sim.command(A, &go).unwrap();
+    // The strait silts up around it.
+    for i in 0..sim.land.tiles.len() {
+        let p = sim.land.pos_of(i);
+        if p.center().dist(Pos::new(70.5, 64.5)) > 4.0 && p.x < 98 {
+            sim.land.tiles[i].terrain = Terrain::Mountain;
+        }
+    }
+    sim.land.refresh_regions();
+    run(&mut sim, 110);
+    let u = unit(&sim, cog);
+    assert!(u.order == Order::Idle && u.cargo.len() == 1, "{:?}", u.order);
+}
+
+#[test]
+fn squads_wait_for_a_ship_from_afar() {
+    let mut sim = strait();
+    // Slowed to a crawl, it needs well over the 90 seconds that anyone would wait for a ship that is not coming.
+    let cog = add(&mut sim, A, UnitKind::TransportCog, 80.5, 6.5);
+    let squad = add(&mut sim, A, UnitKind::Spearman, 58.5, 120.5);
+    let crawl = |sim: &mut Sim, secs: u32| {
+        for _ in 0..secs {
+            sim.civs[0].mods.speed = -0.7;
+            run(sim, 1);
+        }
+    };
+    let aboard = Command::Embark {
+        units: vec![squad],
+        ship: cog,
+    };
+    sim.command(A, &aboard).unwrap();
+    crawl(&mut sim, 100);
+    assert!(unit(&sim, cog).moving && unit(&sim, squad).order == Order::Board(cog));
+    crawl(&mut sim, 200);
+    assert_eq!(unit(&sim, cog).cargo.len(), 1);
+}
+
+#[test]
+fn passengers_desert_like_everyone_else() {
+    let mut sim = strait();
+    let cog = add(&mut sim, A, UnitKind::TransportCog, 70.5, 64.5);
+    for _ in 0..6 {
+        load(&mut sim, cog, UnitKind::Knight);
+    }
+    for _ in 0..240 {
+        sim.civs[0].stock[Resource::Gold.index()] = 0.0;
+        run(&mut sim, 1);
+    }
+    let left = unit(&sim, cog).cargo.len();
+    assert!(left < 6, "{left} unpaid knights are still aboard");
+}
+
+#[test]
+fn caravans_aboard_count_towards_the_limit() {
+    let mut sim = strait();
+    let hall = sim.buildings.iter().find(|b| b.owner == A && b.is_town()).unwrap().id;
+    let cog = add(&mut sim, A, UnitKind::TransportCog, 70.5, 64.5);
+    load(&mut sim, cog, UnitKind::Caravan);
+    let train = Command::Train {
+        building: hall,
+        unit: UnitKind::Caravan,
+    };
+    assert_eq!(sim.command(A, &train), Err(Er::LimitReached));
+}
+
+#[test]
+fn raider_camps_keep_to_the_mainland() {
+    for seed in 1..=3 {
+        let (mut sim, _) = world(seed);
+        sim.cfg.raiders = true;
+        for _ in 0..200 {
+            sim.settle_camp();
+            // Each one is cleared at once, which makes room for the next.
+            let camps: Vec<PoiId> = (sim.pois.iter())
+                .filter(|p| p.kind == PoiKind::RaiderCamp)
+                .map(|p| p.id)
+                .collect();
+            for id in camps {
+                let at = sim.pois.remove(id.0).unwrap().at;
+                assert!(sim.land.joined(sim.starts[0], at), "seed {seed}: a camp at {at:?}");
+            }
+        }
+    }
+}
+
+/// `cargo test --release -p hm-sim a_whole_fleet -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement"]
+fn a_whole_fleet_finds_its_beaches_quickly() {
+    let mut sim = strait();
+    let ships: Vec<UnitId> = (0..100)
+        .map(|k| {
+            let id = add(
+                &mut sim,
+                A,
+                UnitKind::TransportCog,
+                64.5 + (k % 10) as f32 * 3.0,
+                8.5 + (k / 10) as f32 * 3.0,
+            );
+            load(&mut sim, id, UnitKind::Militia);
+            id
+        })
+        .collect();
+    let go = |ships: &[UnitId]| Command::Disembark {
+        ships: ships.to_vec(),
+        at: FAR,
+        only: None,
+    };
+    let mut time = |ships: &[UnitId]| {
+        let clock = std::time::Instant::now();
+        for _ in 0..20 {
+            sim.command(A, &go(ships)).unwrap();
+        }
+        clock.elapsed().as_secs_f64() / 20.0
+    };
+    let (one, all) = (time(&ships[..1]), time(&ships));
+    println!("one ship {:.2} ms, a hundred {:.2} ms", one * 1e3, all * 1e3);
+}
