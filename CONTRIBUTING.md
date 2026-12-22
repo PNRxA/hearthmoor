@@ -1,0 +1,116 @@
+# Contributing
+
+Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The most important rule in it: the server decides everything, and
+the client only shows and predicts looks.
+
+## Toolchain
+
+| Tool | Version | For |
+|---|---|---|
+| Rust | stable, 1.90 or newer | everything; `rust-toolchain.toml` picks the channel, rustfmt and clippy |
+| Godot | 4.7, standard build | running the game; continuous integration uses 4.7.2 |
+| Python | 3.13 with `tools/art/requirements.txt` | drawing art |
+| ffmpeg, plus numpy for Python | | composing sound, see [tools/audio/README.md](tools/audio/README.md) |
+
+You only need Python and ffmpeg to change art or sound: the results are committed.
+
+## Commands
+
+```sh
+scripts/run.sh --release                     # build, import and start the game
+scripts/build.sh                             # only the native library, into game/bin
+cargo test --release --workspace             # the simulation and server tests are slow without --release
+cargo fmt --all
+cargo clippy --workspace --all-targets -- -D warnings
+
+# the native client against its own server, without a window
+scripts/build.sh --release
+godot --headless --path game --import
+godot --headless --path game --script res://tests/smoke.gd
+
+python3 tools/art/build.py                   # draw every atlas, or name some: build.py ui title
+python3 tools/art/check.py                   # is the committed art up to date?
+
+cargo run --release -p hm-sim --example balance -- 1 60 5       # seed, minutes, computer realms
+cargo run --release -p hm-sim --example stress                  # how long a tick takes
+cargo run --release -p hm-server --example bots -- --bots 16    # load test, starts its own server
+```
+
+Please make sure that the formatter, clippy, the tests and the smoke test pass before opening a pull request. The same
+checks run there.
+
+## Adding content
+
+All content lives in `crates/content/src`. Each kind is an enum in a `kinds!` block and a table of definitions. **Both must
+have the same order**, since the enum's position is the index into the table. The length is checked when compiling, the
+order is not. The id in the `kinds!` line names the art, so it must not change later.
+
+The interface needs no work: menus, tooltips and the technology tree are filled from these tables.
+
+Add new entries where they belong in the order, and then bump the versions [described below](#versions).
+
+### A building
+
+1. `building.rs`: add it to `BuildingKind` and at the same place to the table in `def()`. Wonders stay at the end.
+2. If it needs a rule of its own, add that to `crates/sim`. Recipes, services, storage, training and upkeep come from the
+   table.
+3. `crates/sim/src/ai/plan.rs`: tell computer realms when to want it. Otherwise they never build it.
+4. Sprite: a function in the fitting `tools/art/buildings_*.py`, passed to `emit(atlas, "b/<id>", ...)` in that file's
+   `add`. Colours come from `palette.py` only; anything else stops the build.
+5. Icon: an entry in `buildings()` in `tools/art/ui_icons_works.py`. The build stops if one is missing.
+6. Run `python3 tools/art/build.py buildings ui`, look at the result in the game by day and by night, and commit the atlases.
+7. Tests: extend the spot checks in `crates/content/src/tests.rs`, and add one to `crates/sim/src/tests.rs` for new rules.
+
+### A unit
+
+As above, with these differences: the table is in `unit.rs`, and a unit is `trainable` exactly when some building lists it
+in `trains` (a test checks this). People are drawn in `cast()` in `tools/art/units_people.py`, mounts and engines in
+`units_mounts.py`, icons in `units()` in `ui_icons_works.py`. Then build `units ui`. Computer realms choose their troops in
+`crates/sim/src/ai/army.rs`.
+
+### A technology
+
+1. `tech.rs`: add it to `Tech` within its age, and to the table at the same place. It may only require technologies of the
+   same or an earlier age.
+2. `crates/sim/src/ai/realm.rs`: add it to `STUDIES`, the order in which computer realms prefer to learn. The compiler
+   insists.
+3. Icon: `techs()` in `tools/art/ui_icons_ideas.py`, then build `ui`.
+4. If the age now has more technologies, look at `Age::techs_needed` again.
+
+## Versions
+
+Data is stored and sent in a compact format without field names, so any change of shape breaks what came before. Three
+numbers let the game say so instead of failing strangely:
+
+| Number | In | Bump it when |
+|---|---|---|
+| `PROTOCOL_VERSION` | `crates/protocol/src/lib.rs` | anything in `hm-protocol` or an enum in `hm-content` changes |
+| `VERSION` | `crates/sim/src/save.rs` | anything inside `Sim` changes shape, including the enums it uses |
+| `FORMAT` | `crates/server/src/save.rs` | the sessions block or the file layout changes |
+
+A change counts if a field or variant is added, removed, moved or retyped. **A new building, unit or technology therefore
+needs the first two.** Changing costs, names or descriptions needs none.
+
+## Style
+
+- Formatted by rustfmt and free of clippy warnings. GDScript uses tabs and typed variables.
+- Comments say why, or what a caller must know. Names do the rest.
+- The simulation stays deterministic: the same seed and commands must give the same world. No clocks, threads or files, no
+  iteration over hash maps, and randomness only from its own generator.
+- Text for players is short, plain and in British spelling.
+
+## Exports and releases
+
+`scripts/export.sh` exports for the machine it runs on into `dist/`. It needs Godot's export templates (in the editor:
+*Editor, Manage Export Templates*). To export for another platform, put that platform's library into `game/bin` and run,
+for example, `scripts/export.sh windows --no-build`.
+
+To make a release, set the same version in `Cargo.toml` and `game/project.godot`, run `cargo check` to update `Cargo.lock`,
+and push a tag such as `v0.2.0`. The release workflow then runs all checks, builds the game and the server for Linux,
+Windows and macOS, pushes `ghcr.io/<owner>/hearthmoor-server` and drafts a GitHub release. The image is public before the
+draft is. Started by hand from a branch, the workflow builds everything and publishes nothing.
+
+The Mac app is signed ad hoc and not notarised, so macOS warns about it and players have to allow it in the system
+settings.
+
+By contributing you agree that your work is released under the [MIT licence](LICENSE).

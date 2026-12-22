@@ -1,0 +1,242 @@
+name: Release
+
+# A tag such as v0.2.0 builds everything, pushes the server image and drafts a release.
+# Started by hand on a branch, it builds everything and publishes nothing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: version
+        run: |
+          crates=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          game=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' game/project.godot)
+          echo "Cargo.toml $crates, project.godot $game, ref $GITHUB_REF"
+          if [ -z "$crates" ] || [ "$crates" != "$game" ]; then
+            echo "::error::Cargo.toml and game/project.godot disagree on the version"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$crates" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but the version is $crates"
+            exit 1
+          fi
+          echo "version=$crates" >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+
+  native:
+    name: Native code (${{ matrix.platform }})
+    needs: version
+    strategy:
+      matrix:
+        include:
+          # The oldest runner, because the result needs at least its version of glibc.
+          - { platform: linux, name: linux-x86_64, os: ubuntu-22.04 }
+          - { platform: windows, name: windows-x86_64, os: windows-2022 }
+          - { platform: macos, name: macos-universal, os: macos-15 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      # Players should not need to install the Visual C++ runtime.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup update --no-self-update stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        if: matrix.platform != 'macos'
+        run: |
+          cargo build --release --locked -p hm-client
+          cargo build --release --locked -p hm-server --bin hearthmoor-server
+          mkdir -p lib server
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp target/release/hm_client.dll lib/
+            cp target/release/hearthmoor-server.exe server/
+          else
+            cp target/release/libhm_client.so lib/
+            cp target/release/hearthmoor-server server/
+          fi
+
+      - name: Build for both kinds of Mac
+        if: matrix.platform == 'macos'
+        run: |
+          targets=(aarch64-apple-darwin x86_64-apple-darwin)
+          rustup target add "${targets[@]}"
+          for target in "${targets[@]}"; do
+            cargo build --release --locked --target "$target" -p hm-client
+            cargo build --release --locked --target "$target" -p hm-server --bin hearthmoor-server
+          done
+          mkdir -p lib server
+          lipo -create -output lib/libhm_client.dylib target/*-apple-darwin/release/libhm_client.dylib
+          lipo -create -output server/hearthmoor-server target/*-apple-darwin/release/hearthmoor-server
+          lipo -info lib/libhm_client.dylib server/hearthmoor-server
+          # Apple silicon refuses unsigned programs.
+          codesign --force --sign - lib/libhm_client.dylib server/hearthmoor-server
+
+      - name: Pack the server
+        run: |
+          cp LICENSE docs/HOSTING.md server/
+          name="hearthmoor-server-$VERSION-${{ matrix.name }}"
+          mkdir packages
+          mv server "$name"
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z a "packages/$name.zip" "$name"
+          else
+            tar -czf "packages/$name.tar.gz" "$name"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: lib-${{ matrix.platform }}
+          path: lib/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-server-${{ matrix.platform }}
+          path: packages/
+          if-no-files-found: error
+          retention-days: 7
+
+  export:
+    name: Export the game
+    needs: [version, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        # Unlike the default, this sets pipefail.
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-godot
+        with:
+          templates: "true"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: lib-*
+          path: game/bin
+          merge-multiple: true
+      - name: Export
+        run: |
+          for platform in linux windows macos; do
+            scripts/export.sh "$platform" --no-build
+          done
+      - name: The exported game starts
+        run: |
+          timeout 120 dist/linux/hearthmoor.x86_64 --headless --quit-after 120 2>&1 | tee start.log
+          grep -q 'Initialize godot-rust' start.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load' start.log
+      - name: Pack
+        run: |
+          name="hearthmoor-$VERSION"
+          mkdir packages
+          mv dist/linux "$name-linux-x86_64"
+          tar -czf "packages/$name-linux-x86_64.tar.gz" "$name-linux-x86_64"
+          mv dist/windows "$name-windows-x86_64"
+          zip -qr "packages/$name-windows-x86_64.zip" "$name-windows-x86_64"
+          # Already an archive with the app inside.
+          (cd dist/macos && zip -q hearthmoor.zip LICENSE)
+          mv dist/macos/hearthmoor.zip "packages/$name-macos-universal.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-game
+          path: packages/
+          if-no-files-found: error
+          retention-days: 7
+
+  image:
+    name: Server image
+    needs: [ci, export]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - if: github.ref_type == 'tag'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          # Lower-cased by the action, as the registry demands.
+          images: ghcr.io/${{ github.repository_owner }}/hearthmoor-server
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,enable=${{ github.ref_type != 'tag' }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: ${{ github.ref_type == 'tag' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  draft:
+    name: Draft the release
+    if: github.ref_type == 'tag'
+    needs: [ci, native, export, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: packages
+          merge-multiple: true
+      - run: |
+          sums=$(cd packages && sha256sum -- *)
+          echo "$sums" | tee packages/SHA256SUMS
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # The release is there already when a failed run is repeated.
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "Hearthmoor ${GITHUB_REF_NAME#v}"
+          gh release upload "$GITHUB_REF_NAME" packages/* --clobber

@@ -1,0 +1,69 @@
+name: Set up Godot
+description: Installs the Godot editor on a Linux x86_64 runner, and the export templates if asked. Both are cached.
+
+inputs:
+  templates:
+    description: Also install the desktop export templates
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # To update Godot, change the version and both checksums (SHA512-SUMS.txt on its release page).
+    - id: godot
+      shell: bash
+      run: |
+        {
+          echo "version=4.7.2"
+          echo "editor_sha=9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65"
+          echo "templates_sha=ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079"
+        } >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@v6
+      id: editor
+      with:
+        path: ~/godot
+        key: godot-${{ steps.godot.outputs.version }}-linux-x86_64
+
+    - if: steps.editor.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.godot.outputs.version }}
+        SHA: ${{ steps.godot.outputs.editor_sha }}
+      run: |
+        zip="$RUNNER_TEMP/godot.zip"
+        curl -fsSL --retry 3 -o "$zip" \
+          "https://github.com/godotengine/godot/releases/download/$VERSION-stable/Godot_v$VERSION-stable_linux.x86_64.zip"
+        echo "$SHA  $zip" | sha512sum --check
+        mkdir -p ~/godot
+        unzip -q "$zip" -d ~/godot
+        mv ~/godot/Godot_v"$VERSION"-stable_linux.x86_64 ~/godot/godot
+        rm "$zip"
+
+    - if: inputs.templates == 'true'
+      uses: actions/cache@v6
+      id: templates
+      with:
+        path: ~/.local/share/godot/export_templates
+        key: godot-templates-${{ steps.godot.outputs.version }}-desktop
+
+    - if: inputs.templates == 'true' && steps.templates.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.godot.outputs.version }}
+        SHA: ${{ steps.godot.outputs.templates_sha }}
+      run: |
+        tpz="$RUNNER_TEMP/templates.tpz"
+        curl -fsSL --retry 3 -o "$tpz" \
+          "https://github.com/godotengine/godot/releases/download/$VERSION-stable/Godot_v$VERSION-stable_export_templates.tpz"
+        echo "$SHA  $tpz" | sha512sum --check
+        dir=~/.local/share/godot/export_templates/"$VERSION".stable
+        mkdir -p "$dir"
+        unzip -qj "$tpz" templates/version.txt templates/linux_release.x86_64 \
+          templates/windows_release_x86_64.exe templates/macos.zip -d "$dir"
+        rm "$tpz"
+
+    - shell: bash
+      run: |
+        echo "$HOME/godot" >> "$GITHUB_PATH"
+        ~/godot/godot --version

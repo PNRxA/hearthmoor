@@ -1,3 +1,127 @@
 # Hearthmoor
 
-A top-down pixel-art civilisation manager in one shared, living world. Built with Godot 4.7, Rust ([gdext](https://github.com/godot-rust/gdext)) and an authoritative Rust server. Work in progress; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+A pixel-art civilisation manager set in one shared, persistent world. Lay out a town, keep its people fed and content,
+trade and quarrel with your neighbours, and leave whenever you like: a steward looks after your realm until you return.
+
+Built with [Godot 4.7](https://godotengine.org) and Rust. Play alone, open your world to friends on your network, or run
+a dedicated server that never sleeps.
+
+![A coastal city on a summer day](docs/images/coastal-city.png)
+
+| | |
+|---|---|
+| ![A desert town on a winter night](docs/images/winter-night.png) | ![Choosing a building for a young town](docs/images/building.png) |
+| Snow, long nights and lit windows in winter | Choosing what to build next |
+| ![The lobby of a shared world](docs/images/lobby.png) | |
+| Found a realm, take one over, or ask to share one | |
+
+## Features
+
+- **Drop in, drop out.** Join a running world at any time. Newcomers get a fair site, supplies to match the world's age
+  and a truce to settle in. When you leave, a steward keeps people fed and defends the realm, and never starts a war.
+- **Rule together.** Several players can share one realm, or each found their own.
+- **A town that works.** 47 kinds of building, 14 resources and production chains from clay pit to brickworks. Houses
+  grow by themselves when the services and goods they want are in reach.
+- **Five ages, 40 technologies,** 12 policies and six wonders that can each stand only once in the world.
+- **Six peoples** with their own strengths, leaders and town names.
+- **Living seasons.** Day and night, weather, and winters in which farms rest.
+- **War and peace.** Squads drawn from your own population, walls, towers and siege engines; pacts, alliances, gifts,
+  trade routes and a market whose prices move with every sale.
+- **Neighbours.** Computer-led realms play by the same rules and through the same orders as you do. Raiders camp in the
+  wilds, and can be turned off.
+
+## Quick start
+
+There are no downloads yet, so build it from source. You need:
+
+- [Rust](https://rustup.rs) 1.90 or newer, and the C compiler it asks for on your system
+- [Godot 4.7](https://godotengine.org/download), the standard version, as `godot` on your `PATH`
+- on Windows, Git Bash to run the scripts
+
+```sh
+git clone https://github.com/PNRxA/hearthmoor.git
+cd hearthmoor
+scripts/run.sh --release
+```
+
+If Godot has another name or place, set `GODOT`: `GODOT=/path/to/godot scripts/run.sh --release`. The first start takes
+a while, because everything is compiled and imported.
+
+### Play with friends
+
+- **On your network:** choose *New Solo Game* and tick *Open to friends*. The menu in the game shows the address to share;
+  the others enter it under *Join Game*. The world runs on TCP port 7777.
+- **On a server:** see below. The world goes on while nobody is there.
+
+Everybody needs the same version of the game.
+
+### Host a server
+
+```sh
+docker compose up -d
+```
+
+or without Docker:
+
+```sh
+cargo run --release -p hm-server --bin hearthmoor-server -- --name "The Old Country"
+```
+
+Players join with `your-address:7777`. [docs/HOSTING.md](docs/HOSTING.md) covers passwords, encryption, backups and every
+setting.
+
+## Controls
+
+| Input | Does |
+|---|---|
+| `W` `A` `S` `D`, arrow keys, screen edges or middle drag | Move the camera |
+| Mouse wheel | Zoom |
+| Left click, left drag | Select, or select many squads |
+| `Shift` + click | Add a squad to the selection, or take it out |
+| Double click | Select all of one kind on screen |
+| Right click | Give an order, or put a building tool away |
+| `Ctrl` + right click | Move and attack anything on the way |
+| `Alt` + click | Ping the map |
+| `Ctrl` + `1` to `9`, then `1` to `9` | Set a group of squads, then select it. Press twice to go there |
+| `1` to `6`, then `1` to `0` | Open a building category, then pick a building |
+| `Shift` while placing | Place more than one |
+| `G`, `X` | Lay roads (`Shift` + `G` removes them), demolish |
+| `T` `R` `M` `F` `L` | Technologies, realm, market, diplomacy, chronicle |
+| `H`, `N`, `O` | Go home, next idle squad, map overlays |
+| `Space`, `+`, `-` | Pause and change speed, when you play alone |
+| `Enter`, `Tab` | Chat, list of players |
+| `F1`, `Esc` | Help, close or open the menu |
+
+## Inside the repository
+
+| Path | Holds |
+|---|---|
+| `crates/content` | Every building, unit, technology and policy, as plain tables |
+| `crates/protocol` | What server and client say to each other |
+| `crates/sim` | The rules of the world: deterministic, without files, clocks or threads |
+| `crates/server` | The WebSocket server, sessions and saves |
+| `crates/client` | The Godot extension: connection, world renderer and the server used for solo play |
+| `game` | The Godot project: interface, scenes and generated assets |
+| `tools` | Python scripts that draw all art and compose all sound |
+| `scripts` | Build, run and export |
+| `docs` | [Architecture](docs/ARCHITECTURE.md), [interface art](docs/ART.md), [hosting](docs/HOSTING.md) |
+
+To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Status
+
+Version 0.1, in active development. Solo and shared worlds are playable. Balance still changes, and a new version may not
+be able to open old saves or join older servers; it says so when that happens. Exports are prepared for Linux, Windows and
+macOS, but only Linux has been tried so far.
+
+## Credits and licence
+
+Code, art, music and sound are released under the [MIT licence](LICENSE). The art and audio are generated by the scripts
+in `tools`.
+
+The fonts in `game/assets/fonts` are under the SIL Open Font License, with its text beside each of them. Hearthmoor Body,
+Heading and Display are Jersey 10, Jersey 15 and Jacquard 24 by the Soft Type Project Authors, refitted to whole pixel
+sizes and renamed. Pixelify Sans is included unchanged.
+
+Made with [Godot Engine](https://godotengine.org), [godot-rust](https://godot-rust.github.io) and
+[Tokio](https://tokio.rs).
