@@ -3,7 +3,7 @@ extends VBoxContainer
 ## The chronicle of the world: graphs, a timeline, and what was written down.
 
 const KINDS := {"founded": "home", "town": "town", "age": "time", "wonder": "wonders", "war": "war", "peace": "peace", "conquest": "attack", "fallen": "fallen",
-	"deed": "laurel", "governor": "governor", "feast": "festival", "era": "crown"}
+	"deed": "laurel", "governor": "governor", "feast": "festival", "era": "crown", "faith": "faith", "agent": "agent"}
 ## Written lines shown at most, latest first.
 const LINES := 120
 

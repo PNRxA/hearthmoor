@@ -76,6 +76,7 @@ impl Builder<'_> {
                 name: (kind == BuildingKind::TownCenter)
                     .then(|| ["Oakhearth", "Isgard", "Velmora", "Stonewick"][self.civ.0 as usize % 4].into()),
                 focus: (kind == BuildingKind::TownCenter).then_some((Focus::Trade, 3)),
+                faith: (kind == BuildingKind::TownCenter).then(|| Faith::ALL[self.civ.0 as usize % Faith::COUNT]),
                 detail: (Some(self.civ) == self.m.my_civ).then_some(detail),
             },
         );
@@ -311,6 +312,8 @@ impl WorldView {
                 wonders: vec![],
                 laurels: 0,
                 feast: None,
+                faith: Some(Faith::ALL[i % Faith::COUNT]),
+                stance: FaithStance::Tolerance,
             })
             .collect();
         for (i, (kind, at)) in map.pois.iter().enumerate() {

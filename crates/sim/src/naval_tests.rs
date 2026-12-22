@@ -15,6 +15,7 @@ fn strait() -> Sim {
         ai_civs: 0,
         raiders: false,
         protection_ticks: 0,
+        ..Default::default()
     });
     for t in &mut sim.land.tiles {
         (t.terrain, t.feature, t.road) = (Terrain::Grass, Feature::None, false);

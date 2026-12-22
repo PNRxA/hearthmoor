@@ -264,9 +264,9 @@ impl Game {
         self.shut_down().await;
     }
 
-    /// Solo worlds stand still while nobody is there; shared ones never do.
+    /// Solo worlds stand still while nobody is there; shared ones only until somebody begins their scenario.
     fn speed(&self) -> u8 {
-        if self.cfg.solo && self.online().next().is_none() {
+        if self.cfg.solo && self.online().next().is_none() || self.sim.waiting() {
             0
         } else {
             self.chosen_speed
@@ -496,6 +496,7 @@ impl Game {
             season: info.season,
             civs,
             yours: None,
+            scenario: self.sim.scenario(),
         }
     }
 
@@ -765,6 +766,7 @@ impl Game {
         let (civ, entry) = match mode {
             JoinMode::Auto => match account.civ.filter(|c| living(*c).is_ok()) {
                 Some(civ) => (civ, Entry::Returned),
+                None if self.sim.open_seat().is_some() => (self.take_seat(peer)?, Entry::TookOver),
                 None => match self.found(peer, culture)? {
                     Some(civ) => (civ, Entry::Founded),
                     None => {
@@ -776,6 +778,7 @@ impl Game {
                     }
                 },
             },
+            JoinMode::NewCiv if self.sim.open_seat().is_some() => (self.take_seat(peer)?, Entry::TookOver),
             JoinMode::NewCiv => {
                 let full =
                     "There is no room left for another realm. You can still take one over or rule alongside someone";
@@ -873,6 +876,13 @@ impl Game {
         }
         times.push_back(now);
         Ok(())
+    }
+
+    /// The realm that a scenario keeps for the next one to come.
+    fn take_seat(&mut self, peer: Peer) -> Result<CivId, String> {
+        let seat = self.sim.open_seat().ok_or("Somebody else was quicker")?;
+        self.claim(peer)?;
+        Ok(seat)
     }
 
     /// `None` if the world is full, which does not count as a claim.

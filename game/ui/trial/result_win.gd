@@ -1,0 +1,101 @@
+class_name ResultWin
+extends Win
+## How a scenario ended: the medal, the numbers behind it, and what to do now. The world goes on underneath.
+
+var hud: Hud
+var _t: Dictionary
+var _record: bool
+## The best there was before this game.
+var _before: Dictionary
+
+
+func _init(owner_hud: Hud, t: Dictionary, record: bool, before: Dictionary) -> void:
+	hud = owner_hud
+	_t = t
+	_record = record
+	_before = before
+	super(str(Trials.def(str(t["scenario"]))["name"]), Vector2(940, 560))
+
+
+func build() -> void:
+	var id := str(_t["scenario"])
+	var d := Trials.def(id)
+	var got := Trials.MEDALS.find(str(_t["medal"]))
+	Sound.play("victory" if got == 2 else ("deed" if got >= 0 else "notice_warning"))
+	var all := Ui.vbox(12)
+
+	# The verdict.
+	var title := Ui.label("%s!" % Db.label("medals", str(_t["medal"])) if got >= 0 else "No medal this time", "Title")
+	var verdict := Ui.vbox(4, [title, Ui.para(str((d["endings"] as Array)[got + 1]), "")])
+	verdict.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	verdict.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var head := Ui.hbox(16, [Trials.picture(id)])
+	if got >= 0:
+		head.add_child(Ui.img(Ui.icon("medal/" + Trials.MEDALS[got]), 64))
+	head.add_child(verdict)
+	all.add_child(head)
+
+	var cols := Ui.hbox(16)
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var left := Ui.vbox(6)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_child(Ui.label("The reckoning", "Head"))
+	for line: Array in _facts(d):
+		var value := Ui.label(str(line[2]))
+		left.add_child(Ui.hbox(8, [Ui.img(Ui.icon(str(line[0])), 16), Ui.para(str(line[1])), value]))
+	left.add_child(Ui.spacer())
+	left.add_child(ScenarioWin.medals(d, got))
+	cols.add_child(left)
+	var right := Ui.vbox(6)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_stretch_ratio = 1.2
+	_graph(right, d)
+	cols.add_child(right)
+	all.add_child(cols)
+	body.add_child(Ui.scroll(all))
+
+	var row := Ui.hbox(10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(Ui.button("Play on", "play", close, "PrimaryButton"))
+	if Game.is_hosting():
+		row.add_child(Ui.button("Try again", "rotate", func() -> void:
+			Trials.again = id
+			hud.leave_requested.emit()))
+	row.add_child(Ui.button("Leave", "exit", func() -> void: hud.leave_requested.emit()))
+	body.add_child(row)
+
+
+## `[icon, what, how much]`
+func _facts(d: Dictionary) -> Array[Array]:
+	var own := Db.own()
+	var out: Array[Array] = [["objectives", "You reached", Trials.tally(d, int(_t["value"]))], ["time", "It took", Ui.ticks(float(_t["elapsed"]))]]
+	if _t["other"] is Dictionary:
+		var o: Dictionary = _t["other"]
+		out.append(["players", str(o["name"]), Trials.tally(d, int(o["value"])).replace(" in the smaller town", "")])
+	if str(d["tally"]) != "people":
+		out.append(["population", "Your people", str(int(own["population"]))])
+	out.append(["score", "Score of your realm", Ui.num(float((own["score"] as Dictionary)["total"]))])
+	if _record and not _before.is_empty():
+		out.append(["laurel", "Better than ever before", "was %s" % Trials.best_text(d, _before)])
+	elif _record:
+		out.append(["laurel", "First time to the end", "Well done" if _t["medal"] != null else "A beginning"])
+	elif not _before.is_empty():
+		out.append(["laurel", "Your best", Trials.best_text(d, _before)])
+	return out
+
+
+func _graph(box: VBoxContainer, d: Dictionary) -> void:
+	var people := str(d["tally"]) in ["people", "least_people"]
+	box.add_child(Ui.label("People over time" if people else "How everyone fared", "Head"))
+	var c: Dictionary = Game.chronicle()
+	var lines: Array[Dictionary] = []
+	for l: Dictionary in c["lines"]:
+		var civ := hud.civ(int(l["civ"]))
+		if not civ.is_empty():
+			lines.append({"civ": l["civ"], "color": civ["color"], "skip": l["skip"], "points": l["population" if people else "score"]})
+	var graph := LineGraph.new()
+	graph.custom_minimum_size.y = 170
+	graph.set_lines(lines, int(c["every"]), [] as Array[int], Game.my_civ())
+	var frame := Ui.box("PageInsetPanel", graph)
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(frame)

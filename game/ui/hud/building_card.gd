@@ -52,6 +52,7 @@ var _repair: Button
 var _raze: Button
 var _raze_armed := false
 var _hall: HallStrip
+var _faith: Rich
 
 
 func _init(hud: Hud) -> void:
@@ -91,6 +92,9 @@ func _ready() -> void:
 	_owner_name = Ui.label("", "Muted")
 	_owner = Ui.hbox(8, [_owner_crest, _owner_name])
 	add_child(_owner)
+	_faith = Rich.new().wrap()
+	Ui.tip(_faith, func() -> String: return Creed.tip(_hud, str(_view["faith"])) if _view.get("faith") != null else "")
+	add_child(_faith)
 	_detail = Ui.vbox(6)
 	add_child(_detail)
 	_hall = HallStrip.new(_hud)
@@ -224,6 +228,9 @@ func refresh() -> void:
 		if not c.is_empty():
 			_owner_crest.set_civ(str(c["culture"]), int(c["color"]))
 			_owner_name.text = "%s, %s" % [c["name"], str(Ui.RELATION_NAMES[str(c["relation"])]).to_lower()]
+	_faith.visible = b.get("faith") != null
+	if _faith.visible:
+		_faith.set_rich("[i faith/%s] Keeps %s" % [b["faith"], Db.label("faiths", str(b["faith"]))])
 	var d := _det()
 	_detail.visible = mine
 	if d.is_empty():

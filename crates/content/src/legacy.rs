@@ -13,6 +13,8 @@ kinds! {
         ThreeWonders = "three_wonders", "Three Wonders, One Banner";
         CrownOfTowns = "crown_of_towns", "A Crown of Towns";
         EveryPageTurned = "every_page_turned", "Every Page Turned";
+        ASongEverywhere = "a_song_everywhere", "A Song in Every Valley";
+        NobodySawAThing = "nobody_saw_a_thing", "Nobody Saw a Thing";
     }
 }
 
@@ -82,6 +84,18 @@ impl Deed {
                 goal: Tech::COUNT as u32,
                 again: 0,
             },
+            DeedDef {
+                desc: "Keep a faith that six towns in other realms have taken up.",
+                news: "hears its own song from every valley, in six accents and at least two keys.",
+                goal: 6,
+                again: 0,
+            },
+            DeedDef {
+                desc: "Bring twelve errands by your agents to a good end in other realms.",
+                news: "did something remarkable twelve times over. Nobody will say what, and everybody has checked their pockets.",
+                goal: 12,
+                again: 0,
+            },
         ];
         &T[self as usize]
     }
@@ -104,6 +118,9 @@ pub enum SagaGoal {
     Wonders,
     Manors,
     Techs,
+    /// Towns that keep a faith, whichever.
+    Believers,
+    Agents,
 }
 
 pub struct SagaStep {
@@ -185,6 +202,14 @@ pub const SAGA: &[SagaStep] = &[
     ),
     step(
         Age::Bronze,
+        "Something to Sing About",
+        "Have a town that keeps a faith, your own or somebody else's.",
+        SagaGoal::Believers,
+        1,
+        10,
+    ),
+    step(
+        Age::Bronze,
         "Two Fires on the Horizon",
         "Rule two towns.",
         SagaGoal::Towns,
@@ -221,6 +246,14 @@ pub const SAGA: &[SagaStep] = &[
         "Keep three trade routes running.",
         SagaGoal::Routes,
         3,
+        20,
+    ),
+    step(
+        Age::Iron,
+        "Somebody Who Knows Somebody",
+        "Take an agent into your service. Ask at a tavern.",
+        SagaGoal::Agents,
+        1,
         20,
     ),
     step(

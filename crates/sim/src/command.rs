@@ -92,6 +92,14 @@ impl Sim {
             Command::DeclareWar { on } => self.declare_war(civ, *on),
             Command::BreakPact { with } => self.break_pact(civ, *with),
             Command::SendGift { to, resource, amount } => self.send_gift(civ, *to, *resource, *amount),
+
+            Command::FoundFaith { faith, tenets } => self.found_faith(c, *faith, *tenets),
+            Command::SetFaithStance { stance } => self.set_faith_stance(c, *stance),
+            Command::HireAgent => self.hire_agent(c),
+            Command::SendAgent { agent, town, mission } => self.send_agent(c, *agent, *town, *mission),
+            Command::RecallAgent { agent } => self.recall_agent(c, *agent),
+            Command::RansomAgent { agent } => self.ransom_agent(c, *agent),
+            Command::FreeCaptive { agent } => self.free_captive(c, *agent),
         }
     }
 

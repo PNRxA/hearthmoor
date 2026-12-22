@@ -380,6 +380,19 @@ def seal():
     return p
 
 
+def highlight():
+    """Four golden corners around something that wants attention. Nothing in between."""
+    p = Pix(24, 24)
+    for x, y, dx, dy in ((0, 0, 1, 1), (23, 0, -1, 1), (0, 23, 1, -1), (23, 23, -1, -1)):
+        for i in range(8):
+            for j in range(4):
+                for u, v in ((i, j), (j, i)):
+                    edge = i == 7 or j in (0, 3) and u + v > 0
+                    p.dot(x + dx * u, y + dy * v, P.INK if edge and not (u in (1, 2) and v in (1, 2)) else G[4 if (dx, dy) != (-1, -1) else 3])
+        p.dot(x, y, P.CLEAR)
+    return p
+
+
 def all_panels():
     """id: (image, l, t, r, b, tile)"""
     red = P.CLOTH_RED
@@ -419,6 +432,7 @@ def all_panels():
         "slider_track": (box(12, 6, W[0], [P.INK, (P.INK, W[1])]), 3, 2, 3, 2),
         "slider_grab": (slider_grab(), 0, 0, 0, 0),
         "minimap_frame": (minimap_frame(), 16, 16, 16, 16),
+        "highlight": (highlight(), 8, 8, 8, 8),
         "divider": (divider(), 9, 0, 9, 0),
         "flourish": (flourish(), 0, 0, 0, 0),
         "seal": (seal(), 0, 0, 0, 0),

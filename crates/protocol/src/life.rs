@@ -93,6 +93,8 @@ pub enum ChronicleKind {
     Governor,
     Feast,
     Era,
+    Faith,
+    Agent,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

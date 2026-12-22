@@ -29,6 +29,9 @@ impl Sim {
         {
             return Err(Er::NeedsTech(t));
         }
+        if self.sworn_off(civ, kind) {
+            return Err(Er::Sworn);
+        }
         let mine = self.buildings.iter().filter(|b| b.owner == civ);
         if def.limit > 0 && mine.clone().filter(|b| b.kind == kind).count() >= def.limit as usize
             || mine.count() >= MAX_BUILDINGS

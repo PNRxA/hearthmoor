@@ -76,6 +76,8 @@ fn event_kind(k: ChronicleKind) -> &'static str {
         ChronicleKind::Governor => "governor",
         ChronicleKind::Feast => "feast",
         ChronicleKind::Era => "era",
+        ChronicleKind::Faith => "faith",
+        ChronicleKind::Agent => "agent",
     }
 }
 

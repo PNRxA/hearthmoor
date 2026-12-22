@@ -1,6 +1,6 @@
 class_name DiplomacyPanel
 extends HudWin
-## Other realms, what they think of us, and the deals between us.
+## Other realms, what they think of us, the deals between us, and the agents nobody mentions.
 
 const DEALS := {
 	"peace": ["Make peace", "peace", "End the war."],
@@ -20,6 +20,9 @@ var _give: Dictionary = {}
 var _take: Dictionary = {}
 var _war_armed := false
 var _drawn_at := 0
+var _tabs: Segments
+var _realms: Control
+var _agents: AgentsPage
 
 
 func _init(owner_hud: Hud) -> void:
@@ -27,9 +30,14 @@ func _init(owner_hud: Hud) -> void:
 
 
 func build() -> void:
+	_tabs = tabs([PackedStringArray(["realms", "Realms", "diplomacy"]), PackedStringArray(["agents", "Agents", "agent"])], show_tab)
+	body.add_child(_tabs)
 	var cols := Ui.hbox(14)
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(cols)
+	_realms = cols
+	_agents = AgentsPage.new(hud)
+	body.add_child(_agents)
 	_list = Ui.vbox(4)
 	_inbox = Ui.vbox(4)
 	var left := Ui.vbox(6, [_inbox, Ui.scroll(_list)])
@@ -39,10 +47,20 @@ func build() -> void:
 	cols.add_child(Ui.scroll(_detail))
 	Game.civs_updated.connect(refresh)
 	Game.own_updated.connect(refresh)
+	show_tab("realms")
+
+
+func show_tab(id: String) -> void:
+	_tabs.select(id)
+	_realms.visible = id == "realms"
+	_agents.visible = id == "agents"
 	refresh()
 
 
 func refresh() -> void:
+	if _agents.visible:
+		_agents.refresh()
+		return
 	var others: Array[Dictionary] = []
 	for c: Dictionary in Game.civs():
 		if int(c["id"]) != Game.my_civ() and str(c["ruler"]) != "fallen":

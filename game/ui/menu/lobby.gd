@@ -23,6 +23,11 @@ func build() -> void:
 	var text := Ui.vbox(0)
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text.add_child(Ui.label("Year %d, %s" % [int(_info.get("year", 1)), Db.label("seasons", str(_info.get("season", "spring")))], "Head"))
+	if _info.get("scenario") != null:
+		var d := Db.entry("scenarios", str(_info["scenario"]))
+		var what := Ui.label("Playing %s" % d["name"], "Gold")
+		Ui.tip(what, "%s\n%s\n---\n%s" % [d["name"], d["goal"], d["twist"]])
+		text.add_child(what)
 	text.add_child(Ui.label("%d of %d players here now" % [int(_info.get("players", 0)), int(_info.get("max_players", 0))], "Muted"))
 	head.add_child(text)
 	var fresh := Ui.button("Found a new realm", "" if not mine.is_empty() else "flag", _choose.bind("new", -1), "" if not mine.is_empty() else "PrimaryButton")

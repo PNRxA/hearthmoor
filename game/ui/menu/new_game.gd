@@ -11,12 +11,13 @@ var _seed: LineEdit
 var _size: Segments
 var _rivals: Stepper
 var _rival_count := 5
-var _raiders: CheckBox
+var _land := Segments.new()
+var _rules := WorldRules.new()
 var _open: CheckBox
 
 
 func _init(menu: MainMenu) -> void:
-	super("New Solo Game", Vector2(780, 460))
+	super("New Solo Game", Vector2(872, 500))
 	_menu = menu
 
 
@@ -33,31 +34,44 @@ func build() -> void:
 	cols.add_child(left)
 	var right := Ui.vbox(8)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.add_child(Ui.label("Shape the world", "Head"))
+	var pages := Segments.new(4)
+	pages.add("world", "World", "", "", "TabButton")
+	pages.add("rules", "Rules", "", "", "TabButton")
+	pages.select("world")
+	right.add_child(pages)
+	var world := Ui.vbox(8)
+	right.add_child(world)
+	_rules.visible = false
+	right.add_child(_rules)
+	pages.picked.connect(func(id: String) -> void:
+		world.visible = id == "world"
+		_rules.visible = id == "rules")
 	_ruler = Form.line(Settings.text("name"), "Your name", 24)
-	right.add_child(Form.row("Ruler", _ruler))
+	world.add_child(Form.row("Ruler", _ruler))
 	_world = Form.line(_world_name(), "World name", 32)
-	right.add_child(Form.row("World", _world))
+	world.add_child(Form.row("World", _world))
 	_seed = Form.line("", "Random", 18)
 	var dice := Ui.button("", "rotate", func() -> void: _seed.text = str(randi() % 1000000), "IconButton")
 	Ui.tip(dice, "Roll a seed\nThe same seed always grows the same land.")
-	right.add_child(Form.row("Seed", Ui.hbox(4, [_seed, dice])))
+	world.add_child(Form.row("Seed", Ui.hbox(4, [_seed, dice])))
 	_size = Segments.new()
 	for id: String in SIZES:
 		var b := _size.add(id, id.capitalize(), "", "%s\n%d by %d tiles" % [id.capitalize(), SIZES[id], SIZES[id]])
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_size.select("medium")
-	right.add_child(Form.row("Map", _size))
+	world.add_child(Form.row("Size", _size))
+	for d: Dictionary in Db.list("maps"):
+		var b := _land.add(str(d["id"]), "", "map/" + str(d["id"]), "%s\n%s" % [d["name"], d["desc"]])
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_land.select("continent")
+	world.add_child(Form.row("Land", _land))
 	_rivals = Stepper.new(40)
 	_rivals.stepped.connect(_set_rivals)
 	_set_rivals(0)
-	right.add_child(Form.row("Rivals", _rivals))
-	_raiders = Form.check("Raiders roam the wilds", true)
-	Ui.tip(_raiders, "Raiders\nBands from hidden camps test your walls now and then.")
-	right.add_child(_raiders)
+	world.add_child(Form.row("Rivals", _rivals))
 	_open = Form.check("Open to friends", false)
 	Ui.tip(_open, "Open to friends\nOthers can drop in over your network while you play. You can share the address from the pause menu.")
-	right.add_child(_open)
+	world.add_child(_open)
 	cols.add_child(right)
 	body.add_child(Ui.scroll(cols))
 	var go := Ui.button("Found your realm", "", _start, "PrimaryButton")
@@ -101,5 +115,5 @@ func _start() -> void:
 	var number := randi() if text.is_empty() else (text.to_int() if text.is_valid_int() else absi(text.hash()))
 	_menu.start_solo.emit(world, {
 		"new": true, "seed": number, "size": int(SIZES[_size.selected]), "ai_civs": _rival_count,
-		"raiders": _raiders.button_pressed, "open": _open.button_pressed,
-	})
+		"map": _land.selected, "open": _open.button_pressed,
+	}.merged(_rules.opts()))

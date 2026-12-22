@@ -326,6 +326,23 @@ pub fn parse(name: &str, dict: &VarDictionary) -> Parsed<Command> {
             resource: a.kind("resource", Resource::from_id)?,
             amount: a.int("amount")?,
         },
+        "found_faith" => Command::FoundFaith {
+            faith: a.kind("faith", Faith::from_id)?,
+            tenets: (a.kinds("tenets", Tenet::from_id)?.try_into())
+                .map_err(|_| format!("a faith has {TENETS} tenets"))?,
+        },
+        "set_faith_stance" => Command::SetFaithStance {
+            stance: a.kind("stance", FaithStance::from_id)?,
+        },
+        "hire_agent" => Command::HireAgent,
+        "send_agent" => Command::SendAgent {
+            agent: a.int("agent")?,
+            town: a.building("town")?,
+            mission: a.kind("mission", Mission::from_id)?,
+        },
+        "recall_agent" => Command::RecallAgent { agent: a.int("agent")? },
+        "ransom_agent" => Command::RansomAgent { agent: a.int("agent")? },
+        "free_captive" => Command::FreeCaptive { agent: a.int("agent")? },
         _ => return Err("there is no such command".into()),
     };
     finish(&args)?;
@@ -380,5 +397,12 @@ pub fn name(command: &Command) -> &'static str {
         Command::DeclareWar { .. } => "declare_war",
         Command::BreakPact { .. } => "break_pact",
         Command::SendGift { .. } => "send_gift",
+        Command::FoundFaith { .. } => "found_faith",
+        Command::SetFaithStance { .. } => "set_faith_stance",
+        Command::HireAgent => "hire_agent",
+        Command::SendAgent { .. } => "send_agent",
+        Command::RecallAgent { .. } => "recall_agent",
+        Command::RansomAgent { .. } => "ransom_agent",
+        Command::FreeCaptive { .. } => "free_captive",
     }
 }

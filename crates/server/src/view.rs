@@ -458,6 +458,7 @@ mod tests {
             state: BuildingState::Passive,
             name: None,
             focus: None,
+            faith: None,
             detail: None,
         }
     }

@@ -64,7 +64,7 @@ pub fn tile_problem(m: &Mirror, g: &Ground, kind: BuildingKind, x: i32, y: i32) 
     None
 }
 
-fn count(m: &Mirror, at: TilePos, size: u32, radius: f32, want: &[Feature]) -> usize {
+pub fn count(m: &Mirror, at: TilePos, size: u32, radius: f32, want: &[Feature]) -> usize {
     let c = center(at, size);
     let r = radius.ceil() as i32 + 1;
     let (cx, cy) = (c.x as i32, c.y as i32);

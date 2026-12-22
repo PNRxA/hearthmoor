@@ -36,7 +36,7 @@ impl Sim {
         }
     }
 
-    fn add_raider(&mut self, kind: UnitKind, camp: PoiId, at: Pos, phase: RaidPhase) {
+    pub(crate) fn add_raider(&mut self, kind: UnitKind, camp: PoiId, at: Pos, phase: RaidPhase) {
         let near = Pos::new(at.x + self.rng.range(-2.0, 2.0), at.y + self.rng.range(-2.0, 2.0));
         let spot = self.on_map(near).and_then(|p| self.open_spot(None, p)).unwrap_or(at);
         let id = self.add_unit(kind, None, spot);
@@ -169,9 +169,11 @@ impl Sim {
         } else {
             (2 + self.civs[c].pop as usize / 25).min(12)
         };
-        let bold = want * self.rng.range(0.75, 1.15) * if steward { 0.5 } else { 1.0 };
+        let might = self.cfg.rules.might;
+        let cap = (cap as f32 * might.bands()).ceil() as usize;
+        let bold = want * self.rng.range(0.75, 1.15) * if steward { 0.5 } else { 1.0 } * might.bands();
         let n = (bold.round().max(1.0) as usize).min(1 + past).min(cap);
-        let rest = self.rng.range(6.0, 10.0) * if steward { 2.0 } else { 1.0 };
+        let rest = self.rng.range(6.0, 10.0) * if steward { 2.0 } else { 1.0 } * might.rest();
         self.civs[c].raids += 1;
         self.civs[c].next_raid = self.tick + (rest * MINUTE as f32) as u64;
         let phase = RaidPhase::Raid {
@@ -329,7 +331,7 @@ impl Sim {
                 && self.land.building_at(at).is_none();
             let p = at.center();
             // They walk to their victims, so islands are of no use to them.
-            let mainland = self.starts.first().is_none_or(|s| self.land.joined(*s, at));
+            let mainland = self.starts.is_empty() || self.starts.iter().any(|s| self.land.joined(*s, at));
             let lonely = wild
                 && mainland
                 && !(self.buildings.iter()).any(|b| b.is_town() && b.center().dist(p) < 32.0)

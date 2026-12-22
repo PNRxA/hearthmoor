@@ -9,6 +9,7 @@ fn world() -> Sim {
         ai_civs: 3,
         raiders: true,
         protection_ticks: 1200,
+        ..Default::default()
     });
     sim.spawn_civ(CivSpec {
         name: "Tester".into(),

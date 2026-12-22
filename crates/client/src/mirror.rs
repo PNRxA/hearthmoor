@@ -45,7 +45,7 @@ pub struct Mirror {
     /// Tile indices changed since the renderer last drained them.
     pub dirty_tiles: Vec<u32>,
     pub buildings: HashMap<BuildingId, BuildingView>,
-    /// Bumped whenever any building appears, changes kind, tier or state, or goes.
+    /// Bumped whenever any building appears, changes kind, tier, state or faith, or goes.
     pub buildings_revision: u32,
     pub units: HashMap<UnitId, UnitTrack>,
     pub pois: HashMap<PoiId, PoiView>,
@@ -214,6 +214,7 @@ impl Mirror {
             state: BuildingState::Constructing(0.0),
             name: None,
             focus: None,
+            faith: None,
             detail: None,
         };
         self.apply_buildings(vec![plan], vec![]);
@@ -245,7 +246,7 @@ impl Mirror {
             if !is_planned(b.id) && Some(b.owner) == self.my_civ {
                 self.buildings.retain(|id, old| !is_planned(*id) || old.at != b.at);
             }
-            let looks = |b: &BuildingView| (b.kind, b.owner, b.at, b.tier, b.state);
+            let looks = |b: &BuildingView| (b.kind, b.owner, b.at, b.tier, b.state, b.faith);
             let new = looks(&b);
             let old = self.buildings.insert(b.id, b);
             looks_changed |= old.as_ref().map(looks) != Some(new);
@@ -464,6 +465,7 @@ mod tests {
             state: BuildingState::Passive,
             name: None,
             focus: None,
+            faith: None,
             detail: None,
         };
         let mut changed = |b: &BuildingView, gone: Vec<BuildingId>| {

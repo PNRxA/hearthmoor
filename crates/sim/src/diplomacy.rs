@@ -446,6 +446,7 @@ impl Sim {
         if p.trade {
             o += 15.0;
         }
+        o += self.faith_feeling(me, you);
         if p.relation != Relation::Allied {
             o -= (p.friction as f32 * 0.7).min(28.0);
         }

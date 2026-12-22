@@ -4,7 +4,7 @@ const MAGIC: &[u8; 4] = b"HMSV";
 /// The save format is the exact shape of [`Sim`] and everything in it, including the enums in `hm-content` and
 /// `hm-protocol`. **Every change to that shape must bump this**: a field added, removed, reordered or retyped, or an
 /// enum variant inserted. Otherwise older saves are reported as damaged instead of as belonging to another version.
-const VERSION: u32 = 7;
+const VERSION: u32 = 8;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
@@ -64,6 +64,8 @@ impl Sim {
             || self.pacts.keys().any(|(a, b)| !known(CivId(*a)) || !known(CivId(*b)))
             || (self.offers.iter()).any(|o| !known(o.from) || !known(o.to))
             || self.routes.iter().any(|r| !known(r.civ))
+            || self.faiths.creeds.iter().any(|k| !known(k.founder))
+            || (self.civs.iter()).any(|c| !c.life.cloak.owners().all(known))
         {
             return Err("something belongs to an unknown realm");
         }
@@ -78,6 +80,9 @@ impl Sim {
             || self.pois.iter().any(|p| !on_map(p.at))
         {
             return Err("something stands outside the world");
+        }
+        if self.trial.as_ref().is_some_and(|t| !t.known(civs)) {
+            return Err("the scenario counts an unknown realm");
         }
         if self.market.history.len() != Resource::COUNT {
             return Err("the market is missing");

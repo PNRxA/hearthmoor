@@ -757,6 +757,7 @@ mod tests {
             state,
             name: None,
             focus: None,
+            faith: None,
             detail: None,
         };
         m.buildings.insert(b.id, b.clone());

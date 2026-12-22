@@ -6,7 +6,7 @@ const SPARE_CAP: f32 = 40.0;
 
 impl Sim {
     /// Whether this tech can be worked on right now.
-    fn check_tech(&self, c: usize, t: Tech) -> Result<(), CommandError> {
+    pub(crate) fn check_tech(&self, c: usize, t: Tech) -> Result<(), CommandError> {
         let civ = &self.civs[c];
         if civ.knows(t) {
             return Err(Er::Invalid);

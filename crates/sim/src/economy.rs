@@ -96,6 +96,7 @@ impl Sim {
         self.produce(c, &mine);
         self.households(c, &mine);
         self.pay_upkeep(c, &mine);
+        self.read_letters(c);
         self.feed(c);
         self.mood(c, &mine);
         self.grow(c, self.town_count(&mine));
@@ -121,10 +122,17 @@ impl Sim {
         if (self.tick / ECON_TICKS + c as u64).is_multiple_of(5) {
             self.update_score(c);
         }
+    }
+
+    /// Once a second, whatever the pace of the world.
+    pub(crate) fn shield_step(&mut self, c: usize) {
+        if self.civs[c].fallen {
+            return;
+        }
         let shield = self.civs[c].protected_until;
         if shield > 0 && shield <= self.tick && shield + ECON_TICKS > self.tick {
             self.tell(
-                civ,
+                CivId(c as u16),
                 NoticeKind::Warning,
                 "Your newcomer's protection has ended. Raiders and rivals may now come for you.",
                 None,
@@ -523,7 +531,9 @@ impl Sim {
             .map(|u| u.def().upkeep)
             .sum();
         let wages = self.wages(c);
-        let nets = self.fishing_income(id);
+        // Boats and caravans keep the time of the world, not that of the realm.
+        let rate = self.cfg.rules.pace.rate();
+        let nets = self.fishing_income(id) / rate;
         let civ = &mut self.civs[c];
         // Clerks, sheriffs and road wardens: governing many costs more per head than governing few.
         let towns = towns.max(1) as f32 - 1.0;
@@ -538,7 +548,8 @@ impl Sim {
         civ.rates[Resource::Gold.index()] += (self.routes.iter())
             .filter(|r| r.civ == id)
             .map(|r| r.income)
-            .sum::<f32>();
+            .sum::<f32>()
+            / rate;
         let due = civ.upkeep / MIN;
         if civ.take(Resource::Gold, due) >= due * 0.99 {
             civ.broke = civ.broke.saturating_sub(2);
@@ -665,6 +676,7 @@ impl Sim {
         add("Wonders", wonders(false));
         add("Governors", civ.life.moods[0][0]);
         add("Town life", civ.life.moods[1][0]);
+        add("What people believe", civ.life.moods[2][0]);
         for (s, weight) in [
             (Service::Water, 3.0),
             (Service::Faith, 5.0),
@@ -710,6 +722,7 @@ impl Sim {
         add("Wonders", wonders(true));
         add("Governors", civ.life.moods[0][1]);
         add("Town life", civ.life.moods[1][1]);
+        add("What people believe", civ.life.moods[2][1]);
         add("Clean water", 14.0 * cover(Service::Water));
         add("Healers", 16.0 * cover(Service::Health));
         add("Green spaces", 3.0 * cover(Service::Beauty));

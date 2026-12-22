@@ -586,6 +586,7 @@ impl Sim {
         }
         let few = match kind {
             UnitKind::Caravan => self.caravan_limit(civ),
+            UnitKind::Pilgrim => self.pilgrim_limit(civ),
             UnitKind::TradeShip | UnitKind::FishingBoat => self.fleet_limit(civ, kind),
             _ => usize::MAX,
         };
