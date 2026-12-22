@@ -144,6 +144,12 @@ Each atlas is `<name>.png` + `<name>.json`:
 `(ox, oy)` is the anchor inside the frame: north-west *ground* corner of the footprint for buildings and tiles, centre of the feet for units.
 Sprites are taller than their footprint, so `oy` is usually positive.
 
+Ground shadows are translucent `INK_SOFT` pixels, so sprites need alpha blending.
+
+Terrain drawing: at each tile corner, for each distinct terrain present in enum order, draw it with mask = corners whose terrain is `>=` it.
+`t/<terrain>/wide` holds 4x4 blocks of mask sheets (block = corner position & 3) and replaces the base sheet and variants, which repeat visibly.
+`t/shore` (mask = land corners, also `/wide`) goes after water and before the first land layer. `t/<terrain>/autumn` and `/winter` exist for some terrains.
+
 Team colour: pixels in the four `TEAM` key colours are recoloured by shader to the civ's banner (16 banner ramps in `palette.py`, exported to `game/assets/atlas/palette.json`).
 
 | atlas | ids |
