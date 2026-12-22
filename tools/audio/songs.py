@@ -519,6 +519,22 @@ def defeat():
     return s
 
 
+def raiders():
+    """Smoke on the horizon: two low calls over a gathering drum."""
+    s = Song("raiders", "D4", "aeolian", bpm=100, beats=4, loop=False, rubato=0.02, hall=2.4, lufs=-16.5, tail=2.0)
+    horn = s.part("horn", HORN, -20, reverb=0.5, role="melody")
+    strings = s.part("strings", STRINGS, -25, reverb=0.4)
+    low = s.part("low strings", LOW_STRINGS, -23, reverb=0.35)
+    drum = s.part("drum", WAR_DRUM, -21, reverb=0.35, role="drums")
+
+    a = s.section("1 7 1", 0.95)
+    s.melody(a, horn, "1,:1 5,:3 | 7,:1 4:3 | 1:4", velocity=0.9)
+    s.pads(a, strings, "F3", "D5", velocity=0.7)
+    s.bass(a, low, "R:4")
+    s.drums(a, drum, "D...D.D.")
+    return s
+
+
 # Loops, then stingers, with the volume and mood the game's manifest reports.
 SONGS = {
     "title": (title, "warm"),
@@ -531,4 +547,7 @@ SONGS = {
     "age_up": (age_up, "stinger"),
     "wonder": (wonder, "stinger"),
     "defeat": (defeat, "stinger"),
+    "raiders": (raiders, "stinger"),
 }
+# Ids that have a recording of their own only in the studio layer borrow one here: id to (song, mood).
+BORROWED = {"naval": ("war", "naval"), "peace": ("age_up", "stinger"), "ending": ("title", "stinger")}

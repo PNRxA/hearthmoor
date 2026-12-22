@@ -60,6 +60,12 @@
       "mood": "stinger",
       "loop": false
     },
+    "raiders": {
+      "file": "music/raiders.ogg",
+      "volume_db": -5,
+      "mood": "stinger",
+      "loop": false
+    },
     "birds_day": {
       "file": "music/birds_day.ogg",
       "volume_db": -6,
@@ -95,6 +101,24 @@
       "volume_db": -6,
       "mood": "ambience",
       "loop": true
+    },
+    "naval": {
+      "file": "music/war.ogg",
+      "volume_db": -8,
+      "mood": "naval",
+      "loop": true
+    },
+    "peace": {
+      "file": "music/age_up.ogg",
+      "volume_db": -5,
+      "mood": "stinger",
+      "loop": false
+    },
+    "ending": {
+      "file": "music/title.ogg",
+      "volume_db": -8,
+      "mood": "stinger",
+      "loop": false
     }
   },
   "sfx": {

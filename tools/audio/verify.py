@@ -87,7 +87,7 @@ def verify(root, manifest, pool, report=None):
     """Check every file in the manifest; prints a table and returns the number of failures."""
     files = [f for entry in manifest["sfx"].values() for f in entry["files"]]
     results = [
-        *pool.map(partial(check_music, root), manifest["music"].items()),
+        *pool.map(partial(check_music, root), {e["file"]: (n, e) for n, e in reversed(manifest["music"].items())}.values()),  # Once a file.
         *pool.map(partial(check_sfx, root), files),
     ]
     for name, detail, problems in results:

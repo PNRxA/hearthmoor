@@ -20,7 +20,7 @@ import dsp
 import verify
 from ambience import AMBIENCES
 from sfx import SFX
-from songs import SONGS
+from songs import BORROWED, SONGS
 
 OUT = Path(__file__).resolve().parents[2] / "game" / "assets" / "audio"
 MUSIC_QUALITY, AMBIENCE_QUALITY = 2.8, 1.0
@@ -49,8 +49,9 @@ def build_sfx(name):
 def manifest():
     music = {n: {"file": f"music/{n}.ogg", "volume_db": -5 if n in STINGERS else -8, "mood": mood} for n, (_, mood) in SONGS.items()}
     music |= {n: {"file": f"music/{n}.ogg", "volume_db": -6, "mood": "ambience"} for n in AMBIENCES}
+    music |= {n: music[song] | {"mood": mood} for n, (song, mood) in BORROWED.items()}
     for name, entry in music.items():
-        entry["loop"] = name not in STINGERS
+        entry["loop"] = entry["mood"] != "stinger"
     sfx = {n: {"files": sfx_files(n), "volume_db": effect.volume_db} for n, effect in SFX.items()}
     return {"music": music, "sfx": sfx}
 

@@ -11,9 +11,24 @@ The first is complete by itself. The second replaces some of it: each has a `man
 manifest wins over the same id in the base one. If the folder, an id or a file is missing, the synthesised sound plays.
 `game/ui/sound.gd` does the merging. Interface sounds are synthesised only.
 
-Several ids may name the same file. Spring and summer share `bright.ogg`; the music plays straight on when one gives way
-to the other. `loop_from` in the manifest is the second a track returns to after its first pass, so its opening is heard
-once. `night.ogg` is a recorded drone with notes of our own harp (`instruments.py`) laid over it.
+## How music is chosen
+
+An id in a manifest has either one `file` or several `tracks`. The studio layer has two pieces or more for every season,
+for night and for war, and `early` and `late`, which join every season in the first two and the last two ages.
+
+A day lasts 90 seconds, so music does not follow every dusk. `sound.gd` lets a calm piece play to its end, leaves 20 to
+60 seconds to the surroundings, and only then picks the next by what the world is like. Night takes one turn at most, and
+war or `naval` two, before another mood gets one. Within an id the pieces heard longest ago are preferred. Only the
+title, `war` and `naval` start at once.
+
+Pieces with `"loop": false` end by themselves. The others go round, from `loop_from` seconds after the first pass, and are
+led out after two and a half minutes. `ages` limits a piece to a span of ages, counted from 0.
+
+`Sound.sting(id)` plays a short piece over the music: `age_up`, `wonder`, `defeat`, `raiders`, `peace`, and `ending`, which
+is a whole theme and ends early with `Sound.hush_sting()`. In the synthesised layer `naval`, `peace` and `ending` borrow
+other pieces.
+
+`night.ogg` is a recorded drone with notes of our own harp (`instruments.py`) laid over it.
 
 A new sound effect needs a synthesised version in `tools/audio/sfx.py`, so that the game is complete without this folder,
 and may then get a studio version in `studio_prompts.py`.
@@ -35,7 +50,7 @@ is never printed.
 ```sh
 python3 tools/audio/studio.py                                          # dry run: what is missing, and its cost
 python3 tools/audio/studio.py --generate chop --limit 100              # spends credits
-python3 tools/audio/studio.py --generate summer --limit 3000 --minutes 2
+python3 tools/audio/studio.py --generate summer --limit 1500 --minutes 2
 python3 tools/audio/studio.py --seams summer                           # possible loop points
 python3 tools/audio/studio.py --master                                 # cut, loop, level and encode; free
 python3 tools/audio/studio.py --verify --report /tmp/studio            # measure, and draw spectrograms
@@ -46,14 +61,14 @@ python3 tools/audio/studio.py --zip                                    # a backu
   and are never asked for twice. To redo one, delete its raw file. Without the raw files, `--master` leaves the finished
   ones alone.
 - `--limit` caps the credits of one run and `--keep` the credits the account must have left. Music also needs `--minutes`,
-  because the Starter plan allows 30 minutes of music downloads a month, shared by everything on the account.
-- Music costs about 30 credits a second and effects about 10 (December 2026).
+  because every plan limits the minutes of music a month (250 on Creator), shared by everything on the account.
+- On the Creator plan music costs about 14 credits a second and effects about 11 (December 2026). On Starter music cost 30.
 - The title track was made from the prompt `TITLE`. A 30-second excerpt is uploaded once and guides the other tracks, so
   they share its instruments and theme.
 - `guide` in the prompts sets which part of that excerpt steers a track. The whole of it also hands down its opening
   phrase, and its drum pulse, so quiet pieces go without.
-- Prompts for separate spring, summer and autumn tracks are ready. Once generated and mastered, a season's own track takes
-  over from the shared one by itself.
+- `PLAYLISTS` in the prompts says which pieces serve which id. To add one, describe it in `MUSIC` and list it there.
+- To try a piece again, move its raw file to `dist/studio_raw/takes` and generate it anew. Keep the better one.
 - `--zip` also packs the raw downloads, which `--master` needs.
 
 Nothing measures whether it sounds good. Listen before you commit, and commit only final versions, because git keeps every

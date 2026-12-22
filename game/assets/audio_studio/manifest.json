@@ -1,105 +1,246 @@
 {
   "music": {
     "title": {
-      "file": "music/title.ogg",
       "volume_db": -8,
       "mood": "warm",
+      "file": "music/title.ogg",
       "loop": true
     },
     "spring": {
-      "file": "music/bright.ogg",
       "volume_db": -8,
       "mood": "bright",
-      "loop": true,
-      "loop_from": 18.32
+      "tracks": [
+        {
+          "file": "music/spring.ogg",
+          "loop": false
+        },
+        {
+          "file": "music/bright.ogg",
+          "loop": true,
+          "loop_from": 18.32
+        },
+        {
+          "file": "music/early.ogg",
+          "loop": false,
+          "ages": [
+            0,
+            1
+          ]
+        },
+        {
+          "file": "music/late.ogg",
+          "loop": false,
+          "ages": [
+            3,
+            99
+          ]
+        }
+      ]
     },
     "summer": {
-      "file": "music/bright.ogg",
       "volume_db": -8,
       "mood": "sunny",
-      "loop": true,
-      "loop_from": 18.32
+      "tracks": [
+        {
+          "file": "music/summer.ogg",
+          "loop": false
+        },
+        {
+          "file": "music/summer_2.ogg",
+          "loop": false
+        },
+        {
+          "file": "music/early.ogg",
+          "loop": false,
+          "ages": [
+            0,
+            1
+          ]
+        },
+        {
+          "file": "music/late.ogg",
+          "loop": false,
+          "ages": [
+            3,
+            99
+          ]
+        }
+      ]
     },
     "autumn": {
-      "file": "music/mellow.ogg",
       "volume_db": -8,
       "mood": "wistful",
-      "loop": true,
-      "loop_from": 18.13
+      "tracks": [
+        {
+          "file": "music/autumn.ogg",
+          "loop": false
+        },
+        {
+          "file": "music/mellow.ogg",
+          "loop": true,
+          "loop_from": 18.13
+        },
+        {
+          "file": "music/early.ogg",
+          "loop": false,
+          "ages": [
+            0,
+            1
+          ]
+        },
+        {
+          "file": "music/late.ogg",
+          "loop": false,
+          "ages": [
+            3,
+            99
+          ]
+        }
+      ]
     },
     "winter": {
-      "file": "music/winter.ogg",
       "volume_db": -8,
       "mood": "still",
-      "loop": true,
-      "loop_from": 15.94
+      "tracks": [
+        {
+          "file": "music/winter_2.ogg",
+          "loop": false
+        },
+        {
+          "file": "music/winter.ogg",
+          "loop": true,
+          "loop_from": 15.94
+        },
+        {
+          "file": "music/early.ogg",
+          "loop": false,
+          "ages": [
+            0,
+            1
+          ]
+        },
+        {
+          "file": "music/late.ogg",
+          "loop": false,
+          "ages": [
+            3,
+            99
+          ]
+        }
+      ]
     },
     "night": {
-      "file": "music/night.ogg",
       "volume_db": -8,
       "mood": "sparse",
-      "loop": true,
-      "loop_from": 4.5
+      "tracks": [
+        {
+          "file": "music/night_2.ogg",
+          "loop": false
+        },
+        {
+          "file": "music/night_3.ogg",
+          "loop": false
+        },
+        {
+          "file": "music/night.ogg",
+          "loop": true,
+          "loop_from": 4.5
+        }
+      ]
     },
     "war": {
-      "file": "music/war.ogg",
       "volume_db": -8,
       "mood": "tense",
-      "loop": true,
-      "loop_from": 0.25
+      "tracks": [
+        {
+          "file": "music/war.ogg",
+          "loop": true,
+          "loop_from": 25.73
+        },
+        {
+          "file": "music/war_2.ogg",
+          "loop": true,
+          "loop_from": 8.66
+        }
+      ]
     },
-    "wonder": {
-      "file": "music/wonder.ogg",
+    "naval": {
+      "volume_db": -8,
+      "mood": "naval",
+      "file": "music/naval.ogg",
+      "loop": true,
+      "loop_from": 7.01
+    },
+    "age_up": {
       "volume_db": -5,
       "mood": "stinger",
+      "file": "music/age_up.ogg",
+      "loop": false
+    },
+    "wonder": {
+      "volume_db": -5,
+      "mood": "stinger",
+      "file": "music/wonder.ogg",
       "loop": false
     },
     "defeat": {
-      "file": "music/defeat.ogg",
       "volume_db": -5,
       "mood": "stinger",
+      "file": "music/defeat.ogg",
       "loop": false
     },
-    "age_up": {
-      "file": "music/age_up.ogg",
+    "raiders": {
       "volume_db": -5,
       "mood": "stinger",
+      "file": "music/raiders.ogg",
+      "loop": false
+    },
+    "peace": {
+      "volume_db": -5,
+      "mood": "stinger",
+      "file": "music/peace.ogg",
+      "loop": false
+    },
+    "ending": {
+      "volume_db": -8,
+      "mood": "stinger",
+      "file": "music/ending.ogg",
       "loop": false
     },
     "birds_day": {
-      "file": "music/birds_day.ogg",
       "volume_db": -6,
       "mood": "ambience",
+      "file": "music/birds_day.ogg",
       "loop": true
     },
     "crickets_night": {
-      "file": "music/crickets_night.ogg",
       "volume_db": -6,
       "mood": "ambience",
+      "file": "music/crickets_night.ogg",
       "loop": true
     },
     "wind_winter": {
-      "file": "music/wind_winter.ogg",
       "volume_db": -6,
       "mood": "ambience",
+      "file": "music/wind_winter.ogg",
       "loop": true
     },
     "rain": {
-      "file": "music/rain.ogg",
       "volume_db": -6,
       "mood": "ambience",
+      "file": "music/rain.ogg",
       "loop": true
     },
     "waves": {
-      "file": "music/waves.ogg",
       "volume_db": -6,
       "mood": "ambience",
+      "file": "music/waves.ogg",
       "loop": true
     },
     "town_bustle": {
-      "file": "music/town_bustle.ogg",
       "volume_db": -6,
       "mood": "ambience",
+      "file": "music/town_bustle.ogg",
       "loop": true
     }
   },
@@ -108,7 +249,8 @@
       "files": [
         "sfx/build_place_1.wav",
         "sfx/build_place_2.wav",
-        "sfx/build_place_3.wav"
+        "sfx/build_place_3.wav",
+        "sfx/build_place_4.wav"
       ],
       "volume_db": -8
     },
@@ -137,7 +279,8 @@
       "files": [
         "sfx/coins_1.wav",
         "sfx/coins_2.wav",
-        "sfx/coins_3.wav"
+        "sfx/coins_3.wav",
+        "sfx/coins_4.wav"
       ],
       "volume_db": -13
     },
@@ -145,7 +288,9 @@
       "files": [
         "sfx/sword_hit_1.wav",
         "sfx/sword_hit_2.wav",
-        "sfx/sword_hit_3.wav"
+        "sfx/sword_hit_3.wav",
+        "sfx/sword_hit_4.wav",
+        "sfx/sword_hit_5.wav"
       ],
       "volume_db": -14
     },
@@ -153,7 +298,9 @@
       "files": [
         "sfx/arrow_shot_1.wav",
         "sfx/arrow_shot_2.wav",
-        "sfx/arrow_shot_3.wav"
+        "sfx/arrow_shot_3.wav",
+        "sfx/arrow_shot_4.wav",
+        "sfx/arrow_shot_5.wav"
       ],
       "volume_db": -14
     },
@@ -161,7 +308,9 @@
       "files": [
         "sfx/arrow_hit_1.wav",
         "sfx/arrow_hit_2.wav",
-        "sfx/arrow_hit_3.wav"
+        "sfx/arrow_hit_3.wav",
+        "sfx/arrow_hit_4.wav",
+        "sfx/arrow_hit_5.wav"
       ],
       "volume_db": -14
     },
@@ -190,7 +339,8 @@
       "files": [
         "sfx/unit_death_1.wav",
         "sfx/unit_death_2.wav",
-        "sfx/unit_death_3.wav"
+        "sfx/unit_death_3.wav",
+        "sfx/unit_death_4.wav"
       ],
       "volume_db": -13
     },
@@ -211,7 +361,9 @@
       "files": [
         "sfx/hammer_1.wav",
         "sfx/hammer_2.wav",
-        "sfx/hammer_3.wav"
+        "sfx/hammer_3.wav",
+        "sfx/hammer_4.wav",
+        "sfx/hammer_5.wav"
       ],
       "volume_db": -16
     },
@@ -219,7 +371,9 @@
       "files": [
         "sfx/chop_1.wav",
         "sfx/chop_2.wav",
-        "sfx/chop_3.wav"
+        "sfx/chop_3.wav",
+        "sfx/chop_4.wav",
+        "sfx/chop_5.wav"
       ],
       "volume_db": -16
     },
@@ -254,7 +408,8 @@
     "ship_cannon": {
       "files": [
         "sfx/ship_cannon_1.wav",
-        "sfx/ship_cannon_2.wav"
+        "sfx/ship_cannon_2.wav",
+        "sfx/ship_cannon_3.wav"
       ],
       "volume_db": -8
     },

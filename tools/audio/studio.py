@@ -32,7 +32,7 @@ import looping
 import verify
 from dsp import SR
 from instruments import HARP
-from studio_prompts import AMBIENCE, AVOID, EFFECTS, FLOWING, MUSIC, MUSIC_MODEL, NO_ENDING, PALETTE, REFERENCE, SERVED_BY, SOUND_MODEL, TITLE
+from studio_prompts import AGES, AMBIENCE, AVOID, EFFECTS, FLOWING, MUSIC, MUSIC_MODEL, NO_ENDING, PALETTE, PLAYLISTS, REFERENCE, SOUND_MODEL, STINGERS, TITLE
 from theory import hertz, midi
 
 API = "https://api.elevenlabs.io"
@@ -43,12 +43,12 @@ BASE = ASSETS / "audio"
 OUT = ASSETS / "audio_studio"
 ZIP = ROOT / "dist" / "hearthmoor_studio_audio.zip"
 
-CREDITS_PER_SECOND = {"music": 30, "upload": 30, "sound": 10}  # Estimates; the log has the account's own counter.
+CREDITS_PER_SECOND = {"music": 13.75, "upload": 13.75, "sound": 11.5}  # Estimates; the log has the account's own counter.
 MUSIC_LUFS, STINGER_LUFS, AMBIENCE_LUFS = -18.0, -16.5, -28.0
 QUALITY = 5
-SIZE_LIMIT_MB = 25
+SIZE_LIMIT_MB = 45
 TITLE_SECONDS = 90
-MUSIC_MINUTES_A_MONTH = 30  # The Starter plan's download limit in ElevenLabs' music terms.
+MUSIC_MINUTES_A_MONTH = 250  # The Creator plan's download limit in ElevenLabs' music terms.
 
 
 # --- Requests --------------------------------------------------------------------------------------
@@ -108,6 +108,8 @@ def music_request(name):
     if name == "title":
         return {"prompt": TITLE, "music_length_ms": TITLE_SECONDS * 1000, "force_instrumental": True, "model_id": MUSIC_MODEL}
     entry = MUSIC[name]
+    if "prompt" in entry:
+        return {"prompt": entry["prompt"], "music_length_ms": entry["seconds"] * 1000, "force_instrumental": True, "model_id": MUSIC_MODEL}
     looped = "loop" in entry
     guide = entry.get("guide", (0, REFERENCE["end"] - REFERENCE["start"], "medium"))
     steer = {}
@@ -150,7 +152,7 @@ def seconds_asked(name):
     if name == "title":
         return TITLE_SECONDS
     if name in MUSIC:
-        return sum(piece["seconds"] for piece in MUSIC[name]["parts"])
+        return MUSIC[name].get("seconds") or sum(piece["seconds"] for piece in MUSIC[name]["parts"])
     return (AMBIENCE.get(name) or EFFECTS[name])[1]
 
 
@@ -228,8 +230,9 @@ def master_music(name):
             x = add_harp(x, entry["harp"])
         x = level(dsp.fade(x, 1.5 if entry.get("blend", 0) > 1 else 0.005, 0), MUSIC_LUFS)
     else:
-        x = trim(x, -50)
-        x, detail = level(dsp.fade(x, 0.002, min(1.0, x.shape[1] / SR / 6)), STINGER_LUFS), "stinger"
+        x = dsp.fade(trim(x, -50, 0.02, 0.3), 0.002, min(1.5, x.shape[1] / SR / 6))
+        x = level(x, STINGER_LUFS if name in STINGERS else MUSIC_LUFS)
+        detail = f"{x.shape[1] / SR:.1f} s, ends by itself"
     dsp.write_ogg(OUT / "music" / f"{name}.ogg", x, QUALITY)
     LOOP_POINTS[f"music/{name}.ogg"] = round(back, 6)
     return detail
@@ -304,7 +307,8 @@ def master_effect(name, base):
 def master(names):
     if (OUT / "manifest.json").exists():
         for entry in json.loads((OUT / "manifest.json").read_text())["music"].values():
-            LOOP_POINTS[entry["file"]] = entry.get("loop_from", 0)
+            for track in entry.get("tracks", [entry]):
+                LOOP_POINTS[track["file"]] = track.get("loop_from", 0)
     base = json.loads((BASE / "manifest.json").read_text())
     for folder in ("music", "sfx"):
         (OUT / folder).mkdir(parents=True, exist_ok=True)
@@ -322,15 +326,26 @@ def master(names):
 
 
 def write_manifest(base):
-    """List only what is overridden, with the volume, mood and loop flag of the base manifest."""
-    music = {}
-    for name, sources in (SERVED_BY | {n: [n] for n in AMBIENCE}).items():
-        file = next((f"music/{s}.ogg" for s in sources if (OUT / f"music/{s}.ogg").exists()), None)
-        if file:
-            back = LOOP_POINTS.get(file, 0)
-            music[name] = base["music"][name] | {"file": file} | ({"loop_from": back} if back else {})
+    """List only what is overridden, with the volume and mood of the base manifest."""
+    music, used = {}, set()
+    for name, sources in (PLAYLISTS | {n: [n] for n in AMBIENCE}).items():
+        tracks = []
+        for source in sources:
+            file = f"music/{source}.ogg"
+            if not (OUT / file).exists():
+                continue
+            track = {"file": file, "loop": source in AMBIENCE or source == "title" or "loop" in MUSIC[source]}
+            if LOOP_POINTS.get(file):
+                track["loop_from"] = LOOP_POINTS[file]
+            if source in AGES:
+                track["ages"] = list(AGES[source])
+            tracks.append(track)
+        used |= {track["file"] for track in tracks}
+        if tracks:
+            entry = {key: base["music"][name][key] for key in ("volume_db", "mood")}
+            music[name] = entry | (tracks[0] if len(tracks) == 1 else {"tracks": tracks})
     for old in OUT.glob("music/*.ogg"):
-        if f"music/{old.name}" not in {entry["file"] for entry in music.values()}:
+        if f"music/{old.name}" not in used:
             print(f"{old.name} is no longer used by any id; delete it if it is not wanted")
     sfx = {}
     for name in EFFECTS:
@@ -348,7 +363,7 @@ def check(report):
     failures, seen = 0, []
     targets = {"stinger": STINGER_LUFS, "ambience": AMBIENCE_LUFS}
     listing = json.loads((OUT / "manifest.json").read_text())
-    for entry in listing["music"].values():
+    for entry in (entry | track for entry in listing["music"].values() for track in entry.get("tracks", [entry])):
         file = entry["file"]
         if file in seen:
             continue
@@ -357,7 +372,8 @@ def check(report):
         lufs, peak = verify.ebur128(OUT / file)
         step, flux = verify.loop_smoothness(x[:, round(entry.get("loop_from", 0) * SR) :]) if entry["loop"] else (0, 0)
         problems = []
-        if abs(lufs - targets.get(entry["mood"], MUSIC_LUFS)) > 0.7:
+        target = MUSIC_LUFS if file == "music/ending.ogg" else targets.get(entry["mood"], MUSIC_LUFS)
+        if abs(lufs - target) > 0.7:
             problems.append("loudness")
         if peak > -1:
             problems.append("true peak")
@@ -403,7 +419,7 @@ def main():
     parser.add_argument("ids", nargs="*")
     parser.add_argument("--generate", action="store_true", help="really ask for missing files; spends credits")
     parser.add_argument("--limit", type=int, default=5000, help="most credits one run may spend (default %(default)s)")
-    parser.add_argument("--keep", type=int, default=25000, help="stop when the account has fewer credits left (default %(default)s)")
+    parser.add_argument("--keep", type=int, default=80000, help="stop when the account has fewer credits left (default %(default)s)")
     parser.add_argument("--minutes", type=float, default=0, help="most minutes of music this run may ask for (default none)")
     parser.add_argument("--seams", action="store_true", help="list the best loop points of the raw music")
     parser.add_argument("--master", action="store_true")

@@ -7,15 +7,32 @@ const STUDIO := "res://assets/audio_studio/"
 const FADE := 3.0
 const VOICES := 12
 
+## A day lasts 90 seconds, so music must not follow every dusk and dawn. A calm piece plays to its end, then come these
+## seconds of nothing but the surroundings, and only then is the next one chosen, by what the world is like by that time.
+const REST := Vector2(20.0, 60.0)
+## Moods that do not wait for the piece that is playing.
+const URGENT: Array[String] = ["title", "naval", "war"]
+## How many pieces of one mood may follow each other before the next mood in line gets a turn. One, if not listed.
+const IN_A_ROW := {"naval": 2, "war": 2}
+## Pieces without an end of their own are led out after about this many seconds. The title goes on for as long as it is up.
+const PLAY_FOR := 150.0
+
 var _sfx: Dictionary = {}
 var _music: Dictionary = {}
 var _voices: Array[AudioStreamPlayer] = []
 var _decks: Array[AudioStreamPlayer] = []
 var _deck := 0
-var _track := ""
+var _track := ""  # The id the current piece was chosen for, or the last one during a rest.
+var _file := ""  # That piece.
+var _in_a_row := 0
+var _heard: Dictionary = {}  # file -> when it was last chosen, counted in pieces
+var _pieces := 0
+var _urgent := ""
 var _wanted: Array[String] = []
+var _clock: Timer  # Runs out when a piece should be led out, or a rest is over.
 var _last: Dictionary = {}
 var _tween: Tween
+var _duck: Tween
 var _layers: Dictionary = {}
 var _stinger: AudioStreamPlayer
 
@@ -32,6 +49,10 @@ func _ready() -> void:
 		_decks.append(_player("Music"))
 		_decks[i].finished.connect(_on_track_finished.bind(i))
 	_stinger = _player("Music")
+	_clock = Timer.new()
+	_clock.one_shot = true
+	_clock.timeout.connect(_on_clock)
+	add_child(_clock)
 
 
 func _manifest(folder: String) -> Dictionary:
@@ -48,8 +69,16 @@ func _add_studio() -> void:
 	var music: Dictionary = studio.get("music", {})
 	for id: String in music:
 		var def: Dictionary = music[id]
-		def["file"] = STUDIO + str(def.get("file", ""))
-		if ResourceLoader.exists(str(def["file"])):
+		var tracks: Array[Dictionary] = []
+		for track: Dictionary in def.get("tracks", [def]):
+			var file := STUDIO + str(track.get("file", ""))
+			if ResourceLoader.exists(file):
+				var copy := track.duplicate()
+				copy["file"] = file
+				tracks.append(copy)
+		if not tracks.is_empty():
+			def["file"] = tracks[0]["file"]
+			def["tracks"] = tracks
 			_music[id] = def
 	var sfx: Dictionary = studio.get("sfx", {})
 	for id: String in sfx:
@@ -102,81 +131,178 @@ func _load(file: String, folder: String) -> AudioStream:
 	return null
 
 
-## Picks a track whose mood matches the first of `moods` that has any. Keeps playing if the current one still fits.
+## What the music should fit, most important first. Urgent moods change it at once, the others when the piece is over.
 func set_mood(moods: Array[String]) -> void:
 	if moods == _wanted:
 		return
 	_wanted = moods
-	_choose(false)
+	if moods.is_empty():
+		_urgent = ""
+		_track = ""
+		_clock.stop()
+		_fade_out(FADE)
+		return
+	var urgent := ""
+	for mood in moods:
+		if mood in URGENT and not _ids(mood).is_empty():
+			urgent = mood
+			break
+	var before := _urgent
+	_urgent = urgent
+	var worse := not urgent.is_empty() and (before.is_empty() or URGENT.find(urgent) < URGENT.find(before))
+	if _track.is_empty() or before == "title" and urgent != before or worse:
+		_in_a_row = 0
+		_next()
+	elif urgent != before and _decks[_deck].playing and _track in _ids(before):
+		_lead_out()  # The danger is over: let quiet settle before anything else.
 
 
-func _choose(force_new: bool) -> void:
+## The ids that suit a mood.
+func _ids(mood: String) -> Array[String]:
+	var fits: Array[String] = []
+	for id: String in _music:
+		var m: Variant = (_music[id] as Dictionary).get("mood", "")
+		var list: Array = m if m is Array else str(m).split(",")
+		if id == mood or mood in list:
+			fits.append(id)
+	return fits
+
+
+## Starts the next piece: the first mood that has not just had its turn, and in it something not heard for a while.
+func _next() -> void:
+	if _stinger.playing:
+		_clock.start(2.0)
+		return
+	var choice := ""
 	for mood in _wanted:
-		var fits: Array[String] = []
-		for id: String in _music:
-			var m: Variant = (_music[id] as Dictionary).get("mood", "")
-			var list: Array = m if m is Array else str(m).split(",")
-			if id == mood or mood in list:
-				fits.append(id)
+		var fits := _ids(mood)
 		if fits.is_empty():
 			continue
-		if _track in fits and not force_new:
-			return
-		if fits.size() > 1:
-			fits.erase(_track)
-		_start(fits.pick_random() as String)
+		var id: String = fits.pick_random()
+		if choice.is_empty():
+			choice = id
+		if _track not in fits or _in_a_row < int(IN_A_ROW.get(mood, 1)):
+			choice = id
+			break
+	if choice.is_empty():
 		return
-	if _wanted.is_empty():
-		_start("")
+	var track := _pick(choice)
+	if not track.is_empty():
+		_in_a_row = _in_a_row + 1 if choice == _track else 1
+		_track = choice
+		_begin(track)
 
 
-func _start(id: String) -> void:
-	var old := _decks[_deck]
-	var same := old.playing and not id.is_empty() and _file(id) == _file(_track)
-	_track = id
-	if same:  # Two ids share this recording, so it simply plays on.
+## One of the longest unheard half of an id's recordings, so that they take fair turns in no fixed order.
+func _pick(id: String) -> Dictionary:
+	var def: Dictionary = _music[id]
+	var tracks: Array = def.get("tracks", [def])
+	var age := _age() if tracks.any(func(t: Dictionary) -> bool: return t.has("ages")) else 0
+	tracks = tracks.filter(func(t: Dictionary) -> bool:
+		var ages: Array = t.get("ages", [0, 99])
+		return age >= int(ages[0]) and age <= int(ages[1]))
+	if tracks.is_empty():
+		return {}
+	tracks.shuffle()
+	tracks.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(_heard.get(a["file"], -1)) < int(_heard.get(b["file"], -1)))
+	return tracks[randi() % ceili(tracks.size() / 2.0)]
+
+
+## How far our realm has come, counted from 0.
+func _age() -> int:
+	return 0 if Db.list("ages").is_empty() else Db.age_index(str(ResearchWidget.age_progress()["age"]))
+
+
+func _begin(track: Dictionary) -> void:
+	_file = str(track["file"])
+	_pieces += 1
+	_heard[_file] = _pieces
+	var def: Dictionary = _music[_track]
+	var looped := bool(track.get("loop", def.get("loop", false)))
+	var stream := _stream(_file, looped, float(track.get("loop_from", 0.0)))
+	_clock.stop()
+	_decks[1 - _deck].stop()  # Only still sounding when pieces change in quick succession.
+	_fade_out(FADE)
+	if stream == null:
+		_rest()
 		return
 	_deck = 1 - _deck
-	var new := _decks[_deck]
-	if _tween != null:
-		_tween.kill()
+	var deck := _decks[_deck]
+	deck.stream = stream
+	deck.volume_db = -40.0
+	deck.play()
+	_tween.parallel().tween_property(deck, "volume_db", _usual(), FADE if looped else 0.5)
+	if looped and _track != "title":
+		_clock.start(maxf(PLAY_FOR, stream.get_length()))
+
+
+## How loud the current piece should be.
+func _usual() -> float:
+	return float((_music.get(_track, {}) as Dictionary).get("volume_db", 0.0))
+
+
+func _fade_out(time: float) -> void:
+	for tween: Tween in [_tween, _duck]:
+		if tween != null:
+			tween.kill()
 	_tween = create_tween().set_parallel()
-	_tween.tween_property(old, "volume_db", -60.0, FADE)
-	_tween.chain().tween_callback(old.stop)
-	if id.is_empty():
-		return
-	var def: Dictionary = _music[id]
-	var stream := _music_stream(id)
-	if stream == null:
-		return
-	new.stream = stream
-	new.volume_db = -40.0
-	new.play()
-	_tween.parallel().tween_property(new, "volume_db", float(def.get("volume_db", 0.0)), FADE)
+	for deck in _decks:
+		if deck.playing:
+			_tween.tween_property(deck, "volume_db", -60.0, time)
+			_tween.tween_callback(deck.stop).set_delay(time)
+	_tween.tween_interval(0.01)
 
 
-func _file(id: String) -> String:
-	return str((_music.get(id, {}) as Dictionary).get("file", ""))
+func _lead_out() -> void:
+	_fade_out(FADE * 2.0)
+	_rest()
 
 
-## A short piece of music on top of the current track, which steps back for it.
+func _rest() -> void:
+	_clock.start(randf_range(REST.x, REST.y))
+
+
+func _on_clock() -> void:
+	if _decks[_deck].playing and not _stinger.playing and _tween != null and not _tween.is_running():
+		_lead_out()
+	else:
+		_next()
+
+
+## A short piece of music on top of the current track, which steps back for it, or falls silent for a long one.
 func sting(id: String) -> void:
 	if not _music.has(id):
 		return
-	var def: Dictionary = _music[id]
-	_stinger.stream = _music_stream(id)
-	if _stinger.stream == null:
+	var stream := _music_stream(id)
+	if stream == null:
 		return
-	_stinger.volume_db = float(def.get("volume_db", 0.0))
+	_stinger.stream = stream
+	_stinger.volume_db = float((_music[id] as Dictionary).get("volume_db", 0.0))
 	_stinger.play()
-	if not _music.has(_track):
+	if _decks[_deck].playing:
+		var length := stream.get_length()
+		_step_back(_usual() - 18.0 if length < 20.0 else -60.0, maxf(0.1, length - 1.0))
+
+
+## Ends what `sting` started, for when its reason has gone off the screen.
+func hush_sting() -> void:
+	if not _stinger.playing:
 		return
-	var deck := _decks[_deck]
-	var usual := float((_music[_track] as Dictionary).get("volume_db", 0.0))
 	var t := create_tween()
-	t.tween_property(deck, "volume_db", usual - 18.0, 0.4)
-	t.tween_interval(maxf(0.1, _stinger.stream.get_length() - 1.0))
-	t.tween_property(deck, "volume_db", usual, 2.0)
+	t.tween_property(_stinger, "volume_db", -60.0, 1.5)
+	t.tween_callback(_stinger.stop)
+	if _decks[_deck].playing:
+		_step_back(-60.0, 1.5)
+
+
+func _step_back(volume: float, time: float) -> void:
+	if _duck != null:
+		_duck.kill()
+	var deck := _decks[_deck]
+	_duck = create_tween()
+	_duck.tween_property(deck, "volume_db", volume, 0.4)
+	_duck.tween_interval(time)
+	_duck.tween_property(deck, "volume_db", _usual(), 2.0)
 
 
 ## Layers of background sound under the music, `{id: volume offset in dB}`. Anything not listed fades out.
@@ -215,17 +341,18 @@ func _fade_layer(id: String, volume: float) -> void:
 
 func _music_stream(id: String) -> AudioStream:
 	var def: Dictionary = _music[id]
-	var stream := _load(str(def.get("file", "")), "music")
+	return _stream(str(def.get("file", "")), bool(def.get("loop", false)), float(def.get("loop_from", 0.0)))
+
+
+## `from` is where a loop goes back to, past an opening that is heard only once.
+func _stream(file: String, looped: bool, from: float) -> AudioStream:
+	var stream := _load(file, "music")
 	if stream is AudioStreamOggVorbis:
-		(stream as AudioStreamOggVorbis).loop = bool(def.get("loop", false))
-		# Past an opening that is heard only once.
-		(stream as AudioStreamOggVorbis).loop_offset = float(def.get("loop_from", 0.0))
+		(stream as AudioStreamOggVorbis).loop = looped
+		(stream as AudioStreamOggVorbis).loop_offset = from
 	return stream
 
 
 func _on_track_finished(deck: int) -> void:
-	if deck != _deck or _track.is_empty():
-		return
-	await get_tree().create_timer(randf_range(4.0, 14.0)).timeout
-	if not _decks[_deck].playing:
-		_choose(true)
+	if deck == _deck and not _track.is_empty() and _clock.is_stopped():
+		_rest()
