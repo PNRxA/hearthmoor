@@ -19,6 +19,19 @@ func build() -> void:
 	scales.select(str(roundi(Settings.num("ui_scale") * 100.0)))
 	scales.picked.connect(func(id: String) -> void: Settings.put("ui_scale", id.to_float() / 100.0))
 	v.add_child(Form.row("Interface size", scales, 110))
+	var quality := Segments.new()
+	for q: Array in [["low", "Low", "Low\nNo clouds, lamplight, weather or people in the streets. For old or small computers."],
+			["medium", "Medium", "Medium\nNo clouds, and fewer people, less rain and less snow."], ["high", "High", "High\nEverything there is to see."]]:
+		quality.add(str(q[0]), str(q[1]), "", q[2]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	quality.select(Settings.text("quality"))
+	quality.picked.connect(func(id: String) -> void: Settings.put("quality", id))
+	v.add_child(Form.row("Graphics", quality, 110))
+	var limit := Segments.new()
+	for n: int in [0, 30, 60, 120, 144]:
+		limit.add(str(n), str(n) if n > 0 else "None", "", "" if n > 0 else "No limit\nAs fast as vertical sync or your computer allows.").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	limit.select(str(int(Settings.num("max_fps"))))
+	limit.picked.connect(func(id: String) -> void: Settings.put("max_fps", id.to_int()))
+	v.add_child(Form.row("Frame limit", limit, 110))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 20)
@@ -29,6 +42,7 @@ func build() -> void:
 	_toggle(grid, "screen_shake", "Screen shake", "")
 	_toggle(grid, "grid", "Tile grid", "")
 	_toggle(grid, "show_health", "Always show health bars", "")
+	_toggle(grid, "show_fps", "Show frame rate", "")
 	v.add_child(grid)
 	v.add_child(Ui.label("Play", "Head"))
 	var play := grid.duplicate(0) as GridContainer

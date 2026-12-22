@@ -141,6 +141,13 @@ pub(crate) enum TempKind {
     MidsummerFires,
     HarvestHome,
     WinterLights,
+    Rumours,
+    LooseCogs,
+    TwoPorches,
+    Headache,
+    Whispering,
+    NothingToLose,
+    Mud,
 }
 
 impl TempKind {
@@ -193,6 +200,13 @@ impl TempKind {
             TempKind::MidsummerFires => "Midsummer Fires",
             TempKind::HarvestHome => "Harvest Home",
             TempKind::WinterLights => "Winter Lights",
+            TempKind::Rumours => "A rumour about your hat",
+            TempKind::LooseCogs => "Loose cogs",
+            TempKind::TwoPorches => "Two porches, two choirs",
+            TempKind::Headache => "Two hymns at once",
+            TempKind::Whispering => "Whispering in the halls",
+            TempKind::NothingToLose => "Nothing left to lose",
+            TempKind::Mud => "Mud in everything",
         }
     }
     pub fn effects(self) -> &'static [Effect] {
@@ -243,7 +257,12 @@ impl TempKind {
             TempKind::MidsummerFires => &[E::Happiness(8.0), E::Culture(0.10)],
             TempKind::HarvestHome => &[E::Happiness(8.0), E::Health(5.0)],
             TempKind::WinterLights => &[E::Happiness(8.0), E::Culture(0.10)],
-            TempKind::Quarantine | TempKind::BucketChain => &[],
+            TempKind::Rumours => &[E::Happiness(-5.0)],
+            TempKind::LooseCogs => &[E::IndustryOutput(-0.12)],
+            TempKind::TwoPorches => &[E::Happiness(6.0)],
+            TempKind::Headache | TempKind::Whispering => &[E::Happiness(-2.0)],
+            TempKind::Quarantine | TempKind::BucketChain | TempKind::NothingToLose => &[],
+            TempKind::Mud => &[E::Health(-10.0), E::PopGrowth(-0.35)],
         }
     }
     /// Change to all production.
@@ -253,6 +272,8 @@ impl TempKind {
             TempKind::ShortDays => -0.08,
             TempKind::Quarantine => -0.15,
             TempKind::BucketChain => -1.0,
+            TempKind::NothingToLose => 0.33,
+            TempKind::Mud => -0.6,
             _ => 0.0,
         }
     }

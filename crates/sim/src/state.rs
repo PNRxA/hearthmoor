@@ -34,6 +34,8 @@ pub(crate) enum Nag {
     NoWay,
     Winter,
     Meeting,
+    Pilgrims,
+    Stranger,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

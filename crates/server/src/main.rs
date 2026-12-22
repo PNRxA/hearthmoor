@@ -1,6 +1,7 @@
 use anyhow::Result;
 use clap::Parser;
-use hm_server::{ServerConfig, SimConfig, Tuning, check_health, spawn_with};
+use hm_content::{Age, MapKind, Pace, RaiderMight, Scenario, TICKS_PER_SECOND, Temperament};
+use hm_server::{Rules, ServerConfig, SimConfig, Tuning, check_health, spawn_with};
 use std::{net::SocketAddr, path::PathBuf, time::Duration};
 use tracing_subscriber::EnvFilter;
 
@@ -52,10 +53,53 @@ struct Args {
     /// Turn off raiders, for new worlds
     #[arg(long, env = "HEARTHMOOR_NO_RAIDERS")]
     no_raiders: bool,
+    /// Lie of the land, for new worlds: continent, islands, two_lands or highlands
+    #[arg(long, env = "HEARTHMOOR_MAP", default_value = "continent", value_parser = one_of(MapKind::from_id, MapKind::ALL, MapKind::id))]
+    map: MapKind,
+    /// Age in which everybody starts, for new worlds: hearth, bronze, iron, crown or reason
+    #[arg(long, env = "HEARTHMOOR_START_AGE", default_value = "hearth", value_parser = one_of(Age::from_id, Age::ALL, Age::id))]
+    start_age: Age,
+    /// Mood of the computer's realms, for new worlds: gentle, mixed or fierce
+    #[arg(long, env = "HEARTHMOOR_TEMPERAMENT", default_value = "mixed", value_parser = one_of(Temperament::from_id, Temperament::ALL, Temperament::id))]
+    temperament: Temperament,
+    /// Strength of raiders, for new worlds: timid, usual or bold
+    #[arg(long, env = "HEARTHMOOR_RAIDER_MIGHT", default_value = "usual", value_parser = one_of(RaiderMight::from_id, RaiderMight::ALL, RaiderMight::id))]
+    raider_might: RaiderMight,
+    /// How fast realms work and grow, for new worlds: relaxed, normal or brisk
+    #[arg(long, env = "HEARTHMOOR_PACE", default_value = "normal", value_parser = one_of(Pace::from_id, Pace::ALL, Pace::id))]
+    pace: Pace,
+    /// Minutes in which nobody may attack a newcomer, for new worlds
+    #[arg(long, env = "HEARTHMOOR_PROTECTION", default_value_t = 15, value_parser = clap::value_parser!(u32).range(0..=240))]
+    protection: u32,
+    /// Plays a scenario, which brings a world of its own, for new worlds: long_winter, golden_isles, high_walls, ploughless, two_hearths or last_ember
+    #[arg(long, env = "HEARTHMOOR_SCENARIO", value_parser = scenario)]
+    scenario: Option<Scenario>,
 
     /// Ask the server running on this machine for its status, then exit
     #[arg(long)]
     healthcheck: bool,
+}
+
+type Parsed<T> = std::result::Result<T, String>;
+
+/// Reads an id from one of the tables in `hm-content`.
+fn one_of<T: Copy + Send + Sync + 'static>(
+    from_id: fn(&str) -> Option<T>,
+    all: &'static [T],
+    id: fn(T) -> &'static str,
+) -> impl Fn(&str) -> Parsed<T> + Clone + Send + Sync + 'static {
+    move |s| {
+        from_id(s).ok_or_else(|| {
+            format!(
+                "choose one of {}",
+                all.iter().map(|k| id(*k)).collect::<Vec<_>>().join(", ")
+            )
+        })
+    }
+}
+
+fn scenario(s: &str) -> Parsed<Scenario> {
+    one_of(Scenario::from_id, &Scenario::ALL[..Scenario::COUNT - 1], Scenario::id)(s)
 }
 
 fn main() -> Result<()> {
@@ -72,6 +116,22 @@ fn main() -> Result<()> {
         use std::hash::{BuildHasher, RandomState};
         RandomState::new().hash_one("world")
     });
+    let ordinary = SimConfig {
+        seed,
+        width: args.size,
+        height: args.size,
+        ai_civs: args.ai_civs,
+        raiders: !args.no_raiders,
+        protection_ticks: args.protection * 60 * TICKS_PER_SECOND,
+        rules: Rules {
+            map: args.map,
+            age: args.start_age,
+            temperament: args.temperament,
+            might: args.raider_might,
+            pace: args.pace,
+            scenario: None,
+        },
+    };
     let cfg = ServerConfig {
         bind: args.bind,
         name: args.name,
@@ -82,14 +142,7 @@ fn main() -> Result<()> {
         autosave_secs: args.autosave,
         solo: false,
         abandon_after: Duration::from_secs(u64::from(args.abandon_after) * 24 * 3600),
-        sim: SimConfig {
-            seed,
-            width: args.size,
-            height: args.size,
-            ai_civs: args.ai_civs,
-            raiders: !args.no_raiders,
-            ..SimConfig::default()
-        },
+        sim: args.scenario.map_or(ordinary, SimConfig::scenario),
     };
     let tuning = Tuning {
         grace: Duration::from_secs(args.grace),

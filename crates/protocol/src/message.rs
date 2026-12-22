@@ -89,6 +89,8 @@ pub struct Lobby {
     pub civs: Vec<LobbyCiv>,
     /// The civ this token would resume with `JoinMode::Auto`.
     pub yours: Option<CivId>,
+    /// What everybody here is playing, unless it is an ordinary world.
+    pub scenario: Option<Scenario>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -3,16 +3,21 @@
 use super::{
     art::{Art, Ground as Sheet, SHEET_W, terrain_color},
     batch::TINTS,
+    camera::Camera,
+    pane::Pane,
+    perf,
     sky::Sky,
+    stage::Quality,
     util::fbm,
 };
 use crate::mirror::Mirror;
 use godot::{
-    classes::{Image, ImageTexture, Mesh, MeshInstance2D, QuadMesh, Shader, ShaderMaterial, image::Format},
+    classes::{Image, ImageTexture, Shader, ShaderMaterial, image::Format},
     prelude::*,
 };
 use hm_content::*;
 use hm_protocol::*;
+use std::collections::HashMap;
 
 /// Light map texels per tile.
 const LIGHT_RES: usize = 2;
@@ -49,9 +54,65 @@ impl Buffer {
     }
     fn flush(&mut self) {
         if std::mem::take(&mut self.dirty) {
+            perf::count("upload.bytes", self.data.len() as f64);
+            perf::count("uploads", 1.0);
             self.texture
                 .update(&Self::image(&self.data, self.w, self.h, self.format));
         }
+    }
+}
+
+/// A lamp in the light map, in its texels.
+#[derive(Clone, Copy, PartialEq)]
+struct Light {
+    x: f32,
+    y: f32,
+    reach: f32,
+    power: f32,
+}
+
+impl Light {
+    /// `[x0, y0, x1, y1]` of what it may reach.
+    fn area(&self, w: usize, h: usize) -> [usize; 4] {
+        let from = |c: f32| (c - self.reach).max(0.0) as usize;
+        let to = |c: f32, n: usize| ((c + self.reach) as usize + 1).min(n);
+        [from(self.x).min(w), from(self.y).min(h), to(self.x, w), to(self.y, h)]
+    }
+}
+
+/// Tiles of the minimap to paint again. More than this many might as well be all.
+const MANY: usize = 20_000;
+
+/// `None` stands for all of them.
+#[derive(Default)]
+struct Stale(Option<Vec<usize>>);
+
+impl Stale {
+    fn push(&mut self, i: usize) {
+        if let Some(tiles) = &mut self.0 {
+            tiles.push(i);
+            if tiles.len() > MANY {
+                self.0 = None;
+            }
+        }
+    }
+    fn all(&mut self) {
+        self.0 = None;
+    }
+    fn any(&self) -> bool {
+        self.0.as_ref().is_none_or(|t| !t.is_empty())
+    }
+    fn take(&mut self) -> Option<Vec<usize>> {
+        self.0.replace(Vec::new())
+    }
+}
+
+/// What the fog over a tile is moving towards: explored, in view.
+fn fog_goal(m: &Mirror, i: usize) -> [u8; 2] {
+    match m.sight.get(i).copied().unwrap_or_default() {
+        Sight::Unknown => [0, 0],
+        Sight::Explored => [255, 0],
+        Sight::Visible => [255, 255],
     }
 }
 
@@ -59,8 +120,9 @@ pub struct Ground {
     pub sprites: Gd<ShaderMaterial>,
     ground: Gd<ShaderMaterial>,
     fog: Gd<ShaderMaterial>,
-    ground_quad: Gd<MeshInstance2D>,
-    fog_quad: Gd<MeshInstance2D>,
+    ground_pane: Pane,
+    /// Missing until everything under the fog is in the tree.
+    fog_pane: Option<Pane>,
     w: usize,
     h: usize,
     tiles: Buffer,
@@ -70,11 +132,13 @@ pub struct Ground {
     minimap: Buffer,
     /// Building id + 1 on each tile.
     pub occupied: Vec<u32>,
-    sight_moving: bool,
+    /// Tiles whose fog is still easing.
+    sight_moving: Vec<u32>,
+    lights: HashMap<BuildingId, Light>,
     seen_sight: u32,
     seen_buildings: u32,
     minimap_wait: f32,
-    minimap_dirty: bool,
+    minimap_stale: Stale,
     seasons: Option<(Season, Season)>,
     pub overlay_alpha: f32,
 }
@@ -88,26 +152,11 @@ fn material(path: &str) -> Gd<ShaderMaterial> {
     m
 }
 
-fn quad(parent: &mut Gd<Node2D>, mat: &Gd<ShaderMaterial>) -> Gd<MeshInstance2D> {
-    let mut node = MeshInstance2D::new_alloc();
-    node.set_material(mat);
-    parent.add_child(&node);
-    node
-}
-
-fn cover(node: &mut Gd<MeshInstance2D>, rect: Rect2) {
-    let mut mesh = QuadMesh::new_gd();
-    mesh.set_size(rect.size);
-    let c = rect.center();
-    mesh.set_center_offset(Vector3::new(c.x, c.y, 0.0));
-    node.set_mesh(&mesh.upcast::<Mesh>());
-}
-
 fn set(m: &mut Gd<ShaderMaterial>, key: &str, v: &Variant) {
     m.set_shader_parameter(key, v);
 }
 
-fn noise_texture() -> Gd<ImageTexture> {
+pub fn noise_texture() -> Gd<ImageTexture> {
     let mut data = vec![0u8; NOISE * NOISE * 2];
     for y in 0..NOISE {
         for x in 0..NOISE {
@@ -128,13 +177,13 @@ impl Ground {
         let sprites = material("res://assets/shaders/sprite.gdshader");
         let ground = material("res://assets/shaders/ground.gdshader");
         let fog = material("res://assets/shaders/fog.gdshader");
-        let ground_quad = quad(parent, &ground);
+        let ground_pane = Pane::new(parent, &ground, false);
         let mut g = Self {
-            fog_quad: MeshInstance2D::new_alloc(),
             sprites,
             ground,
             fog,
-            ground_quad,
+            ground_pane,
+            fog_pane: None,
             w: 1,
             h: 1,
             tiles: Buffer::new(1, 1, Format::RGBA8, 4),
@@ -143,11 +192,12 @@ impl Ground {
             light: Buffer::new(1, 1, Format::R8, 1),
             minimap: Buffer::new(1, 1, Format::RGB8, 3),
             occupied: vec![0],
-            sight_moving: false,
+            sight_moving: Vec::new(),
+            lights: HashMap::new(),
             seen_sight: u32::MAX,
             seen_buildings: u32::MAX,
             minimap_wait: 0.0,
-            minimap_dirty: true,
+            minimap_stale: Stale::default(),
             seasons: None,
             overlay_alpha: 0.0,
         };
@@ -156,8 +206,31 @@ impl Ground {
     }
 
     pub fn add_fog(&mut self, parent: &mut Gd<Node2D>) {
-        self.fog_quad.set_material(&self.fog);
-        parent.add_child(&self.fog_quad);
+        self.fog_pane = Some(Pane::new(parent, &self.fog, true));
+    }
+
+    pub fn follow(&mut self, camera: &Camera) {
+        self.ground_pane.follow(camera);
+        if let Some(fog) = &mut self.fog_pane {
+            fog.follow(camera);
+        }
+    }
+
+    /// Something to draw without a world.
+    pub fn rehearse(&mut self) {
+        let all = Rect2::new(Vector2::ZERO, Vector2::ONE * 16.0);
+        self.ground_pane.cover(all);
+        if let Some(fog) = &mut self.fog_pane {
+            fog.cover(all);
+        }
+    }
+
+    /// Stops drawing while there is no world to show.
+    pub fn rest(&mut self) {
+        self.ground_pane.rest();
+        if let Some(fog) = &mut self.fog_pane {
+            fog.rest();
+        }
     }
 
     fn all(&mut self) -> [&mut Gd<ShaderMaterial>; 3] {
@@ -165,7 +238,7 @@ impl Ground {
     }
 
     fn fixed_params(&mut self, art: &Art) {
-        let noise = noise_texture().to_variant();
+        let noise = art.noise.to_variant();
         let mut banner_px = Vec::new();
         for row in &art.banners {
             for c in row {
@@ -218,15 +291,19 @@ impl Ground {
         self.occupied = vec![0; w * h];
         self.seen_sight = u32::MAX;
         self.seen_buildings = u32::MAX;
-        self.minimap_dirty = true;
+        self.minimap_stale.all();
         self.minimap_wait = 0.0;
+        self.sight_moving.clear();
+        self.lights.clear();
         for i in 0..w * h {
             self.write_tile(m, i % w, i / w);
         }
         let size = Vector2::new(w as f32, h as f32) * TILE_PX as f32;
-        cover(&mut self.ground_quad, Rect2::new(Vector2::ZERO, size));
+        self.ground_pane.cover(Rect2::new(Vector2::ZERO, size));
         let margin = Vector2::ONE * 3000.0;
-        cover(&mut self.fog_quad, Rect2::new(-margin, size + margin * 2.0));
+        if let Some(fog) = &mut self.fog_pane {
+            fog.cover(Rect2::new(-margin, size + margin * 2.0));
+        }
         let light = self.light.texture.to_variant();
         for mat in self.all() {
             set(mat, "map_px", &size.to_variant());
@@ -291,12 +368,13 @@ impl Ground {
     /// Applies map changes. `dirty` are tile indices drained from the mirror.
     pub fn sync(&mut self, m: &Mirror, dirty: &[u32], recolor: bool, dt: f32) -> bool {
         let buildings_changed = self.seen_buildings != m.buildings_revision;
-        if recolor {
+        // Each change touches five tiles, so a lot of them cost more than doing all.
+        if recolor || dirty.len() > self.w * self.h / 5 {
             for i in 0..self.w * self.h {
                 self.write_tile(m, i % self.w, i / self.w);
             }
             self.tiles.dirty = true;
-            self.minimap_dirty = true;
+            self.minimap_stale.all();
         } else if !dirty.is_empty() {
             for &i in dirty {
                 let (x, y) = (i as usize % self.w, i as usize / self.w);
@@ -309,28 +387,26 @@ impl Ground {
                 ] {
                     if nx < self.w && ny < self.h {
                         self.write_tile(m, nx, ny);
+                        self.minimap_stale.push(ny * self.w + nx);
                     }
                 }
             }
             self.tiles.dirty = true;
-            self.minimap_dirty = true;
         }
         if buildings_changed {
             self.seen_buildings = m.buildings_revision;
-            self.minimap_dirty = true;
             self.index_buildings(m);
+            self.relight(m);
         }
         if self.seen_sight != m.sight_revision {
             self.seen_sight = m.sight_revision;
-            self.sight_moving = true;
-            self.minimap_dirty = true;
+            self.compare_sight(m);
         }
-        if self.sight_moving {
+        if !self.sight_moving.is_empty() {
             self.ease_sight(m, dt);
         }
         self.minimap_wait -= dt;
-        if self.minimap_dirty && self.minimap_wait <= 0.0 {
-            self.minimap_dirty = false;
+        if self.minimap_stale.any() && self.minimap_wait <= 0.0 {
             self.minimap_wait = 0.4;
             self.paint_minimap(m);
         }
@@ -347,10 +423,7 @@ impl Ground {
     }
 
     fn index_buildings(&mut self, m: &Mirror) {
-        self.occupied.fill(0);
-        self.light.data.fill(0);
-        self.light.dirty = true;
-        let (lw, lh) = (self.w * LIGHT_RES, self.h * LIGHT_RES);
+        let old = std::mem::replace(&mut self.occupied, vec![0; self.w * self.h]);
         for b in m.buildings.values() {
             let size = b.kind.def().size as usize;
             for y in b.at.y as usize..(b.at.y as usize + size).min(self.h) {
@@ -358,95 +431,143 @@ impl Ground {
                     self.occupied[y * self.w + x] = b.id.0 + 1;
                 }
             }
-            let Some((radius, power)) = glow(b) else { continue };
-            // Light spills from the front of a building, a little south of its middle.
-            let r = LIGHT_RES as f32;
-            let (cx, cy) = (
-                (b.at.x as f32 + size as f32 / 2.0) * r,
-                (b.at.y as f32 + size as f32 * 0.72) * r,
-            );
-            let reach = radius * r;
-            let span = |c: f32, n: usize| ((c - reach).max(0.0) as usize, ((c + reach) as usize + 1).min(n));
-            let ((x0, x1), (y0, y1)) = (span(cx, lw), span(cy, lh));
+        }
+        for (i, (a, b)) in old.iter().zip(&self.occupied).enumerate() {
+            if a != b {
+                self.minimap_stale.push(i);
+            }
+        }
+    }
+
+    /// Redraws the light map around the lights that have changed. In a big world some building or other changes with
+    /// every update, but few of them are lamps going on or off.
+    fn relight(&mut self, m: &Mirror) {
+        let r = LIGHT_RES as f32;
+        let now: HashMap<BuildingId, Light> = (m.buildings.values())
+            .filter_map(|b| {
+                let (radius, power) = glow(b)?;
+                let size = b.kind.def().size as f32;
+                // Light spills from the front of a building, a little south of its middle.
+                let light = Light {
+                    x: (b.at.x as f32 + size / 2.0) * r,
+                    y: (b.at.y as f32 + size * 0.72) * r,
+                    reach: radius * r,
+                    power,
+                };
+                Some((b.id, light))
+            })
+            .collect();
+        let gone = self.lights.iter().filter(|(id, l)| now.get(id) != Some(l));
+        let new = now.iter().filter(|(id, l)| self.lights.get(id) != Some(l));
+        let changed: Vec<Light> = gone.chain(new).map(|(_, l)| *l).collect();
+        self.lights = now;
+        if changed.is_empty() {
+            return;
+        }
+        let (lw, lh) = (self.w * LIGHT_RES, self.h * LIGHT_RES);
+        let areas: Vec<[usize; 4]> = if changed.len() > 40 {
+            vec![[0, 0, lw, lh]]
+        } else {
+            changed.iter().map(|l| l.area(lw, lh)).collect()
+        };
+        for [x0, y0, x1, y1] in areas {
             for y in y0..y1 {
-                for x in x0..x1 {
-                    let (dx, dy) = ((x as f32 + 0.5 - cx) / reach, (y as f32 + 0.5 - cy) / reach);
-                    let d = (dx * dx + dy * dy).sqrt();
-                    if d < 1.0 {
-                        let l = (1.0 - d * d).powf(1.4) * power;
-                        let old = &mut self.light.data[y * lw + x];
-                        let sum = 1.0 - (1.0 - *old as f32 / 255.0) * (1.0 - l);
-                        *old = (sum * 255.0) as u8;
+                self.light.data[y * lw + x0..y * lw + x1].fill(0);
+            }
+            for l in self.lights.values() {
+                let [a, b, c, d] = l.area(lw, lh);
+                for y in b.max(y0)..d.min(y1) {
+                    for x in a.max(x0)..c.min(x1) {
+                        let (dx, dy) = ((x as f32 + 0.5 - l.x) / l.reach, (y as f32 + 0.5 - l.y) / l.reach);
+                        let d = (dx * dx + dy * dy).sqrt();
+                        if d < 1.0 {
+                            let shine = (1.0 - d * d).powf(1.4) * l.power;
+                            let old = &mut self.light.data[y * lw + x];
+                            let sum = 1.0 - (1.0 - *old as f32 / 255.0) * (1.0 - shine);
+                            *old = (sum * 255.0) as u8;
+                        }
                     }
                 }
+            }
+        }
+        self.light.dirty = true;
+    }
+
+    /// Lists the tiles whose fog has yet to lift or settle.
+    fn compare_sight(&mut self, m: &Mirror) {
+        self.sight_moving.clear();
+        for (i, px) in self.sight.data.as_chunks::<2>().0.iter().enumerate() {
+            if *px != fog_goal(m, i) {
+                self.sight_moving.push(i as u32);
+                self.minimap_stale.push(i);
             }
         }
     }
 
     fn ease_sight(&mut self, m: &Mirror, dt: f32) {
         let step = (dt * 480.0).clamp(1.0, 255.0) as u8;
-        self.sight_moving = false;
-        for (i, px) in self.sight.data.as_chunks_mut::<2>().0.iter_mut().enumerate() {
-            let s = m.sight.get(i).copied().unwrap_or_default();
-            let want = [
-                if s == Sight::Unknown { 0 } else { 255 },
-                if s == Sight::Visible { 255 } else { 0u8 },
-            ];
-            for (p, w) in px.iter_mut().zip(want) {
-                if *p != w {
-                    *p = if *p < w {
-                        p.saturating_add(step).min(w)
-                    } else {
-                        p.saturating_sub(step).max(w)
-                    };
-                    self.sight_moving = true;
-                }
+        let data = self.sight.data.as_chunks_mut::<2>().0;
+        self.sight_moving.retain(|&i| {
+            let px = &mut data[i as usize];
+            let goal = fog_goal(m, i as usize);
+            for (p, w) in px.iter_mut().zip(goal) {
+                *p = if *p < w {
+                    p.saturating_add(step).min(w)
+                } else {
+                    p.saturating_sub(step).max(w)
+                };
             }
-        }
+            *px != goal
+        });
         self.sight.dirty = true;
     }
 
     fn paint_minimap(&mut self, m: &Mirror) {
-        let unknown = [0x2a, 0x24, 0x38];
         let winter = m.world.season == Season::Winter;
-        for i in 0..self.w * self.h {
-            let p = TilePos::new((i % self.w) as u16, (i / self.w) as u16);
-            let sight = m.sight_at(p);
-            let px = match (m.tile(p), sight) {
-                (None, _) | (_, Sight::Unknown) => unknown,
-                (Some(t), _) => {
-                    let (r, g, b) = terrain_color(t.terrain);
-                    let mut c = [r, g, b];
-                    if winter && !t.terrain.is_water() {
-                        c = mix(c, [0xee, 0xf6, 0xf7], 0.6);
-                    }
-                    c = match t.feature {
-                        Feature::None | Feature::Fish => c,
-                        f if f.is_tree() => mix(c, [0x2a, 0x55, 0x40], 0.55),
-                        Feature::GoldDeposit => [0xf0, 0xb9, 0x3f],
-                        _ => mix(c, [0x4d, 0x50, 0x66], 0.45),
-                    };
-                    if t.road {
-                        c = mix(c, [0xdc, 0xc3, 0x94], 0.8);
-                    }
-                    let banner = self.tiles.data[i * 4 + 2];
-                    if banner > 0 {
-                        let edge = self.tiles.data[i * 4 + 1] >> 4 != 0;
-                        c = mix(c, banner_rgb(banner), if edge { 0.95 } else { 0.3 });
-                    }
-                    if self.occupied[i] > 0 {
-                        c = mix(banner_rgb(banner), [255, 255, 255], 0.35);
-                    }
-                    if sight == Sight::Explored {
-                        mix(c, unknown, 0.45)
-                    } else {
-                        c
-                    }
-                }
-            };
-            self.minimap.data[i * 3..i * 3 + 3].copy_from_slice(&px);
+        match self.minimap_stale.take() {
+            None => (0..self.w * self.h).for_each(|i| self.paint_minimap_tile(m, i, winter)),
+            Some(tiles) => tiles.into_iter().for_each(|i| self.paint_minimap_tile(m, i, winter)),
         }
         self.minimap.dirty = true;
+    }
+
+    fn paint_minimap_tile(&mut self, m: &Mirror, i: usize, winter: bool) {
+        let unknown = [0x2a, 0x24, 0x38];
+        let p = TilePos::new((i % self.w) as u16, (i / self.w) as u16);
+        let sight = m.sight_at(p);
+        let px = match (m.tile(p), sight) {
+            (None, _) | (_, Sight::Unknown) => unknown,
+            (Some(t), _) => {
+                let (r, g, b) = terrain_color(t.terrain);
+                let mut c = [r, g, b];
+                if winter && !t.terrain.is_water() {
+                    c = mix(c, [0xee, 0xf6, 0xf7], 0.6);
+                }
+                c = match t.feature {
+                    Feature::None | Feature::Fish => c,
+                    f if f.is_tree() => mix(c, [0x2a, 0x55, 0x40], 0.55),
+                    Feature::GoldDeposit => [0xf0, 0xb9, 0x3f],
+                    _ => mix(c, [0x4d, 0x50, 0x66], 0.45),
+                };
+                if t.road {
+                    c = mix(c, [0xdc, 0xc3, 0x94], 0.8);
+                }
+                let banner = self.tiles.data[i * 4 + 2];
+                if banner > 0 {
+                    let edge = self.tiles.data[i * 4 + 1] >> 4 != 0;
+                    c = mix(c, banner_rgb(banner), if edge { 0.95 } else { 0.3 });
+                }
+                if self.occupied[i] > 0 {
+                    c = mix(banner_rgb(banner), [255, 255, 255], 0.35);
+                }
+                if sight == Sight::Explored {
+                    mix(c, unknown, 0.45)
+                } else {
+                    c
+                }
+            }
+        };
+        self.minimap.data[i * 3..i * 3 + 3].copy_from_slice(&px);
     }
 
     pub fn clear_overlay(&mut self) {
@@ -477,12 +598,14 @@ impl Ground {
         self.overlay.dirty = true;
     }
 
-    pub fn set_sky(&mut self, sky: &Sky, art: &Art) {
+    pub fn set_sky(&mut self, sky: &Sky, art: &Art, quality: Quality) {
+        let clouds = if quality == Quality::High { sky.cloud_cover } else { 0.0 };
+        let lamps = if quality > Quality::Low { sky.lamps } else { 0.0 };
         let shift = Vector2::new(sky.cloud_shift, sky.cloud_shift * 0.35);
         for m in self.all() {
             set(m, "ambient", &sky.ambient.to_variant());
-            set(m, "lamp_power", &sky.lamps.to_variant());
-            set(m, "cloud_cover", &sky.cloud_cover.to_variant());
+            set(m, "lamp_power", &lamps.to_variant());
+            set(m, "cloud_cover", &clouds.to_variant());
             set(m, "cloud_shift", &shift.to_variant());
             set(m, "saturation", &sky.saturation.to_variant());
             set(m, "snow", &sky.snow.to_variant());
@@ -495,7 +618,7 @@ impl Ground {
         let pair = (sky.last_season, sky.season);
         if self.seasons != Some(pair) {
             self.seasons = Some(pair);
-            self.minimap_dirty = true;
+            self.minimap_stale.all();
             for (key, season) in [("ground_was", pair.0), ("ground_now", pair.1)] {
                 let v: PackedVector4Array = art
                     .terrain

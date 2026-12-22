@@ -10,7 +10,7 @@ mod save;
 mod text;
 mod view;
 
-pub use hm_sim::SimConfig;
+pub use hm_sim::{Rules, SimConfig};
 
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};

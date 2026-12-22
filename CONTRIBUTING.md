@@ -35,6 +35,7 @@ python3 tools/licences/build.py              # licence notices to ship, after an
 
 cargo run --release -p hm-sim --example balance -- 1 60 5       # seed, minutes, computer realms
 cargo run --release -p hm-sim --example stress                  # how long a tick takes
+scripts/bench.sh size=512                                       # what a frame costs in a crowded world, see game/tests/bench.gd
 cargo run --release -p hm-server --example bots -- --bots 16    # load test, starts its own server
 ```
 
@@ -92,6 +93,22 @@ in `trains` (a test checks this). People are drawn in `cast()` in `tools/art/uni
 Tables in `governor.rs`, `focus.rs` and `legacy.rs` of `crates/content`, icons in `tools/art/ui_icons_life.py`. A trait also
 needs a value in `hire` in `crates/sim/src/ai/life.rs`, a deed a measure in `deed_progress` in `crates/sim/src/deeds.rs`.
 
+### A faith, a tenet or an errand
+
+Tables in `faith.rs` and `agent.rs` of `crates/content`, icons in `tools/art/ui_icons_belief.py`. A faith also needs a colour in
+`crates/client/src/belief.rs` and a standard in `tools/art/fx_faith.py`. A tenet with a rule beyond numbers is applied in
+`crates/sim/src/faith.rs`, and rulers weigh it in `tenets` in `crates/sim/src/ai/belief.rs`. An errand is carried out in `succeed` in
+`crates/sim/src/agents.rs`, and rulers weigh it in `errand` in the same `ai/belief.rs`. The errand done at home stays last.
+
+### A scenario
+
+1. `scenario.rs` in `crates/content`: add it to `Scenario`, before `FirstHearth`, and to the table in the same place. The table sets the
+   world, the marks and all texts. Try seeds and marks with `cargo run --release -p hm-sim --example scenario -- <id> 10`: the computer,
+   which is an attentive player, should earn bronze or silver.
+2. A rule that no field of the table covers goes into `scenario.rs` of `crates/sim`, with a test beside it.
+3. Vignette: a function named after the id in `tools/art/ui_scenes_trials.py`. Icon: `scenario` in `ui_icons_trials.py`. Build `ui`.
+4. `docs/HOSTING.md` and the help text of `--scenario` in `crates/server/src/main.rs` list the ids.
+
 ## Versions
 
 Data is stored and sent in a compact format without field names, so any change of shape breaks what came before. Three
@@ -113,6 +130,16 @@ needs the first two.** Changing costs, names or descriptions needs none.
 - The simulation stays deterministic: the same seed and commands must give the same world. No clocks, threads or files, no
   iteration over hash maps, and randomness only from its own generator.
 - Text for players is short, plain and in British spelling.
+
+## Other systems
+
+`.github/workflows/platforms.yml` builds, tests, draws and exports the game on Windows and macOS, on every push to `main` that
+could matter there, or by hand. Failures are explained in the annotations of the run. The package and two pictures are kept
+for three days as artifacts; nothing is published. Things to keep in mind:
+
+- `.gitattributes` keeps line ends as they are. Scripts must run in Git Bash and in the bash 3.2 of macOS.
+- File names from players go through `files::sanitise`: Windows has reserved names, and it and macOS ignore case.
+- Windows refuses to replace a file that somebody reads, so saves are replaced with a few tries.
 
 ## Exports and releases
 

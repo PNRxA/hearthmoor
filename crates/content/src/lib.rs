@@ -7,22 +7,30 @@
 #[macro_use]
 mod macros;
 
+mod agent;
 mod building;
 mod civ;
+mod faith;
 mod focus;
 mod governor;
 mod legacy;
+mod options;
 mod resource;
+mod scenario;
 mod tech;
 mod terrain;
 mod unit;
 
+pub use agent::*;
 pub use building::*;
 pub use civ::*;
+pub use faith::*;
 pub use focus::*;
 pub use governor::*;
 pub use legacy::*;
+pub use options::*;
 pub use resource::*;
+pub use scenario::*;
 pub use tech::*;
 pub use terrain::*;
 pub use unit::*;

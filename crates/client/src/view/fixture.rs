@@ -1,7 +1,10 @@
 //! A made-up world for working on the renderer without a server. Built only with `--features fixture`.
 
-use super::{WorldView, util::hashf};
-use crate::mirror::{Mirror, UnitTrack, mirror};
+use super::{WorldView, perf, util::hashf};
+use crate::{
+    game_client::GameClient,
+    mirror::{Mirror, UnitTrack, mirror},
+};
 use godot::prelude::*;
 use hm_content::{Resource, *};
 use hm_protocol::*;
@@ -73,6 +76,7 @@ impl Builder<'_> {
                 name: (kind == BuildingKind::TownCenter)
                     .then(|| ["Oakhearth", "Isgard", "Velmora", "Stonewick"][self.civ.0 as usize % 4].into()),
                 focus: (kind == BuildingKind::TownCenter).then_some((Focus::Trade, 3)),
+                faith: (kind == BuildingKind::TownCenter).then(|| Faith::ALL[self.civ.0 as usize % Faith::COUNT]),
                 detail: (Some(self.civ) == self.m.my_civ).then_some(detail),
             },
         );
@@ -252,15 +256,12 @@ fn opt<T: FromGodot>(d: &VarDictionary, key: &str, or: T) -> T {
     d.get(key).and_then(|v| v.try_to::<T>().ok()).unwrap_or(or)
 }
 
-#[godot_api(secondary)]
 impl WorldView {
-    /// Fills the mirror. Options: `seed, size, season, time, weather, year_part (0..1), stress, reveal`.
-    #[func]
-    fn fixture(&mut self, opts: VarDictionary) {
+    fn fill(opts: &VarDictionary) {
         let shared = mirror();
         let mut m = shared.borrow_mut();
-        let size = opt(&opts, "size", 128i64) as u16;
-        let map = hm_sim::worldgen::generate(opt(&opts, "seed", 7i64) as u64, size, size);
+        let size = opt(opts, "size", 128i64) as u16;
+        let map = hm_sim::worldgen::generate(opt(opts, "seed", 7i64) as u64, size, size);
         let session = m.session + 1;
         *m = Mirror {
             session,
@@ -311,6 +312,8 @@ impl WorldView {
                 wonders: vec![],
                 laurels: 0,
                 feast: None,
+                faith: Some(Faith::ALL[i % Faith::COUNT]),
+                stance: FaithStance::Tolerance,
             })
             .collect();
         for (i, (kind, at)) in map.pois.iter().enumerate() {
@@ -327,7 +330,7 @@ impl WorldView {
         }
         let start = map.starts[0];
         m.start = start;
-        let stress = opt(&opts, "stress", false);
+        let stress = opt(opts, "stress", false);
         let taken = vec![false; m.tiles.len()];
         let mut b = Builder {
             m: &mut m,
@@ -335,12 +338,35 @@ impl WorldView {
             next: 0,
             civ: CivId(0),
         };
-        for (i, s) in map.starts.iter().take(if stress { 12 } else { 4 }).enumerate() {
+        let want = opt(opts, "buildings", 0i64) as usize;
+        for (i, s) in map
+            .starts
+            .iter()
+            .take(if stress || want > 0 { 12 } else { 4 })
+            .enumerate()
+        {
             let (x, y) = (s.x as i32, s.y as i32);
             if i == 0 {
                 b.wall_ring_after_streets(x, y);
             }
-            b.town(CivId((i % 4) as u16), x, y, 17, if stress { 70 } else { 34 });
+            b.town(
+                CivId((i % 4) as u16),
+                x,
+                y,
+                17,
+                if stress || want > 0 { 70 } else { 34 },
+            );
+        }
+        // Suburbs, until there are enough.
+        for k in 0..64 {
+            let ring = 1 + k / 8;
+            let (dx, dy) = [(1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1)][k % 8];
+            for (i, s) in map.starts.iter().enumerate() {
+                if b.m.buildings.len() < want {
+                    let (x, y) = (s.x as i32 + dx * 34 * ring as i32, s.y as i32 + dy * 34 * ring as i32);
+                    b.town(CivId((i % 4) as u16), x, y, 17, 70);
+                }
+            }
         }
         let (sx, sy) = (start.x as f32 + 0.5, start.y as f32 + 0.5);
         use UnitKind::*;
@@ -390,14 +416,33 @@ impl WorldView {
                 );
             }
         }
-        let reveal = opt(&opts, "reveal", false);
-        let owned: Vec<TilePos> = m
-            .buildings
-            .values()
+        let squads = opt(opts, "squads", 0i64) as usize;
+        for i in 0..squads.saturating_sub(b.m.units.len()) {
+            let s = map.starts[i % map.starts.len().min(4)];
+            let at = |salt| hashf(i as i32, salt, 210) * 30.0 - 15.0;
+            let kinds: Vec<UnitKind> = UnitKind::ALL.iter().copied().filter(|k| !k.is_ship()).collect();
+            let owner = Some(CivId((i % 4) as u16));
+            let (x, y) = (s.x as f32 + at(1), s.y as f32 + at(2));
+            b.unit(kinds[i % kinds.len()], owner, x, y, 1.0, UnitActivity::Moving);
+        }
+        let water: Vec<usize> = (0..map.terrain.len())
+            .filter(|i| map.terrain[*i] == Terrain::Water)
+            .collect();
+        let ships: Vec<UnitKind> = UnitKind::ALL.iter().copied().filter(|k| k.is_ship()).collect();
+        for i in 0..(opt(opts, "ships", 0i64) as usize).min(water.len()) {
+            let at = water[(hashf(i as i32, 3, 210) * water.len() as f32) as usize];
+            let (x, y) = ((at % map.w as usize) as f32, (at / map.w as usize) as f32);
+            let owner = Some(CivId((i % 4) as u16));
+            b.unit(ships[i % ships.len()], owner, x, y, 1.0, UnitActivity::Moving);
+        }
+        let reveal = opt(opts, "reveal", false);
+        let mut owned: Vec<TilePos> = (m.buildings.values())
             .filter(|b| b.owner == CivId(0))
             .map(|b| b.at)
-            .step_by(4)
             .collect();
+        // The map has no order of its own, and every run should see the same.
+        owned.sort_by_key(|p| (p.y, p.x));
+        let owned: Vec<TilePos> = owned.into_iter().step_by(4).collect();
         let w = m.map_w as usize;
         m.sight = (0..m.tiles.len())
             .map(|i| {
@@ -419,14 +464,14 @@ impl WorldView {
         m.sight_revision += 1;
         m.buildings_revision += 1;
         let season =
-            Season::from_id(&opt(&opts, "season", GString::from("summer")).to_string()).unwrap_or(Season::Summer);
-        let part = opt(&opts, "year_part", 0.5f64);
+            Season::from_id(&opt(opts, "season", GString::from("summer")).to_string()).unwrap_or(Season::Summer);
+        let part = opt(opts, "year_part", 0.5f64);
         m.world = WorldInfo {
             tick: TICKS_PER_YEAR + season.index() as u64 * TICKS_PER_SEASON + (part * TICKS_PER_SEASON as f64) as u64,
             season,
             year: 2,
-            time_of_day: opt(&opts, "time", 0.45f64) as f32,
-            weather: Weather::from_id(&opt(&opts, "weather", GString::from("clear")).to_string())
+            time_of_day: opt(opts, "time", 0.45f64) as f32,
+            weather: Weather::from_id(&opt(opts, "weather", GString::from("clear")).to_string())
                 .unwrap_or(Weather::Clear),
             speed: 1,
         };
@@ -436,6 +481,195 @@ impl WorldView {
             m.buildings.len(),
             m.units.len()
         );
+    }
+}
+
+/// A realm with some history, so that the interface has something to show.
+fn seasoned() -> (OwnCiv, Vec<CivPublic>) {
+    let mut sim = hm_sim::Sim::new(hm_sim::SimConfig {
+        seed: 3,
+        width: 160,
+        height: 160,
+        ai_civs: 4,
+        ..Default::default()
+    });
+    for _ in 0..40 * 60 * TICKS_PER_SECOND {
+        sim.step();
+    }
+    (sim.own(CivId(0)), sim.civs_for(CivId(0)))
+}
+
+#[godot_api(secondary)]
+impl GameClient {
+    /// Enters a made-up world as if a server had sent it. See `fixture` for the options.
+    #[func]
+    fn bench_enter(&mut self, opts: VarDictionary) {
+        WorldView::fill(&opts);
+        let (own, mut civs) = seasoned();
+        let world = {
+            let m = mirror();
+            let m = m.borrow();
+            for c in &mut civs {
+                c.met = true;
+                c.capital = m
+                    .buildings
+                    .values()
+                    .find(|b| b.owner == c.id && b.kind == BuildingKind::TownCenter)
+                    .map(|b| b.at);
+            }
+            m.world
+        };
+        self.handle(ServerMsg::Civs(civs));
+        self.handle(ServerMsg::World(world));
+        self.handle(ServerMsg::Own(Box::new(own)));
+    }
+
+    /// One server update in which every squad moves, some buildings change and the realm is told how it does.
+    #[func]
+    fn bench_update(&mut self, t: f64) {
+        let (entities, own, world) = {
+            let m = mirror();
+            let m = m.borrow();
+            let units = m.units.values().map(|u| {
+                let mut v = u.view.clone();
+                let a = t as f32 * 0.3 + v.id.0 as f32;
+                v.pos = Pos::new(v.pos.x + a.cos() * 0.25, v.pos.y + a.sin() * 0.25);
+                v
+            });
+            let mine = m.buildings.values().filter(|b| b.detail.is_some());
+            let mut world = m.world;
+            world.tick += 2;
+            let entities = ServerMsg::Entities {
+                tick: world.tick,
+                buildings: mine.take(30).cloned().collect(),
+                buildings_gone: vec![],
+                units: units.collect(),
+                units_gone: vec![],
+                pois: vec![],
+                pois_gone: vec![],
+            };
+            // Someone is always on the move, and something always being finished.
+            let step = (t * 5.0) as usize;
+            let mut sight = m.sight.clone();
+            for k in 0..100 {
+                let i = (step * 3 + k % 10 + (k / 10) * m.map_w as usize) % sight.len();
+                sight[i] = if step.is_multiple_of(2) {
+                    Sight::Explored
+                } else {
+                    Sight::Visible
+                };
+            }
+            let mut done = m.buildings.values().find(|b| b.detail.is_some()).cloned();
+            if let Some(b) = &mut done {
+                b.hp = b.max_hp;
+                b.state = if step.is_multiple_of(10) {
+                    BuildingState::Paused
+                } else {
+                    b.state
+                };
+                if step % 10 == 5 {
+                    b.state = BuildingState::Working;
+                }
+            }
+            let done = ServerMsg::Entities {
+                tick: world.tick,
+                buildings: done.into_iter().collect(),
+                buildings_gone: vec![],
+                units: vec![],
+                units_gone: vec![],
+                pois: vec![],
+                pois_gone: vec![],
+            };
+            (
+                [entities, done, ServerMsg::Sight(pack_sight(&sight))],
+                ServerMsg::Own(Box::new(m.own.clone())),
+                ServerMsg::World(world),
+            )
+        };
+        self.receive_all(&entities);
+        self.receive_all(&[own, world]);
+        self.hurry();
+    }
+
+    /// Everything at once, as after a long absence.
+    #[func]
+    fn bench_resync(&mut self) {
+        let all = {
+            let m = mirror();
+            let m = m.borrow();
+            let tiles = m.tiles.iter().enumerate();
+            [
+                ServerMsg::Tiles(tiles.filter_map(|(i, t)| Some((i as u32, (*t)?))).collect()),
+                ServerMsg::Sight(pack_sight(&m.sight)),
+                ServerMsg::Entities {
+                    tick: m.world.tick,
+                    buildings: m.buildings.values().cloned().collect(),
+                    buildings_gone: vec![],
+                    units: m.units.values().map(|u| u.view.clone()).collect(),
+                    units_gone: vec![],
+                    pois: vec![],
+                    pois_gone: vec![],
+                },
+            ]
+        };
+        self.receive_all(&all);
+    }
+
+    fn receive_all(&mut self, msgs: &[ServerMsg]) {
+        for msg in msgs {
+            let bytes = encode(msg);
+            perf::count("network.bytes", bytes.len() as f64);
+            // In the game this happens on the network thread.
+            let msg = {
+                let _span = perf::span("network");
+                decode::<ServerMsg>(&bytes).expect("we wrote it")
+            };
+            let _span = perf::span("mirror");
+            self.handle(msg);
+        }
+    }
+
+    /// Milliseconds all threads of this process have worked so far, and its memory in MB. The time to draw in software
+    /// is only comparable that way when other programs run, too.
+    #[func]
+    fn bench_process(&self) -> Vector2 {
+        let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+        let after = stat.rsplit(')').next().unwrap_or_default();
+        let field = |n: usize| {
+            after
+                .split_whitespace()
+                .nth(n)
+                .and_then(|v| v.parse::<f32>().ok())
+                .unwrap_or(0.0)
+        };
+        // User and system time in hundredths of a second, resident pages.
+        Vector2::new((field(11) + field(12)) * 10.0, field(21) * 4096.0 / 1048576.0)
+    }
+
+    /// The longest that anything took since the last call, in milliseconds.
+    #[func]
+    fn bench_worst(&self) -> VarDictionary {
+        let worst = perf::take_worst().into_iter().filter(|(_, v)| *v > 0.5);
+        worst.map(|(k, v)| (k.to_variant(), v.to_variant())).collect()
+    }
+
+    /// Totals since the last call: milliseconds, bytes and counts by name.
+    #[func]
+    fn bench_take(&self) -> VarDictionary {
+        perf::take()
+            .into_iter()
+            .map(|(k, v)| (k.to_variant(), v.to_variant()))
+            .collect()
+    }
+}
+
+#[godot_api(secondary)]
+impl WorldView {
+    /// Fills the mirror. Options: `seed, size, season, time, weather, year_part (0..1), stress, reveal, buildings,
+    /// squads, ships`.
+    #[func]
+    fn fixture(&mut self, opts: VarDictionary) {
+        Self::fill(&opts);
     }
 
     /// One server update's worth of movement and fighting. Call it five times a second.
@@ -482,6 +716,21 @@ impl WorldView {
         m.fx.extend(shots);
         m.world.tick += 2;
         m.world.time_of_day = (m.world.time_of_day + 2.0 / TICKS_PER_DAY as f32).fract();
+    }
+
+    /// Holds everything that moves at one and the same moment, for pictures that can be compared.
+    #[func]
+    fn bench_pose(&mut self) {
+        {
+            let shared = mirror();
+            let mut m = shared.borrow_mut();
+            m.world.speed = 0;
+            m.units.values_mut().for_each(|u| u.prev = u.view.pos);
+        }
+        let Some(stage) = &mut self.stage else { return };
+        (stage.sky.clock, stage.sky.cloud_shift, stage.wall_clock) = (100.0, 300.0, 100.0);
+        stage.sky.flash = 0.0;
+        stage.pose();
     }
 
     /// Plays one of each effect around a tile.

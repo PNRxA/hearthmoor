@@ -951,3 +951,47 @@ async fn co_rulers_run_the_same_towns_and_read_the_same_book() {
     bob.until(|c, _| known(c) && c.chronicle.is_some()).await;
     assert!(founded(&bob));
 }
+
+#[tokio::test]
+async fn a_scenario_waits_for_its_players_and_keeps_a_seat_for_a_friend() {
+    let s = spawn_with(
+        ServerConfig {
+            sim: SimConfig::scenario(Scenario::TwoHearths),
+            ..config()
+        },
+        quick(),
+    )
+    .unwrap();
+    sleep(Duration::from_millis(500)).await;
+    let mut a = Client::lobby(s.addr, hello(1, "Ana")).await;
+    assert_eq!(a.lobby.as_ref().unwrap().scenario, Some(Scenario::TwoHearths));
+    assert_eq!(
+        s.stats().ticks.load(Relaxed),
+        0,
+        "the clock starts with the first founder"
+    );
+    a.join(JoinMode::Auto).await;
+    a.until(|c, _| {
+        c.own
+            .as_ref()
+            .is_some_and(|o| o.trial.as_ref().is_some_and(|t| t.elapsed > 0))
+    })
+    .await;
+    assert_eq!(a.world.speed, 1);
+
+    // Whoever comes next is given the other town, whichever way they ask.
+    let mut b = Client::play(s.addr, 2, "Bo", JoinMode::NewCiv).await;
+    assert_ne!(a.civ, b.civ);
+    assert!(
+        b.lobby.as_ref().unwrap().civs.iter().any(|c| c.id == b.civ),
+        "it was there before"
+    );
+    b.until(|c, _| c.own.as_ref().is_some_and(|o| o.trial.is_some())).await;
+    let trial = b.own.as_ref().unwrap().trial.clone().unwrap();
+    assert_eq!(trial.scenario, Scenario::TwoHearths);
+    b.until(|c, _| c.civs.iter().any(|x| x.id != c.civ && x.relation == Relation::Allied))
+        .await;
+    // The third founds a realm.
+    let c = Client::play(s.addr, 3, "Cy", JoinMode::Auto).await;
+    assert!(c.civ != a.civ && c.civ != b.civ);
+}

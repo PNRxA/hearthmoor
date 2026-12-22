@@ -189,6 +189,34 @@ pub enum Command {
         resource: Resource,
         amount: u32,
     },
+
+    /// Takes an operating shrine, culture and a fee. Every faith can be founded only once.
+    FoundFaith {
+        faith: Faith,
+        tenets: [Tenet; TENETS],
+    },
+    SetFaithStance {
+        stance: FaithStance,
+    },
+    /// Wins somebody over to discreet work.
+    HireAgent,
+    /// Sends an agent to a town: one of another realm, or one of ours to stand guard.
+    SendAgent {
+        agent: u32,
+        town: BuildingId,
+        mission: Mission,
+    },
+    RecallAgent {
+        agent: u32,
+    },
+    /// Pays whoever holds one of our agents.
+    RansomAgent {
+        agent: u32,
+    },
+    /// Lets somebody else's agent go for nothing.
+    FreeCaptive {
+        agent: u32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -267,6 +295,30 @@ pub enum CommandError {
     NoChair,
     #[error("No ship can get there")]
     NoSeaWay,
+    #[error("You have sworn never to build one")]
+    Sworn,
     #[error("There is no room left aboard")]
     ShipFull,
+    #[error("Needs a working {}", .0.name())]
+    NeedsBuilding(BuildingKind),
+    #[error("Needs {0} culture")]
+    NeedsCulture(u32),
+    #[error("Another realm has founded that one")]
+    FaithTaken,
+    #[error("Every faith there is has been founded")]
+    NoFaithLeft,
+    #[error("You have founded a faith already")]
+    HasFaith,
+    #[error("Their ruler is away. It would not be sporting")]
+    RulerAway,
+    #[error("One does not do that to an ally")]
+    Allies,
+    #[error("You are protected yourself for now. Leave others in peace as well")]
+    Sheltered,
+    #[error("Everyone there is on their guard. Try again in {0} seconds")]
+    OnGuard(u32),
+    #[error("That agent is busy")]
+    AgentBusy,
+    #[error("You have never seen that town")]
+    UnseenTown,
 }

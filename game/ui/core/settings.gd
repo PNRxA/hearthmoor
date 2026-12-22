@@ -8,7 +8,7 @@ const DEFAULTS := {
 	"vol_master": 0.8, "vol_music": 0.6, "vol_ambience": 0.7, "vol_sfx": 0.8,
 	"ui_scale": 1.0, "fullscreen": false, "vsync": true,
 	"edge_scroll": true, "screen_shake": true, "weather": true, "markers": false, "hints": true, "show_health": false,
-	"grid": false,
+	"grid": false, "quality": "high", "max_fps": 0, "show_fps": false,
 	"name": "", "culture": "aldermoor",
 }
 
@@ -16,6 +16,7 @@ var _values: Dictionary = DEFAULTS.duplicate()
 ## `{address, name}` of servers joined before, newest first.
 var recent_servers: Array[Dictionary] = []
 var _file := ConfigFile.new()
+var _meter: Control
 
 
 func _ready() -> void:
@@ -32,6 +33,8 @@ func _ready() -> void:
 		_values["name"] = "Ruler" if user.is_empty() or user == "root" else user.capitalize().left(24)
 	_apply_window()
 	_apply_audio()
+	# `Ui` comes to life after us.
+	_apply_meter.call_deferred()
 
 
 func value(key: String) -> Variant:
@@ -56,8 +59,10 @@ func put(key: String, v: Variant) -> void:
 	_values[key] = v
 	if key.begins_with("vol_"):
 		_apply_audio()
-	elif key == "fullscreen" or key == "vsync":
+	elif key in ["fullscreen", "vsync", "max_fps"]:
 		_apply_window()
+	elif key == "show_fps":
+		_apply_meter()
 	changed.emit(key)
 	_save_soon()
 
@@ -99,6 +104,7 @@ func _save() -> void:
 
 
 func _apply_window() -> void:
+	Engine.max_fps = int(_values["max_fps"])
 	if DisplayServer.get_name() == "headless":
 		return
 	var full := on("fullscreen")
@@ -106,6 +112,16 @@ func _apply_window() -> void:
 	if full != is_full:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if full else DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if on("vsync") else DisplayServer.VSYNC_DISABLED)
+
+
+## The frame counter lies over everything, on the title screen too.
+func _apply_meter() -> void:
+	if on("show_fps") and _meter == null:
+		_meter = Ui.layer_root(90, self)
+		_meter.add_child(FpsMeter.new())
+	elif not on("show_fps") and _meter != null:
+		_meter.get_parent().queue_free()
+		_meter = null
 
 
 func _apply_audio() -> void:

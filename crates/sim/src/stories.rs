@@ -103,6 +103,17 @@ impl Sim {
             D::Wolves => season == Season::Winter && civ.pop > 20,
             D::Pamphlets => civ.age >= Age::Crown,
             D::PaintersBill => civ.age >= Age::Iron,
+            D::TwoHymns => self
+                .faith_view(c)
+                .towns
+                .iter()
+                .any(|t| t.shares.iter().filter(|s| s.1 >= 12).count() > 1),
+            D::FortyPilgrims => {
+                let holy = owns(&|b| matches!(b.kind, BuildingKind::Shrine | BuildingKind::Temple));
+                civ.pop > 25 && holy && !self.faiths.creeds.is_empty()
+            }
+            D::HonestSpy => civ.age >= Age::Iron && self.neighbours(c).next().is_some(),
+            D::LooseTalk => owns(&|b| b.kind == BuildingKind::Tavern) && self.neighbours(c).next().is_some(),
             _ => false,
         }
     }
@@ -133,7 +144,7 @@ impl Sim {
     pub(crate) fn cast(&mut self, c: usize, d: D) {
         let mut about = About::default();
         match d {
-            D::GoatBorder | D::GiftThatEats => {
+            D::GoatBorder | D::GiftThatEats | D::HonestSpy | D::LooseTalk => {
                 let all: Vec<CivId> = self.neighbours(c).collect();
                 if !all.is_empty() {
                     about.realm = Some(all[self.rng.below(all.len())]);
@@ -524,6 +535,55 @@ impl Sim {
                 "The new nose is charming, and belongs to somebody else entirely: +40 culture.".into()
             }
             (D::PaintersBill, _) => "The painter hangs it outside the tavern. The likeness is widely praised.".into(),
+            (D::TwoHymns, 0) => {
+                feel(self, T::TwoPorches, 2);
+                "Two doors, two choirs, one roof. They have started complimenting each other's cakes.".into()
+            }
+            (D::TwoHymns, 1) => {
+                if self.rng.chance(0.5) {
+                    self.add_culture(c, 80.0);
+                    "It should have been dreadful. People wept, and asked for it again: +80 culture.".into()
+                } else {
+                    feel(self, T::Headache, 1);
+                    "It was exactly as dreadful as it sounds. The organist has gone to live by the sea.".into()
+                }
+            }
+            (D::TwoHymns, _) => {
+                feel(self, T::Headache, 1);
+                "Heads. Tails would like to see the coin.".into()
+            }
+            (D::FortyPilgrims, 0) => {
+                self.add_culture(c, 70.0);
+                "They sing for it. The kettle has never been so moved: +70 culture.".into()
+            }
+            (D::FortyPilgrims, 1) => {
+                self.civs[c].gain(Gold, 50.0);
+                "Forty bowls at a fair price, and one at an unfair one: +50 gold.".into()
+            }
+            (D::FortyPilgrims, _) => "They thank you warmly and set off, all forty, to the north.".into(),
+            (D::HonestSpy, 0) => {
+                self.add_knowledge(c, 110.0);
+                "They start on the archives, know where everything is already, and label it: +110 knowledge.".into()
+            }
+            (D::HonestSpy, 1) => {
+                self.shift_about(&about, id, 10.0);
+                "The letter is very polite. So is the answer, which arrives with a cheese.".into()
+            }
+            (D::HonestSpy, _) => "All present. There is one spoon too many.".into(),
+            (D::LooseTalk, 0) => {
+                if let Some(at) = about.realm.and_then(|r| self.capital(r)) {
+                    self.reveal(c, at.center(), 20.0);
+                }
+                "The landlord hears a great deal, and draws you a map of it on a beer mat.".into()
+            }
+            (D::LooseTalk, 1) => {
+                self.add_culture(c, 50.0);
+                "Tickets are being sold for the jetty. The monster has a name, and a waistcoat: +50 culture.".into()
+            }
+            (D::LooseTalk, _) => {
+                feel(self, T::Whispering, 1);
+                "Everyone whispers. It is much louder, and now the tavern has to guess.".into()
+            }
             (d, option) if d.feast().is_some() => self.hold_feast(c, d, option),
             _ => "Time passes.".into(),
         }
@@ -616,6 +676,11 @@ pub(crate) fn price(d: D, option: u8) -> &'static [Amount] {
         (D::Pamphlets, 1) => &[(Gold, 150.0)],
         (D::PaintersBill, 0) => &[(Gold, 120.0)],
         (D::PaintersBill, 1) => &[(Gold, 60.0)],
+        (D::TwoHymns, 0) => &[(Wood, 60.0), (Gold, 40.0)],
+        (D::FortyPilgrims, 0) => &[(Food, 70.0)],
+        (D::FortyPilgrims, 1) => &[(Food, 30.0)],
+        (D::HonestSpy, 0) => &[(Gold, 60.0)],
+        (D::LooseTalk, 0) => &[(Gold, 50.0)],
         (D::BlossomFair, 0) => &[(Gold, 80.0), (Food, 60.0)],
         (D::BlossomFair, 1) => &[(Food, 40.0)],
         (D::MidsummerFires, 0) => &[(Wood, 120.0), (Food, 40.0)],

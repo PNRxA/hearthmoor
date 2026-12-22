@@ -6,6 +6,7 @@ use crate::{
     mirror::{Mirror, SharedMirror, is_planned, mirror},
     net::{Event, Link, Session, Target, open_to_friends},
     order,
+    view::Wardrobe,
 };
 use godot::{
     classes::{INode, Node, ProjectSettings, node::ProcessMode},
@@ -137,6 +138,8 @@ pub struct GameClient {
     updates: [Update; 6],
     cursor_sent: Option<Instant>,
     catalog: Option<VarDictionary>,
+    /// What `WorldView` wears.
+    pub(crate) wardrobe: Wardrobe,
 }
 
 #[godot_api]
@@ -147,8 +150,11 @@ impl INode for GameClient {
     }
 
     fn process(&mut self, _delta: f64) {
+        let mut me = self.to_gd().upcast::<Node>();
+        self.wardrobe.work(&mut me);
         self.receive();
         self.send_orders();
+        let _span = crate::view::perf::span("signals");
         self.emit_signals();
     }
 
@@ -527,6 +533,10 @@ fn locked_reason(mirror: &Mirror, kind: BuildingKind) -> String {
     if kind == BuildingKind::TownCenter {
         return "Send settlers to found a new town".into();
     }
+    let trial = mirror.own.trial.as_ref();
+    if trial.is_some_and(|t| t.scenario.def().banned.contains(&kind)) {
+        return CommandError::Sworn.to_string();
+    }
     if let Some(tech) = def.tech.filter(|t| !mirror.own.known.contains(t)) {
         return CommandError::NeedsTech(tech).to_string();
     }
@@ -599,6 +609,14 @@ impl GameClient {
         if opt(opts, "new")?.unwrap_or(false) && save_path.exists() {
             return Err("That name is taken by another world".into());
         }
+        let sim = SimConfig {
+            seed: opt::<i64>(opts, "seed")?.map_or_else(new_seed, |s| s as u64),
+            width: size,
+            height: size,
+            ai_civs: opt::<i64>(opts, "ai_civs")?.map_or(defaults.ai_civs, |n| n.clamp(0, 15) as u16),
+            raiders: opt(opts, "raiders")?.unwrap_or(defaults.raiders),
+            ..defaults
+        };
         let config = ServerConfig {
             // Friends get a second way in, see `open_to_friends`.
             bind: (Ipv4Addr::LOCALHOST, 0).into(),
@@ -608,14 +626,7 @@ impl GameClient {
             save_path: Some(save_path),
             autosave_secs: AUTOSAVE_SECS,
             solo: true,
-            sim: SimConfig {
-                seed: opt::<i64>(opts, "seed")?.map_or_else(new_seed, |s| s as u64),
-                width: size,
-                height: size,
-                ai_civs: opt::<i64>(opts, "ai_civs")?.map_or(defaults.ai_civs, |n| n.clamp(0, 15) as u16),
-                raiders: opt(opts, "raiders")?.unwrap_or(defaults.raiders),
-                ..defaults
-            },
+            sim: crate::trial::config(sim, opts)?,
             ..ServerConfig::default()
         };
         Ok((config, open))
@@ -756,7 +767,7 @@ impl GameClient {
         self.updates[topic as usize].pending = true;
     }
 
-    fn handle(&mut self, msg: ServerMsg) {
+    pub(crate) fn handle(&mut self, msg: ServerMsg) {
         match msg {
             ServerMsg::Lobby(lobby) => {
                 self.lobby = Some(lobby);
@@ -874,6 +885,14 @@ impl GameClient {
             }
             // The network thread deals with goodbyes.
             ServerMsg::Goodbye { .. } | ServerMsg::Pong { .. } => {}
+        }
+    }
+
+    /// Lets the next news out at once. The benchmark runs faster than the clock that `*_updated` go by.
+    #[cfg(feature = "fixture")]
+    pub(crate) fn hurry(&mut self) {
+        for update in &mut self.updates {
+            update.sent = None;
         }
     }
 
@@ -1014,6 +1033,8 @@ mod tests {
             wonders,
             laurels: 0,
             feast: None,
+            faith: None,
+            stance: FaithStance::Tolerance,
         };
         let mut mirror = Mirror::default();
         mirror.begin(CivId(0), 1, 1, TilePos::default());

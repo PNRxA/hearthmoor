@@ -3,12 +3,13 @@
 //! Sprites that are missing from the manifests are replaced with flat placeholders, so the
 //! renderer never has to care whether the art exists.
 
+use super::{ground::noise_texture, perf};
 use godot::{
     classes::{FileAccess, Image, ImageTexture, Json, ResourceLoader, Texture2D, image::Format},
     prelude::*,
 };
 use hm_content::{Resource, *};
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
 /// Kept at 2048 so that texel coordinates survive the half floats of instance data.
 pub const SHEET_W: usize = 2048;
@@ -26,13 +27,16 @@ pub struct Sprite {
     pub ox: i16,
     pub oy: i16,
     pub n: u16,
+    /// From the left edge of one frame to the next; 0 when that is the width.
+    pub pitch: u16,
     pub fps: f32,
     pub smoke: Option<(i16, i16)>,
 }
 
 impl Sprite {
     pub fn frame(mut self, i: usize) -> Self {
-        self.x += self.w * (i % self.n.max(1) as usize) as u16;
+        let pitch = if self.pitch > 0 { self.pitch } else { self.w };
+        self.x += pitch * (i % self.n.max(1) as usize) as u16;
         self.n = 1;
         self
     }
@@ -133,7 +137,9 @@ pub struct Ground {
 pub struct Art {
     pub texture: Gd<ImageTexture>,
     pub height: usize,
-    pixels: Vec<u8>,
+    /// Which pixels of the sheet are drawn, for picking.
+    opaque: Vec<u8>,
+    pub noise: Gd<ImageTexture>,
     ids: HashMap<String, Sprite>,
     /// `[feature][season][variant]`
     pub feature: Vec<[Vec<Sprite>; 4]>,
@@ -196,6 +202,34 @@ impl Sheet {
     fn get(&self, x: usize, y: usize) -> [u8; 4] {
         let i = (y * SHEET_W + x) * 4;
         self.px[i..i + 4].try_into().unwrap()
+    }
+    /// Cuts away the margin that all frames leave empty.
+    fn trimmed(&self, s: Sprite) -> Sprite {
+        let (mut x0, mut y0, mut x1, mut y1) = (s.w, s.h, 0, 0);
+        for i in 0..s.n {
+            for y in 0..s.h {
+                for x in 0..s.w {
+                    let px = (s.x + i * s.w + x) as usize;
+                    if self.get(px, (s.y + y) as usize)[3] > 0 {
+                        (x0, y0) = (x0.min(x), y0.min(y));
+                        (x1, y1) = (x1.max(x + 1), y1.max(y + 1));
+                    }
+                }
+            }
+        }
+        if x1 == 0 {
+            return s;
+        }
+        Sprite {
+            x: s.x + x0,
+            y: s.y + y0,
+            w: x1 - x0,
+            h: y1 - y0,
+            ox: s.ox - x0 as i16,
+            oy: s.oy - y0 as i16,
+            pitch: s.w,
+            ..s
+        }
     }
     fn alloc(&mut self, w: usize, h: usize) -> (usize, usize) {
         if self.cx + w > SHEET_W {
@@ -304,61 +338,88 @@ fn num(d: &VarDictionary, key: &str) -> f32 {
     d.get(key).and_then(|v| v.try_to::<f64>().ok()).unwrap_or(0.0) as f32
 }
 
-impl Art {
-    pub fn load() -> Self {
-        let mut ids = HashMap::new();
-        let mut images = Vec::new();
-        let mut heights = [0usize; 2];
-        for name in ATLASES {
-            let Some(manifest) = load_json(&format!("{DIR}{name}.json")) else {
-                continue;
-            };
-            let Some(img) = load_image(&format!("{DIR}{name}.png")) else {
-                continue;
-            };
-            let (w, h) = (img.get_width() as usize, img.get_height() as usize);
-            if w > SHEET_W {
-                godot_warn!("atlas {name} is wider than {SHEET_W} px and was skipped");
-                continue;
+/// Loads the art in pieces of a few milliseconds each, so that it can be done behind the title screen.
+#[derive(Default)]
+pub struct Loader {
+    ids: HashMap<String, Sprite>,
+    /// Pixels, place on the sheet and size.
+    images: Vec<(PackedByteArray, usize, usize, usize, usize)>,
+    heights: [usize; 2],
+    /// Interface icons are not for the sheet. A few are copied over at world scale.
+    icons: Option<Icons>,
+    noise: Option<Gd<ImageTexture>>,
+    next: usize,
+    done: Option<Rc<Art>>,
+}
+
+struct Icons {
+    ids: HashMap<String, Sprite>,
+    pixels: PackedByteArray,
+    w: usize,
+}
+
+impl Loader {
+    /// Does the next piece. True once there is nothing left.
+    pub fn step(&mut self) -> bool {
+        match self.next {
+            n if n < ATLASES.len() => self.load(ATLASES[n]),
+            n if n == ATLASES.len() => self.noise = Some(noise_texture()),
+            _ if self.done.is_none() => {
+                let _span = perf::span("start.art.assemble");
+                self.done = Some(Rc::new(self.pack()));
             }
-            let (x, y) = if w > COL {
-                let y = heights[0].max(heights[1]);
-                heights = [y + h; 2];
-                (0, y)
-            } else {
-                let c = usize::from(heights[1] < heights[0]);
-                heights[c] += h;
-                (c * COL, heights[c] - h)
-            };
-            images.push((img, x, y, w, h));
-            let frames = manifest
-                .get("frames")
-                .and_then(|v| v.try_to::<VarDictionary>().ok())
-                .unwrap_or_default();
-            for (id, f) in frames.iter_shared() {
-                let Ok(f) = f.try_to::<VarDictionary>() else { continue };
-                let smoke = f.get("smoke").and_then(|v| v.try_to::<VarArray>().ok()).and_then(|a| {
-                    let p = |i| a.get(i).and_then(|v: Variant| v.try_to::<f64>().ok());
-                    Some((p(0)? as i16, p(1)? as i16))
-                });
-                let s = Sprite {
-                    x: x as u16 + num(&f, "x") as u16,
-                    y: y as u16 + num(&f, "y") as u16,
-                    w: num(&f, "w") as u16,
-                    h: num(&f, "h") as u16,
-                    ox: num(&f, "ox") as i16,
-                    oy: num(&f, "oy") as i16,
-                    n: (num(&f, "n") as u16).max(1),
-                    fps: num(&f, "fps"),
-                    smoke,
-                };
-                let inside = s.x as usize + s.w as usize * s.n as usize <= x + w && (s.y + s.h) as usize <= y + h;
-                if inside && s.w > 0 && s.h > 0 {
-                    ids.insert(id.to_string(), s);
-                }
-            }
+            _ => return true,
         }
-        let top = heights[0].max(heights[1]);
+        self.next += 1;
+        self.done.is_some()
+    }
+
+    /// All of it, now.
+    pub fn finish(&mut self) -> Rc<Art> {
+        while !self.step() {}
+        self.done.clone().expect("the last step makes it")
+    }
+
+    fn load(&mut self, name: &str) {
+        let manifest = {
+            let _span = perf::span("start.art.json");
+            load_json(&format!("{DIR}{name}.json"))
+        };
+        let img = {
+            let _span = perf::span("start.art.image");
+            load_image(&format!("{DIR}{name}.png"))
+        };
+        let (Some(manifest), Some(img)) = (manifest, img) else {
+            return;
+        };
+        let (w, h) = (img.get_width() as usize, img.get_height() as usize);
+        if w > SHEET_W {
+            godot_warn!("atlas {name} is wider than {SHEET_W} px and was skipped");
+            return;
+        }
+        if name == "ui" {
+            let mut ids = HashMap::new();
+            read_frames(&manifest, (0, 0, w, h), &mut ids);
+            let pixels = img.get_data();
+            self.icons = Some(Icons { ids, pixels, w });
+            return;
+        }
+        let heights = &mut self.heights;
+        let (x, y) = if w > COL {
+            let y = heights[0].max(heights[1]);
+            *heights = [y + h; 2];
+            (0, y)
+        } else {
+            let c = usize::from(heights[1] < heights[0]);
+            heights[c] += h;
+            (c * COL, heights[c] - h)
+        };
+        read_frames(&manifest, (x, y, w, h), &mut self.ids);
+        self.images.push((img.get_data(), x, y, w, h));
+    }
+
+    fn pack(&mut self) -> Art {
+        let top = self.heights[0].max(self.heights[1]);
         let mut sheet = Sheet {
             px: vec![0; SHEET_W * top * 4],
             h: top,
@@ -366,17 +427,68 @@ impl Art {
             cy: top,
             row: 0,
         };
-        for (img, x, y, w, h) in &images {
-            let data = img.get_data();
+        let images = std::mem::take(&mut self.images);
+        for (data, x, y, w, h) in &images {
             for (r, row) in data.as_slice().chunks_exact(w * 4).take(*h).enumerate() {
                 let at = ((y + r) * SHEET_W + x) * 4;
                 sheet.px[at..at + w * 4].copy_from_slice(row);
             }
         }
-        Self::assemble(ids, sheet, !images.is_empty())
+        let mut ids = std::mem::take(&mut self.ids);
+        // Lit windows come as large as the building around them, and most of that is empty.
+        for (id, s) in &mut ids {
+            if id.starts_with("b/") && id.ends_with("/night") {
+                *s = sheet.trimmed(*s);
+            }
+        }
+        let noise = self.noise.take().unwrap_or_else(noise_texture);
+        Art::assemble(ids, self.icons.take(), sheet, noise, !images.is_empty())
     }
+}
 
-    fn assemble(ids: HashMap<String, Sprite>, mut sh: Sheet, from_disk: bool) -> Self {
+/// Reads the frames of an atlas that lies at `(x, y)` and is `w` by `h` pixels big.
+fn read_frames(
+    manifest: &VarDictionary,
+    (x, y, w, h): (usize, usize, usize, usize),
+    ids: &mut HashMap<String, Sprite>,
+) {
+    let frames = manifest
+        .get("frames")
+        .and_then(|v| v.try_to::<VarDictionary>().ok())
+        .unwrap_or_default();
+    for (id, f) in frames.iter_shared() {
+        let Ok(f) = f.try_to::<VarDictionary>() else { continue };
+        let smoke = f.get("smoke").and_then(|v| v.try_to::<VarArray>().ok()).and_then(|a| {
+            let p = |i| a.get(i).and_then(|v: Variant| v.try_to::<f64>().ok());
+            Some((p(0)? as i16, p(1)? as i16))
+        });
+        let s = Sprite {
+            x: x as u16 + num(&f, "x") as u16,
+            y: y as u16 + num(&f, "y") as u16,
+            w: num(&f, "w") as u16,
+            h: num(&f, "h") as u16,
+            ox: num(&f, "ox") as i16,
+            oy: num(&f, "oy") as i16,
+            n: (num(&f, "n") as u16).max(1),
+            pitch: num(&f, "w") as u16,
+            fps: num(&f, "fps"),
+            smoke,
+        };
+        let inside = s.x as usize + s.w as usize * s.n as usize <= x + w && (s.y + s.h) as usize <= y + h;
+        if inside && s.w > 0 && s.h > 0 {
+            ids.insert(id.to_string(), s);
+        }
+    }
+}
+
+impl Art {
+    fn assemble(
+        ids: HashMap<String, Sprite>,
+        icons: Option<Icons>,
+        mut sh: Sheet,
+        noise: Gd<ImageTexture>,
+        from_disk: bool,
+    ) -> Self {
         let get = |id: &str| ids.get(id).copied();
         let seasons: Vec<&str> = Season::ALL.iter().map(|s| s.id()).collect();
 
@@ -566,7 +678,11 @@ impl Art {
 
         let resource = Resource::ALL
             .iter()
-            .map(|r| get(&format!("icon/{}", r.id())).map(|i| half(&mut sh, i)))
+            .map(|r| {
+                let icons = icons.as_ref()?;
+                let icon = icons.ids.get(&format!("icon/{}", r.id()))?;
+                Some(half(&mut sh, icons, *icon))
+            })
             .collect();
         let shapes = shapes(&mut sh);
 
@@ -681,7 +797,8 @@ impl Art {
         Self {
             texture: ImageTexture::create_from_image(&image).expect("a valid image"),
             height: sh.h,
-            pixels: sh.px,
+            opaque: sh.px.as_chunks::<4>().0.iter().map(|c| c[3]).collect(),
+            noise,
             ids,
             feature,
             deco,
@@ -724,7 +841,7 @@ impl Art {
     pub fn opaque(&self, s: Sprite, x: i32, y: i32) -> bool {
         (0..s.w as i32).contains(&x)
             && (0..s.h as i32).contains(&y)
-            && self.pixels[((s.y as usize + y as usize) * SHEET_W + s.x as usize + x as usize) * 4 + 3] > 0
+            && self.opaque[(s.y as usize + y as usize) * SHEET_W + s.x as usize + x as usize] > 0
     }
 }
 
@@ -757,10 +874,13 @@ fn blob(sh: &mut Sheet, w: usize, h: usize, c: Rgb) -> Sprite {
 }
 
 /// Interface icons are exported at 2x; world badges want them at 1x.
-fn half(sh: &mut Sheet, s: Sprite) -> Sprite {
+fn half(sh: &mut Sheet, icons: &Icons, s: Sprite) -> Sprite {
     let (w, h) = (s.w as usize / 2, s.h as usize / 2);
     let src: Vec<[u8; 4]> = (0..w * h)
-        .map(|i| sh.get(s.x as usize + (i % w) * 2, s.y as usize + (i / w) * 2))
+        .map(|i| {
+            let (x, y) = (s.x as usize + (i % w) * 2, s.y as usize + (i / w) * 2);
+            icons.pixels.as_slice().as_chunks::<4>().0[y * icons.w + x]
+        })
         .collect();
     let mut out = sh.paint(w, h, |x, y| {
         let [r, g, b, a] = src[y as usize * w + x as usize];

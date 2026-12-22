@@ -11,7 +11,7 @@ use super::{
     input::{Controls, Event, Mode, Selection},
     labels::Labels,
     overlay::Overlay,
-    placement,
+    perf, placement,
     preview::{Preview, draw_selected},
     scene::{self, Ctx, Layers, T, tile_px},
     ships,
@@ -23,9 +23,32 @@ use crate::mirror::Mirror;
 use godot::prelude::*;
 use hm_content::*;
 use hm_protocol::*;
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
+
+/// How much there is to look at, for machines that struggle. The rules of the game look the same in all of them.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Quality {
+    /// No clouds, lamplight, weather or life in the streets.
+    Low,
+    /// Without clouds, and with fewer people, less rain and less snow.
+    Medium,
+    #[default]
+    High,
+}
+
+impl Quality {
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "low" => Self::Low,
+            "medium" => Self::Medium,
+            "high" => Self::High,
+            _ => return None,
+        })
+    }
+}
 
 pub struct Options {
+    pub quality: Quality,
     pub edge_scroll: bool,
     pub screen_shake: bool,
     pub weather: bool,
@@ -36,6 +59,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            quality: Quality::High,
             edge_scroll: true,
             screen_shake: true,
             weather: true,
@@ -57,7 +81,7 @@ pub struct Window {
 }
 
 pub struct Stage {
-    pub art: Art,
+    pub art: Rc<Art>,
     pub sky: Sky,
     pub ground: Ground,
     pub camera: Camera,
@@ -100,12 +124,14 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn new(parent: &mut Gd<Node2D>) -> Self {
-        let art = Art::load();
+    pub fn new(parent: &mut Gd<Node2D>, art: Rc<Art>) -> Self {
         if !art.from_disk {
             godot_warn!("no atlases found; drawing placeholders");
         }
-        let mut ground = Ground::new(parent, &art);
+        let mut ground = {
+            let _span = perf::span("start.ground");
+            Ground::new(parent, &art)
+        };
         let mat = ground.sprites.clone();
         let flat = Batch::new(parent, &mat, false);
         let sorted = Batch::new(parent, &mat, true);
@@ -185,8 +211,10 @@ impl Stage {
             return false;
         }
         if self.session != Some(m.session) || !self.ground.is_for(m) {
+            let _span = perf::span("start.map");
             self.restart(m);
         }
+        let span = perf::span("view.news");
         let dirty = std::mem::take(&mut m.dirty_tiles);
         self.watch_roads(m, &dirty);
         for fx in std::mem::take(&mut m.fx) {
@@ -217,6 +245,7 @@ impl Stage {
             self.shake(hit);
         }
 
+        drop(span);
         self.controls.mouse = w.mouse;
         self.pan();
         let mut push = w.push;
@@ -225,21 +254,35 @@ impl Stage {
         }
         self.camera.update(dt, w.size, w.stretch, push);
         let flash = self.sky.flash;
-        self.sky.update(&m.world, dt, self.options.weather);
+        let quality = self.options.quality;
+        self.sky
+            .update(&m.world, dt, self.options.weather && quality > Quality::Low);
         if self.sky.flash > flash {
             self.sounds.push(("thunder", self.camera.pos));
         }
-        self.listen(m, dt);
+        {
+            let _span = perf::span("view.listen");
+            self.listen(m, dt);
+        }
 
         let colors: Vec<(CivId, u8)> = m.civs.iter().map(|c| (c.id, c.color)).collect();
         let recolor = colors != self.colors;
         self.colors = colors;
-        let built = self.ground.sync(m, &dirty, recolor, dt);
+        let built = {
+            let _span = perf::span("view.sync");
+            self.ground.sync(m, &dirty, recolor, dt)
+        };
         self.overlay_stale |= built || !dirty.is_empty();
-        self.squads.update(m, dt);
-        self.greet_ships(m, dt);
-        self.controls.prune(m);
-        self.update_hover(m);
+        {
+            let _span = perf::span("view.march");
+            self.squads.update(m, dt);
+        }
+        {
+            let _span = perf::span("view.rest");
+            self.greet_ships(m, dt);
+            self.controls.prune(m);
+            self.update_hover(m);
+        }
         self.refresh_overlay(m, dt);
 
         self.cursor_wait -= dt;
@@ -387,8 +430,10 @@ impl Stage {
     }
 
     fn draw(&mut self, m: &Mirror, dt: f32) {
+        let _span = perf::span("view.draw");
+        let seen = self.camera.view();
         for b in self.layers.all() {
-            b.clear();
+            b.clear(seen);
         }
         let preview = Preview::of(self, m);
         let planning = !matches!(self.controls.mode, Mode::Select | Mode::Target(_));
@@ -417,8 +462,12 @@ impl Stage {
             }
             _ => None,
         };
-        self.ground.set_sky(&self.sky, &self.art);
-        self.ground.set_aids(self.grid, self.fill, ring);
+        {
+            let _span = perf::span("view.uniforms");
+            self.ground.set_sky(&self.sky, &self.art, self.options.quality);
+            self.ground.set_aids(self.grid, self.fill, ring);
+            self.ground.follow(&self.camera);
+        }
 
         let mut view = self.camera.view();
         // Reach out for things standing beyond the edge: far down, because they are tall.
@@ -462,17 +511,36 @@ impl Stage {
             focus: &focus,
             marks: &self.marks,
             show_health: self.options.show_health,
+            quality: self.options.quality,
             planning,
         };
-        self.ambient.update(&c);
+        {
+            let _span = perf::span("view.people");
+            self.ambient.update(&c);
+        }
         let l = &mut self.layers;
-        scene::draw_nature(&c, l);
-        scene::draw_buildings(&c, l);
-        self.squads.draw(&c, l);
-        self.ambient.draw(&c, l);
+        {
+            let _span = perf::span("view.nature");
+            scene::draw_nature(&c, l);
+        }
+        {
+            let _span = perf::span("view.buildings");
+            scene::draw_buildings(&c, l);
+        }
+        {
+            let _span = perf::span("view.squads");
+            self.squads.draw(&c, l);
+        }
+        {
+            let _span = perf::span("view.ambient");
+            self.ambient.draw(&c, l);
+        }
         self.effects
             .draw(&self.art, view, &mut l.flat, &mut l.sorted, &mut l.over);
-        ambient::weather(&c, l);
+        {
+            let _span = perf::span("view.weather");
+            ambient::weather(&c, l);
+        }
         draw_selected(&c, &self.controls, l);
         if let Some(p) = &preview {
             p.draw(&c, self.refused, l);
@@ -494,15 +562,27 @@ impl Stage {
                 l.top.push(Quad::rect(px, x, y, w, h, Tint::Good));
             }
         }
-        for b in l.all() {
-            b.upload();
+        {
+            let _span = perf::span("view.upload");
+            for b in l.all() {
+                b.upload();
+            }
         }
+        let _span = perf::span("view.labels");
         self.labels
             .draw(m, &self.camera, &self.effects, &self.art, self.controls.hover.building);
         self.refused = (self.refused - dt).max(0.0);
         if let Some(p) = preview {
             self.controls.report(p.verdict);
         }
+    }
+
+    /// Sends the townsfolk home and settles eased values.
+    #[cfg(feature = "fixture")]
+    pub fn pose(&mut self) {
+        self.ambient.clear();
+        self.effects.clear();
+        self.squads.clear();
     }
 
     pub fn home(&self, m: &Mirror) -> Vector2 {

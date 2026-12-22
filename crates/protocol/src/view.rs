@@ -53,6 +53,8 @@ pub struct BuildingView {
     pub name: Option<String>,
     /// What the town is known for, and its rank in that, for town halls.
     pub focus: Option<(Focus, u8)>,
+    /// The faith the town keeps, for town halls.
+    pub faith: Option<Faith>,
     /// Only sent to the owner.
     pub detail: Option<BuildingDetail>,
 }
@@ -178,6 +180,10 @@ pub struct OwnCiv {
     /// Active temporary effects: (label, ticks left).
     pub modifiers: Vec<(String, u32)>,
     pub life: LifeView,
+    pub faith: FaithView,
+    pub agents: AgentsView,
+    /// The scenario being played, if any.
+    pub trial: Option<TrialView>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
@@ -292,6 +298,9 @@ pub struct CivPublic {
     pub laurels: u8,
     /// The festival their streets are decorated for.
     pub feast: Option<Season>,
+    /// What most of their people believe, and how they treat others.
+    pub faith: Option<Faith>,
+    pub stance: FaithStance,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

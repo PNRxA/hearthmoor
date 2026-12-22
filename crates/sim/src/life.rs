@@ -18,8 +18,8 @@ pub(crate) struct Life {
     pub towns: BTreeMap<u32, TownLife>,
     /// What governors, focus and projects do to the output of each town.
     pub local: Vec<(BuildingId, Mods)>,
-    /// How governors and how towns make people feel: happiness, then health.
-    pub moods: [[f32; 2]; 2],
+    /// How governors, towns and beliefs make people feel: happiness, then health.
+    pub moods: [[f32; 2]; 3],
 
     /// How each dilemma was answered the last time, by its index.
     pub answers: BTreeMap<u8, u8>,
@@ -51,6 +51,11 @@ pub(crate) struct Life {
     /// Has owned the great observatory at some time.
     pub saw_all: bool,
     pub laurels: u8,
+
+    /// How the realm treats other beliefs than its own, and when that may change.
+    pub stance: FaithStance,
+    pub stance_until: u64,
+    pub cloak: crate::agents::Cloak,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -74,6 +79,7 @@ impl Sim {
         self.towns_step(c);
         self.governors_step(c);
         self.legacy_step(c);
+        self.agents_step(c);
         let now = self.tick;
         let life = &mut self.civs[c].life;
         if life.feast.is_some_and(|f| f.1 <= now) {
@@ -100,10 +106,11 @@ impl Sim {
         }
         let people: u32 = halls.iter().map(|h| h.1).sum();
         let sees_all = self.civs[c].all_seeing;
+        let harmony = self.faith_mood(c);
         let life = &mut self.civs[c].life;
         life.saw_all |= sees_all;
         life.local.clear();
-        life.moods = [[0.0; 2]; 2];
+        life.moods = [[0.0; 2]; 3];
         for &(id, lives) in &halls {
             let share = match people {
                 0 => 1.0 / halls.len() as f32,
@@ -136,8 +143,13 @@ impl Sim {
                     apply(e, &mut life.moods[1]);
                 }
             }
+            for e in self.faiths.effects_in(id) {
+                apply(e, &mut life.moods[2]);
+            }
             life.local.push((id, local));
         }
+        life.moods[2][0] += harmony;
+        m.add(Effect::Happiness(harmony));
     }
 
     pub(crate) fn life_view(&self, c: usize) -> LifeView {

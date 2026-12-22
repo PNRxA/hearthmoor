@@ -59,6 +59,16 @@ impl Camera {
         (self.level as f32 * self.stretch).round().max(1.0) / self.stretch
     }
 
+    /// Window pixels per art pixel.
+    pub fn scale(&self) -> f32 {
+        self.zoom * self.stretch
+    }
+
+    /// Not in the middle of a zoom.
+    pub fn settled(&self) -> bool {
+        self.zoom == self.goal()
+    }
+
     pub fn level(&self) -> i32 {
         self.level
     }

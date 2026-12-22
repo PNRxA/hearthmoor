@@ -24,14 +24,21 @@ a dedicated server that never sleeps.
   grow by themselves when the services and goods they want are in reach.
 - **Five ages, 42 technologies,** 12 policies and six wonders that can each stand only once in the world.
 - **Governors and towns.** People with a good side and another side offer to run your towns, and each town picks what it wants to be known for.
-- **35 dilemmas and festivals,** some of which come back years later to see how it went.
-- **A saga and a chronicle.** Eight great deeds that only one realm can do first, and eras named after whoever brings the Hearth Tree to bloom. Then the world plays on.
+- **Faiths.** Found one of six gentle, invented faiths, choose what it asks of people, and hear how far it travels with traders and pilgrims.
+- **Agents.** A few discreet people for errands abroad: watch a town, borrow an idea, lift a purse. The odds are on the card, and so are the consequences.
+- **39 dilemmas and festivals,** some of which come back years later to see how it went.
+- **A saga and a chronicle.** Ten great deeds that only one realm can do first, and eras named after whoever brings the Hearth Tree to bloom. Then the world plays on.
 - **Six peoples** with their own strengths, leaders and town names.
 - **Living seasons.** Day and night, weather, and winters in which farms rest.
 - **War and peace.** Squads drawn from your own population, walls, towers and siege engines; pacts, alliances, gifts,
   trade routes and a market whose prices move with every sale.
 - **The sea.** Fishing boats, trade ships on long routes between docks, transports that land an army on any beach, and
   warships that bombard the coast. Islands offshore are worth settling, and pirates know it too.
+- **A guided first game.** An adviser with a candle on her hat shows newcomers the ropes in a quarter of an hour, points at what she
+  means, and leaves when asked.
+- **Six scenarios.** An endless winter, a trade race among islands, a siege, a town without farms, a rescue for two and a comeback from
+  the ashes, each with three medals, alone or with friends.
+- **Worlds to choose from.** Continent, islands, two lands or highlands, the age you start in, how rivals and raiders behave, and the pace.
 - **Neighbours.** Computer-led realms play by the same rules and through the same orders as you do. Raiders camp in the
   wilds, and can be turned off.
 
@@ -51,6 +58,17 @@ scripts/run.sh --release
 
 If Godot has another name or place, set `GODOT`: `GODOT=/path/to/godot scripts/run.sh --release`. The first start takes
 a while, because everything is compiled and imported.
+
+A copy you build yourself starts without questions. Copies from elsewhere are not signed by a company the system knows:
+
+- **macOS** refuses to open the app the first time. Open *System Settings, Privacy & Security*, scroll down and choose
+  *Open Anyway*, or run `xattr -dr com.apple.quarantine Hearthmoor.app` in a terminal. The app runs on Apple silicon with
+  macOS 13 or later and on Intel with macOS 11 or later. When you join or open a world on your network, macOS asks whether Hearthmoor may find
+  devices there; without that, only solo games work.
+- **Windows** may show *Windows protected your PC*. Choose *More info*, then *Run anyway*. Its firewall asks once, when you
+  first open a world to friends. Solo games never listen on the network.
+
+If the game runs slowly, choose *Low* or *Medium* under *Settings, Graphics*.
 
 ### Play with friends
 
@@ -117,7 +135,7 @@ To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Version 0.1, in active development. Solo and shared worlds are playable. Balance still changes, and a new version may not
 be able to open old saves or join older servers; it says so when that happens. Exports are prepared for Linux, Windows and
-macOS, but only Linux has been tried so far.
+macOS. Those for Windows and macOS are built and tested automatically, but have hardly been played yet.
 
 ## Credits and licence
 

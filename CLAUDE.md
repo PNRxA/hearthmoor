@@ -27,6 +27,7 @@ godot --headless --path game --script res://tests/ui.gd    # opens every window,
 python3 tools/licences/build.py               # after any change to Cargo.lock
 python3 tools/art/build.py [atlas ...]
 scripts/export.sh                             # to dist/, needs export templates
+scripts/bench.sh size=512                     # cost of a frame in a crowded world, by part
 ```
 
 Run the game without a screen: `xvfb-run -a -s "-screen 0 1280x720x24" godot --path game`.

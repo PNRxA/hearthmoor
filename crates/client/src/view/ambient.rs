@@ -4,6 +4,7 @@ use super::{
     art::{Animal, Dir, Facings},
     batch::{Quad, Tint, flag},
     scene::{Ctx, Layers, T, tile_px},
+    stage::Quality,
     util::{hash, hashf, lerp, ramp, smooth},
 };
 use godot::builtin::Vector2;
@@ -189,6 +190,11 @@ impl Ambient {
     }
 
     pub fn update(&mut self, c: &Ctx) {
+        if c.quality == Quality::Low {
+            self.walkers.clear();
+            self.flock = None;
+            return;
+        }
         let near = c.view.grow(6.0 * T);
         self.walkers.retain(|w| w.trips > 0 && near.contains_point(w.pos));
 
@@ -218,7 +224,11 @@ impl Ambient {
             })
             .sum();
         let mood = (1.0 - 0.85 * c.sky.night) * (1.0 - 0.45 * c.sky.rain.max(c.sky.snowfall * 0.5));
-        let want = ((folk * mood) as usize).min(MAX_WALKERS);
+        let want = ((folk * mood) as usize).min(if c.quality == Quality::High {
+            MAX_WALKERS
+        } else {
+            MAX_WALKERS / 3
+        });
         for _ in 0..SEARCHES {
             if homes.is_empty() || self.walkers.len() >= want {
                 break;
@@ -335,8 +345,10 @@ impl Ambient {
             );
         }
         self.draw_flock(c, l);
-        workers(c, l);
-        wildlife(c, l);
+        if c.quality > Quality::Low {
+            workers(c, l);
+            wildlife(c, l);
+        }
     }
 
     fn draw_flock(&self, c: &Ctx, l: &mut Layers) {
@@ -534,7 +546,12 @@ pub fn weather(c: &Ctx, l: &mut Layers) {
     let area = size.x * size.y / (460.0 * 280.0);
     // Wraps `v` into the view without ever tying it to the camera.
     let wrap = |v: f32, o: f32, s: f32| o + (v - o).rem_euclid(s);
-    let count = |per_screen: f32| (per_screen * area).min(1400.0) as i32;
+    let share = match c.quality {
+        Quality::Low => 0.0,
+        Quality::Medium => 0.5,
+        Quality::High => 1.0,
+    };
+    let count = |per_screen: f32| ((per_screen * area).min(1400.0) * share) as i32;
     let slant = c.sky.wind * 0.22;
     for i in 0..count(430.0 * c.sky.rain) {
         let (a, b, v) = (hashf(i, 0, 120), hashf(i, 1, 120), 0.85 + 0.3 * hashf(i, 2, 120));

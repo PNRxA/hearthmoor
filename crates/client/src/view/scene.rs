@@ -7,6 +7,7 @@ use super::{
     effects::Effects,
     ground::{Ground, team_of},
     sky::Sky,
+    stage::Quality,
     util::{hash, hashf, ramp},
 };
 use crate::mirror::Mirror;
@@ -58,6 +59,7 @@ pub struct Ctx<'a> {
     /// Outlines asked for by the current overlay.
     pub marks: &'a HashMap<BuildingId, Tint>,
     pub show_health: bool,
+    pub quality: Quality,
     /// Buildings are being placed or an overlay is up: drop decoration that distracts.
     pub planning: bool,
 }

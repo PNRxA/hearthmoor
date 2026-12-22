@@ -321,7 +321,7 @@ impl BuildingKind {
                 ..BASE
             },
             BuildingDef {
-                desc: "A grand house of worship with a far wider reach than a shrine.",
+                desc: "A grand house of worship with a far wider reach than a shrine. Sends out pilgrims.",
                 size: 3,
                 cost: &[(Stone, 120.0), (Planks, 60.0), (Gold, 60.0)],
                 build_secs: 70.0,
@@ -331,6 +331,7 @@ impl BuildingKind {
                 radius: 16.0,
                 culture: 4.0,
                 upkeep: 3.0,
+                trains: &[UnitKind::Pilgrim],
                 tech: Some(Tech::Theology),
                 ..BASE
             },

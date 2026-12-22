@@ -235,6 +235,12 @@ fn age_desc(a: Age) -> String {
 }
 
 pub fn build() -> VarDictionary {
+    let mut all = tables();
+    crate::trial::catalogue(&mut all);
+    all
+}
+
+fn tables() -> VarDictionary {
     dict_of! {
         "resources": list!(Resource, |r| { "desc": r.desc(), "base_price": r.base_price() }),
         "buildings": dicts(BuildingKind::ALL.iter().map(|b| building(*b))),
@@ -278,5 +284,9 @@ pub fn build() -> VarDictionary {
         "projects": crate::life::projects(),
         "deeds": list!(Deed, |d| { "desc": d.def().desc, "prestige": DEED_PRESTIGE, "once": d.def().again == 0 }),
         "saga": crate::life::saga(),
+        "faiths": crate::belief::faiths(),
+        "tenets": crate::belief::tenets(),
+        "faith_stances": crate::belief::stances(),
+        "missions": crate::belief::missions(),
     }
 }

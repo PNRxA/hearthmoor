@@ -14,7 +14,7 @@ python3 tools/art/ui_fonts.py         # re-download and refit the fonts (needs `
 | `ui_kit.py` | `Pix` (exact colours) and `Icon` (draw in materials; light, shade and ink outline are added) |
 | `ui_panels.py` | nine-patches |
 | `ui_icons_*.py`, `ui_parts.py` | icons by theme, and the swords, houses and flames they share |
-| `ui_crests.py`, `ui_portraits.py`, `ui_governors.py`, `ui_scenes.py`, `ui_scenes_more.py`, `ui_logo.py`, `ui_cursors.py` | the larger pieces |
+| `ui_crests.py`, `ui_portraits.py`, `ui_governors.py`, `ui_agents.py`, `ui_scenes*.py`, `ui_logo.py`, `ui_cursors.py` | the larger pieces |
 
 The `ui` atlas is drawn at 1x and exported at 2x nearest, so **one art pixel is two screen pixels**. Draw it at scale 1
 on a 1280x720 canvas and at whole multiples elsewhere. All sizes and margins below are in exported pixels, as in `ui.json`.
@@ -55,6 +55,7 @@ their edges and look the same stretched or tiled. Margins of 0 mean a fixed-size
 | `scroll_track`, `scroll_grab`, `scroll_grab_hover`, `slider_track`, `slider_grab`* | *fixed size |
 | `input`, `input_focus`, `checkbox_on`*, `checkbox_off`* | *fixed size |
 | `minimap_frame` | transparent centre |
+| `highlight` | golden corners around something that wants attention, transparent centre |
 | `notice_info/good/warning/danger/epic` | dark strip with a coloured band on the left |
 | `divider` | horizontal rule, stretches between its ornaments |
 | `flourish`*, `seal`* | ornaments, fixed size |
@@ -64,20 +65,21 @@ their edges and look the same stretched or tiled. Margins of 0 mean a fixed-size
 32x32 exported (16x16 art), with an ink outline, for parchment and wood alike.
 
 `icon/<category>/<id>` for content, one per id in `crates/content`:
-`resource, building, unit, class, tech, branch, policy, service, culture, age, season, weather, tax, terrain, feature, poi, category, dilemma, trait, plea, focus, project, deed`,
+`resource, building, unit, class, tech, branch, policy, service, culture, age, season, weather, tax, terrain, feature, poi, category, dilemma, trait, plea, focus, project, deed, faith, tenet, faith_stance, mission,
+scenario, medal, map, temperament, might, pace`,
 plus `relation` (`war, neutral, non_aggression, allied`) and `effect` (the `Effect` variants in snake case: `food_output`, `gold_income`, ...).
 
 `icon/<id>` for verbs and status:
 
 - realm: `population housing workers builders happiness happy neutral unhappy angry health knowledge culture score land wealth might wonders upkeep storage protected fertility growth`
-- rulers and people: `crown human steward ai fallen host co_rule players governor prestige laurel`
+- rulers and people: `crown human steward ai fallen host co_rule players governor prestige laurel faith agent captive`
 - diplomacy: `war peace alliance pact trade gift offer opinion`
 - windows: `chat settings menu research diplomacy policy build market objectives festival dilemma town save trash copy search star info warning danger good epic help exit sound music mute`
 - time: `pause play fast faster time`
 - building tools: `road bridge demolish wall repair priority grid overlay rotate`
 - orders: `move attack stop defend aggressive hold explore found_town disband rally train route embark disembark ship`
 - stats: `armor range speed vision`
-- small controls: `close check cross lock unlock arrow_up arrow_down arrow_left arrow_right plus minus edit home zoom_in zoom_out eye ping unknown`
+- small controls: `close check cross lock unlock arrow_up arrow_down arrow_left arrow_right plus minus edit home here zoom_in zoom_out eye ping unknown`
 
 Aliases for stances match `Stance`: `aggressive`, `defend`, `hold`.
 
@@ -88,7 +90,9 @@ Aliases for stances match `Stance`: `aggressive`, `defend`, `hold`.
 | `crest/<culture>` | 64x64 | banner shield in TEAM key colours; draw with the banner shader |
 | `portrait/<culture>` | 96x96 | leader, opaque background |
 | `portrait/governor_<n>` | 96x96 | 24 governors, `GOVERNOR_FACES` in `crates/content/src/governor.rs` |
-| `dilemma/<id>` | 192x128 | vignette, opaque; frame it with `inset` |
+| `portrait/agent_<n>` | 96x96 | 8 agents, `AGENT_FACES` in `crates/content/src/agent.rs` |
+| `portrait/adviser` | 96x96 | Mistress Quill of the guided first game |
+| `dilemma/<id>`, `scenario/<id>` | 192x128 | vignette, opaque; frame it with `inset` |
 | `cursor/<name>` | 32x32 | `default pointer grab build demolish attack move target forbidden`; `ox, oy` is the hotspot |
 | `logo` | 476x148 | transparent; flame, ivy and sparks included |
 

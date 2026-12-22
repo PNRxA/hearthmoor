@@ -65,6 +65,7 @@ impl Mind<'_> {
         wishes.retain(|(_, k)| {
             let def = k.def();
             def.tech.is_none_or(|t| self.knows(t))
+                && !self.sim.sworn_off(self.me, *k)
                 && (def.limit == 0 || self.count(*k) < def.limit as usize)
                 && self.mem.due(Chore::Site(*k), self.now)
         });
@@ -178,7 +179,8 @@ impl Mind<'_> {
         let kinds = [B::Farm, B::Fishery, B::Forager];
         let best = kinds
             .into_iter()
-            .filter(|k| k.def().tech.is_none_or(|t| self.knows(t)) && self.mem.due(Chore::Site(*k), self.now))
+            .filter(|k| k.def().tech.is_none_or(|t| self.knows(t)) && !self.sim.sworn_off(self.me, *k))
+            .filter(|k| self.mem.due(Chore::Site(*k), self.now))
             .filter_map(|k| {
                 let (at, _) = self.find_site(k)?;
                 let year = if k == B::Farm { FARM_YEAR } else { 1.0 };

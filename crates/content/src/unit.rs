@@ -6,6 +6,7 @@ kinds! {
         Settler = "settler", "Settlers";
         Scout = "scout", "Scouts";
         Caravan = "caravan", "Trade Caravan";
+        Pilgrim = "pilgrim", "Pilgrims";
         Militia = "militia", "Militia";
         Spearman = "spearman", "Spearmen";
         Swordsman = "swordsman", "Swordsmen";
@@ -131,6 +132,8 @@ impl UnitKind {
                 cost &[(Food, 40.0), (Gold, 15.0)], pop 1, train 15.0, hp 50.0, atk 3.0, armor 0.0, range 1.2, every 1.5, speed 3.0, vision 10.0, upkeep 0.5, tech None, figures 1, trainable true),
             unit!(Civilian, "Carries goods between towns and realms, earning gold with every trip.",
                 cost &[(Wood, 60.0), (Gold, 40.0)], pop 1, train 25.0, hp 70.0, atk 0.0, armor 0.0, range 0.0, every 1.0, speed 1.8, vision 5.0, upkeep 0.0, tech Some(Tech::Trade), figures 1, trainable true),
+            unit!(Civilian, "Walk to a town in another realm by themselves, singing. They bring back gold and stories, and leave a little of their faith behind.",
+                cost &[(Food, 40.0), (Cloth, 5.0)], pop 1, train 30.0, hp 70.0, atk 0.0, armor 0.0, range 0.0, every 1.0, speed 1.7, vision 5.0, upkeep 0.0, tech Some(Tech::Theology), figures 4, trainable true),
             unit!(Infantry, "Townsfolk with clubs and courage. Cheap, quick to raise, quick to fall.",
                 cost &[(Food, 30.0), (Wood, 20.0)], pop 2, train 12.0, hp 80.0, atk 7.0, armor 0.0, range 1.2, every 1.2, speed 1.8, vision 6.0, upkeep 1.0, tech None, figures 4, trainable true),
             unit!(Spear, "A wall of spears that stops cavalry cold.",

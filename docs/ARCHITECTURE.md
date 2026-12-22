@@ -23,7 +23,9 @@ client on a loopback port, so "open to friends" is just a bind address.
 
 ```rust
 pub struct SimConfig { pub seed: u64, pub width: u16, pub height: u16, pub ai_civs: u16, pub raiders: bool,
-                       pub protection_ticks: u32 }          // Default: 256x256, 5 AIs, raiders on
+                       pub protection_ticks: u32, pub rules: Rules }   // Default: 256x256, 5 AIs, raiders on
+pub struct Rules { pub map: MapKind, pub age: Age, pub temperament: Temperament, pub might: RaiderMight, pub pace: Pace,
+                   pub scenario: Option<Scenario> }           // Default: the usual game
 pub enum Controller { Human, Steward, Ai }
 pub struct CivSpec { pub name: String, pub culture: Culture, pub controller: Controller }
 pub enum Audience { All, Civ(CivId), /* any civ that can see the tile */ Seen(Pos) }
@@ -56,6 +58,9 @@ impl Sim {
 }
 ```
 
+`SimConfig::scenario(s)` is the world of a scenario. `Sim::waiting()` is true until somebody founds a realm in it, and
+`Sim::open_seat()` names a realm that is kept for whoever comes next.
+
 Late joiners get a fair start: a good site away from strong neighbours, starting stock and known techs scaled to the
 median living civ (never better than it), and `protection_ticks` of truce that ends early if they attack someone.
 
@@ -81,6 +86,45 @@ median living civ (never better than it), and `protection_ticks` of truce that e
 - `chronicle_for` shows a realm its own story, that of realms it has met, and public news. When an era ends, everything up to
   that moment becomes known to all. The server sends it as `ServerMsg::Chronicle` when `chronicle_revision` changes.
 
+### Faiths and agents
+
+`faith` keeps `Sim::faiths`: the creeds that have been founded, and a *flock* for every town, the share of its people who follow
+each faith. Every five seconds each town hears a voice for each faith, from its own shrines, temples and cathedral, from
+neighbours within earshot and from trade routes, and its flock drifts a little towards that. Pilgrims (`UnitKind::Pilgrim`) set
+out by themselves and give a push where they arrive.
+- A town *keeps* a faith from a share of 35% on. Its tenets then count there like the works of a town, through `life_mods`.
+- A creed belongs to its founder, but its *keeper*, who gets the letters of followers abroad, is whoever holds the town where it
+  began. A faith whose founder has fallen and that nobody follows any more can be founded again.
+- `Life::stance` is tolerance or fervour. Apart from the small price of a tenet, only one's own
+  choice of fervour can make people unhappy about a faith.
+- Computer realms leave the last two faiths for others.
+
+`agents` keeps a realm's `Cloak`: its agents and where each is (`Post`), the foreign towns it has seen, and how lately it was
+harmed. An errand is a single order; travel, work and return take care of themselves. `Sim::circumstances` is the only place that
+makes errands easier or harder, and the client is sent the finished odds with the reasons.
+- Off limits (`barred`): allies, realms under protection and realms left to a steward. Harmful errands also stop at pacts and
+  truces, and are not open to those who are protected themselves (`harm_barred`).
+- After any harm nobody can harm the victim again for `AGENT_PEACE_SECS`, whoever they are, and the one who tried has to leave them
+  alone for `AGENT_GRUDGE_SECS`. Both are checked again at the moment of truth. The victim always gets a notice.
+- Agents never die. Captives are let go after eight minutes if nobody pays or frees them. Stewards call everyone home.
+
+### Scenarios and rules
+
+`Rules` holds the choices for a new world. Their defaults must leave the usual game untouched, tick for tick.
+- `Pace` is how many seconds of economy pass in a second of the world (`Pace::beats`). Marching, fighting, trade routes and the
+  seasons keep their own time. Everything `OwnCiv` says per minute is per minute of the world.
+- `Temperament` scales how warlike rulers are, `RaiderMight` the size of raids and the rest between them, `age` is the least any
+  realm starts with (`Sim::head_start`), and `map` the shape of the land (`worldgen::generate_kind`).
+
+A scenario is a row in `crates/content/src/scenario.rs`: texts, the world, what is counted (`Tally`), how it is won (`Contest`) and
+what the founder starts with. Rules that a table cannot hold are in `scenario.rs` of the simulation, which keeps a `Trial` in the
+save: when the clock started, one `Run` for each human realm and how it ended. The hooks elsewhere are single lines that do nothing
+without a trial: the season, forbidden buildings, founding, joining. When every run is over the world goes on as an ordinary one.
+`cargo run --release -p hm-sim --example scenario` lets the computer play them; a test demands that it earns a medal in each.
+
+`first_hearth` is the guided first game. It gives no medals: the neighbour teaches Trade on meeting, and one band of raiders comes
+once there are two squads, or after a while. What the adviser says and waits for is up to the client, see below.
+
 `worldgen` and `pathfind` are pure modules with no knowledge of `Sim`.
 
 The sea (`naval`, and `ai/sea` for computer realms). Ships are units, `UnitKind::is_ship`, and share movement, combat and
@@ -95,7 +139,8 @@ numbers the connected stretches of water as it does those of land; *open water* 
   on foot take a town. Ships are mended beside a dock or shipyard only.
 - Pirates are raiders with ships: a cove is a `Camp` like any other and shares `Civ::next_raid`, so realms by the sea are
   not raided more often than others. They only bother realms with a dock or shipyard.
-- Starts are always on the largest landmass. Islands are raised in the open sea around it, some with room for a town.
+- Starts are on the largest landmass, or on several in worlds of islands and of two lands (`Gen::homelands`). More islands are raised
+  in the open sea around them, some with room for a town.
 
 AI and stewards (`ai`) act only through `Command`, exactly like humans. Stewards play conservatively: they keep people
 fed, repair and defend, and never declare war, found towns, tear things down or spend below a reserve.
@@ -113,7 +158,7 @@ impl Door { pub fn open(&self, bind: SocketAddr, max_players: u32) -> anyhow::Re
 ```
 
 Join flow and message order are documented on `ClientMsg` / `ServerMsg`. Updates go out at 5 Hz and only contain what changed.
-Solo games may pause; shared games never do.
+Solo games may pause; shared games never do. A scenario stands still until its first player founds a realm.
 
 Coming and going:
 - `Goodbye { reason, back_soon }`: a dedicated server that stops sets `back_soon`, and clients keep trying to return for ten
@@ -139,7 +184,9 @@ State: `connect_state() -> String` ("offline", "connecting", "lobby", "joining",
 
 Methods
 - `start_solo(save_name: String, opts: Dictionary)` opts: `seed:int, size:int, ai_civs:int, raiders:bool, open:bool, new:bool`
-  (open = as if `open_to_friends()` was called at once, new = fail if a world of that name exists instead of continuing it)
+  (open = as if `open_to_friends()` was called at once, new = fail if a world of that name exists instead of continuing it), and the
+  rules by id: `map, start_age, temperament, raider_might, pace`, with `protection:int` in minutes. `scenario` plays that scenario
+  and ignores everything else about the world
 - `is_hosting() -> bool` this world runs inside our own game; `is_open() -> bool` friends can join it
 - `open_to_friends() -> String` opens the running solo game without interrupting it and returns the address friends type in.
   Prefers port 7777, takes any free one otherwise. "" on failure, with a warning `notice`. The pause menu shows it as "Open to
@@ -156,6 +203,8 @@ Methods
   enums by string id, tiles as `Vector2i` / `Array[Vector2i]`, positions as `Vector2` in tiles, ids as int, `null` for None.
   `embark {units, ship}` sends squads aboard a transport; `disembark {ships, at, only}` lands everyone, or just the
   passenger `only`, on the beach nearest to `at`.
+  `found_faith {faith, tenets}` with two tenet ids, `set_faith_stance {stance}`, `hire_agent {}`, `send_agent {agent, town, mission}`,
+  `recall_agent`, `ransom_agent` and `free_captive {agent}`.
   Deal: `{type:"peace"|"non_aggression"|"trade_pact"|"alliance"|"exchange", give:{res:amt}, take:{res:amt}}`
 - `chat(channel: String, text: String)` "world" | "allies" | "civ"; `ping_map(at: Vector2)`; `set_speed(n: int)`; `answer_co_rule(player: int, accept: bool)`
 - `own() -> Dictionary` the `OwnCiv` struct field for field; `stock`/`rates` keyed by resource id; factors as `[[label, value], ...]`;
@@ -167,9 +216,19 @@ Methods
   - a town is `{town, focus, rank, renown, weight, needed, progress, change_fee, hall, done, work:{id, progress}|null, share}`;
     `work.id` is a project or "hall"
   - a deed is `{deed, holder, progress, goal}`; `saga` counts finished chapters; `about` names whom the open dilemma concerns
+- `own().faith` is `{creeds:[{faith, tenets, founder, keeper, cradle, towns, followers}], towns:[{town, keeps, shares:[{faith, share}],
+  voices:[{faith, voice}]}], ours, founded, stance, stance_wait, need_culture, fee, refusal, abroad, letter_gold, letter_culture}`: `creeds`
+  are those of the whole world, `towns` our own, shares are in percent with the largest first, and `refusal` is why we cannot
+  found a faith, or ""
+- `own().agents` is `{agents:[{id, name, face, quirk, level, done, lessons, state, by, ransom, ticks_left, mission, town, place}],
+  captives:[{agent, name, face, from, ransom, ticks_left}], targets:[{town, name, owner, odds, risk, factors:[{text, value}], refusal,
+  harm_refusal}], most, fee, refusal, peace}`: `state` is "learning|home|away|working|settled|returning|captive"; `odds` and `risk` hold for
+  each mission the chance of success and of being caught in percent, for agents of level 1 to 3. `targets` is empty without agents
+  `trial` is the scenario in progress or null: `{scenario, elapsed, value, medal, over, waves, next_wave, other:{name, value}|null,
+  beaten}`; `medal` is what was earned, or would be if it ended now
 - `chronicle() -> Dictionary` `{era, past:[{era, winner, winner_name, ended}], every, lines:[{civ, skip, score, population}],
   events:[{tick, civ, kind, text}]}`: measurements every `every` ticks, the first `skip` of them from before the realm existed
-- `civs() -> Array[Dictionary]` the `CivPublic` list (relation "war|neutral|non_aggression|allied", ruler "human|steward|ai|fallen", `wonders` building ids of finished wonders, known even for unmet civs; `laurels` eras named after them; `feast` the season whose festival decorates their streets, or null); `my_civ() -> int`
+- `civs() -> Array[Dictionary]` the `CivPublic` list (relation "war|neutral|non_aggression|allied", ruler "human|steward|ai|fallen", `wonders` building ids of finished wonders, known even for unmet civs; `laurels` eras named after them; `feast` the season whose festival decorates their streets, or null; `faith` what most of their people believe, and `stance`); `my_civ() -> int`
 - `world() -> Dictionary` `WorldInfo`; `market() -> Dictionary` `{prices:{id:float}, history:{id:PackedFloat32Array}}`
 - `players() -> Array[Dictionary]`; `is_host() -> bool`; `lobby() -> Dictionary`
 - `building(id: int) -> Dictionary`, `unit(id: int) -> Dictionary` view structs field for field, empty if unknown.
@@ -179,7 +238,7 @@ Methods
 - a `build` order shows on the map at once and vanishes if the server refuses; `my_buildings` only lists what the server knows
 - `my_buildings(kind_id: String) -> PackedInt32Array` ("" = all); `my_units(kind_id: String) -> PackedInt32Array`
 - `catalog() -> Dictionary` everything from `hm-content`, once, for tooltips:
-  `resources, buildings, units, techs, policies, cultures, ages, dilemmas, house_tiers, taxes, services, governor_traits, pleas, focuses, halls, projects, deeds, saga, terrain, features` each
+  `resources, buildings, units, techs, policies, cultures, ages, dilemmas, house_tiers, taxes, services, governor_traits, pleas, focuses, halls, projects, deeds, saga, faiths, tenets, faith_stances, missions, terrain, features, scenarios, medals, maps, temperaments, raider_mights, paces` each
   `Array[Dictionary]` with `id, name, desc` and the def fields (costs as `{res: amt}`, effects as `Array[String]` descriptions, tech requirements as ids)
 - `can_afford(cost: Dictionary) -> bool`; `building_locked_reason(kind_id) -> String` ("" if buildable now)
 
@@ -201,10 +260,13 @@ Methods
 - `begin_placement(kind_id: String)`; `begin_road(remove: bool)`; `begin_wall()`; `begin_demolish()`; `cancel_mode()`
 - `begin_target(purpose: String)` next click emits `target_picked`, with the unit and whatever building stands behind it
 - `route_start(trader: int, goal: int) -> int` the place of ours from which a caravan or trade ship had better trade with `goal`, or -1
+- `suggest_site(kind_id: String) -> Vector2i` a good free place near our capital for a building, or (-1, -1)
+- `foes_in_sight() -> PackedInt32Array` raiders and pirates, the nearest to our capital first
 - `focus_tile(tile: Vector2i)`; `focus_home()`; `select_units(ids: PackedInt32Array)`; `select_building(id: int)`; `clear_selection()`
 - `minimap_texture() -> Texture2D` one pixel per tile, kept up to date; `camera_rect() -> Rect2` visible area in tiles
-- `set_overlay(name: String)` "" | "fertility" | "service:<id>" | "borders" | "workers"
-- `set_option(name: String, value: Variant)` "edge_scroll", "screen_shake", "weather", "grid", "show_health"
+- `set_overlay(name: String)` "" | "fertility" | "service:<id>" | "borders" | "workers" | "faith"
+- `set_option(name: String, value: Variant)` "edge_scroll", "screen_shake", "weather", "grid", "show_health", and
+  "quality" with "low" (no clouds, lamplight, weather, people or animals), "medium" (no clouds, fewer people, less rain) or "high"
 - `set_zoom_level(level: int)` 1..5; `zoom_level() -> int`; `show_ping(from: String, color: int, at: Vector2)` (already connected to `Game.map_ping`)
 
 Mouse: Alt-click pings the map, Ctrl+right-click attack-moves, right-clicking a trade stop with caravans selected starts a route,
@@ -213,10 +275,26 @@ aboard, and a laden transport right-clicked onto land puts them ashore.
 `mode_changed` sends "", "place:<kind>", "road", "remove_road", "wall", "demolish" or "target:<purpose>".
 `hover_changed` keys: `tile, sight, terrain, feature, road, owner, building, unit`.
 
+What it costs: the ground and fog shaders are expensive, but give every screen pixel of an art pixel the same colour. From
+1.5 screen pixels per art pixel on, `pane` draws them into a texture with one texel per art pixel and enlarges it. Sprites
+outside the view are dropped before they are uploaded, and empty pixels are discarded before they are lit. Per-tile textures
+are updated only where something changed. `Wardrobe`, driven by `GameClient`, loads the art in pieces and builds the shaders
+behind the title screen, so entering a world does not freeze. `scripts/bench.sh` measures all of it.
+
 Signals
 `selection_changed(sel: Dictionary)` `{type:"none"|"building"|"units"|"tile", ids: PackedInt32Array, tile: Vector2i}`,
 `mode_changed(mode: String)`, `placement_info(valid: bool, reason: String, detail: String)`, `hover_changed(info: Dictionary)`,
 `target_picked(tile: Vector2i, unit: int, building: int)`, `sound(id: String, at: Vector2)` a sound effect id heard at a place in tiles: shots, blades, hammers, thunder, gulls, harbour bells, ships launched and sunk
+
+## Scenarios and the guided first game in the interface
+
+`ui/trial` has the cards, the strip beside the map, the result and the best results (`Trials`, in `user://records.cfg`). `TrialDesk`
+is the only part the HUD knows: it does nothing without a trial.
+
+`ui/learn` is the guided first game. `Lesson` lists the steps. Each has a text, a condition and something to point at, and all three
+look only at the state of the world and the screen, never at what the player clicked. That is why steps may be done early, late or in
+any order. `Guide` shows them and stands where it covers least. `Highlight` is reusable: set `find` to a function that returns a
+Control, a `Rect2`, a `Rect2i` of map tiles or null.
 
 ## Art
 
@@ -243,8 +321,8 @@ Team colour: pixels in the four `TEAM` key colours are recoloured by shader to t
 | `features` | `f/<feature>/<season>/v0..v3` for trees and plants, `f/<feature>/v0..v3` for deposits and fish (animated); decorations `d/<name>` (flowers, pebbles, tufts, reeds, logs, mushrooms, driftwood, snow lumps); `poi/<kind>`, `poi/<kind>/spent` |
 | `buildings` | `b/<building>` plus `b/house/t1..t4/v0..v2`, `b/wall/0..15`, `b/gate/h`, `b/gate/v`, `b/farm/<season>`, `b/<building>/night` lit-window overlay (same frame size), `b/scaffold/1..4` by size, `b/rubble/1..4`. Extra key `"smoke": [x,y]` where smoke rises |
 | `units` | `u/<unit>/<idle or walk or attack>/<s or e or n>` (west is mirrored), one figure each; ships (centre of the hull at the waterline) also have `u/<ship>/sink/e`, and only those with guns an `attack`; `u/villager/<v0..v5>/walk/<dir>`, `u/villager/.../work/<dir>`; `u/<animal>` for sheep, deer, chicken, dog, gull |
-| `fx` | `fx/smoke, fx/fire, fx/dust, fx/arrow, fx/boulder, fx/sparkle, fx/coin, fx/splash, fx/blood_puff, fx/heal, fx/ping, fx/select_ring, fx/flag, fx/rain, fx/snow, fx/leaf, fx/cloud_shadow, fx/bird`; `fx/sign/<focus>` (a frame for each rank from 0), `fx/hall/2..4` worn over `b/town_center`, `fx/garland/<season>/house` and `/hall`, `fx/laurel`, `fx/torch`, `fx/glow` |
-| `ui` | exported at 2x, details in [ART.md](ART.md): `icon/<category>/<id>` for content, `icon/<verb>` for actions and status; `crest/<culture>`; nine-patches `panel/<name>` with extra keys `"l","t","r","b"`; `cursor/<name>`; `portrait/<culture>`; `dilemma/<id>`; `logo` |
+| `fx` | `fx/smoke, fx/fire, fx/dust, fx/arrow, fx/boulder, fx/sparkle, fx/coin, fx/splash, fx/blood_puff, fx/heal, fx/ping, fx/select_ring, fx/flag, fx/rain, fx/snow, fx/leaf, fx/cloud_shadow, fx/bird`; `fx/sign/<focus>` (a frame for each rank from 0), `fx/faith/<faith>` standard of a town that keeps it, `fx/hall/2..4` worn over `b/town_center`, `fx/garland/<season>/house` and `/hall`, `fx/laurel`, `fx/torch`, `fx/glow` |
+| `ui` | exported at 2x, details in [ART.md](ART.md): `icon/<category>/<id>` for content, `icon/<verb>` for actions and status; `crest/<culture>`; nine-patches `panel/<name>` with extra keys `"l","t","r","b"`; `cursor/<name>`; `portrait/<culture>`; `dilemma/<id>`; `scenario/<id>`; `logo` |
 | `title` | menu backdrop: 480x270 layers at 1x, tiling horizontally, plus `title/campfire` |
 
 ## Audio

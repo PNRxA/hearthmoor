@@ -3,6 +3,7 @@ use crate::*;
 use BuildingKind as B;
 use CommandError as Er;
 
+mod belief;
 mod late;
 
 const A: CivId = CivId(0);
@@ -17,6 +18,7 @@ fn duel() -> Sim {
         ai_civs: 0,
         raiders: false,
         protection_ticks: 0,
+        ..Default::default()
     });
     for (name, culture) in [("Ash", Culture::Aldermoor), ("Zinc", Culture::Ironhold)] {
         sim.spawn_civ(CivSpec {
