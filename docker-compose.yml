@@ -1,0 +1,26 @@
+# docker compose up -d
+# Settings are explained in docs/HOSTING.md. Put your own in a .env file next to this one.
+services:
+  hearthmoor:
+    build: .
+    image: hearthmoor-server
+    restart: unless-stopped
+    ports:
+      - "${HEARTHMOOR_PORT:-7777}:7777"
+    environment:
+      HEARTHMOOR_NAME: ${HEARTHMOOR_NAME:-Hearthmoor}
+      HEARTHMOOR_PASSWORD: ${HEARTHMOOR_PASSWORD:-}
+      HEARTHMOOR_MAX_PLAYERS: ${HEARTHMOOR_MAX_PLAYERS:-32}
+      HEARTHMOOR_AI_CIVS: ${HEARTHMOOR_AI_CIVS:-5}
+      HEARTHMOOR_SIZE: ${HEARTHMOOR_SIZE:-256}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - saves:/saves
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Time to say goodbye and save.
+    stop_grace_period: 30s
+
+volumes:
+  saves:

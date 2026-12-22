@@ -1,0 +1,233 @@
+class_name BuildBar
+extends VBoxContainer
+## Categories and tools along the bottom. An open category shows its buildings as cards above.
+## Keys: 1 to 6 open a category, then 1 to 0 pick a card.
+
+const CATEGORIES := {
+	"civic": "Homes, faith, learning and delight", "gathering": "Food, wood, stone and ore", "industry": "Turn raw goods into better ones",
+	"military": "Training, walls and towers", "infrastructure": "Docks and trading posts", "wonder": "One of each in the whole world",
+}
+
+## Walls are drawn as a line with their own tool; towns are founded by settlers.
+const NOT_CARDS: Array[String] = ["wall", "town_center"]
+
+var open_category := ""
+var _hud: Hud
+var _tray: PanelContainer
+var _scroll: ScrollContainer
+var _flow: HFlowContainer
+var _tabs: Dictionary = {}
+var _cards: Dictionary = {}
+var _tools: Dictionary = {}
+var _last: Dictionary = {}
+
+
+func _init(hud: Hud) -> void:
+	_hud = hud
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	alignment = BoxContainer.ALIGNMENT_END
+	add_theme_constant_override("separation", 4)
+	_tray = PanelContainer.new()
+	_tray.visible = false
+	_tray.add_theme_stylebox_override("panel", ThemeBuilder._pad(Ui.panel("dark"), 8, 8, 8, 9))
+	_tray.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	add_child(_tray)
+	_flow = HFlowContainer.new()
+	_flow.add_theme_constant_override("h_separation", 4)
+	_flow.add_theme_constant_override("v_separation", 4)
+	_scroll = Ui.scroll(_flow)
+	_tray.add_child(_scroll)
+	var row := Ui.hbox(3)
+	var i := 1
+	for id: String in CATEGORIES:
+		var key := str(i)
+		var b := _tab("category/" + id, key)
+		b.pressed.connect(func() -> void: toggle(id))
+		Ui.tip(b, "%s (%s)\n%s" % [Db.label("categories", id), key, CATEGORIES[id]])
+		_tabs[id] = b
+		row.add_child(b)
+		i += 1
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 6
+	row.add_child(gap)
+	for t: Array in [
+		["road", "road", "G", "Road (G)\nDrag to lay a road. It bridges shallows too.\n%s" % Ui.colored("Hold Shift to remove roads.", Ui.MUTED)],
+		["wall", "wall", "", "Walls\nDrag a line of stone walls. Place a gate to let your people through."],
+		["demolish", "demolish", "X", "Demolish (X)\nClick a building to tear it down. You get some of the materials back."],
+	]:
+		var b := _tab(str(t[1]), str(t[2]))
+		b.pressed.connect(tool.bind(str(t[0])))
+		Ui.tip(b, t[3])
+		_tools[str(t[0])] = b
+		row.add_child(b)
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", ThemeBuilder._pad(Ui.panel("dark"), 8, 6, 8, 8))
+	bar.add_child(row)
+	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	add_child(bar)
+	Game.own_updated.connect(_refresh)
+	_hud.view.mode_changed.connect(_on_mode)
+	Ui.scale_changed.connect(_fit)
+	_fit()
+
+
+func _tab(icon_id: String, key: String) -> Button:
+	var b := Ui.button("", icon_id, Callable(), "IconButton")
+	b.toggle_mode = true
+	b.custom_minimum_size = Vector2(46, 46)
+	if not key.is_empty():
+		var l := Ui.label(key, "Shadowed")
+		l.position = Vector2(4, 1)
+		l.visible = Settings.on("hints")
+		Settings.changed.connect(func(k: String) -> void:
+			if k == "hints" and is_instance_valid(l):
+				l.visible = Settings.on("hints"))
+		b.add_child(l)
+	return b
+
+
+func toggle(id: String) -> void:
+	open("" if open_category == id else id)
+
+
+func open(id: String) -> void:
+	open_category = id
+	for k: String in _tabs:
+		(_tabs[k] as Button).set_pressed_no_signal(k == id)
+	_tray.visible = not id.is_empty()
+	if id.is_empty():
+		Ui.hide_tip()
+		return
+	_hud.view.cancel_mode()
+	for c in _flow.get_children():
+		_flow.remove_child(c)
+		c.queue_free()
+	_cards.clear()
+	_last.clear()
+	var n := 1
+	for d: Dictionary in Db.list("buildings"):
+		if str(d["category"]) == id and not str(d["id"]) in NOT_CARDS:
+			var card := _card(d, str(n % 10) if n <= 10 and id != "wonder" else "")
+			_cards[str(d["id"])] = card
+			_flow.add_child(card)
+			n += 1
+	_refresh()
+	_fit()
+	Ui.pop_in(_tray)
+	Sound.play("ui_open")
+
+
+## Picks the `n`th card, counting from 1.
+func pick(n: int) -> void:
+	if n <= _cards.size():
+		_place(str(_cards.keys()[n - 1]))
+
+
+func _fit() -> void:
+	var roomy := Ui.screen().x >= 1000.0
+	var px := 46.0 if roomy else 36.0
+	for b: Button in _tabs.values() + _tools.values():
+		b.theme_type_variation = "IconButton" if roomy else "TightButton"
+		b.custom_minimum_size = Vector2(px, px)
+	if open_category.is_empty():
+		return
+	var s := Ui.screen()
+	var columns := clampi(int((_hud.free_width() - 12.0) / 171.0), 2, 6)
+	columns = mini(columns, maxi(2, _cards.size()))
+	var rows := ceili(float(_cards.size()) / columns)
+	var h := rows * 54.0 - 4.0
+	var room := s.y - 190.0
+	var bar := 24.0 if h > room else 0.0
+	_scroll.custom_minimum_size = Vector2(columns * 171.0 - 4.0 + bar, minf(h, room))
+	_tray.reset_size()
+
+
+func _card(d: Dictionary, key: String) -> Button:
+	var id := str(d["id"])
+	var b := Ui.button("", "", _place.bind(id), "CardButton")
+	b.custom_minimum_size = Vector2(167, 50)
+	var name := Ui.label(str(d["name"]).trim_prefix("The "), "Ink")
+	name.clip_text = true
+	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var cost := Tokens.new(true).compact()
+	cost.size_flags_horizontal = Control.SIZE_FILL
+	cost.clip_contents = true
+	var why := Ui.label("", "InkMuted")
+	why.clip_text = true
+	why.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var top := Ui.hbox(2, [name])
+	if not key.is_empty() and Settings.on("hints"):
+		top.add_child(Ui.label(key, "InkMuted"))
+	var locked := Ui.hbox(4, [Ui.img(Ui.icon("lock"), 16), why])
+	why.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := Ui.vbox(-1, [top, cost, locked])
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var pic := Ui.img(Ui.icon("building/" + id), 32)
+	var h := Ui.hbox(5, [pic, v])
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 7)
+	b.add_child(h)
+	b.set_meta("cost", cost)
+	b.set_meta("why", why)
+	b.set_meta("locked", locked)
+	b.set_meta("pic", pic)
+	Ui.tip(b, Tips.building.bind(id))
+	return b
+
+
+func _refresh() -> void:
+	if not _tray.visible:
+		return
+	for id: String in _cards:
+		var b: Button = _cards[id]
+		var d := Db.building(id)
+		var reason: String = Game.building_locked_reason(id)
+		var afford: bool = Game.can_afford(d["cost"] as Dictionary)
+		var cost: Tokens = b.get_meta("cost")
+		var why: Label = b.get_meta("why")
+		cost.visible = reason.is_empty()
+		(b.get_meta("locked") as Control).visible = not reason.is_empty()
+		if reason.is_empty():
+			cost.set_cost(d["cost"] as Dictionary)
+			cost.custom_minimum_size.x = 0.0
+		else:
+			why.text = reason.trim_prefix("Requires ")
+		var state := reason + str(afford)
+		if _last.get(id) != state:
+			_last[id] = state
+			b.disabled = not reason.is_empty()
+			(b.get_meta("pic") as TextureRect).modulate = Color(0.55, 0.52, 0.6, 0.8) if b.disabled else Color.WHITE
+
+
+func _place(id: String) -> void:
+	var reason: String = Game.building_locked_reason(id)
+	if not reason.is_empty():
+		_hud.toast(reason)
+		return
+	_hud.view.begin_placement(id)
+	_hud.set_prompt("[i building/%s] %s   %s" % [id, Db.label("buildings", id),
+		Ui.colored("Click to build. Hold Shift to place more. Right click to stop.", Ui.MUTED)])
+
+
+func tool(id: String) -> void:
+	open("")
+	match id:
+		"road":
+			var remove := Input.is_key_pressed(KEY_SHIFT)
+			_hud.view.begin_road(remove)
+			_hud.set_prompt("[i road] %s" % ("Drag over roads to remove them." if remove else "Drag to lay a road. Right click to stop."))
+		"wall":
+			_hud.view.begin_wall()
+			_hud.set_prompt("[i wall] Drag to raise a wall. Right click to stop.")
+		"demolish":
+			_hud.view.begin_demolish()
+			_hud.set_prompt("[i demolish] Click a building to tear it down. Right click to stop.")
+
+
+func _on_mode(mode: String) -> void:
+	for id: String in _tools:
+		(_tools[id] as Button).set_pressed_no_signal(mode.contains(id))

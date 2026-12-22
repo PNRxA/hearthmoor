@@ -1,0 +1,201 @@
+//! Save files: a small container around the simulation's own bytes plus who ruled what.
+//!
+//! Layout: magic, format version (u32 LE), length of the sessions block (u64 LE), sessions (postcard),
+//! simulation bytes, SHA-256 of everything before it.
+
+use anyhow::{Context, Result, bail, ensure};
+use hm_protocol::CivId;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    ffi::OsString,
+    fs::{self, File, TryLockError},
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
+};
+
+const MAGIC: &[u8; 8] = b"HEARTHSV";
+const FORMAT: u32 = 1;
+const HEADER: usize = 20;
+const BACKUPS: u32 = 3;
+
+/// SHA-256 of a player's secret token. The token itself is never stored.
+pub type TokenHash = [u8; 32];
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Sessions {
+    pub accounts: HashMap<TokenHash, Account>,
+    /// What each civ last saw of tiles and buildings that are now out of sight.
+    pub memories: Vec<(CivId, crate::view::SavedMemory)>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Account {
+    /// The civ this player returns to.
+    pub civ: Option<CivId>,
+    /// Every civ they have ever been let into.
+    pub ruled: Vec<CivId>,
+}
+
+/// Exclusive owner of one save file and its backups.
+pub struct Store {
+    path: PathBuf,
+    lock: Option<File>,
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut s = OsString::from(path);
+    s.push(suffix);
+    s.into()
+}
+
+impl Store {
+    /// Locks the save so that two servers can never write the same file.
+    pub fn open(path: PathBuf) -> Result<Self> {
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        }
+        let lock_path = with_suffix(&path, ".lock");
+        let lock = File::create(&lock_path).with_context(|| format!("creating {}", lock_path.display()))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => bail!("{} is in use by another server", path.display()),
+            // Some network file systems cannot lock; carry on without.
+            Err(TryLockError::Error(e)) => tracing::warn!("cannot lock {}: {e}", lock_path.display()),
+        }
+        Ok(Self { path, lock: Some(lock) })
+    }
+
+    /// `None` if there is no save yet. A save that exists but cannot be read is an error, never overwritten.
+    pub fn load(&self) -> Result<Option<(Sessions, Vec<u8>)>> {
+        let bytes = match fs::read(&self.path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e).with_context(|| format!("reading {}", self.path.display())),
+        };
+        unpack(&bytes)
+            .with_context(|| {
+                format!(
+                    "cannot load {0}; it was left untouched. Earlier versions are in {0}.bak1 to .bak{BACKUPS}",
+                    self.path.display()
+                )
+            })
+            .map(Some)
+    }
+
+    /// Replaces the save atomically and rotates the previous ones into `.bak1`, `.bak2`, ...
+    pub fn write(&self, sessions: &[u8], sim: &[u8]) -> Result<()> {
+        let tmp = with_suffix(&self.path, ".tmp");
+        let mut f = File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+        f.write_all(&pack(sessions, sim))?;
+        f.sync_all()?;
+        drop(f);
+        if self.path.exists() {
+            let bak = |n: u32| with_suffix(&self.path, &format!(".bak{n}"));
+            for n in (1..BACKUPS).rev() {
+                let _ = fs::rename(bak(n), bak(n + 1));
+            }
+            // Link rather than move, so there is no moment without a main save.
+            let _ = fs::remove_file(bak(1));
+            if fs::hard_link(&self.path, bak(1)).is_err() {
+                fs::copy(&self.path, bak(1)).context("backing up the previous save")?;
+            }
+        }
+        fs::rename(&tmp, &self.path).with_context(|| format!("replacing {}", self.path.display()))?;
+        #[cfg(unix)]
+        if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            let _ = File::open(dir).and_then(|d| d.sync_all());
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        self.lock = None;
+        let _ = fs::remove_file(with_suffix(&self.path, ".lock"));
+    }
+}
+
+fn pack(sessions: &[u8], sim: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(HEADER + sessions.len() + sim.len() + 32);
+    out.extend(MAGIC);
+    out.extend(FORMAT.to_le_bytes());
+    out.extend((sessions.len() as u64).to_le_bytes());
+    out.extend(sessions);
+    out.extend(sim);
+    let sum = Sha256::digest(&out);
+    out.extend(sum);
+    out
+}
+
+fn unpack(bytes: &[u8]) -> Result<(Sessions, Vec<u8>)> {
+    ensure!(
+        bytes.len() >= HEADER + 32 && bytes.starts_with(MAGIC),
+        "not a Hearthmoor save"
+    );
+    let format = u32::from_le_bytes(bytes[8..12].try_into()?);
+    ensure!(
+        format == FORMAT,
+        "save format {format} is not supported (expected {FORMAT})"
+    );
+    let (body, sum) = bytes.split_at(bytes.len() - 32);
+    ensure!(Sha256::digest(body)[..] == *sum, "the file is damaged");
+    let len = u64::from_le_bytes(bytes[12..20].try_into()?) as usize;
+    let (sessions, sim) = body[HEADER..].split_at_checked(len).context("the file is damaged")?;
+    Ok((
+        postcard::from_bytes(sessions).context("reading sessions")?,
+        sim.to_vec(),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sessions() -> Vec<u8> {
+        let mut s = Sessions::default();
+        s.accounts.insert(
+            [7; 32],
+            Account {
+                civ: Some(CivId(3)),
+                ruled: vec![CivId(3)],
+            },
+        );
+        postcard::to_stdvec(&s).unwrap()
+    }
+
+    #[test]
+    fn round_trip_backups_and_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub/world.sav");
+        let store = Store::open(path.clone()).unwrap();
+        assert!(Store::open(path.clone()).is_err(), "locked");
+        assert!(store.load().unwrap().is_none());
+        for i in 0..6u8 {
+            store.write(&sessions(), &[i]).unwrap();
+        }
+        let (s, sim) = store.load().unwrap().unwrap();
+        assert_eq!((s.accounts[&[7; 32]].civ, sim), (Some(CivId(3)), vec![5]));
+        for n in 1..=3u8 {
+            let bak = fs::read(with_suffix(&path, &format!(".bak{n}"))).unwrap();
+            assert_eq!(unpack(&bak).unwrap().1, [5 - n]);
+        }
+        drop(store);
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 4, "no litter");
+        Store::open(path).unwrap();
+    }
+
+    #[test]
+    fn damage_is_detected() {
+        let good = pack(&sessions(), b"world");
+        assert!(unpack(&good).is_ok());
+        for i in 0..good.len() {
+            let mut bad = good.clone();
+            bad[i] ^= 1;
+            assert!(unpack(&bad).is_err());
+            assert!(unpack(&good[..i]).is_err());
+        }
+    }
+}

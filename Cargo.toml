@@ -19,6 +19,11 @@ postcard = { version = "1", features = ["use-std"] }
 thiserror = "2"
 anyhow = "1"
 tracing = "0.1"
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "signal"] }
+tokio-tungstenite = "0.30"
+tokio-util = "0.7"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+sha2 = "0.11"
 
 [profile.dev]
 opt-level = 1

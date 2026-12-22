@@ -1,0 +1,561 @@
+//! Replication: what each civ can see, and what each player has already been told.
+//!
+//! [`CivView`] is computed once per civ and stamps everything that changes with a revision. A player only
+//! remembers the revisions it was sent, so several players can share a civ cheaply, and a player on a slow
+//! line simply skips updates: the next one it takes contains the newest state of whatever it missed.
+
+use crate::net::Outbox;
+use hm_protocol::*;
+use hm_sim::Sim;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    hash::Hash,
+};
+
+/// Tiles per `Tiles` frame (about 30 kB).
+const TILES_PER_FRAME: usize = 4096;
+/// Tiles sent to one player per update, so that a big map does not delay everything else.
+const TILES_PER_UPDATE: usize = 4 * TILES_PER_FRAME;
+const ENTITIES_PER_FRAME: usize = 256;
+
+/// One replicated thing: the newest version, the rounded version that was last considered a change, and when.
+struct Tracked<T> {
+    view: T,
+    key: T,
+    rev: u32,
+}
+
+struct Table<K, T>(HashMap<K, Tracked<T>>);
+
+impl<K, T> Default for Table<K, T> {
+    fn default() -> Self {
+        Self(HashMap::new())
+    }
+}
+
+impl<K: Copy + Eq + Hash, T: PartialEq + Clone> Table<K, T> {
+    fn put(&mut self, id: K, view: T, round: impl Fn(&mut T), rev: u32) {
+        let mut key = view.clone();
+        round(&mut key);
+        match self.0.entry(id) {
+            Entry::Occupied(mut e) => {
+                let t = e.get_mut();
+                if t.key != key {
+                    *t = Tracked { view, key, rev };
+                }
+            }
+            Entry::Vacant(e) => {
+                e.insert(Tracked { view, key, rev });
+            }
+        }
+    }
+
+    /// Everything the player lacks or has an old version of, and everything it has that no longer exists.
+    fn diff(&self, sent: &mut HashMap<K, u32>) -> (Vec<T>, Vec<K>) {
+        let mut gone = Vec::new();
+        sent.retain(|id, _| {
+            let keep = self.0.contains_key(id);
+            if !keep {
+                gone.push(*id);
+            }
+            keep
+        });
+        let mut changed = Vec::new();
+        for (id, t) in &self.0 {
+            if sent.insert(*id, t.rev) != Some(t.rev) {
+                changed.push(t.view.clone());
+            }
+        }
+        (changed, gone)
+    }
+}
+
+/// Rounds to `steps` per unit.
+fn round(v: &mut f32, steps: f32) {
+    *v = (*v * steps).round() / steps;
+}
+
+fn round_hp(hp: &mut f32, max: f32) {
+    if *hp < max && max > 0.0 {
+        // Never let a scratch look like full health.
+        *hp = (*hp / max * 32.0).floor();
+    }
+}
+
+fn round_building(b: &mut BuildingView) {
+    round_hp(&mut b.hp, b.max_hp);
+    if let BuildingState::Constructing(p) = &mut b.state {
+        round(p, 20.0);
+    }
+    if let Some(d) = &mut b.detail {
+        round(&mut d.efficiency, 20.0);
+        round(&mut d.progress, 4.0);
+        round(&mut d.train_progress, 20.0);
+        d.flows.iter_mut().for_each(|(_, f)| round(f, 5.0));
+    }
+}
+
+fn round_unit(u: &mut UnitView) {
+    round_hp(&mut u.hp, u.max_hp);
+    for p in [Some(&mut u.pos), u.target.as_mut()].into_iter().flatten() {
+        round(&mut p.x, 16.0);
+        round(&mut p.y, 16.0);
+    }
+}
+
+fn round_own(o: &mut OwnCiv) {
+    o.stock.iter_mut().for_each(|v| *v = v.floor());
+    o.rates.iter_mut().for_each(|v| round(v, 5.0));
+    for v in [&mut o.happiness, &mut o.health, &mut o.culture, &mut o.research_points] {
+        *v = v.floor();
+    }
+    for v in [&mut o.growth, &mut o.knowledge_rate, &mut o.culture_rate, &mut o.upkeep] {
+        round(v, 10.0);
+    }
+    for (_, v) in o.happiness_factors.iter_mut().chain(&mut o.health_factors) {
+        round(v, 5.0);
+    }
+    o.routes.iter_mut().for_each(|r| round(&mut r.gold_per_minute, 5.0));
+    let ticks = [&mut o.festival_ticks, &mut o.festival_cooldown, &mut o.protected_ticks];
+    let ticks = ticks.into_iter().chain(o.modifiers.iter_mut().map(|m| &mut m.1));
+    let ticks = ticks.chain(o.offers.iter_mut().map(|f| &mut f.ticks_left));
+    // The client counts down by itself; a correction every five seconds is plenty.
+    for t in ticks.chain(o.dilemma.iter_mut().map(|d| &mut d.ticks_left)) {
+        *t = t.div_ceil(50);
+    }
+}
+
+/// Persistent part of a [`CivView`]. Tiles are run-length encoded.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct SavedMemory {
+    tiles: Vec<(u32, Option<Tile>)>,
+    buildings: Vec<BuildingView>,
+}
+
+/// Everything the rulers of one civ know.
+pub struct CivView {
+    civ: CivId,
+    size: (u16, u16),
+    /// Bumped by every refresh; stamps whatever changed in it.
+    rev: u32,
+    /// Last known state of each tile, and when that changed.
+    tiles: Vec<Option<Tile>>,
+    tile_revs: Vec<u32>,
+    tiles_rev: u32,
+    /// `Sim::tiles_revision` as of the last look.
+    sim_tiles: Option<u64>,
+    sight: Vec<Sight>,
+    sight_rev: u32,
+    /// Includes buildings remembered in the fog.
+    buildings: Table<BuildingId, BuildingView>,
+    units: Table<UnitId, UnitView>,
+    pois: Table<PoiId, PoiView>,
+    own: Table<(), OwnCiv>,
+    pub civs: Vec<CivPublic>,
+    civs_rev: u32,
+}
+
+impl CivView {
+    pub fn new(civ: CivId, size: (u16, u16), memory: Option<&SavedMemory>) -> Self {
+        let n = size.0 as usize * size.1 as usize;
+        let mut v = Self {
+            civ,
+            size,
+            rev: 1,
+            tiles: Vec::with_capacity(n),
+            tile_revs: vec![0; n],
+            tiles_rev: 0,
+            sim_tiles: None,
+            sight: Vec::new(),
+            sight_rev: 0,
+            buildings: Table::default(),
+            units: Table::default(),
+            pois: Table::default(),
+            own: Table::default(),
+            civs: Vec::new(),
+            civs_rev: 0,
+        };
+        for &(run, tile) in memory.iter().flat_map(|m| &m.tiles) {
+            v.tiles
+                .extend(std::iter::repeat_n(tile, (run as usize).min(n - v.tiles.len())));
+        }
+        v.tiles.resize(n, None);
+        for (rev, t) in v.tile_revs.iter_mut().zip(&v.tiles) {
+            *rev = t.is_some() as u32;
+        }
+        for b in memory.iter().flat_map(|m| &m.buildings) {
+            v.buildings.put(b.id, b.clone(), round_building, 1);
+        }
+        v
+    }
+
+    pub fn save(&self) -> SavedMemory {
+        let mut tiles: Vec<(u32, Option<Tile>)> = Vec::new();
+        for &t in &self.tiles {
+            match tiles.last_mut() {
+                Some((run, last)) if *last == t => *run += 1,
+                _ => tiles.push((1, t)),
+            }
+        }
+        let buildings = self.buildings.0.values().map(|t| t.view.clone()).collect();
+        SavedMemory { tiles, buildings }
+    }
+
+    pub fn refresh(&mut self, sim: &Sim) {
+        self.rev += 1;
+        let rev = self.rev;
+
+        let sight = sim.sight(self.civ);
+        let sight_changed = self.sight != sight;
+        if sight_changed {
+            self.sight.clear();
+            self.sight.extend_from_slice(sight);
+            self.sight_rev = rev;
+        }
+        if sight_changed || self.sim_tiles != Some(sim.tiles_revision()) {
+            self.sim_tiles = Some(sim.tiles_revision());
+            self.refresh_tiles(|p| sim.tile(p));
+        }
+
+        self.refresh_buildings(sim.buildings_for(self.civ));
+        let units = sim.units_for(self.civ);
+        retain_listed(&mut self.units, units.iter().map(|u| u.id));
+        for u in units {
+            self.units.put(u.id, u, round_unit, rev);
+        }
+        let pois = sim.pois_for(self.civ);
+        retain_listed(&mut self.pois, pois.iter().map(|p| p.id));
+        for p in pois {
+            self.pois.put(p.id, p, |_| {}, rev);
+        }
+        self.own.put((), sim.own(self.civ), round_own, rev);
+    }
+
+    fn refresh_tiles(&mut self, tile: impl Fn(TilePos) -> Tile) {
+        let w = self.size.0 as usize;
+        for (i, (known, sight)) in self.tiles.iter_mut().zip(&self.sight).enumerate() {
+            // Explored but not remembered: seen while nobody was here to be told.
+            let look = *sight == Sight::Visible || *sight == Sight::Explored && known.is_none();
+            if !look {
+                continue;
+            }
+            let now = Some(tile(TilePos::new((i % w) as u16, (i / w) as u16)));
+            if *known != now {
+                *known = now;
+                self.tile_revs[i] = self.rev;
+                self.tiles_rev = self.rev;
+            }
+        }
+    }
+
+    fn refresh_buildings(&mut self, visible: Vec<BuildingView>) {
+        let listed: std::collections::HashSet<_> = visible.iter().map(|b| b.id).collect();
+        let (sight, (w, h), civ) = (&self.sight, self.size, self.civ);
+        self.buildings.0.retain(|id, t| {
+            // Unlisted means out of sight, or gone. Its rulers know at once; others when they look again.
+            // The simulation lists a building as soon as any of its tiles is visible.
+            listed.contains(id)
+                || t.view.owner != civ && {
+                    let (at, side) = (t.view.at, t.view.kind.def().size as u16);
+                    let mut footprint = (at.y..at.y.saturating_add(side).min(h))
+                        .flat_map(|y| (at.x..at.x.saturating_add(side).min(w)).map(move |x| (x, y)));
+                    !footprint.any(|(x, y)| sight[y as usize * w as usize + x as usize] == Sight::Visible)
+                }
+        });
+        for b in visible {
+            self.buildings.put(b.id, b, round_building, self.rev);
+        }
+    }
+
+    /// `rulers` must be filled in already.
+    pub fn set_civs(&mut self, civs: Vec<CivPublic>) {
+        if self.civs != civs {
+            self.civs = civs;
+            self.civs_rev = self.rev;
+        }
+    }
+
+    pub fn is_allied(&self, civ: CivId) -> bool {
+        civ == self.civ || self.civs.iter().any(|c| c.id == civ && c.relation == Relation::Allied)
+    }
+}
+
+fn retain_listed<K: Copy + Eq + Hash, T>(table: &mut Table<K, T>, ids: impl Iterator<Item = K>) {
+    let listed: std::collections::HashSet<K> = ids.collect();
+    table.0.retain(|id, _| listed.contains(id));
+}
+
+/// What one player has been sent so far.
+#[derive(Default)]
+pub struct PlayerSync {
+    start: TilePos,
+    tiles_rev: u32,
+    /// Tiles still to send, next one last.
+    backlog: Vec<u32>,
+    sight_rev: u32,
+    buildings: HashMap<BuildingId, u32>,
+    units: HashMap<UnitId, u32>,
+    pois: HashMap<PoiId, u32>,
+    own_rev: u32,
+    civs_rev: u32,
+}
+
+impl PlayerSync {
+    pub fn new(start: TilePos) -> Self {
+        Self {
+            start,
+            ..Self::default()
+        }
+    }
+
+    /// Sends everything that changed since this player's last update.
+    pub fn send(&mut self, view: &CivView, tick: u64, out: &Outbox) {
+        self.diff(view, tick, |m| out.send(&m));
+    }
+
+    fn diff(&mut self, view: &CivView, tick: u64, mut out: impl FnMut(ServerMsg)) {
+        if self.civs_rev != view.civs_rev {
+            self.civs_rev = view.civs_rev;
+            out(ServerMsg::Civs(view.civs.clone()));
+        }
+        if let Some(own) = view.own.0.get(&()).filter(|o| o.rev != self.own_rev) {
+            self.own_rev = own.rev;
+            out(ServerMsg::Own(Box::new(own.view.clone())));
+        }
+        if self.sight_rev != view.sight_rev {
+            self.sight_rev = view.sight_rev;
+            out(ServerMsg::Sight(pack_sight(&view.sight)));
+        }
+
+        if self.backlog.is_empty() && self.tiles_rev < view.tiles_rev.max(1) {
+            let newer = view.tile_revs.iter().enumerate().filter(|(_, r)| **r > self.tiles_rev);
+            self.backlog = newer.map(|(i, _)| i as u32).collect();
+            self.tiles_rev = view.tiles_rev.max(1);
+            if self.backlog.len() > TILES_PER_FRAME {
+                let (w, s) = (view.size.0 as u32, self.start);
+                self.backlog.sort_by_cached_key(|i| {
+                    let (dx, dy) = ((i % w).abs_diff(s.x as u32), (i / w).abs_diff(s.y as u32));
+                    std::cmp::Reverse(dx * dx + dy * dy)
+                });
+            }
+        }
+        let now = self
+            .backlog
+            .split_off(self.backlog.len().saturating_sub(TILES_PER_UPDATE));
+        for chunk in now.rchunks(TILES_PER_FRAME) {
+            let tiles = chunk
+                .iter()
+                .rev()
+                .filter_map(|&i| Some((i, view.tiles[i as usize]?)))
+                .collect();
+            out(ServerMsg::Tiles(tiles));
+        }
+
+        let (mut buildings, mut buildings_gone) = view.buildings.diff(&mut self.buildings);
+        let (mut units, mut units_gone) = view.units.diff(&mut self.units);
+        let (mut pois, mut pois_gone) = view.pois.diff(&mut self.pois);
+        loop {
+            let msg = ServerMsg::Entities {
+                tick,
+                buildings: take_tail(&mut buildings),
+                buildings_gone: std::mem::take(&mut buildings_gone),
+                units: take_tail(&mut units),
+                units_gone: std::mem::take(&mut units_gone),
+                pois: take_tail(&mut pois),
+                pois_gone: std::mem::take(&mut pois_gone),
+            };
+            if let ServerMsg::Entities {
+                buildings: b,
+                buildings_gone: bg,
+                units: u,
+                units_gone: ug,
+                pois: p,
+                pois_gone: pg,
+                ..
+            } = &msg
+                && b.is_empty()
+                && bg.is_empty()
+                && u.is_empty()
+                && ug.is_empty()
+                && p.is_empty()
+                && pg.is_empty()
+            {
+                break;
+            }
+            out(msg);
+        }
+    }
+}
+
+fn take_tail<T>(v: &mut Vec<T>) -> Vec<T> {
+    v.split_off(v.len().saturating_sub(ENTITIES_PER_FRAME))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hm_content::{BuildingKind, Feature, Terrain, UnitKind};
+
+    const ME: CivId = CivId(1);
+    const THEM: CivId = CivId(2);
+    const W: usize = 100;
+
+    fn land(owner: Option<CivId>) -> Tile {
+        Tile {
+            terrain: Terrain::Grass,
+            feature: Feature::None,
+            road: false,
+            owner,
+        }
+    }
+
+    fn building(id: u32, owner: CivId, x: u16) -> BuildingView {
+        BuildingView {
+            id: BuildingId(id),
+            kind: BuildingKind::House,
+            owner,
+            at: TilePos::new(x, 50),
+            tier: 1,
+            hp: 100.0,
+            max_hp: 100.0,
+            state: BuildingState::Passive,
+            name: None,
+            detail: None,
+        }
+    }
+
+    /// Looks at the columns in `seen`; everything already explored stays so.
+    fn look(v: &mut CivView, seen: std::ops::Range<usize>, tile: Tile, buildings: Vec<BuildingView>) {
+        v.rev += 1;
+        v.sight.resize(W * W, Sight::Unknown);
+        for (i, s) in v.sight.iter_mut().enumerate() {
+            *s = match *s {
+                _ if seen.contains(&(i % W)) => Sight::Visible,
+                Sight::Unknown => Sight::Unknown,
+                _ => Sight::Explored,
+            };
+        }
+        v.sight_rev = v.rev;
+        v.refresh_tiles(|_| tile);
+        v.refresh_buildings(buildings);
+    }
+
+    /// What a client would end up with.
+    #[derive(Default)]
+    struct Mirror {
+        tiles: HashMap<u32, Tile>,
+        buildings: HashMap<BuildingId, BuildingView>,
+        frames: usize,
+    }
+
+    impl Mirror {
+        fn update(&mut self, sync: &mut PlayerSync, v: &CivView) {
+            self.frames = 0;
+            sync.diff(v, 0, |m| {
+                self.frames += 1;
+                match m {
+                    ServerMsg::Tiles(t) => {
+                        assert!(t.len() <= TILES_PER_FRAME);
+                        self.tiles.extend(t);
+                    }
+                    ServerMsg::Entities {
+                        buildings,
+                        buildings_gone,
+                        ..
+                    } => {
+                        buildings_gone.iter().for_each(|id| drop(self.buildings.remove(id)));
+                        self.buildings.extend(buildings.into_iter().map(|b| (b.id, b)));
+                    }
+                    _ => {}
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn fog_keeps_the_last_known_state() {
+        let mut v = CivView::new(ME, (W as u16, W as u16), None);
+        let (mut sync, mut m) = (PlayerSync::new(TilePos::new(0, 0)), Mirror::default());
+        look(
+            &mut v,
+            0..20,
+            land(None),
+            vec![building(1, THEM, 10), building(2, ME, 5)],
+        );
+        m.update(&mut sync, &v);
+        assert_eq!((m.tiles.len(), m.buildings.len()), (20 * W, 2));
+        m.update(&mut sync, &v);
+        assert_eq!(m.frames, 0, "nothing new, nothing sent");
+
+        // Out of sight, their house burns down and the land changes hands. Mine is lost for good.
+        look(&mut v, 40..60, land(Some(THEM)), vec![]);
+        m.update(&mut sync, &v);
+        assert_eq!(m.tiles[&3], land(None));
+        assert_eq!(m.tiles[&45], land(Some(THEM)));
+        assert_eq!(m.buildings.keys().collect::<Vec<_>>(), [&BuildingId(1)]);
+
+        // Someone else joining the same realm, even after a restart, knows exactly as much.
+        let saved = postcard::from_bytes(&postcard::to_stdvec(&v.save()).unwrap()).unwrap();
+        let mut restored = CivView::new(ME, (W as u16, W as u16), Some(&saved));
+        look(&mut restored, 40..60, land(Some(THEM)), vec![]);
+        let mut other = Mirror::default();
+        other.update(&mut PlayerSync::default(), &restored);
+        assert_eq!((&other.tiles, &other.buildings), (&m.tiles, &m.buildings));
+
+        look(&mut v, 0..20, land(Some(THEM)), vec![]);
+        m.update(&mut sync, &v);
+        assert_eq!(m.tiles[&3], land(Some(THEM)));
+        assert!(m.buildings.is_empty());
+    }
+
+    #[test]
+    fn skipped_updates_are_caught_up() {
+        let mut v = CivView::new(ME, (W as u16, W as u16), None);
+        let mut always = (PlayerSync::default(), Mirror::default());
+        let mut rarely = (PlayerSync::default(), Mirror::default());
+        for i in 0..40u32 {
+            let owner = [None, Some(ME), Some(THEM)][i as usize % 3];
+            let from = i as usize * 2;
+            let houses = (i..i + 5).map(|n| building(n % 11, THEM, from as u16 + 3)).collect();
+            look(&mut v, from..from + 15, land(owner), houses);
+            always.1.update(&mut always.0, &v);
+            if i % 7 == 0 {
+                rarely.1.update(&mut rarely.0, &v);
+            }
+        }
+        rarely.1.update(&mut rarely.0, &v);
+        assert_eq!(always.1.tiles, rarely.1.tiles);
+        assert_eq!(always.1.buildings, rarely.1.buildings);
+    }
+
+    #[test]
+    fn only_meaningful_changes_count() {
+        let mut table = Table::default();
+        let mut unit = UnitView {
+            id: UnitId(1),
+            kind: UnitKind::Scout,
+            owner: None,
+            pos: Pos::new(1.0, 1.0),
+            hp: 50.0,
+            max_hp: 50.0,
+            activity: UnitActivity::Idle,
+            target: None,
+            stance: Stance::Defensive,
+            rank: 0,
+        };
+        let mut rev_after = |u: &UnitView, rev| {
+            table.put(u.id, u.clone(), round_unit, rev);
+            table.0[&u.id].rev
+        };
+        assert_eq!(rev_after(&unit, 1), 1);
+        unit.pos.x += 0.001;
+        assert_eq!(rev_after(&unit, 2), 1);
+        unit.pos.x += 0.2;
+        assert_eq!(rev_after(&unit, 3), 3);
+        unit.hp -= 0.01;
+        assert_eq!(rev_after(&unit, 4), 4, "even a scratch ends full health");
+        unit.hp -= 0.01;
+        assert_eq!(rev_after(&unit, 5), 4);
+    }
+}

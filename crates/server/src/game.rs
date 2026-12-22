@@ -1,0 +1,1085 @@
+//! The game loop: owns the world, who is in it, and what they are told.
+
+use crate::{
+    ServerConfig, Shared,
+    net::{ConnId, Greeting, Outbox, Peer, ToGame, subnet},
+    save::{Sessions, Store, TokenHash},
+    text::{Bucket, clean, player_name},
+    view::{CivView, PlayerSync},
+};
+use anyhow::{Context, Result};
+use hm_content::{Culture, TICKS_PER_SECOND};
+use hm_protocol::*;
+use hm_sim::{Audience, CivSpec, Controller, Sim, SimEvent};
+use std::{
+    collections::{BTreeMap, HashMap, VecDeque},
+    net::IpAddr,
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::{
+        Arc,
+        atomic::{AtomicU16, Ordering::Relaxed},
+    },
+    time::Duration,
+};
+use tokio::{
+    sync::mpsc,
+    task::JoinHandle,
+    time::{Instant, sleep_until, timeout},
+};
+use tokio_tungstenite::tungstenite::Bytes;
+use tokio_util::sync::CancellationToken;
+
+const UPDATE_EVERY: Duration = Duration::from_millis(200);
+const LOBBY_EVERY: Duration = Duration::from_secs(2);
+const PINGS_EVERY: Duration = Duration::from_secs(5);
+const MARKET_EVERY: Duration = Duration::from_secs(3);
+const CLAIMS_WINDOW: Duration = Duration::from_secs(600);
+/// Further behind schedule than this and the lost time is written off instead of caught up.
+const MAX_LAG: Duration = Duration::from_millis(500);
+/// Messages handled between two looks at the clock.
+const MESSAGES_PER_TURN: u32 = 256;
+/// Effects per civ and update; more would only be noise.
+const MAX_FX: usize = 128;
+/// The world is beyond repair when this many steps in a row fail.
+const MAX_FAILED_STEPS: u32 = 20;
+
+/// Someone who has said hello, whether in the lobby or in the game.
+struct Conn {
+    hello: Greeting,
+    player: PlayerId,
+    stage: Stage,
+    joins: Bucket,
+    chat: Bucket,
+    map_pings: Bucket,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Lobby,
+    /// Waiting for the rulers of a civ to let them in.
+    Asking(CivId, Instant),
+    Playing,
+}
+
+/// A ruler. Outlives the connection by a grace period.
+struct Player {
+    name: String,
+    civ: CivId,
+    link: Link,
+    sync: PlayerSync,
+    cursor: Option<Pos>,
+    cursors_sent: usize,
+}
+
+enum Link {
+    Up {
+        conn: ConnId,
+        out: Outbox,
+        ping_ms: Arc<AtomicU16>,
+        local: bool,
+    },
+    Down {
+        since: Instant,
+    },
+}
+
+impl Player {
+    fn out(&self) -> Option<&Outbox> {
+        match &self.link {
+            Link::Up { out, .. } => Some(out),
+            Link::Down { .. } => None,
+        }
+    }
+}
+
+/// How somebody came to rule.
+#[derive(Clone, Copy, PartialEq)]
+enum Entry {
+    Returned,
+    Founded,
+    TookOver,
+    CoRules,
+}
+
+#[derive(Default)]
+struct Pending {
+    notices: Vec<Notice>,
+    fx: Vec<Fx>,
+}
+
+pub struct Game {
+    cfg: ServerConfig,
+    shared: Arc<Shared>,
+    sim: Sim,
+    store: Option<Arc<Store>>,
+    sessions: Sessions,
+    conns: HashMap<ConnId, Conn>,
+    players: BTreeMap<PlayerId, Player>,
+    ids: HashMap<TokenHash, PlayerId>,
+    last_id: u32,
+    views: HashMap<CivId, CivView>,
+    events: HashMap<CivId, Pending>,
+    /// Recent foundings and takeovers by address.
+    claims: HashMap<IpAddr, VecDeque<Instant>>,
+    /// As chosen by the player; see [`Game::speed`].
+    chosen_speed: u8,
+    world: WorldInfo,
+    market: Market,
+    players_changed: bool,
+    civs_due: bool,
+    market_due: bool,
+    updates: u64,
+    next_lobby: Instant,
+    next_pings: Instant,
+    next_market: Instant,
+    next_save: Instant,
+    saving: Option<JoinHandle<()>>,
+    failed_steps: u32,
+}
+
+type Market = (Vec<f32>, Vec<Vec<f32>>);
+
+impl Game {
+    pub fn new(cfg: &ServerConfig, shared: Arc<Shared>) -> Result<Self> {
+        let store = cfg.save_path.clone().map(Store::open).transpose()?;
+        let saved = store.as_ref().map(Store::load).transpose()?.flatten();
+        let (sim, sessions) = match saved {
+            Some((sessions, world)) => {
+                let mut sim =
+                    Sim::load(&world).context("the save was left untouched, but its world cannot be loaded")?;
+                // Nobody is connected yet, whatever the save remembers.
+                for c in sim.lobby().iter().filter(|c| c.ruler == Ruler::Human) {
+                    sim.set_controller(c.id, Controller::Steward);
+                }
+                tracing::info!(
+                    "continuing year {} with {} realms",
+                    sim.world_info().year,
+                    sim.lobby().len()
+                );
+                (sim, sessions)
+            }
+            None => {
+                let sim = Sim::new(cfg.sim.clone());
+                tracing::info!("generated a new world with seed {}", cfg.sim.seed);
+                (sim, Sessions::default())
+            }
+        };
+        let now = Instant::now();
+        let mut game = Self {
+            world: sim.world_info(),
+            market: sim.market(),
+            sim,
+            store: store.map(Arc::new),
+            sessions,
+            conns: HashMap::new(),
+            players: BTreeMap::new(),
+            ids: HashMap::new(),
+            last_id: 0,
+            views: HashMap::new(),
+            events: HashMap::new(),
+            claims: HashMap::new(),
+            chosen_speed: 1,
+            players_changed: false,
+            civs_due: true,
+            market_due: false,
+            updates: 0,
+            next_lobby: now,
+            next_pings: now,
+            next_market: now,
+            next_save: now + Duration::from_secs(cfg.autosave_secs.into()),
+            saving: None,
+            failed_steps: 0,
+            cfg: cfg.clone(),
+            shared,
+        };
+        game.world.speed = game.speed();
+        game.publish_stats();
+        // Prove that the save location works now rather than minutes into the game.
+        if let Some(store) = &game.store {
+            store
+                .write(&game.pack_sessions()?, &game.sim.save())
+                .context("the world cannot be saved")?;
+        }
+        Ok(game)
+    }
+
+    pub async fn run(mut self, mut inbox: mpsc::Receiver<ToGame>, stop: CancellationToken) {
+        let mut next_step = Instant::now();
+        let mut next_update = Instant::now();
+        let mut allowance = MESSAGES_PER_TURN;
+        while self.failed_steps < MAX_FAILED_STEPS {
+            let speed = self.speed();
+            let wake = if speed > 0 {
+                next_step.min(next_update)
+            } else {
+                next_update
+            };
+            tokio::select! {
+                biased;
+                () = stop.cancelled() => break,
+                Some(msg) = inbox.recv(), if allowance > 0 => {
+                    allowance -= 1;
+                    self.handle(msg);
+                    continue;
+                }
+                () = sleep_until(wake) => allowance = MESSAGES_PER_TURN,
+            }
+            let now = Instant::now();
+            let period = Duration::from_secs(1) / (TICKS_PER_SECOND * u32::from(speed.max(1)));
+            if speed == 0 {
+                next_step = now + period;
+            } else if now >= next_step {
+                self.step();
+                next_step += period;
+                if now.saturating_duration_since(next_step) > MAX_LAG {
+                    let lost = (now - next_step).as_nanos() / period.as_nanos();
+                    self.shared.stats.skipped_ticks.fetch_add(lost as u64, Relaxed);
+                    next_step = now;
+                }
+            }
+            if now >= next_update {
+                self.update();
+                next_update = (next_update + UPDATE_EVERY).max(Instant::now());
+            }
+        }
+        self.shut_down().await;
+    }
+
+    /// Solo worlds stand still while nobody is there; shared ones never do.
+    fn speed(&self) -> u8 {
+        if self.cfg.solo && self.online().next().is_none() {
+            0
+        } else {
+            self.chosen_speed
+        }
+    }
+
+    fn step(&mut self) {
+        let start = Instant::now();
+        let ok = catch_unwind(AssertUnwindSafe(|| self.sim.step())).is_ok();
+        self.failed_steps = if ok { 0 } else { self.failed_steps + 1 };
+        let us = start.elapsed().as_micros() as u64;
+        let stats = &self.shared.stats;
+        stats.ticks.fetch_add(1, Relaxed);
+        stats.step_us.fetch_add(us, Relaxed);
+        stats.step_max_us.fetch_max(us, Relaxed);
+        self.collect_events();
+    }
+
+    fn collect_events(&mut self) {
+        for event in self.sim.drain_events() {
+            let audience = match &event {
+                SimEvent::Notice(a, _) | SimEvent::Fx(a, _) => a,
+            };
+            for &civ in self.views.keys() {
+                let hears = match audience {
+                    Audience::All => true,
+                    Audience::Civ(c) => *c == civ,
+                    Audience::Seen(p) => self.sim.can_see(civ, p.tile()),
+                };
+                if !hears {
+                    continue;
+                }
+                let pending = self.events.entry(civ).or_default();
+                match &event {
+                    SimEvent::Notice(_, n) => pending.notices.push(n.clone()),
+                    SimEvent::Fx(_, f) if pending.fx.len() < MAX_FX => pending.fx.push(*f),
+                    SimEvent::Fx(..) => {}
+                }
+            }
+        }
+    }
+
+    // ---- replication ----
+
+    fn update(&mut self) {
+        let start = Instant::now();
+        self.updates += 1;
+        self.expire(start);
+        self.collect_events();
+
+        self.forget_unwatched_views();
+        let civs_due = std::mem::take(&mut self.civs_due) || self.updates.is_multiple_of(5);
+        let civs: Vec<CivId> = self.views.keys().copied().collect();
+        for civ in civs {
+            self.refresh_view(civ, civs_due);
+        }
+        for (civ, pending) in std::mem::take(&mut self.events) {
+            if !pending.notices.is_empty() {
+                self.tell_civ(civ, &ServerMsg::Notices(pending.notices));
+            }
+            if !pending.fx.is_empty() {
+                let bytes: Bytes = encode(&ServerMsg::Fx(pending.fx)).into();
+                for out in self.outs_of(civ).filter(|o| !o.congested()) {
+                    out.send_bytes(bytes.clone());
+                }
+            }
+        }
+        let tick = self.sim.tick();
+        for p in self.players.values_mut() {
+            if let (Link::Up { out, .. }, Some(view)) = (&p.link, self.views.get(&p.civ))
+                && !out.congested()
+            {
+                p.sync.send(view, tick, out);
+            }
+        }
+        self.send_world(start);
+        self.send_cursors();
+        if std::mem::take(&mut self.players_changed) || start >= self.next_pings {
+            self.next_pings = start + PINGS_EVERY;
+            self.tell_all(&ServerMsg::PlayerList(self.player_list()));
+        }
+        if start >= self.next_lobby {
+            self.next_lobby = start + LOBBY_EVERY;
+            let lobby = self.lobby();
+            for c in self
+                .conns
+                .values()
+                .filter(|c| c.stage == Stage::Lobby && !c.hello.out.congested())
+            {
+                self.send_lobby(&lobby, c);
+            }
+        }
+        if start >= self.next_save {
+            self.autosave();
+        }
+        self.publish_stats();
+        let us = start.elapsed().as_micros() as u64;
+        self.shared.stats.updates.fetch_add(1, Relaxed);
+        self.shared.stats.update_us.fetch_add(us, Relaxed);
+        self.shared.stats.update_max_us.fetch_max(us, Relaxed);
+    }
+
+    /// Views of realms without a connected ruler are put away; what they remember is kept.
+    fn forget_unwatched_views(&mut self) {
+        let Self {
+            views,
+            players,
+            sessions,
+            ..
+        } = self;
+        views.retain(|civ, view| {
+            let watched = players.values().any(|p| p.civ == *civ && p.out().is_some());
+            if !watched {
+                remember(sessions, *civ, view);
+            }
+            watched
+        });
+    }
+
+    fn refresh_view(&mut self, civ: CivId, with_civs: bool) {
+        let memory = || self.sessions.memories.iter().find(|m| m.0 == civ).map(|m| &m.1);
+        let view = self
+            .views
+            .entry(civ)
+            .or_insert_with(|| CivView::new(civ, self.sim.size(), memory()));
+        view.refresh(&self.sim);
+        if with_civs || view.civs.is_empty() {
+            let mut civs = self.sim.civs_for(civ);
+            for c in civs.iter_mut().filter(|c| c.met || c.id == civ) {
+                c.rulers = rulers(&self.players, c.id);
+            }
+            view.set_civs(civs);
+        }
+    }
+
+    fn send_world(&mut self, now: Instant) {
+        let world = WorldInfo {
+            speed: self.speed(),
+            ..self.sim.world_info()
+        };
+        let old = self.world;
+        let changed =
+            (old.speed, old.weather, old.season, old.year) != (world.speed, world.weather, world.season, world.year);
+        // Clients run their own clock in between.
+        if changed || world.tick.abs_diff(old.tick) >= u64::from(TICKS_PER_SECOND * world.speed.max(1) as u32) {
+            self.world = world;
+            self.tell_all(&ServerMsg::World(world));
+        }
+        if std::mem::take(&mut self.market_due) || now >= self.next_market {
+            self.next_market = now + MARKET_EVERY;
+            let market = self.sim.market();
+            let moved = |(a, b): (&f32, &f32)| (a - b).abs() > 0.005;
+            if market.1 != self.market.1 || market.0.iter().zip(&self.market.0).any(moved) {
+                self.market = market;
+                self.tell_all(&self.market_msg());
+            }
+        }
+    }
+
+    fn market_msg(&self) -> ServerMsg {
+        let (prices, history) = self.market.clone();
+        ServerMsg::Market { prices, history }
+    }
+
+    fn send_cursors(&mut self) {
+        let mut by_civ: HashMap<CivId, Vec<(PlayerId, String, Pos)>> = HashMap::new();
+        for (id, p) in &self.players {
+            if let (Some(at), Some(_)) = (p.cursor, p.out()) {
+                by_civ.entry(p.civ).or_default().push((*id, p.name.clone(), at));
+            }
+        }
+        for (id, p) in &mut self.players {
+            let mut cursors = by_civ.get(&p.civ).cloned().unwrap_or_default();
+            cursors.retain(|c| c.0 != *id);
+            let Link::Up { out, .. } = &p.link else { continue };
+            // One empty list tells the client that the last co-ruler is gone.
+            if (cursors.len(), p.cursors_sent) != (0, 0) && !out.congested() {
+                p.cursors_sent = cursors.len();
+                out.send(&ServerMsg::Cursors(cursors));
+            }
+        }
+    }
+
+    fn player_list(&self) -> Vec<PlayerInfo> {
+        let host = self.host();
+        let info = |(id, p): (&PlayerId, &Player)| match &p.link {
+            Link::Up { ping_ms, .. } => Some(PlayerInfo {
+                id: *id,
+                name: p.name.clone(),
+                civ: Some(p.civ),
+                ping_ms: ping_ms.load(Relaxed),
+                host: host == Some(*id),
+            }),
+            Link::Down { .. } => None,
+        };
+        self.players.iter().filter_map(info).collect()
+    }
+
+    fn lobby(&self) -> Lobby {
+        let info = self.sim.world_info();
+        let mut civs = self.sim.lobby();
+        for c in &mut civs {
+            c.rulers = rulers(&self.players, c.id);
+        }
+        Lobby {
+            server_name: self.cfg.name.clone(),
+            players: self.online().count() as u32,
+            max_players: self.cfg.max_players,
+            year: info.year,
+            season: info.season,
+            civs,
+            yours: None,
+        }
+    }
+
+    fn send_lobby(&self, lobby: &Lobby, conn: &Conn) {
+        let home = self.sessions.accounts.get(&conn.hello.token).and_then(|a| a.civ);
+        let yours = home.filter(|civ| lobby.civs.iter().any(|c| c.id == *civ && c.ruler != Ruler::Fallen));
+        conn.hello.out.send(&ServerMsg::Lobby(Lobby { yours, ..lobby.clone() }));
+    }
+
+    fn publish_stats(&self) {
+        self.shared.stats.players.store(self.online().count() as u32, Relaxed);
+        self.shared.stats.year.store(self.sim.world_info().year, Relaxed);
+    }
+
+    // ---- who is who ----
+
+    fn online(&self) -> impl Iterator<Item = (PlayerId, &Player)> {
+        self.players
+            .iter()
+            .filter(|(_, p)| p.out().is_some())
+            .map(|(id, p)| (*id, p))
+    }
+
+    fn outs_of(&self, civ: CivId) -> impl Iterator<Item = &Outbox> {
+        self.players
+            .values()
+            .filter(move |p| p.civ == civ)
+            .filter_map(Player::out)
+    }
+
+    /// First connected player on this very machine.
+    fn host(&self) -> Option<PlayerId> {
+        self.players
+            .iter()
+            .find(|(_, p)| matches!(p.link, Link::Up { local: true, .. }))
+            .map(|(id, _)| *id)
+    }
+
+    fn tell_all(&self, msg: &ServerMsg) {
+        let bytes: Bytes = encode(msg).into();
+        self.players
+            .values()
+            .filter_map(Player::out)
+            .for_each(|o| o.send_bytes(bytes.clone()));
+    }
+
+    fn tell_civ(&self, civ: CivId, msg: &ServerMsg) {
+        let bytes: Bytes = encode(msg).into();
+        self.outs_of(civ).for_each(|o| o.send_bytes(bytes.clone()));
+    }
+
+    fn announce(&self, except: PlayerId, text: String) {
+        tracing::info!("{text}");
+        let notice = Notice {
+            kind: NoticeKind::Info,
+            text,
+            at: None,
+        };
+        let bytes: Bytes = encode(&ServerMsg::Notices(vec![notice])).into();
+        for (_, p) in self.online().filter(|(id, _)| *id != except) {
+            p.out().into_iter().for_each(|o| o.send_bytes(bytes.clone()));
+        }
+    }
+
+    fn civ_info(&self, civ: CivId) -> Option<LobbyCiv> {
+        self.sim.lobby().into_iter().find(|c| c.id == civ)
+    }
+
+    fn civ_name(&self, civ: CivId) -> String {
+        self.civ_info(civ).map_or_else(|| "a lost realm".into(), |c| c.name)
+    }
+
+    // ---- messages ----
+
+    fn handle(&mut self, msg: ToGame) {
+        match msg {
+            ToGame::Hello { conn, hello } => {
+                let player = *self.ids.entry(hello.token).or_insert_with(|| {
+                    self.last_id += 1;
+                    PlayerId(self.last_id)
+                });
+                let c = Conn {
+                    hello,
+                    player,
+                    stage: Stage::Lobby,
+                    joins: Bucket::new(0.5, 4.0),
+                    chat: Bucket::new(0.7, 5.0),
+                    map_pings: Bucket::new(1.0, 4.0),
+                };
+                self.send_lobby(&self.lobby(), &c);
+                self.conns.insert(conn, c);
+            }
+            ToGame::Msg(conn, msg) => self.client_msg(conn, msg),
+            ToGame::Gone(conn) => self.disconnected(conn),
+        }
+    }
+
+    fn client_msg(&mut self, conn: ConnId, msg: ClientMsg) {
+        // Unknown when replaced by a newer connection of the same player.
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let id = c.player;
+        match msg {
+            ClientMsg::Join(mode) => return self.join(conn, mode),
+            ClientMsg::Leave => return self.leave(conn),
+            _ if c.stage != Stage::Playing => return,
+            _ => {}
+        }
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let civ = player.civ;
+        match msg {
+            ClientMsg::Command { seq, command } => {
+                let command = match command {
+                    Command::RenameTown { town, name } => Command::RenameTown {
+                        town,
+                        name: clean(&name, MAX_NAME_LEN),
+                    },
+                    other => other,
+                };
+                let result = catch_unwind(AssertUnwindSafe(|| self.sim.command(civ, &command))).unwrap_or_else(|_| {
+                    tracing::error!("order crashed the simulation: {command:?}");
+                    Err(CommandError::Invalid)
+                });
+                self.market_due |= result.is_ok() && matches!(command, Command::MarketTrade { .. });
+                self.civs_due |= result.is_ok() && is_diplomacy(&command);
+                c.hello.out.send(&ServerMsg::CommandResult { seq, result });
+            }
+            ClientMsg::Chat { channel, text } => {
+                let text = clean(&text, MAX_CHAT_LEN);
+                if text.is_empty() {
+                    return;
+                }
+                if !c.chat.take(1.0) {
+                    let text = "You are talking too fast for the heralds".into();
+                    let notice = Notice {
+                        kind: NoticeKind::Warning,
+                        text,
+                        at: None,
+                    };
+                    return c.hello.out.send(&ServerMsg::Notices(vec![notice]));
+                }
+                let from = player.name.clone();
+                let msg = ServerMsg::Chat {
+                    from,
+                    color: self.color(civ),
+                    channel,
+                    text,
+                };
+                match channel {
+                    ChatChannel::World => self.tell_all(&msg),
+                    ChatChannel::Allies => self.tell_allies(civ, &msg),
+                    ChatChannel::Civ => self.tell_civ(civ, &msg),
+                }
+            }
+            ClientMsg::PingMap { at } => {
+                if let (Some(at), true) = (on_map(&self.sim, at), c.map_pings.take(1.0)) {
+                    let from = player.name.clone();
+                    self.tell_allies(
+                        civ,
+                        &ServerMsg::MapPing {
+                            from,
+                            color: self.color(civ),
+                            at,
+                        },
+                    );
+                }
+            }
+            ClientMsg::Cursor { at } => player.cursor = on_map(&self.sim, at),
+            ClientMsg::AnswerCoRule { player: asker, accept } => {
+                let asks = |c: &Conn| c.player == asker && matches!(c.stage, Stage::Asking(to, _) if to == civ);
+                let Some((&asking, _)) = self.conns.iter().find(|(_, c)| asks(c)) else {
+                    return;
+                };
+                if accept {
+                    self.admit(asking, civ, Entry::CoRules);
+                } else {
+                    self.refuse_join(asking, "Your request to share the throne was declined");
+                }
+            }
+            ClientMsg::SetSpeed(speed @ 0..=3) => {
+                let alone = self.online().count() == 1;
+                if alone && (self.cfg.solo || self.host() == Some(id)) {
+                    self.chosen_speed = speed;
+                }
+            }
+            ClientMsg::SetSpeed(_) => {}
+            // Answered by the connection task, or handled above.
+            ClientMsg::Ping { .. } | ClientMsg::Join(_) | ClientMsg::Leave => {}
+            ClientMsg::Hello(_) => {}
+        }
+    }
+
+    fn color(&self, civ: CivId) -> u8 {
+        self.civ_info(civ).map_or(0, |c| c.color)
+    }
+
+    fn tell_allies(&self, civ: CivId, msg: &ServerMsg) {
+        let bytes: Bytes = encode(msg).into();
+        for p in self.players.values() {
+            if let Some(out) = p.out()
+                && (p.civ == civ || self.views.get(&civ).is_some_and(|v| v.is_allied(p.civ)))
+            {
+                out.send_bytes(bytes.clone());
+            }
+        }
+    }
+
+    // ---- coming and going ----
+
+    /// The connection stays in the lobby, so the player can choose something else.
+    fn refuse_join(&mut self, conn: ConnId, reason: &str) {
+        if let Some(c) = self.conns.get_mut(&conn) {
+            if c.stage != Stage::Playing {
+                c.stage = Stage::Lobby;
+            }
+            c.hello.out.send(&ServerMsg::Refused { reason: reason.into() });
+        }
+    }
+
+    fn join(&mut self, conn: ConnId, mode: JoinMode) {
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        if !c.joins.take(1.0) {
+            return self.refuse_join(conn, "One moment, please try again shortly");
+        }
+        if let Err(reason) = self.try_join(conn, mode) {
+            self.refuse_join(conn, &reason);
+        }
+    }
+
+    fn try_join(&mut self, conn: ConnId, mode: JoinMode) -> Result<(), String> {
+        let c = &self.conns[&conn];
+        let (me, peer, culture) = (c.player, c.hello.peer, c.hello.culture);
+        // Rulers in their grace period still count: their seat is waiting for them.
+        if self.players.keys().filter(|id| **id != me).count() >= self.cfg.max_players as usize {
+            return Err("The server is full".into());
+        }
+        let account = self.sessions.accounts.get(&c.hello.token).cloned().unwrap_or_default();
+        let living = |civ: CivId| {
+            let info = self.civ_info(civ).ok_or("That realm does not exist")?;
+            if info.ruler == Ruler::Fallen {
+                Err("That realm has fallen")
+            } else {
+                Ok(info)
+            }
+        };
+        let (civ, entry) = match mode {
+            JoinMode::Auto => match account.civ.filter(|c| living(*c).is_ok()) {
+                Some(civ) => (civ, Entry::Returned),
+                None => (self.found(peer, culture)?, Entry::Founded),
+            },
+            JoinMode::NewCiv => (self.found(peer, culture)?, Entry::Founded),
+            JoinMode::TakeOver(civ) => match living(civ)?.ruler {
+                Ruler::Ai => {
+                    self.claim(peer)?;
+                    (civ, Entry::TookOver)
+                }
+                Ruler::Human if account.civ != Some(civ) => {
+                    return Err("That realm has a ruler. You can ask to rule alongside them".into());
+                }
+                Ruler::Steward if !account.ruled.contains(&civ) => {
+                    return Err("That realm is waiting for its ruler to return".into());
+                }
+                _ => (civ, Entry::Returned),
+            },
+            JoinMode::CoRule(civ) => {
+                let info = living(civ)?;
+                let anyone_home = self.online().any(|(id, p)| p.civ == civ && id != me);
+                if account.civ == Some(civ) || !anyone_home && account.ruled.contains(&civ) {
+                    (civ, Entry::Returned)
+                } else if anyone_home {
+                    self.ask_to_co_rule(conn, civ);
+                    return Ok(());
+                } else if info.ruler == Ruler::Ai {
+                    return Err("Nobody rules there yet. You can take it over".into());
+                } else {
+                    return Err("None of its rulers are here to let you in".into());
+                }
+            }
+        };
+        self.admit(conn, civ, entry);
+        Ok(())
+    }
+
+    /// Counts a founding or takeover against the address, so that one visitor cannot use up the world.
+    fn claim(&mut self, peer: Peer) -> Result<(), String> {
+        if peer.local {
+            return Ok(());
+        }
+        let now = Instant::now();
+        let recent = |t: &Instant| now.duration_since(*t) < CLAIMS_WINDOW;
+        self.claims.retain(|_, times| times.iter().any(recent));
+        let times = self.claims.entry(subnet(peer.ip)).or_default();
+        times.retain(recent);
+        if times.len() >= self.shared.tuning.claims_per_ip {
+            return Err("You have claimed several realms already. Take a short rest first".into());
+        }
+        times.push_back(now);
+        Ok(())
+    }
+
+    fn found(&mut self, peer: Peer, culture: Culture) -> Result<CivId, String> {
+        self.claim(peer)?;
+        let taken: Vec<String> = self.sim.lobby().into_iter().map(|c| c.name).collect();
+        let names = culture.def().town_names.iter().map(|n| n.to_string());
+        let more = (2..).flat_map(|n| culture.def().town_names.iter().map(move |t| format!("{t} {n}")));
+        let name = names.chain(more).find(|n| !taken.contains(n)).unwrap_or_default();
+        let spec = CivSpec {
+            name,
+            culture,
+            controller: Controller::Human,
+        };
+        let full = "There is no room left for another realm. You can still take one over or rule alongside someone";
+        self.sim.spawn_civ(spec).ok_or_else(|| full.into())
+    }
+
+    fn ask_to_co_rule(&mut self, conn: ConnId, civ: CivId) {
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        if matches!(c.stage, Stage::Asking(to, _) if to == civ) {
+            return;
+        }
+        if c.stage == Stage::Playing {
+            // Asking means letting go of the old throne first would be a trap; keep it and send them to the lobby.
+            return self.refuse_join(conn, "Leave your realm before asking to share another");
+        }
+        c.stage = Stage::Asking(civ, Instant::now());
+        c.hello.out.send(&ServerMsg::CoRulePending { civ });
+        let request = ServerMsg::CoRuleRequest {
+            player: c.player,
+            name: player_name(&c.hello.name, &[]),
+        };
+        self.tell_civ(civ, &request);
+    }
+
+    /// Puts a player on a throne and starts streaming.
+    fn admit(&mut self, conn: ConnId, civ: CivId, entry: Entry) {
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        c.stage = Stage::Playing;
+        let (id, token, out, raw_name) = (c.player, c.hello.token, c.hello.out.clone(), c.hello.name.clone());
+        let (ping_ms, local) = (c.hello.ping_ms.clone(), c.hello.peer.local);
+
+        // Reconnecting within the grace period is nobody else's business.
+        let mut seamless = false;
+        if let Some(old) = self.players.get(&id) {
+            if let Link::Up { conn: stale, out, .. } = &old.link
+                && *stale != conn
+            {
+                out.goodbye("You joined from somewhere else");
+                self.conns.remove(stale);
+            }
+            seamless = old.civ == civ;
+            if !seamless {
+                self.dethrone(id);
+            }
+            self.players.remove(&id);
+        }
+
+        let taken: Vec<String> = self.players.values().map(|p| p.name.to_lowercase()).collect();
+        let name = player_name(&raw_name, &taken);
+        let others = rulers(&self.players, civ);
+        let account = self.sessions.accounts.entry(token).or_default();
+        account.civ = Some(civ);
+        if !account.ruled.contains(&civ) {
+            account.ruled.push(civ);
+        }
+        self.sim.set_controller(civ, Controller::Human);
+
+        let start = self
+            .sim
+            .capital(civ)
+            .unwrap_or(TilePos::new(self.sim.size().0 / 2, self.sim.size().1 / 2));
+        let link = Link::Up {
+            conn,
+            out: out.clone(),
+            ping_ms,
+            local,
+        };
+        let player = Player {
+            name: name.clone(),
+            civ,
+            link,
+            sync: PlayerSync::new(start),
+            cursor: None,
+            cursors_sent: 0,
+        };
+        self.players.insert(id, player);
+        // A solo game opened to friends is shared from the moment one shows up.
+        if self.online().count() > 1 {
+            self.chosen_speed = 1;
+        }
+
+        let (map_w, map_h) = self.sim.size();
+        let host = self.host() == Some(id);
+        let resumed = entry == Entry::Returned;
+        out.send(&ServerMsg::Welcome {
+            player: id,
+            civ,
+            map_w,
+            map_h,
+            start,
+            host,
+            resumed,
+        });
+        out.send(&ServerMsg::World(WorldInfo {
+            speed: self.speed(),
+            ..self.sim.world_info()
+        }));
+        self.civs_due = true;
+        self.players_changed = true;
+        // Do not wait for the next update: the first look at the world should be immediate.
+        self.refresh_view(civ, true);
+        if let (Some(p), Some(view)) = (self.players.get_mut(&id), self.views.get(&civ)) {
+            p.sync.send(view, self.sim.tick(), &out);
+        }
+        out.send(&self.market_msg());
+        for c in self
+            .conns
+            .values()
+            .filter(|c| matches!(c.stage, Stage::Asking(to, _) if to == civ))
+        {
+            out.send(&ServerMsg::CoRuleRequest {
+                player: c.player,
+                name: player_name(&c.hello.name, &[]),
+            });
+        }
+
+        let realm = self.civ_name(civ);
+        if seamless {
+            tracing::info!("{name} is back in {realm}");
+            return;
+        }
+        self.announce(
+            id,
+            match entry {
+                Entry::Returned => format!("{name} has returned to {realm}"),
+                Entry::Founded => format!("{name} has founded {realm}"),
+                Entry::TookOver => format!("{name} now rules {realm}"),
+                Entry::CoRules => format!("{name} now rules {realm} alongside {}", others.join(" and ")),
+            },
+        );
+    }
+
+    fn leave(&mut self, conn: ConnId) {
+        let Some(c) = self.conns.remove(&conn) else { return };
+        c.hello.out.close();
+        if c.stage == Stage::Playing {
+            self.dethrone(c.player);
+            self.after_departure();
+        }
+        self.forget_stranger(&c);
+    }
+
+    /// Ids are kept only for people who have ruled something.
+    fn forget_stranger(&mut self, c: &Conn) {
+        let token = &c.hello.token;
+        if !self.sessions.accounts.contains_key(token) && !self.conns.values().any(|o| o.player == c.player) {
+            self.ids.remove(token);
+        }
+    }
+
+    /// Lost without a word; keep the seat warm for a while.
+    fn disconnected(&mut self, conn: ConnId) {
+        let Some(c) = self.conns.remove(&conn) else { return };
+        if let Some(p) = self.players.get_mut(&c.player)
+            && matches!(p.link, Link::Up { conn: current, .. } if current == conn)
+        {
+            tracing::info!("{} lost connection", p.name);
+            p.link = Link::Down { since: Instant::now() };
+            p.cursor = None;
+            self.after_departure();
+        }
+        self.forget_stranger(&c);
+    }
+
+    fn after_departure(&mut self) {
+        self.players_changed = true;
+        self.civs_due = true;
+        if !self.cfg.solo && self.online().next().is_none() {
+            self.chosen_speed = 1;
+        }
+    }
+
+    /// Ends a player's rule. The realm goes to a steward unless others still rule it.
+    fn dethrone(&mut self, id: PlayerId) {
+        let Some(p) = self.players.remove(&id) else { return };
+        let realm = self.civ_name(p.civ);
+        if self.civ_info(p.civ).is_none_or(|c| c.ruler == Ruler::Fallen) {
+            self.announce(id, format!("{} has left the ruins of {realm}", p.name));
+        } else if self.players.values().any(|o| o.civ == p.civ) {
+            self.announce(id, format!("{} has left {realm}", p.name));
+        } else {
+            self.sim.set_controller(p.civ, Controller::Steward);
+            self.announce(id, format!("{} has left {realm} in the hands of a steward", p.name));
+        }
+    }
+
+    fn expire(&mut self, now: Instant) {
+        let tuning = &self.shared.tuning;
+        let expired = |p: &Player| matches!(p.link, Link::Down { since } if now - since >= tuning.grace);
+        let gone: Vec<PlayerId> = self
+            .players
+            .iter()
+            .filter(|(_, p)| expired(p))
+            .map(|(id, _)| *id)
+            .collect();
+        let asked_out = |c: &Conn| match c.stage {
+            Stage::Asking(civ, since) => now - since >= tuning.co_rule_timeout || self.outs_of(civ).next().is_none(),
+            _ => false,
+        };
+        let unanswered: Vec<ConnId> = self
+            .conns
+            .iter()
+            .filter(|(_, c)| asked_out(c))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in gone {
+            self.dethrone(id);
+            self.after_departure();
+        }
+        for conn in unanswered {
+            self.refuse_join(conn, "Nobody answered your request to share the throne");
+        }
+    }
+
+    // ---- saving ----
+
+    fn pack_sessions(&self) -> Result<Vec<u8>> {
+        let mut sessions = self.sessions.clone();
+        for (civ, view) in &self.views {
+            remember(&mut sessions, *civ, view);
+        }
+        Ok(postcard::to_stdvec(&sessions)?)
+    }
+
+    /// Serialises here, writes elsewhere.
+    fn autosave(&mut self) {
+        let now = Instant::now();
+        self.next_save = now + Duration::from_secs(self.cfg.autosave_secs.max(1).into());
+        let Some(store) = self.store.clone() else { return };
+        if self.saving.as_ref().is_some_and(|s| !s.is_finished()) {
+            tracing::warn!("the previous save is still being written, skipping this one");
+            return;
+        }
+        if self.failed_steps > 0 {
+            return;
+        }
+        let Some((sessions, sim)) = self.snapshot() else { return };
+        tracing::debug!("serialised {} kB in {:?}", sim.len() / 1024, now.elapsed());
+        self.saving = Some(tokio::task::spawn_blocking(move || {
+            match store.write(&sessions, &sim) {
+                Ok(()) => tracing::debug!("saved"),
+                Err(e) => tracing::error!("saving failed: {e:#}"),
+            }
+        }));
+    }
+
+    fn snapshot(&self) -> Option<(Vec<u8>, Vec<u8>)> {
+        let sim = catch_unwind(AssertUnwindSafe(|| self.sim.save()));
+        match (self.pack_sessions(), sim) {
+            (Ok(sessions), Ok(sim)) => Some((sessions, sim)),
+            _ => {
+                tracing::error!("saving failed: the world could not be serialised");
+                None
+            }
+        }
+    }
+
+    async fn shut_down(mut self) {
+        let broken = self.failed_steps >= MAX_FAILED_STEPS;
+        let reason = if broken {
+            "The server ran into a problem"
+        } else {
+            "The server is shutting down"
+        };
+        for c in self.conns.values() {
+            c.hello.out.goodbye(reason);
+        }
+        if let Some(saving) = self.saving.take() {
+            let _ = saving.await;
+        }
+        if broken {
+            tracing::error!("the simulation keeps failing; stopping without saving over the last good state");
+        } else if let Some(store) = &self.store
+            && let Some((sessions, sim)) = self.snapshot()
+        {
+            match store.write(&sessions, &sim) {
+                Ok(()) => tracing::info!("world saved"),
+                Err(e) => tracing::error!("saving failed: {e:#}"),
+            }
+        }
+        let _ = timeout(Duration::from_millis(500), async {
+            for c in self.conns.values() {
+                c.hello.out.closed().await;
+            }
+        })
+        .await;
+    }
+}
+
+fn rulers(players: &BTreeMap<PlayerId, Player>, civ: CivId) -> Vec<String> {
+    players
+        .values()
+        .filter(|p| p.civ == civ && p.out().is_some())
+        .map(|p| p.name.clone())
+        .collect()
+}
+
+fn remember(sessions: &mut Sessions, civ: CivId, view: &CivView) {
+    sessions.memories.retain(|m| m.0 != civ);
+    sessions.memories.push((civ, view.save()));
+}
+
+fn on_map(sim: &Sim, at: Pos) -> Option<Pos> {
+    let (w, h) = sim.size();
+    (at.x.is_finite() && at.y.is_finite()).then(|| Pos::new(at.x.clamp(0.0, w as f32), at.y.clamp(0.0, h as f32)))
+}
+
+fn is_diplomacy(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::Respond { .. } | Command::DeclareWar { .. } | Command::BreakPact { .. } | Command::SendGift { .. }
+    )
+}

@@ -1,0 +1,511 @@
+//! The connection, on its own thread. Dials (after starting the server itself for solo games), says hello, passes
+//! messages both ways and, once we are playing, comes back by itself after a drop.
+
+use crate::address::Address;
+use futures_util::{SinkExt, StreamExt};
+use hm_protocol::*;
+use hm_server::{ServerConfig, ServerHandle};
+use std::{
+    io,
+    net::SocketAddr,
+    sync::{Arc, mpsc},
+    thread::JoinHandle,
+    time::Duration,
+};
+use tokio::{
+    net::TcpStream,
+    sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    time::{Instant, sleep, timeout},
+};
+use tokio_tungstenite::{
+    Connector, MaybeTlsStream, WebSocketStream, client_async_tls_with_config,
+    tungstenite::{self, Message, protocol::WebSocketConfig},
+};
+
+const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
+/// How often we make sure the other side is still there, and how long it may stay silent.
+const HEARTBEAT: Duration = Duration::from_secs(4);
+const SILENCE: Duration = Duration::from_secs(15);
+const FIRST_RETRY: Duration = Duration::from_millis(250);
+const MAX_RETRY: Duration = Duration::from_secs(8);
+const GIVE_UP: Duration = Duration::from_secs(180);
+/// A server may briefly refuse us while it still holds our dead connection.
+const MAX_REFUSALS: u32 = 4;
+const PART_TIMEOUT: Duration = Duration::from_millis(500);
+
+pub enum Target {
+    Remote(Address),
+    /// Run the server ourselves, and join it without stopping at the lobby.
+    Solo(Box<ServerConfig>),
+}
+
+pub struct Session {
+    pub target: Target,
+    pub hello: Hello,
+}
+
+#[derive(Debug)]
+pub enum Event {
+    /// Our own server is up.
+    Hosting(SocketAddr),
+    Msg(ServerMsg),
+    /// Dropped while playing; trying to get back in.
+    Reconnecting,
+    /// It is over, for this reason.
+    Ended(String),
+}
+
+/// Main-thread end of the connection. Dropping it leaves politely; for solo games that waits for the world to be saved.
+pub struct Link {
+    to_server: Option<UnboundedSender<ClientMsg>>,
+    events: mpsc::Receiver<Event>,
+    thread: Option<JoinHandle<()>>,
+    /// Dropping waits for the thread to finish.
+    wait: bool,
+}
+
+impl Link {
+    pub fn open(session: Session) -> Self {
+        let solo = matches!(session.target, Target::Solo(_));
+        let (to_server, outgoing) = unbounded_channel();
+        let (events_in, events) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("hearthmoor-net".into())
+            .spawn(move || run(session, outgoing, events_in))
+            .expect("the system can start a thread");
+        Self {
+            to_server: Some(to_server),
+            events,
+            thread: Some(thread),
+            wait: solo,
+        }
+    }
+
+    pub fn send(&self, msg: ClientMsg) {
+        if let Some(tx) = &self.to_server {
+            // Fails only once the thread is done, which `poll` reports.
+            let _ = tx.send(msg);
+        }
+    }
+
+    pub fn poll(&self) -> Option<Event> {
+        match self.events.try_recv() {
+            Ok(e) => Some(e),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Event::Ended("The connection stopped unexpectedly".into())),
+        }
+    }
+
+    /// Leaves, and waits until the goodbye is out and the world saved.
+    pub fn close(mut self) {
+        self.wait = true;
+    }
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.to_server = None;
+        if let Some(thread) = self.thread.take().filter(|_| self.wait) {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::Sender<Event>) {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+    let runtime = match runtime {
+        Ok(rt) => rt,
+        Err(e) => {
+            let _ = events.send(Event::Ended(format!("Could not start networking: {e}")));
+            return;
+        }
+    };
+    let (address, server) = match session.target {
+        Target::Remote(address) => (address, None),
+        Target::Solo(config) => match host(*config) {
+            Ok(server) => {
+                let _ = events.send(Event::Hosting(server.addr));
+                (loopback(server.addr), Some(server))
+            }
+            Err(reason) => {
+                let _ = events.send(Event::Ended(reason));
+                return;
+            }
+        },
+    };
+    let mut connection = Connection {
+        auto_join: server.is_some(),
+        address,
+        hello: session.hello,
+        outgoing,
+        events,
+        playing: false,
+    };
+    let ended = runtime.block_on(connection.run());
+    // Do not wait for a name lookup that is still going.
+    runtime.shutdown_background();
+    if let Some(server) = server {
+        server.stop();
+    }
+    if let Some(reason) = ended {
+        let _ = connection.events.send(Event::Ended(reason));
+    }
+}
+
+fn host(config: ServerConfig) -> Result<ServerHandle, String> {
+    let bind = config.bind;
+    hm_server::spawn(config).map_err(|e| {
+        let io = e.chain().find_map(|c| c.downcast_ref::<io::Error>());
+        match io.map(io::Error::kind) {
+            Some(io::ErrorKind::AddrInUse) => {
+                format!(
+                    "Port {} is already in use. Is another game open to friends on this computer?",
+                    bind.port()
+                )
+            }
+            _ => format!("Could not start the world: {e:#}"),
+        }
+    })
+}
+
+fn loopback(bound: SocketAddr) -> Address {
+    Address {
+        secure: false,
+        host: if bound.is_ipv6() { "::1" } else { "127.0.0.1" }.into(),
+        port: bound.port(),
+        path: "/".into(),
+    }
+}
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+enum End {
+    /// We hung up.
+    Left,
+    /// No point in trying again.
+    Final(String),
+    Refused(String),
+    Lost(String),
+}
+
+struct Connection {
+    address: Address,
+    hello: Hello,
+    outgoing: UnboundedReceiver<ClientMsg>,
+    events: mpsc::Sender<Event>,
+    /// Enter with `JoinMode::Auto` instead of showing the lobby. True for solo games and when coming back.
+    auto_join: bool,
+    playing: bool,
+}
+
+impl Connection {
+    /// Returns why it ended, or `None` if we left.
+    async fn run(&mut self) -> Option<String> {
+        let (mut dropped, mut retry, mut refusals) = (Instant::now(), FIRST_RETRY, 0);
+        loop {
+            let was_playing = std::mem::take(&mut self.playing);
+            let end = self.attempt().await;
+            let (reason, refused) = match end {
+                End::Left => return None,
+                End::Final(reason) => return Some(reason),
+                End::Refused(reason) => (reason, true),
+                End::Lost(reason) => (reason, false),
+            };
+            if self.playing {
+                self.auto_join = true;
+                (dropped, retry, refusals) = (Instant::now(), FIRST_RETRY, 0);
+                self.emit(Event::Reconnecting);
+            } else if was_playing {
+                refusals += refused as u32;
+                retry = (retry * 2).min(MAX_RETRY);
+                if refusals >= MAX_REFUSALS || dropped.elapsed() > GIVE_UP {
+                    return Some(reason);
+                }
+                self.playing = true;
+            } else {
+                return Some(reason);
+            }
+            tokio::select! {
+                _ = sleep(retry) => {}
+                _ = hung_up(&mut self.outgoing) => return None,
+            }
+        }
+    }
+
+    fn emit(&self, event: Event) {
+        // Nobody listening means we are about to be told to stop.
+        let _ = self.events.send(event);
+    }
+
+    /// One connection from dialling to its end. Sets `playing` once we are in.
+    async fn attempt(&mut self) -> End {
+        let dialled = tokio::select! {
+            r = timeout(DIAL_TIMEOUT, dial(&self.address)) => r,
+            _ = hung_up(&mut self.outgoing) => return End::Left,
+        };
+        let mut socket = match dialled {
+            Ok(Ok(socket)) => socket,
+            Ok(Err(reason)) => return End::Lost(reason),
+            Err(_) => return End::Lost(format!("{} did not answer in time", self.address)),
+        };
+        let hello = encode(&ClientMsg::Hello(self.hello.clone()));
+        if socket.send(Message::binary(hello)).await.is_err() {
+            return End::Lost("The connection was lost".into());
+        }
+        self.talk(&mut socket).await
+    }
+
+    async fn talk(&mut self, socket: &mut Socket) -> End {
+        let mut heard = Instant::now();
+        let mut in_lobby = false;
+        let mut heartbeat = tokio::time::interval(HEARTBEAT);
+        let lost = || End::Lost("The connection was lost".into());
+        loop {
+            tokio::select! {
+                frame = socket.next() => {
+                    heard = Instant::now();
+                    let bytes = match frame {
+                        Some(Ok(Message::Binary(bytes))) => bytes,
+                        Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return lost(),
+                        Some(Ok(_)) => continue,
+                    };
+                    let Ok(msg) = decode::<ServerMsg>(&bytes) else {
+                        return End::Final("This server speaks a different version of Hearthmoor".into());
+                    };
+                    match msg {
+                        // Later refusals leave us in the lobby to choose something else.
+                        ServerMsg::Refused { reason } if self.auto_join || !in_lobby => return End::Refused(reason),
+                        ServerMsg::Goodbye { reason } => return End::Final(reason),
+                        ServerMsg::Lobby(_) if self.auto_join => {
+                            let join = encode(&ClientMsg::Join(JoinMode::Auto));
+                            if socket.send(Message::binary(join)).await.is_err() {
+                                return lost();
+                            }
+                        }
+                        msg => {
+                            in_lobby |= matches!(msg, ServerMsg::Lobby(_));
+                            self.playing |= matches!(msg, ServerMsg::Welcome { .. });
+                            self.emit(Event::Msg(msg));
+                        }
+                    }
+                }
+                msg = self.outgoing.recv() => match msg {
+                    // Orders given before a drop mean nothing to the new connection until we are back in.
+                    Some(_) if self.auto_join && !self.playing => {}
+                    Some(msg) => {
+                        if socket.send(Message::binary(encode(&msg))).await.is_err() {
+                            return lost();
+                        }
+                    }
+                    None => {
+                        let _ = timeout(PART_TIMEOUT, async {
+                            socket.send(Message::binary(encode(&ClientMsg::Leave))).await?;
+                            socket.close(None).await
+                        }).await;
+                        return End::Left;
+                    }
+                },
+                _ = heartbeat.tick() => {
+                    if heard.elapsed() > SILENCE || socket.send(Message::Ping(Default::default())).await.is_err() {
+                        return lost();
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Resolves when the main thread lets go. Drops messages meant for a connection that is not there.
+async fn hung_up(outgoing: &mut UnboundedReceiver<ClientMsg>) {
+    while outgoing.recv().await.is_some() {}
+}
+
+async fn dial(address: &Address) -> Result<Socket, String> {
+    let tcp = TcpStream::connect((address.host.as_str(), address.port))
+        .await
+        .map_err(|e| match e.kind() {
+            io::ErrorKind::ConnectionRefused => {
+                format!("Nothing is running at {address}. Check the address, and that the game is open.")
+            }
+            io::ErrorKind::TimedOut => format!("{address} did not answer in time"),
+            io::ErrorKind::HostUnreachable | io::ErrorKind::NetworkUnreachable => {
+                format!("{address} cannot be reached from here. Are you online?")
+            }
+            _ if e.raw_os_error().is_none() => format!("There is no server called \"{}\"", address.host),
+            _ => format!("Could not connect to {address}: {e}"),
+        })?;
+    let _ = tcp.set_nodelay(true);
+    let config = WebSocketConfig::default()
+        .max_message_size(Some(MAX_SERVER_FRAME))
+        .max_frame_size(Some(MAX_SERVER_FRAME));
+    let connector = if address.secure { tls()? } else { Connector::Plain };
+    let ws = client_async_tls_with_config(address.url(), tcp, Some(config), Some(connector)).await;
+    ws.map(|(socket, _)| socket).map_err(|e| match e {
+        tungstenite::Error::Url(_) | tungstenite::Error::HttpFormat(_) => format!("{address} is not a server address"),
+        tungstenite::Error::Io(_) | tungstenite::Error::Tls(_) if address.secure => {
+            format!("Could not make a secure connection to {address}")
+        }
+        _ => format!("Something answered at {address}, but it is not a Hearthmoor server"),
+    })
+}
+
+fn tls() -> Result<Connector, String> {
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    // The suggested replacement needs a C toolchain with CMake on every platform we build for.
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("Secure connections are not available: {e}"))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(Connector::Rustls(Arc::new(config)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hm_content::*;
+    use tokio::net::TcpListener;
+
+    fn session(port: u16) -> Session {
+        Session {
+            target: Target::Remote(Address::parse(&format!("127.0.0.1:{port}")).unwrap()),
+            hello: Hello {
+                version: PROTOCOL_VERSION,
+                token: [1; 32],
+                name: "Test".into(),
+                culture: Culture::Aldermoor,
+                password: None,
+            },
+        }
+    }
+
+    fn next(link: &Link) -> Event {
+        for _ in 0..1000 {
+            if let Some(e) = link.poll() {
+                return e;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("nothing happened");
+    }
+
+    struct Peer(WebSocketStream<TcpStream>);
+
+    impl Peer {
+        async fn accept(listener: &TcpListener) -> Self {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut peer = Peer(tokio_tungstenite::accept_async(tcp).await.unwrap());
+            assert!(matches!(peer.recv().await, ClientMsg::Hello(h) if h.token == [1; 32]));
+            peer.send(ServerMsg::Lobby(Lobby {
+                server_name: "S".into(),
+                players: 0,
+                max_players: 1,
+                year: 1,
+                season: Season::Spring,
+                civs: vec![],
+                yours: None,
+            }))
+            .await;
+            peer
+        }
+        async fn recv(&mut self) -> ClientMsg {
+            loop {
+                if let Message::Binary(b) = self.0.next().await.unwrap().unwrap() {
+                    return decode(&b).unwrap();
+                }
+            }
+        }
+        async fn send(&mut self, msg: ServerMsg) {
+            self.0.send(Message::binary(encode(&msg))).await.unwrap();
+        }
+        async fn welcome(&mut self) {
+            let (player, civ, start) = Default::default();
+            let (map_w, map_h) = (1, 1);
+            let (host, resumed) = (false, false);
+            self.send(ServerMsg::Welcome {
+                player,
+                civ,
+                map_w,
+                map_h,
+                start,
+                host,
+                resumed,
+            })
+            .await;
+        }
+    }
+
+    #[test]
+    fn comes_back_after_a_drop_and_leaves_politely() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let listener = rt.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+        let link = Link::open(session(listener.local_addr().unwrap().port()));
+        let server = rt.spawn(async move {
+            let mut peer = Peer::accept(&listener).await;
+            assert_eq!(peer.recv().await, ClientMsg::Join(JoinMode::NewCiv));
+            peer.welcome().await;
+            drop(peer);
+            // Refused once, as if our old connection still lingered.
+            let mut peer = Peer::accept(&listener).await;
+            peer.send(ServerMsg::Refused { reason: "full".into() }).await;
+            let mut peer = Peer::accept(&listener).await;
+            assert_eq!(peer.recv().await, ClientMsg::Join(JoinMode::Auto));
+            peer.welcome().await;
+            assert_eq!(peer.recv().await, ClientMsg::SetSpeed(2));
+            assert_eq!(peer.recv().await, ClientMsg::Leave);
+        });
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Lobby(_))));
+        link.send(ClientMsg::Join(JoinMode::NewCiv));
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Welcome { .. })));
+        assert!(matches!(next(&link), Event::Reconnecting));
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Welcome { .. })));
+        link.send(ClientMsg::SetSpeed(2));
+        link.close();
+        rt.block_on(server).unwrap();
+    }
+
+    #[test]
+    fn says_why_it_failed() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let listener = rt.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let refuse = rt.spawn(async move {
+            let mut peer = Peer::accept(&listener).await;
+            // Being turned down in the lobby is not the end.
+            peer.send(ServerMsg::Refused {
+                reason: "Declined".into(),
+            })
+            .await;
+            peer.send(ServerMsg::Goodbye {
+                reason: "Closing".into(),
+            })
+            .await;
+            // Hanging up with a ping unread would reset the connection and lose the goodbye.
+            while let Some(Ok(_)) = peer.0.next().await {}
+        });
+        let link = Link::open(session(port));
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Lobby(_))));
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Refused { .. })));
+        assert!(matches!(next(&link), Event::Ended(r) if r == "Closing"));
+        rt.block_on(refuse).unwrap();
+        // The listener is gone now.
+        let link = Link::open(session(port));
+        assert!(matches!(next(&link), Event::Ended(r) if r.starts_with("Nothing is running")));
+    }
+
+    #[test]
+    fn unknown_host() {
+        let mut s = session(1);
+        s.target = Target::Remote(Address::parse("no-such-host.invalid").unwrap());
+        assert!(matches!(next(&Link::open(s)), Event::Ended(r) if r.contains("no server called")));
+    }
+
+    #[test]
+    fn tls_is_configured() {
+        assert!(tls().is_ok());
+    }
+}

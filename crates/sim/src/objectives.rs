@@ -1,0 +1,456 @@
+//! A guiding chain for newcomers, then an endless supply of ambitions.
+
+use crate::*;
+use BuildingKind as B;
+use Resource::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) enum Goal {
+    Build(BuildingKind),
+    /// Forager's huts and fisheries both count.
+    GatherFood,
+    HouseTier(u8),
+    People,
+    Techs,
+    Reach(Age),
+    Sites,
+    Camps,
+    Trades,
+    Routes,
+    Towns,
+    Stock(Resource),
+    Culture,
+    Soldiers,
+    Allies,
+    Wonders,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Ambition {
+    pub goal: Goal,
+    pub amount: u32,
+    pub reward: (Resource, f32),
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub(crate) struct Goals {
+    /// Only humans get guidance.
+    pub active: bool,
+    /// Tutorial steps already completed, as a bit mask.
+    pub learned: u32,
+    pub ambitions: Vec<Ambition>,
+    /// Ambitions fulfilled so far.
+    pub fulfilled: u32,
+}
+
+struct Lesson {
+    id: &'static str,
+    title: &'static str,
+    hint: &'static str,
+    goal: Goal,
+    amount: u32,
+    reward: (Resource, f32),
+}
+
+const fn lesson(
+    id: &'static str,
+    title: &'static str,
+    hint: &'static str,
+    goal: Goal,
+    amount: u32,
+    reward: (Resource, f32),
+) -> Lesson {
+    Lesson {
+        id,
+        title,
+        hint,
+        goal,
+        amount,
+        reward,
+    }
+}
+
+const LESSONS: &[Lesson] = &[
+    lesson(
+        "first_lumber",
+        "Gather wood",
+        "Build a Lumber Camp next to woodland. The more trees within reach, the faster it works.",
+        Goal::Build(B::LumberCamp),
+        1,
+        (Wood, 40.0),
+    ),
+    lesson(
+        "first_food",
+        "Something for the pot",
+        "Build a Forager's Hut among trees and berry bushes, or a Fishery on the shore beside a shoal.",
+        Goal::GatherFood,
+        1,
+        (Food, 50.0),
+    ),
+    lesson(
+        "first_houses",
+        "A roof for everyone",
+        "Build two Houses. Your people only grow in number while there are empty beds.",
+        Goal::Build(B::House),
+        2,
+        (Wood, 50.0),
+    ),
+    lesson(
+        "first_research",
+        "A bright idea",
+        "Open the research tree and discover something. Agriculture feeds a growing town.",
+        Goal::Techs,
+        1,
+        (Gold, 25.0),
+    ),
+    lesson(
+        "first_water",
+        "Fresh water",
+        "Dig a Well near your houses. Clean water keeps people healthy and helps huts become cottages.",
+        Goal::Build(B::Well),
+        1,
+        (Stone, 30.0),
+    ),
+    lesson(
+        "first_farm",
+        "Break new ground",
+        "Research Agriculture and build a Farm on grass or, better still, meadow. Farms rest in winter.",
+        Goal::Build(B::Farm),
+        1,
+        (Food, 80.0),
+    ),
+    lesson(
+        "first_quarry",
+        "Set in stone",
+        "Build a Quarry beside a stone outcrop. Wells, shrines and roads all need stone.",
+        Goal::Build(B::Quarry),
+        1,
+        (Stone, 40.0),
+    ),
+    lesson(
+        "first_faith",
+        "Give thanks",
+        "Build a Shrine within reach of your houses. With water and faith nearby, a hut is ready to grow.",
+        Goal::Build(B::Shrine),
+        1,
+        (Gold, 30.0),
+    ),
+    lesson(
+        "first_cottage",
+        "Moving up",
+        "Research Carpentry, saw some Planks at a Sawmill, and a hut with water and faith becomes a Cottage.",
+        Goal::HouseTier(2),
+        1,
+        (Planks, 25.0),
+    ),
+    lesson(
+        "first_sites",
+        "Beyond the hills",
+        "Send your Scouts to ruins, shrines and huts in the wild, or let them explore on their own.",
+        Goal::Sites,
+        2,
+        (Gold, 40.0),
+    ),
+    lesson(
+        "first_thirty",
+        "A proper village",
+        "Reach 30 citizens. Keep food coming in, beds free and spirits up.",
+        Goal::People,
+        30,
+        (Food, 100.0),
+    ),
+    lesson(
+        "bronze_age",
+        "The Bronze Age",
+        "Discover five technologies to enter the next age. Each age opens another policy slot.",
+        Goal::Reach(Age::Bronze),
+        1,
+        (Tools, 10.0),
+    ),
+    lesson(
+        "first_market",
+        "Open for business",
+        "Research Trade and build a Market Square. It earns gold and lets you buy whatever you lack.",
+        Goal::Build(B::Market),
+        1,
+        (Gold, 60.0),
+    ),
+    lesson(
+        "first_route",
+        "The open road",
+        "Train a Trade Caravan and give it a route between two towns, yours or a neighbour's.",
+        Goal::Routes,
+        1,
+        (Gold, 80.0),
+    ),
+];
+
+/// Open tutorial steps shown at once, and ambitions kept in play.
+const SHOWN: usize = 3;
+
+impl Sim {
+    fn goal_progress(&self, c: usize, goal: Goal) -> u32 {
+        let civ = &self.civs[c];
+        let id = CivId(c as u16);
+        let count = |f: &dyn Fn(&Building) -> bool| {
+            (self.buildings.iter())
+                .filter(|b| b.owner == id && b.done && f(b))
+                .count() as u32
+        };
+        match goal {
+            Goal::Build(k) => count(&|b| b.kind == k),
+            Goal::GatherFood => count(&|b| matches!(b.kind, B::Forager | B::Fishery)),
+            Goal::HouseTier(t) => count(&|b| b.kind == B::House && b.tier >= t),
+            Goal::People => civ.pop,
+            Goal::Techs => civ.tech_count(),
+            Goal::Reach(a) => u32::from(civ.age >= a),
+            Goal::Sites => civ.explored_sites,
+            Goal::Camps => civ.camps_cleared,
+            Goal::Trades => civ.trades,
+            Goal::Routes => self.routes.iter().filter(|r| r.civ == id).count() as u32,
+            Goal::Towns => count(&|b| b.is_town()),
+            Goal::Stock(r) => civ.has(r) as u32,
+            Goal::Culture => civ.culture as u32,
+            Goal::Soldiers => (self.units.iter())
+                .filter(|u| u.owner == Some(id) && u.kind.is_military())
+                .count() as u32,
+            Goal::Allies => (0..self.civs.len())
+                .filter(|o| *o != c && self.relation(id, CivId(*o as u16)) == Relation::Allied)
+                .count() as u32,
+            Goal::Wonders => count(&|b| b.kind.is_wonder()),
+        }
+    }
+
+    /// Checks goals off and thinks up new ones.
+    pub(crate) fn goals_step(&mut self, c: usize) {
+        if !self.civs[c].goals.active {
+            return;
+        }
+        let id = CivId(c as u16);
+        let open: Vec<usize> = self.open_lessons(c).collect();
+        for &i in &open {
+            let l = &LESSONS[i];
+            if self.goal_progress(c, l.goal) >= l.amount {
+                self.civs[c].goals.learned |= 1 << i;
+                self.grant(c, l.title, l.reward);
+            }
+        }
+        if !open.is_empty() {
+            return;
+        }
+        for i in 0..self.civs[c].goals.ambitions.len() {
+            let a = &self.civs[c].goals.ambitions[i];
+            if self.goal_progress(c, a.goal) >= a.amount {
+                let a = self.civs[c].goals.ambitions.remove(i);
+                self.civs[c].goals.fulfilled += 1;
+                self.grant(c, &title(&a), a.reward);
+                break;
+            }
+        }
+        // Realms change; an ambition that no longer makes sense is quietly dropped.
+        let age = self.civs[c].age;
+        self.civs[c]
+            .goals
+            .ambitions
+            .retain(|a| !matches!(a.goal, Goal::Build(k) if k.def().tech.is_some_and(|t| t.def().age > age)));
+        while self.civs[c].goals.ambitions.len() < SHOWN {
+            let Some(a) = self.invent(c) else { break };
+            self.civs[c].goals.ambitions.push(a);
+        }
+        debug_assert!(self.living(id).is_some());
+    }
+
+    fn open_lessons(&self, c: usize) -> impl Iterator<Item = usize> + '_ {
+        let done = self.civs[c].goals.learned;
+        (0..LESSONS.len()).filter(move |i| done >> i & 1 == 0).take(SHOWN)
+    }
+
+    fn grant(&mut self, c: usize, title: &str, (r, n): (Resource, f32)) {
+        self.civs[c].refund(&[(r, n)], 1.0);
+        let text = format!("Goal reached: {title}. {}", reward_text((r, n)));
+        self.tell(CivId(c as u16), NoticeKind::Good, text, None);
+    }
+
+    /// Picks something worthwhile that is neither done nor already on the list.
+    fn invent(&mut self, c: usize) -> Option<Ambition> {
+        let id = CivId(c as u16);
+        let age = self.civs[c].age.index() as u32;
+        let now = |g| self.goal_progress(c, g);
+        let step = |v: u32, by: u32| (v / by + 1) * by + if v % by > by / 2 { by } else { 0 };
+        let mut pool: Vec<(Goal, u32)> = vec![
+            (Goal::People, step(now(Goal::People), 25)),
+            (Goal::Culture, step(now(Goal::Culture), 150 * (age + 1))),
+            (Goal::Stock(Gold), step(now(Goal::Stock(Gold)), 250 * (age + 1))),
+            (Goal::Trades, now(Goal::Trades) + 5),
+            (Goal::Soldiers, now(Goal::Soldiers) + 3),
+        ];
+        if self.civs[c].tech_count() + 3 <= Tech::COUNT as u32 {
+            pool.push((Goal::Techs, now(Goal::Techs) + 3));
+        }
+        if let Some(next) = Age::from_index(age as usize + 1) {
+            pool.push((Goal::Reach(next), 1));
+        }
+        if self.pois.iter().any(|p| p.camp.is_none() && p.spent.is_none()) {
+            pool.push((Goal::Sites, now(Goal::Sites) + 2));
+        }
+        if self.pois.iter().any(|p| p.camp.is_some() && p.spent.is_none()) && age >= 1 {
+            pool.push((Goal::Camps, now(Goal::Camps) + 1));
+        }
+        if self.civs[c].knows(Tech::Wayfinding) && now(Goal::Towns) < 6 {
+            pool.push((Goal::Towns, now(Goal::Towns) + 1));
+        }
+        if self.civs[c].knows(Tech::Trade) {
+            pool.push((Goal::Routes, now(Goal::Routes) + 2));
+        }
+        if age >= 2 && self.civs[c].met.len() > 1 && now(Goal::Allies) == 0 {
+            pool.push((Goal::Allies, 1));
+        }
+        for t in 2..=4u8 {
+            // The next rung of the housing ladder within reach of this age.
+            if u32::from(t) <= age + 2 {
+                pool.push((Goal::HouseTier(t), now(Goal::HouseTier(t)) + 4));
+            }
+        }
+        for k in B::ALL {
+            let def = k.def();
+            let known = def.tech.is_none_or(|t| self.civs[c].knows(t));
+            let fresh = self.civs[c].built >> k.index() & 1 == 0;
+            let taken = k.is_wonder() && self.buildings.iter().any(|b| b.kind == *k && b.done && b.owner != id);
+            if known && fresh && !taken && *k != B::TownCenter {
+                pool.push((Goal::Build(*k), 1));
+            }
+        }
+        let current: Vec<_> = (self.civs[c].goals.ambitions.iter())
+            .map(|a| std::mem::discriminant(&a.goal))
+            .collect();
+        pool.retain(|(g, _)| !current.contains(&std::mem::discriminant(g)));
+        if pool.is_empty() {
+            return None;
+        }
+        let (goal, amount) = pool[self.rng.below(pool.len())];
+        let worth = 55.0
+            * (age + 1) as f32
+            * if matches!(goal, Goal::Build(k) if k.is_wonder()) {
+                4.0
+            } else {
+                1.0
+            };
+        let goods: &[Resource] = match age {
+            0 => &[Wood, Food, Stone, Gold],
+            1 => &[Planks, Gold, Tools, Bricks],
+            2 => &[Bricks, Gold, Tools, Cloth, Metal],
+            _ => &[Gold, Tools, Metal, Cloth, Weapons, Ale],
+        };
+        let r = goods[self.rng.below(goods.len())];
+        Some(Ambition {
+            goal,
+            amount,
+            reward: (r, (worth / r.base_price() / 5.0).ceil() * 5.0),
+        })
+    }
+
+    pub(crate) fn objective_views(&self, c: usize) -> Vec<ObjectiveView> {
+        let goals = &self.civs[c].goals;
+        if !goals.active {
+            return Vec::new();
+        }
+        let lessons: Vec<ObjectiveView> = (self.open_lessons(c))
+            .map(|i| {
+                let l = &LESSONS[i];
+                ObjectiveView {
+                    id: l.id.into(),
+                    title: l.title.into(),
+                    hint: l.hint.into(),
+                    progress: self.goal_progress(c, l.goal).min(l.amount),
+                    goal: l.amount,
+                    reward: reward_text(l.reward),
+                }
+            })
+            .collect();
+        if !lessons.is_empty() {
+            return lessons;
+        }
+        (goals.ambitions.iter())
+            .map(|a| ObjectiveView {
+                id: goal_id(a.goal),
+                title: title(a),
+                hint: hint(a.goal),
+                progress: self.goal_progress(c, a.goal).min(a.amount),
+                goal: a.amount,
+                reward: reward_text(a.reward),
+            })
+            .collect()
+    }
+}
+
+fn reward_text((r, n): (Resource, f32)) -> String {
+    format!("+{n} {}", r.name().to_lowercase())
+}
+
+fn goal_id(g: Goal) -> String {
+    match g {
+        Goal::Build(k) => format!("build_{}", k.id()),
+        Goal::GatherFood => "gather_food".into(),
+        Goal::HouseTier(t) => format!("house_tier_{t}"),
+        Goal::People => "people".into(),
+        Goal::Techs => "techs".into(),
+        Goal::Reach(a) => format!("reach_{}", a.id()),
+        Goal::Sites => "sites".into(),
+        Goal::Camps => "camps".into(),
+        Goal::Trades => "trades".into(),
+        Goal::Routes => "routes".into(),
+        Goal::Towns => "towns".into(),
+        Goal::Stock(r) => format!("stock_{}", r.id()),
+        Goal::Culture => "culture".into(),
+        Goal::Soldiers => "soldiers".into(),
+        Goal::Allies => "allies".into(),
+        Goal::Wonders => "wonders".into(),
+    }
+}
+
+fn title(a: &Ambition) -> String {
+    let n = a.amount;
+    match a.goal {
+        Goal::Build(k) if k.is_wonder() => format!("Raise {}", k.name()),
+        Goal::Build(k) => format!("Build: {}", k.name()),
+        Goal::GatherFood => "Gather food".into(),
+        Goal::HouseTier(t) => format!("{n} homes of {} rank", HOUSE_TIERS[usize::from(t) - 1].name),
+        Goal::People => format!("{n} citizens"),
+        Goal::Techs => format!("{n} discoveries"),
+        Goal::Reach(age) => format!("Enter the {}", age.name()),
+        Goal::Sites => format!("Search {n} sites in the wild"),
+        Goal::Camps => "Destroy a raider camp".into(),
+        Goal::Trades => "Make deals at the market".into(),
+        Goal::Routes => format!("Run {n} trade routes"),
+        Goal::Towns => format!("Rule {n} towns"),
+        Goal::Stock(r) => format!("Save up {n} {}", r.name().to_lowercase()),
+        Goal::Culture => format!("{n} culture"),
+        Goal::Soldiers => format!("An army of {n} squads"),
+        Goal::Allies => "Win an ally".into(),
+        Goal::Wonders => format!("Hold {n} wonders"),
+    }
+}
+
+fn hint(g: Goal) -> String {
+    match g {
+        Goal::Build(k) => k.def().desc.into(),
+        Goal::GatherFood => "Foragers and fisheries work without any research.".into(),
+        Goal::HouseTier(t) => {
+            let needs: Vec<&str> = HOUSE_TIERS[usize::from(t) - 1].needs.iter().map(|s| s.name()).collect();
+            format!("Homes rise by themselves when they have: {}.", needs.join(", "))
+        }
+        Goal::People => "Free beds, full granaries and good spirits make a realm grow.".into(),
+        Goal::Techs => "Libraries and universities speed up research.".into(),
+        Goal::Reach(_) => "Every discovery brings the next age closer.".into(),
+        Goal::Sites => "Scouts can explore on their own. Ruins, shrines and huts hold surprises.".into(),
+        Goal::Camps => "Defeat the guards, then march soldiers into the camp.".into(),
+        Goal::Trades => "Buy what you lack and sell what overflows. Prices move with every deal.".into(),
+        Goal::Routes => "Longer routes and foreign partners pay better. Roads make caravans faster.".into(),
+        Goal::Towns => "Train Settlers and find a good spot outside your borders.".into(),
+        Goal::Stock(_) => "Taxes, markets and caravans fill the treasury.".into(),
+        Goal::Culture => "Shrines, monuments and theatres make culture, which pushes out your borders.".into(),
+        Goal::Soldiers => "Barracks, ranges and stables train soldiers. Mind the upkeep.".into(),
+        Goal::Allies => "Gifts, trade pacts and common enemies win friends.".into(),
+        Goal::Wonders => "Each wonder can be built only once in the whole world.".into(),
+    }
+}

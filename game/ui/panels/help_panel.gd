@@ -1,0 +1,51 @@
+class_name HelpPanel
+extends HudWin
+## A short manual.
+
+const PAGES := {
+	"First steps": ["home", "Your Town Hall claims the land around it. Everything is built inside your borders.\n---\n[i building/house] Houses bring people. They are the hands for every other building.\n[i building/lumber_camp] Lumber Camps want trees in reach, [i building/forager] Foragers want bushes and woods.\n[i building/farm] Farms feed a town. Meadows are best, and winter is lean, so keep some food in store.\n[i building/well] Wells and [i building/shrine] Shrines let huts grow into cottages, which hold more people and pay more tax.\n---\nThe goals on the left always suggest something useful to do next."],
+	"Controls": ["settings", "W A S D, screen edges or a middle drag move the camera. The wheel zooms.\nLeft click selects, dragging selects many squads. Right click gives orders.\n---\n1 to 6 open the build categories, then 1 to 0 pick a building.\nG lays roads, X tears down, hold Shift to keep placing.\n---\nT technologies, R realm, M market, F diplomacy, L chronicle.\nH flies home, N finds an idle squad, O shows map overlays.\nSpace pauses a solo game, + and - change its speed.\nEnter opens chat, hold Tab to see who is playing, Esc closes or opens the menu."],
+	"Homes": ["housing", "Houses improve by themselves when the services they want are in reach and the goods are in store.\n---\nCottage: [i service/water] clean water and [i service/faith] faith.\nTownhouse: also [i service/trade] market access and [i service/leisure] entertainment, plus some cloth.\nManor: also [i service/learning] schooling and [i service/health] healthcare, plus cloth and ale.\n---\nSelect a house to see what it is missing, or colour the map by a service with O."],
+	"Work and goods": ["workers", "Raw goods become better ones.\n---\n[i resource/wood] Wood to [i resource/planks] planks at the Sawmill\n[i resource/clay] Clay to [i resource/bricks] bricks at the Brickworks\n[i resource/ore] Ore to [i resource/metal] metal at the Smelter, then [i resource/tools] tools and [i resource/weapons] weapons\n[i resource/fiber] Fiber to [i resource/cloth] cloth at the Weaver\n[i resource/food] Food to [i resource/ale] ale at the Brewery\n---\nEvery kind of good shares one storage limit. Storehouses raise it. A stock of tools speeds up every workplace.\nWorkplaces staff themselves. Set a priority or a fixed number of workers when you know better."],
+	"Happiness": ["happy", "Happy, healthy people work harder and more of them arrive.\n---\n[i service/leisure] Entertainment, [i service/beauty] beauty and festivals lift spirits. High taxes, hunger and crowding sink them.\n[i service/water] Clean water and [i service/health] healers keep sickness away.\n---\nHover the faces in the top bar to see every reason."],
+	"Knowledge and ages": ["research", "Your Town Hall teaches a little. Libraries and Universities teach far more.\nEach technology you learn brings the next age closer. Each age opens another slot for a law in the Realm window.\n---\nClick a technology to study it, even a distant one: whatever it needs is planned for you. Shift + click adds to the end of the plan."],
+	"War": ["might", "Every squad is drawn from your people. Lost squads are lost citizens.\n---\n[i class/spear] Spears beat [i class/cavalry] cavalry\n[i class/cavalry] Cavalry beats [i class/ranged] archers and [i class/siege] siege\n[i class/ranged] Archers beat [i class/infantry] infantry on foot\n[i class/infantry] Infantry beats [i class/spear] spears\n[i class/siege] Siege engines break walls, and little else\n---\nTowers and walls buy time. Gates open for you and your allies. Raiders camp in the wilds: clear their camps for loot and quiet nights."],
+	"Trade and diplomacy": ["diplomacy", "Buy and sell at the Market. Every trade moves the price.\nCaravans carry goods between towns. Longer routes earn more, and routes to other realms earn most with a trade pact.\n---\nMeet neighbours by exploring. Gifts and trade win friends. Allies share what they see and defend each other."],
+	"Playing together": ["players", "Anyone can drop in at any time. Newcomers get a good site, fair supplies and a truce to settle in.\nWhen you leave, a steward runs your realm. It feeds people, repairs and defends, and never starts a war.\nFriends can also rule one realm together: they ask from the lobby, you accept.\n---\nTo invite friends into a solo world, tick Open to friends when you create it and share the address from the menu."],
+}
+
+var _text: VBoxContainer
+var _title: Label
+var _tabs: Dictionary = {}
+
+
+func _init() -> void:
+	super(null, "How to play", Vector2(900, 480))
+
+
+func build() -> void:
+	var list := Ui.vbox(4)
+	for id: String in PAGES:
+		var b := Ui.button(id, str((PAGES[id] as Array)[0]), _open.bind(id), "CardButton")
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.toggle_mode = true
+		b.add_theme_constant_override("icon_max_width", 16)
+		list.add_child(b)
+		_tabs[id] = b
+	var left := Ui.scroll(list)
+	left.size_flags_horizontal = Control.SIZE_FILL
+	left.custom_minimum_size.x = 200
+	_title = Ui.label("", "Head")
+	_text = Ui.vbox(9)
+	var page := Ui.vbox(6, [_title, _text])
+	var cols := Ui.hbox(16, [left, Ui.scroll(page)])
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(cols)
+	_open("First steps")
+
+
+func _open(id: String) -> void:
+	for k: String in _tabs:
+		(_tabs[k] as Button).set_pressed_no_signal(k == id)
+	_title.text = id
+	Rich.fill_blocks(_text, str((PAGES[id] as Array)[1]))

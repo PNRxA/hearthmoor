@@ -1,0 +1,549 @@
+//! Selection, orders and placement: everything the player does to the world with mouse and keys.
+
+use super::{
+    effects::MarkerKind,
+    placement::{self, Verdict},
+    scene::{T, building_sprite, depth_of, tile_px},
+    stage::Stage,
+};
+use crate::mirror::Mirror;
+use godot::{
+    classes::{InputEvent, InputEventKey, InputEventMouseButton, InputEventMouseMotion},
+    global::{Key, MouseButton},
+    prelude::*,
+};
+use hm_content::*;
+use hm_protocol::*;
+
+/// Mouse travel, in canvas units, that turns a click into a drag.
+const DRAG: f32 = 6.0;
+const DOUBLE_CLICK: f32 = 0.32;
+const DIGITS: [Key; 9] =
+    [Key::KEY_1, Key::KEY_2, Key::KEY_3, Key::KEY_4, Key::KEY_5, Key::KEY_6, Key::KEY_7, Key::KEY_8, Key::KEY_9];
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum Mode {
+    #[default]
+    Select,
+    Place(BuildingKind),
+    Road {
+        remove: bool,
+    },
+    Wall,
+    Demolish,
+    Target(String),
+}
+
+impl Mode {
+    /// What `mode_changed` reports; empty when nothing special is going on.
+    pub fn name(&self) -> String {
+        match self {
+            Mode::Select => String::new(),
+            Mode::Place(k) => format!("place:{}", k.id()),
+            Mode::Road { remove: false } => "road".into(),
+            Mode::Road { remove: true } => "remove_road".into(),
+            Mode::Wall => "wall".into(),
+            Mode::Demolish => "demolish".into(),
+            Mode::Target(p) => format!("target:{p}"),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum Selection {
+    #[default]
+    None,
+    Buildings(Vec<BuildingId>),
+    Units(Vec<UnitId>),
+    Tile(TilePos),
+}
+
+impl Selection {
+    pub fn buildings(&self) -> &[BuildingId] {
+        if let Selection::Buildings(b) = self { b } else { &[] }
+    }
+    pub fn units(&self) -> &[UnitId] {
+        if let Selection::Units(u) = self { u } else { &[] }
+    }
+}
+
+/// Signals to emit once every borrow has ended.
+#[derive(Clone, Debug)]
+pub enum Event {
+    Selection,
+    Mode(String),
+    Placement(Verdict),
+    Hover,
+    Target {
+        tile: TilePos,
+        unit: i64,
+        building: i64,
+    },
+    /// Alt-click: ask `GameClient` to ping the map.
+    Ping(Pos),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hover {
+    pub tile: Option<TilePos>,
+    pub unit: Option<UnitId>,
+    pub building: Option<BuildingId>,
+}
+
+#[derive(Default)]
+pub struct Controls {
+    pub mode: Mode,
+    pub selection: Selection,
+    pub hover: Hover,
+    pub mouse: Vector2,
+    /// Left button went down here (screen), over this tile.
+    press: Option<(Vector2, TilePos)>,
+    panning: bool,
+    /// Pan keys that reached the world rather than a text field.
+    pub held: Vec<Key>,
+    groups: [Vec<UnitId>; 9],
+    last_click: Option<(f32, Hover)>,
+    last_group: Option<(f32, usize)>,
+    shift: bool,
+    ctrl: bool,
+    verdict: Option<Verdict>,
+    pub events: Vec<Event>,
+}
+
+impl Controls {
+    /// The box being dragged out, in screen space.
+    pub fn band(&self) -> Option<Rect2> {
+        let (from, _) = self.press?;
+        let dragging = self.mode == Mode::Select && (self.mouse - from).length() > DRAG;
+        dragging.then(|| Rect2::from_position_end(from.coord_min(self.mouse), from.coord_max(self.mouse)))
+    }
+
+    pub fn set_mode(&mut self, mode: Mode) {
+        self.press = None;
+        self.verdict = None;
+        if self.mode != mode {
+            self.events.push(Event::Mode(mode.name()));
+            self.mode = mode;
+        }
+    }
+
+    pub fn select(&mut self, s: Selection) {
+        let s = match s {
+            Selection::Buildings(b) if b.is_empty() => Selection::None,
+            Selection::Units(u) if u.is_empty() => Selection::None,
+            s => s,
+        };
+        if s != self.selection {
+            self.selection = s;
+            self.events.push(Event::Selection);
+        }
+    }
+
+    /// Drops things that died or vanished.
+    pub fn prune(&mut self, m: &Mirror) {
+        let kept = match &self.selection {
+            Selection::Buildings(b) => {
+                Selection::Buildings(b.iter().copied().filter(|b| m.buildings.contains_key(b)).collect())
+            }
+            Selection::Units(u) => Selection::Units(u.iter().copied().filter(|u| m.units.contains_key(u)).collect()),
+            _ => return,
+        };
+        self.select(kept);
+    }
+
+    pub fn report(&mut self, v: Verdict) {
+        if self.verdict.as_ref() != Some(&v) {
+            self.events.push(Event::Placement(v.clone()));
+            self.verdict = Some(v);
+        }
+    }
+}
+
+fn hostile(m: &Mirror, owner: Option<CivId>) -> bool {
+    match owner {
+        None => true,
+        Some(o) => Some(o) != m.my_civ && m.civ(o).is_some_and(|c| c.relation == Relation::War),
+    }
+}
+
+fn mine(m: &Mirror, u: UnitId) -> bool {
+    m.units.get(&u).is_some_and(|t| t.view.owner.is_some() && t.view.owner == m.my_civ)
+}
+
+fn kind_of(m: &Mirror, u: UnitId) -> Option<UnitKind> {
+    m.units.get(&u).map(|t| t.view.kind)
+}
+
+/// Where goods can be carried to and from.
+fn trades(k: BuildingKind) -> bool {
+    matches!(k, BuildingKind::TownCenter | BuildingKind::Market | BuildingKind::Dock | BuildingKind::TradingPost)
+}
+
+impl Stage {
+    /// Tiles covered by the current road or wall drag.
+    pub fn drag_line(&self, m: &Mirror) -> Vec<TilePos> {
+        let Some(to) = self.controls.hover.tile else { return Vec::new() };
+        let from = self.controls.press.map_or(to, |p| p.1);
+        let wall = self.controls.mode == Mode::Wall;
+        placement::run(from, to, |p| {
+            if wall {
+                placement::tile_problem(m, &self.ground, BuildingKind::Wall, p.x as i32, p.y as i32).is_some()
+            } else {
+                placement::road_problem(m, &self.ground, p).is_some()
+            }
+        })
+    }
+
+    fn pick_building(&self, m: &Mirror, p: Vector2) -> Option<BuildingId> {
+        // The footprint always counts. Roofs reach over the tiles behind, so their pixels count too,
+        // but not the heights of towers, which would swallow whole streets.
+        let mut best: Option<(f32, BuildingId)> = None;
+        for b in m.buildings.values() {
+            let at = tile_px(b.at);
+            let size = b.kind.def().size as f32 * T;
+            if p.x < at.x - 4.0 || p.x > at.x + size + 4.0 || p.y > at.y + size + 4.0 || p.y < at.y - 28.0 {
+                continue;
+            }
+            let (s, _) = building_sprite(&self.art, &self.sky, b.kind, b.at, b.tier, 0);
+            let local = p - at + Vector2::new(s.ox as f32, s.oy as f32);
+            let on = Rect2::new(at, Vector2::ONE * size).contains_point(p)
+                || self.art.opaque(s, local.x.floor() as i32, local.y.floor() as i32);
+            let d = depth_of(b.kind, b.at);
+            if on && best.is_none_or(|b| d > b.0) {
+                best = Some((d, b.id));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    pub fn update_hover(&mut self, m: &Mirror) {
+        let p = self.camera.to_world(self.controls.mouse);
+        let inside = p.x >= 0.0 && p.y >= 0.0 && p.x < m.map_w as f32 * T && p.y < m.map_h as f32 * T;
+        let hover = if inside {
+            let unit = self.squads.pick(p);
+            Hover {
+                tile: Some(TilePos::new((p.x / T) as u16, (p.y / T) as u16)),
+                unit,
+                building: if unit.is_none() { self.pick_building(m, p) } else { None },
+            }
+        } else {
+            Hover::default()
+        };
+        if hover != self.controls.hover {
+            self.controls.hover = hover;
+            self.controls.events.push(Event::Hover);
+        }
+    }
+
+    /// Handles input the interface left alone. True if the world used it.
+    pub fn input(&mut self, m: &mut Mirror, event: &Gd<InputEvent>) -> bool {
+        if let Ok(e) = event.clone().try_cast::<InputEventMouseMotion>() {
+            self.controls.mouse = e.get_position();
+            if self.controls.panning {
+                self.camera.drag(e.get_relative(), self.frame_time);
+                return true;
+            }
+            return false;
+        }
+        if let Ok(e) = event.clone().try_cast::<InputEventMouseButton>() {
+            self.controls.mouse = e.get_position();
+            self.controls.shift = e.is_shift_pressed();
+            self.controls.ctrl = e.is_ctrl_pressed();
+            self.update_hover(m);
+            return self.button(m, e.get_button_index(), e.is_pressed(), e.is_alt_pressed());
+        }
+        if let Ok(e) = event.clone().try_cast::<InputEventKey>() {
+            return self.key(m, &e);
+        }
+        false
+    }
+
+    /// The interface can swallow a release; polling notices.
+    pub fn check_buttons(&mut self, left: bool, middle: bool) {
+        if !middle && self.controls.panning {
+            self.controls.panning = false;
+            self.camera.end_drag();
+        }
+        if !left {
+            self.controls.press = None;
+        }
+    }
+
+    fn button(&mut self, m: &mut Mirror, b: MouseButton, down: bool, alt: bool) -> bool {
+        match b {
+            MouseButton::WHEEL_UP if down => self.camera.zoom_by(1, self.controls.mouse),
+            MouseButton::WHEEL_DOWN if down => self.camera.zoom_by(-1, self.controls.mouse),
+            MouseButton::MIDDLE => {
+                self.controls.panning = down;
+                if !down {
+                    self.camera.end_drag();
+                }
+            }
+            MouseButton::LEFT if down => {
+                let Some(tile) = self.controls.hover.tile else { return true };
+                if alt {
+                    let p = self.camera.to_world(self.controls.mouse) / T;
+                    self.controls.events.push(Event::Ping(Pos::new(p.x, p.y)));
+                } else {
+                    self.press(m, tile);
+                }
+            }
+            MouseButton::LEFT => self.release(m),
+            MouseButton::RIGHT if down => {
+                if self.controls.mode == Mode::Select {
+                    self.order(m);
+                } else if self.controls.press.take().is_none() {
+                    // The first right click only drops a line being dragged.
+                    self.controls.set_mode(Mode::Select);
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn press(&mut self, m: &mut Mirror, tile: TilePos) {
+        match self.controls.mode.clone() {
+            Mode::Place(kind) => {
+                let p = self.camera.to_world(self.controls.mouse);
+                let size = kind.def().size;
+                let at = placement::snap(m, size, p.x, p.y);
+                if !placement::check(m, &self.ground, kind, at).ok {
+                    self.refused = 0.3;
+                    return;
+                }
+                m.outbox.push(Command::Build { kind, at });
+                let mid = tile_px(at) + Vector2::ONE * size as f32 * T / 2.0;
+                self.effects.dust(&self.art, mid, size as f32 * 6.0, 6);
+                if !self.controls.shift {
+                    self.controls.set_mode(Mode::Select);
+                }
+            }
+            Mode::Demolish => {
+                let owned = |b: &BuildingId| m.buildings.get(b).is_some_and(|b| Some(b.owner) == m.my_civ);
+                if let Some(id) = self.controls.hover.building.filter(owned) {
+                    m.outbox.push(Command::Demolish { building: id });
+                } else if m.tile(tile).is_some_and(|t| t.road) {
+                    m.outbox.push(Command::RemoveRoad { tiles: vec![tile] });
+                } else {
+                    self.refused = 0.3;
+                    return;
+                }
+                if !self.controls.shift {
+                    self.controls.set_mode(Mode::Select);
+                }
+            }
+            Mode::Target(_) => {
+                let h = self.controls.hover;
+                self.controls.events.push(Event::Target {
+                    tile,
+                    unit: h.unit.map_or(-1, |u| u.0 as i64),
+                    building: h.building.map_or(-1, |b| b.0 as i64),
+                });
+                self.controls.set_mode(Mode::Select);
+            }
+            Mode::Select | Mode::Road { .. } | Mode::Wall => {
+                self.controls.press = Some((self.controls.mouse, tile));
+            }
+        }
+    }
+
+    fn release(&mut self, m: &mut Mirror) {
+        if self.controls.press.is_none() {
+            return;
+        }
+        match self.controls.mode {
+            Mode::Road { remove: true } => {
+                let tiles = self.drag_line(m);
+                m.outbox.push(Command::RemoveRoad { tiles });
+            }
+            Mode::Road { remove: false } | Mode::Wall => {
+                let wall = self.controls.mode == Mode::Wall;
+                let tiles = self.drag_line(m);
+                if !placement::line_verdict(m, &self.ground, &tiles, wall).ok {
+                    self.refused = 0.3;
+                } else if wall {
+                    m.outbox.push(Command::BuildWall { tiles });
+                } else {
+                    m.outbox.push(Command::BuildRoad { tiles });
+                }
+            }
+            Mode::Select => match self.controls.band() {
+                Some(band) => self.box_select(m, band),
+                None => self.click(m),
+            },
+            _ => {}
+        }
+        self.controls.press = None;
+    }
+
+    fn box_select(&mut self, m: &Mirror, band: Rect2) {
+        let r = Rect2::from_position_end(self.camera.to_world(band.position), self.camera.to_world(band.end()));
+        let mut ids = self.visible_units(r, |u| mine(m, u));
+        // Soldiers first: a caravan caught in the box should not march to war.
+        let army: Vec<UnitId> =
+            ids.iter().copied().filter(|u| kind_of(m, *u).is_some_and(|k| k.is_military())).collect();
+        if !army.is_empty() {
+            ids = army;
+        }
+        if self.controls.shift {
+            ids.extend_from_slice(self.controls.selection.units());
+        }
+        ids.sort();
+        ids.dedup();
+        self.controls.select(Selection::Units(ids));
+    }
+
+    fn visible_units(&self, area: Rect2, want: impl Fn(UnitId) -> bool) -> Vec<UnitId> {
+        let inside = self.squads.map.iter().filter(|(id, s)| area.contains_point(s.pos) && want(**id));
+        let mut ids: Vec<UnitId> = inside.map(|(id, _)| *id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn click(&mut self, m: &Mirror) {
+        let h = self.controls.hover;
+        let double = self
+            .controls
+            .last_click
+            .is_some_and(|(t, was)| self.wall_clock - t < DOUBLE_CLICK && was.unit == h.unit && was.building == h.building);
+        self.controls.last_click = Some((self.wall_clock, h));
+        let view = self.camera.view();
+        let held = self.controls.selection.units();
+        let next = if let Some(u) = h.unit {
+            if mine(m, u) && double {
+                let kind = kind_of(m, u);
+                Selection::Units(self.visible_units(view, |o| mine(m, o) && kind_of(m, o) == kind))
+            } else if mine(m, u) && self.controls.shift && held.iter().all(|u| mine(m, *u)) {
+                let mut ids = held.to_vec();
+                match ids.iter().position(|x| *x == u) {
+                    Some(i) => drop(ids.remove(i)),
+                    None => ids.push(u),
+                }
+                Selection::Units(ids)
+            } else {
+                Selection::Units(vec![u])
+            }
+        } else if let Some(b) = h.building.and_then(|id| m.buildings.get(&id)) {
+            if double && Some(b.owner) == m.my_civ {
+                let same = |o: &&BuildingView| o.kind == b.kind && o.owner == b.owner && view.contains_point(tile_px(o.at));
+                let mut ids: Vec<BuildingId> = m.buildings.values().filter(same).map(|o| o.id).collect();
+                ids.sort();
+                Selection::Buildings(ids)
+            } else {
+                Selection::Buildings(vec![b.id])
+            }
+        } else {
+            match h.tile {
+                Some(t) if m.sight_at(t) != Sight::Unknown && self.controls.selection != Selection::Tile(t) => {
+                    Selection::Tile(t)
+                }
+                _ => Selection::None,
+            }
+        };
+        self.controls.select(next);
+    }
+
+    /// Right click with something selected.
+    fn order(&mut self, m: &mut Mirror) {
+        let p = self.camera.to_world(self.controls.mouse);
+        let to = Pos::new(p.x / T, p.y / T);
+        let h = self.controls.hover;
+        if h.tile.is_none() {
+            return;
+        }
+        if let [id] = self.controls.selection.buildings() {
+            let trains =
+                m.buildings.get(id).is_some_and(|b| Some(b.owner) == m.my_civ && !b.kind.def().trains.is_empty());
+            if trains {
+                m.outbox.push(Command::SetRally { building: *id, at: Some(to) });
+                self.effects.marker(p, MarkerKind::Rally);
+            }
+            return;
+        }
+        let units: Vec<UnitId> = self.controls.selection.units().iter().copied().filter(|u| mine(m, *u)).collect();
+        if units.is_empty() {
+            return;
+        }
+        if let Some(target) = h.unit.filter(|u| m.units.get(u).is_some_and(|t| hostile(m, t.view.owner))) {
+            self.effects.marker(self.squads.map.get(&target).map_or(p, |s| s.pos), MarkerKind::Attack);
+            m.outbox.push(Command::AttackUnit { units, target });
+            return;
+        }
+        if let Some(b) = h.building.and_then(|b| m.buildings.get(&b)) {
+            let mid = tile_px(b.at) + Vector2::ONE * b.kind.def().size as f32 * T / 2.0;
+            let target = b.id;
+            if hostile(m, Some(b.owner)) {
+                self.effects.marker(mid, MarkerKind::Attack);
+                m.outbox.push(Command::AttackBuilding { units, target });
+                return;
+            }
+            // Caravans sent to a trading place start a route from the nearest other one of ours.
+            if trades(b.kind) && units.iter().all(|u| kind_of(m, *u) == Some(UnitKind::Caravan)) {
+                let here = m.units[&units[0]].view.pos;
+                let from = m
+                    .buildings
+                    .values()
+                    .filter(|o| trades(o.kind) && Some(o.owner) == m.my_civ && o.id != target)
+                    .min_by(|x, y| x.at.center().dist(here).total_cmp(&y.at.center().dist(here)))
+                    .map(|o| o.id);
+                if let Some(from) = from {
+                    self.effects.marker(mid, MarkerKind::Rally);
+                    let route = |caravan| Command::CreateRoute { caravan, from, to: target };
+                    m.outbox.extend(units.into_iter().map(route));
+                    return;
+                }
+            }
+        }
+        let attack = self.controls.ctrl;
+        self.effects.marker(p, if attack { MarkerKind::Attack } else { MarkerKind::Move });
+        m.outbox.push(Command::Move { units, to, attack });
+    }
+
+    fn key(&mut self, m: &Mirror, e: &Gd<InputEventKey>) -> bool {
+        let key = e.get_physical_keycode();
+        self.controls.shift = e.is_shift_pressed();
+        self.controls.ctrl = e.is_ctrl_pressed();
+        if !e.is_pressed() {
+            return false;
+        }
+        let pans = matches!(key, Key::W | Key::A | Key::S | Key::D | Key::UP | Key::DOWN | Key::LEFT | Key::RIGHT);
+        if pans && !e.is_ctrl_pressed() {
+            if !self.controls.held.contains(&key) {
+                self.controls.held.push(key);
+            }
+            return true;
+        }
+        if e.is_echo() {
+            return false;
+        }
+        if key == Key::ESCAPE {
+            if self.controls.mode != Mode::Select {
+                self.controls.set_mode(Mode::Select);
+            } else if self.controls.selection != Selection::None {
+                self.controls.select(Selection::None);
+            } else {
+                return false;
+            }
+            return true;
+        }
+        let Some(i) = DIGITS.iter().position(|k| *k == key) else { return false };
+        if e.is_ctrl_pressed() {
+            self.controls.groups[i] =
+                self.controls.selection.units().iter().copied().filter(|u| mine(m, *u)).collect();
+            return true;
+        }
+        let ids: Vec<UnitId> = self.controls.groups[i].iter().copied().filter(|u| mine(m, *u)).collect();
+        if ids.is_empty() {
+            return false;
+        }
+        // Tapping a group's key twice flies to it.
+        let twice = self.controls.last_group.is_some_and(|(t, g)| g == i && self.wall_clock - t < 0.4);
+        self.controls.last_group = Some((self.wall_clock, i));
+        if let (true, Some(s)) = (twice, self.squads.map.get(&ids[0])) {
+            self.camera.go_to(s.pos);
+        }
+        self.controls.select(Selection::Units(ids));
+        true
+    }
+}

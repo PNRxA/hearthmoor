@@ -1,1 +1,254 @@
+//! Authoritative Hearthmoor server: one shared world, players dropping in and out.
+//!
+//! One loop owns the simulation, sessions and replication ([`game`]); sockets live in their own tasks
+//! ([`net`]) and talk to it through bounded queues. The game client embeds this crate for solo play.
 
+mod game;
+mod net;
+mod save;
+mod text;
+mod view;
+
+pub use hm_sim::SimConfig;
+
+use anyhow::{Context, Result};
+use sha2::{Digest, Sha256};
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
+        mpsc as std_mpsc,
+    },
+    thread::JoinHandle,
+    time::Duration,
+};
+use tokio_util::sync::CancellationToken;
+
+#[derive(Clone)]
+pub struct ServerConfig {
+    /// Port 0 picks a free one; see [`ServerHandle::addr`].
+    pub bind: SocketAddr,
+    pub name: String,
+    pub password: Option<String>,
+    pub max_players: u32,
+    /// `None` keeps the world in memory only.
+    pub save_path: Option<PathBuf>,
+    pub autosave_secs: u32,
+    /// Belongs to one player: they may pause and change speed while alone, and it stands still while nobody is
+    /// connected. Friends may still join if `max_players` allows it.
+    pub solo: bool,
+    /// Used only when there is no save to continue.
+    pub sim: SimConfig,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            bind: SocketAddr::new(Ipv4Addr::LOCALHOST.into(), hm_protocol::DEFAULT_PORT),
+            name: "Hearthmoor".into(),
+            password: None,
+            max_players: 32,
+            save_path: None,
+            autosave_secs: 120,
+            solo: false,
+            sim: SimConfig::default(),
+        }
+    }
+}
+
+/// Knobs that rarely need turning.
+#[derive(Clone, Debug)]
+pub struct Tuning {
+    /// How long a ruler who lost their connection keeps the throne before a steward steps in.
+    pub grace: Duration,
+    /// Connections that stay silent this long are dropped. Healthy ones answer pings.
+    pub idle_timeout: Duration,
+    pub ping_interval: Duration,
+    /// Time to get from TCP connect to `Hello`.
+    pub handshake_timeout: Duration,
+    /// Wait before refusing a `Hello`, against password guessing.
+    pub refusal_delay: Duration,
+    /// How long a request to co-rule stays open.
+    pub co_rule_timeout: Duration,
+    /// Does not apply to this machine itself.
+    pub connections_per_ip: u32,
+    /// Realms one address may found or take over per ten minutes. Does not apply to this machine itself.
+    pub claims_per_ip: usize,
+    /// Believe `X-Forwarded-For`. Only for servers reachable solely through a reverse proxy.
+    pub trust_proxy: bool,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self {
+            grace: Duration::from_secs(30),
+            idle_timeout: Duration::from_secs(30),
+            ping_interval: Duration::from_secs(5),
+            handshake_timeout: Duration::from_secs(10),
+            refusal_delay: Duration::from_millis(750),
+            co_rule_timeout: Duration::from_secs(60),
+            connections_per_ip: 8,
+            claims_per_ip: 5,
+            trust_proxy: false,
+        }
+    }
+}
+
+/// Live numbers, also served at `/healthz`.
+#[derive(Default)]
+pub struct Stats {
+    pub players: AtomicU32,
+    pub max_players: AtomicU32,
+    pub year: AtomicU32,
+    pub ticks: AtomicU64,
+    /// Total and worst time spent in simulation steps, in microseconds.
+    pub step_us: AtomicU64,
+    pub step_max_us: AtomicU64,
+    /// Total and worst time spent working out and queueing updates, and how many there were.
+    pub update_us: AtomicU64,
+    pub update_max_us: AtomicU64,
+    pub updates: AtomicU64,
+    /// Ticks given up because the machine could not keep pace.
+    pub skipped_ticks: AtomicU64,
+}
+
+impl Stats {
+    fn json(&self) -> String {
+        let ticks = self.ticks.load(Relaxed);
+        format!(
+            r#"{{"status":"ok","players":{},"max_players":{},"year":{},"version":"{}","protocol":{},"ticks":{ticks},"tick_avg_ms":{:.3}}}"#,
+            self.players.load(Relaxed),
+            self.max_players.load(Relaxed),
+            self.year.load(Relaxed),
+            env!("CARGO_PKG_VERSION"),
+            hm_protocol::PROTOCOL_VERSION,
+            self.step_us.load(Relaxed) as f64 / ticks.max(1) as f64 / 1000.0,
+        )
+    }
+}
+
+/// What the connection tasks need to know.
+struct Shared {
+    password: Option<[u8; 32]>,
+    max_players: u32,
+    tuning: Tuning,
+    ips: net::IpCounts,
+    stats: Arc<Stats>,
+}
+
+/// A running server. Dropping it says goodbye to everyone, saves and waits for that to finish.
+pub struct ServerHandle {
+    /// The address actually bound.
+    pub addr: SocketAddr,
+    stats: Arc<Stats>,
+    stop: CancellationToken,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl ServerHandle {
+    pub fn stop(self) {}
+
+    pub fn stats(&self) -> &Stats {
+        &self.stats
+    }
+
+    /// False once the server has died on its own, which it only does if the simulation is beyond repair.
+    pub fn is_running(&self) -> bool {
+        self.thread.as_ref().is_some_and(|t| !t.is_finished())
+    }
+}
+
+impl Drop for ServerHandle {
+    fn drop(&mut self) {
+        self.stop.cancel();
+        if self.thread.take().is_some_and(|t| t.join().is_err()) {
+            tracing::error!("the server thread crashed");
+        }
+    }
+}
+
+/// Runs on its own thread with its own tokio runtime. Returns once the world is loaded or generated and
+/// players can connect, which can take a moment; call it off the UI thread.
+pub fn spawn(cfg: ServerConfig) -> Result<ServerHandle> {
+    spawn_with(cfg, Tuning::default())
+}
+
+pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
+    let listener = std::net::TcpListener::bind(cfg.bind).with_context(|| format!("cannot listen on {}", cfg.bind))?;
+    listener.set_nonblocking(true)?;
+    let addr = listener.local_addr()?;
+
+    let stats = Arc::new(Stats::default());
+    stats.max_players.store(cfg.max_players, Relaxed);
+    let stop = CancellationToken::new();
+    let shared = Arc::new(Shared {
+        password: cfg.password.as_ref().map(|p| Sha256::digest(p).into()),
+        max_players: cfg.max_players,
+        tuning,
+        ips: net::IpCounts::default(),
+        stats: stats.clone(),
+    });
+
+    let (ready_tx, ready_rx) = std_mpsc::channel();
+    let stopped = stop.clone();
+    let thread = std::thread::Builder::new()
+        .name("hearthmoor-server".into())
+        .spawn(move || {
+            let start = || -> Result<_> {
+                let game = game::Game::new(&cfg, shared.clone())?;
+                let rt = tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(2)
+                    .thread_name("hearthmoor-io")
+                    .enable_all()
+                    .build()?;
+                let listener = {
+                    let _in_rt = rt.enter();
+                    tokio::net::TcpListener::from_std(listener)?
+                };
+                Ok((game, rt, listener))
+            };
+            let (game, rt, listener) = match start() {
+                Ok(x) => x,
+                Err(e) => {
+                    let _ = ready_tx.send(Err(e));
+                    return;
+                }
+            };
+            let (tx, rx) = tokio::sync::mpsc::channel(4096);
+            rt.spawn(net::accept_loop(listener, shared, tx));
+            let _ = ready_tx.send(Ok(()));
+            // The game loop runs right here, so a heavy tick never blocks the IO threads.
+            rt.block_on(game.run(rx, stopped));
+            rt.shutdown_timeout(Duration::from_millis(200));
+        })?;
+    let handle = ServerHandle {
+        addr,
+        stats,
+        stop,
+        thread: Some(thread),
+    };
+    ready_rx.recv().context("the server crashed while starting")??;
+    tracing::info!("listening on {addr}");
+    Ok(handle)
+}
+
+/// Asks a server on this machine for its status. Used by the container health check.
+pub fn check_health(addr: SocketAddr) -> Result<String> {
+    use std::io::{Read, Write};
+    let ip = match addr.ip() {
+        ip if !ip.is_unspecified() => ip,
+        IpAddr::V4(_) => Ipv4Addr::LOCALHOST.into(),
+        IpAddr::V6(_) => std::net::Ipv6Addr::LOCALHOST.into(),
+    };
+    let timeout = Duration::from_secs(3);
+    let mut s = std::net::TcpStream::connect_timeout(&SocketAddr::new(ip, addr.port()), timeout)?;
+    s.set_read_timeout(Some(timeout))?;
+    s.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
+    let mut response = String::new();
+    s.read_to_string(&mut response)?;
+    let (head, body) = response.split_once("\r\n\r\n").context("malformed response")?;
+    anyhow::ensure!(head.starts_with("HTTP/1.1 200"), "unhealthy: {head}");
+    Ok(body.to_owned())
+}

@@ -1,0 +1,295 @@
+//! Choices put to the ruler.
+
+use crate::mods::TempKind;
+use crate::*;
+use CommandError as Er;
+use Resource::*;
+
+const DAY: u64 = TICKS_PER_DAY;
+/// Time to think before the default answer is taken.
+const PATIENCE: u64 = 100 * TICKS_PER_SECOND as u64;
+
+impl Sim {
+    /// Raises new dilemmas and closes ignored ones.
+    pub(crate) fn dilemma_step(&mut self, c: usize) {
+        let now = self.tick;
+        if let Some((d, until)) = self.civs[c].dilemma {
+            if now >= until {
+                // Silence is an answer: whatever costs nothing.
+                let last = d.def().options.len() as u8 - 1;
+                self.civs[c].dilemma = None;
+                self.resolve(c, d, last);
+            }
+            return;
+        }
+        if now < self.civs[c].next_dilemma {
+            return;
+        }
+        self.civs[c].next_dilemma = now + (self.rng.range(4.0, 7.5) * 600.0) as u64;
+        let fitting: Vec<Dilemma> = Dilemma::ALL.iter().copied().filter(|d| self.fits(c, *d)).collect();
+        if fitting.is_empty() {
+            return;
+        }
+        let civ = &self.civs[c];
+        // An unhealthy realm is asking for trouble.
+        let plague = civ.health < 45.0 && civ.pop > 25 && self.rng.chance(0.5);
+        let d = if plague {
+            Dilemma::Plague
+        } else {
+            fitting[self.rng.below(fitting.len())]
+        };
+        let id = CivId(c as u16);
+        if d == Dilemma::Plague {
+            self.civs[c].set_temp(TempKind::Sickness, now + 2 * DAY);
+        }
+        if d == Dilemma::Fire {
+            let near_forge = (self.buildings.iter())
+                .filter(|b| b.owner == id && b.done && b.kind == BuildingKind::House)
+                .map(|b| b.id)
+                .next_back();
+            if let Some(b) = near_forge.and_then(|b| self.buildings.get_mut(b.0)) {
+                b.burning = 60;
+            }
+        }
+        self.civs[c].dilemma = Some((d, now + PATIENCE));
+        self.tell(
+            id,
+            NoticeKind::Info,
+            format!("{}: your people await a decision.", d.name()),
+            None,
+        );
+    }
+
+    fn fits(&self, c: usize, d: Dilemma) -> bool {
+        let civ = &self.civs[c];
+        let id = CivId(c as u16);
+        let owns = |f: &dyn Fn(&Building) -> bool| self.buildings.iter().any(|b| b.owner == id && b.done && f(b));
+        match d {
+            Dilemma::Refugees => civ.has(Food) > 70.0 && civ.housing >= civ.pop + 3,
+            Dilemma::HarvestFestival => self.season() == Season::Autumn && owns(&|b| b.kind == BuildingKind::Farm),
+            Dilemma::Plague => civ.health < 58.0 && civ.pop > 25,
+            Dilemma::WanderingScholar => true,
+            Dilemma::MerchantOffer => civ.has(Gold) >= 45.0,
+            Dilemma::Fire => {
+                owns(&|b| b.def().category == BuildCategory::Industry)
+                    && (self.buildings.iter())
+                        .filter(|b| b.owner == id && b.done && b.kind == BuildingKind::House)
+                        .count()
+                        >= 4
+            }
+            Dilemma::BanditToll => {
+                let fair_game = self.cfg.raiders && civ.protected_until <= self.tick;
+                fair_game && self.routes.iter().any(|r| r.civ == id)
+            }
+            Dilemma::OldTree => self.capital(id).is_some_and(|t| {
+                let trees = [Feature::Forest, Feature::Pine, Feature::Palm];
+                self.land.count(t.center(), 9.0, &trees) >= 3
+            }),
+        }
+    }
+
+    pub(crate) fn answer_dilemma(&mut self, c: usize, d: Dilemma, option: u8) -> Result<(), CommandError> {
+        let Some((open, _)) = self.civs[c].dilemma else {
+            return Err(Er::Gone);
+        };
+        if open != d {
+            return Err(Er::Gone);
+        }
+        if usize::from(option) >= d.def().options.len() {
+            return Err(Er::Invalid);
+        }
+        self.civs[c].pay(price(d, option))?;
+        self.civs[c].dilemma = None;
+        self.resolve(c, d, option);
+        Ok(())
+    }
+
+    /// Applies an outcome. Any price has been paid by now.
+    fn resolve(&mut self, c: usize, d: Dilemma, option: u8) {
+        let now = self.tick;
+        let id = CivId(c as u16);
+        let home = self.capital(id);
+        let civ = &mut self.civs[c];
+        let text: String = match (d, option) {
+            (Dilemma::Refugees, 0) => {
+                civ.pop += 6;
+                "Six new citizens find work and shelter. They will not forget it.".into()
+            }
+            (Dilemma::Refugees, 1) => {
+                civ.set_temp(TempKind::Generosity, now + 2 * DAY);
+                "Carts of bread roll out of the gate. Your people are proud.".into()
+            }
+            (Dilemma::Refugees, _) => {
+                civ.set_temp(TempKind::ColdHearted, now + 2 * DAY);
+                "The families walk on into the dusk. Nobody talks at supper.".into()
+            }
+            (Dilemma::HarvestFestival, 0) => {
+                civ.set_temp(TempKind::HarvestFeast, now + 2 * DAY);
+                "The tables groan and the fiddles do not stop until dawn.".into()
+            }
+            (Dilemma::HarvestFestival, 1) => {
+                civ.set_temp(TempKind::HarvestSupper, now + 2 * DAY);
+                "A quiet supper, a full belly, an early night.".into()
+            }
+            (Dilemma::HarvestFestival, _) => {
+                civ.set_temp(TempKind::LongHours, now + 2 * DAY);
+                "Work goes on. So does the muttering.".into()
+            }
+            (Dilemma::Plague, 0) => {
+                civ.clear_temp(TempKind::Sickness);
+                civ.set_temp(TempKind::Quarantine, now + DAY);
+                "The quarter is sealed. Within days the coughing stops.".into()
+            }
+            (Dilemma::Plague, 1) => {
+                civ.clear_temp(TempKind::Sickness);
+                "The medicine is bitter, expensive and effective.".into()
+            }
+            (Dilemma::Plague, _) => {
+                if self.rng.chance(0.4) {
+                    civ.clear_temp(TempKind::Sickness);
+                    "Fortune smiles. The sickness fades by itself.".into()
+                } else {
+                    civ.set_temp(TempKind::Sickness, now + 2 * DAY);
+                    "The sickness spreads from street to street.".into()
+                }
+            }
+            (Dilemma::WanderingScholar, 0) => {
+                self.add_knowledge(c, 60.0);
+                "The new school fills up in a morning: +60 knowledge.".into()
+            }
+            (Dilemma::WanderingScholar, _) => {
+                if let Some(t) = home {
+                    self.reveal(c, t.center(), 48.0);
+                }
+                "The scholar unrolls a map drawn on many journeys.".into()
+            }
+            (Dilemma::MerchantOffer, 0) => {
+                civ.gain(Tools, 20.0);
+                "Good steel, whoever it belonged to: +20 tools.".into()
+            }
+            (Dilemma::MerchantOffer, 1) => {
+                if civ.has(Gold) >= 35.0 && self.rng.chance(0.5) {
+                    civ.take(Gold, 35.0);
+                    civ.gain(Tools, 20.0);
+                    "A spit, a handshake, half the price: -35 gold, +20 tools.".into()
+                } else {
+                    "The merchant snaps the crate shut and leaves in a jingle of rings.".into()
+                }
+            }
+            (Dilemma::MerchantOffer, _) => "The merchant shrugs and moves on.".into(),
+            (Dilemma::Fire, 0) => {
+                civ.set_temp(TempKind::BucketChain, now + 250);
+                for b in self.buildings.iter_mut().filter(|b| b.owner == id) {
+                    b.burning = 0;
+                }
+                "Hand to hand, bucket to bucket. The fire is out.".into()
+            }
+            (Dilemma::Fire, _) => {
+                let mut row: Vec<(bool, u8, BuildingId)> = (self.buildings.iter())
+                    .filter(|b| b.owner == id && b.done && b.kind == BuildingKind::House)
+                    .map(|b| (b.burning == 0, b.tier, b.id))
+                    .collect();
+                row.sort();
+                for b in self.buildings.iter_mut().filter(|b| b.owner == id) {
+                    b.burning = 0;
+                }
+                if let Some((_, _, b)) = row.first() {
+                    self.destroy(*b, None);
+                }
+                "One house pulled down, the rest of the row saved.".into()
+            }
+            (Dilemma::BanditToll, 0) => "The rope comes down. The bandits even wave.".into(),
+            (Dilemma::BanditToll, 1) => {
+                self.bandits(c);
+                "The bandits did not take it well. A band is gathering near your border.".into()
+            }
+            (Dilemma::BanditToll, _) => {
+                civ.set_temp(TempKind::RoadClosed, now + 2 * DAY);
+                "The road stays closed. Caravans take the long way round.".into()
+            }
+            (Dilemma::OldTree, 0) => {
+                self.add_culture(c, 40.0);
+                "The street bends, the oak stays, and couples meet under it: +40 culture.".into()
+            }
+            (Dilemma::OldTree, _) => {
+                civ.gain(Wood, 120.0);
+                civ.set_temp(TempKind::MissedTree, now + 2 * DAY);
+                "It takes six people two days. The valley looks bare: +120 wood.".into()
+            }
+        };
+        self.tell(id, NoticeKind::Info, text, home);
+    }
+
+    /// A small band appears just outside the realm and comes looking for trouble.
+    fn bandits(&mut self, c: usize) {
+        let id = CivId(c as u16);
+        let Some(home) = self.capital(id).map(TilePos::center) else {
+            return;
+        };
+        let reach = 20.0;
+        for _ in 0..40 {
+            let a = self.rng.range(0.0, std::f32::consts::TAU);
+            let p = Pos::new(home.x + reach * a.cos(), home.y + reach * a.sin());
+            let open = p.x > 1.0
+                && p.y > 1.0
+                && self.step_cost(None, p.tile()).is_some()
+                && self.tile(p.tile()).owner.is_none();
+            if !open {
+                continue;
+            }
+            for _ in 0..2 + self.civs[c].age.index() {
+                let spot = self.open_spot(None, p).unwrap_or(p);
+                let unit = self.add_unit(UnitKind::Raider, None, spot);
+                if let Some(u) = self.units.get_mut(unit.0) {
+                    u.stance = Stance::Aggressive;
+                    u.raider = Some(Raider {
+                        camp: PoiId(u32::MAX),
+                        phase: RaidPhase::Raid {
+                            on: id,
+                            until: self.tick + 1800,
+                        },
+                    });
+                }
+            }
+            return;
+        }
+    }
+
+    pub(crate) fn hold_festival(&mut self, c: usize) -> Result<(), CommandError> {
+        let now = self.tick;
+        let civ = &mut self.civs[c];
+        if now < civ.festival_ready {
+            return Err(Er::NotNow);
+        }
+        let pop = civ.pop as f32;
+        let gold = (25.0 + pop * 0.5).round();
+        let (ale, food) = ((pop * 0.2).ceil(), (pop * 1.0).ceil());
+        let feast = if civ.has(Ale) >= ale { (Ale, ale) } else { (Food, food) };
+        civ.pay(&[(Gold, gold), feast])?;
+        civ.set_temp(TempKind::Festival, now + DAY);
+        civ.festival_ready = now + 3 * DAY;
+        let (id, home) = (civ.id, self.capital(CivId(c as u16)));
+        self.tell(
+            id,
+            NoticeKind::Good,
+            "Lanterns in every window: the festival has begun!",
+            home,
+        );
+        Ok(())
+    }
+}
+
+/// What an option costs up front. Matches the hints in the content tables.
+pub(crate) fn price(d: Dilemma, option: u8) -> &'static [Amount] {
+    match (d, option) {
+        (Dilemma::Refugees, 0) => &[(Food, 60.0)],
+        (Dilemma::Refugees, 1) => &[(Food, 30.0)],
+        (Dilemma::HarvestFestival, 0) => &[(Food, 80.0), (Gold, 40.0)],
+        (Dilemma::HarvestFestival, 1) => &[(Food, 30.0)],
+        (Dilemma::Plague, 1) => &[(Gold, 100.0)],
+        (Dilemma::WanderingScholar, 0) => &[(Gold, 60.0)],
+        (Dilemma::MerchantOffer, 0) => &[(Gold, 70.0)],
+        (Dilemma::BanditToll, 0) => &[(Gold, 50.0)],
+        _ => &[],
+    }
+}

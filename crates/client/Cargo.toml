@@ -8,8 +8,20 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# A made-up world, for looking at the renderer without a server.
+fixture = []
+
 [dependencies]
 hm-content.workspace = true
 hm-protocol.workspace = true
 hm-server.workspace = true
+hm-sim.workspace = true
+anyhow.workspace = true
+futures-util.workspace = true
+getrandom = "0.4"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio.workspace = true
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+webpki-roots = "1"
 godot = { version = "0.5.6", features = ["api-4-7"] }

@@ -1,0 +1,20 @@
+# Dedicated server only; the game itself is not built here.
+FROM rust:1-slim-trixie AS build
+WORKDIR /src
+COPY . .
+# The client crate pulls in Godot, which a server has no use for.
+RUN rm -rf crates/client
+RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
+    cargo build --release --package hm-server --bin hearthmoor-server \
+    && cp target/release/hearthmoor-server /hearthmoor-server \
+    && mkdir /saves
+
+FROM gcr.io/distroless/cc-debian13:nonroot
+COPY --from=build /hearthmoor-server /usr/local/bin/hearthmoor-server
+COPY --from=build --chown=nonroot:nonroot /saves /saves
+ENV HEARTHMOOR_BIND=0.0.0.0:7777 HEARTHMOOR_SAVE=/saves/world.hearth
+VOLUME /saves
+EXPOSE 7777
+STOPSIGNAL SIGTERM
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD ["/usr/local/bin/hearthmoor-server", "--healthcheck"]
+ENTRYPOINT ["/usr/local/bin/hearthmoor-server"]

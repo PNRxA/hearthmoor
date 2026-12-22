@@ -1,0 +1,323 @@
+//! Owns the renderer's parts and runs a frame.
+
+use super::{
+    ambient::{self, Ambient},
+    art::Art,
+    batch::{Batch, Quad, Tint},
+    camera::Camera,
+    effects::Effects,
+    ground::Ground,
+    input::{Controls, Event, Mode, Selection},
+    labels::Labels,
+    overlay::Overlay,
+    placement,
+    preview::{Preview, draw_selected},
+    scene::{self, Ctx, Layers, T, tile_px},
+    sky::Sky,
+    units::Squads,
+};
+use crate::mirror::Mirror;
+use godot::prelude::*;
+use hm_content::*;
+use hm_protocol::*;
+
+pub struct Options {
+    pub edge_scroll: bool,
+    pub screen_shake: bool,
+    pub weather: bool,
+    pub grid: bool,
+    pub show_health: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { edge_scroll: true, screen_shake: true, weather: true, grid: false, show_health: false }
+    }
+}
+
+/// What the window looks like this frame.
+pub struct Window {
+    pub size: Vector2,
+    /// Window pixels per canvas unit.
+    pub stretch: f32,
+    pub mouse: Vector2,
+    pub focused: bool,
+    /// Pan direction from keys.
+    pub push: Vector2,
+}
+
+pub struct Stage {
+    pub art: Art,
+    pub sky: Sky,
+    pub ground: Ground,
+    pub camera: Camera,
+    pub controls: Controls,
+    pub effects: Effects,
+    pub squads: Squads,
+    pub options: Options,
+    ambient: Ambient,
+    layers: Layers,
+    labels: Labels,
+    overlay: Overlay,
+    overlay_stale: bool,
+    overlay_wait: f32,
+    session: Option<u32>,
+    /// Banner colours the tile texture was painted with.
+    colors: Vec<(CivId, u8)>,
+    pub wall_clock: f32,
+    pub frame_time: f32,
+    /// Counts down after an impossible click, while the preview shakes its head.
+    pub refused: f32,
+    cursor_wait: f32,
+    grid: f32,
+    fill: f32,
+}
+
+impl Stage {
+    pub fn new(parent: &mut Gd<Node2D>) -> Self {
+        let art = Art::load();
+        if !art.from_disk {
+            godot_warn!("no atlases found; drawing placeholders");
+        }
+        let mut ground = Ground::new(parent, &art);
+        let mat = ground.sprites.clone();
+        let flat = Batch::new(parent, &mat, false);
+        let sorted = Batch::new(parent, &mat, true);
+        let over = Batch::new(parent, &mat, false);
+        ground.add_fog(parent);
+        let top = Batch::new(parent, &mat, false);
+        Self {
+            art,
+            sky: Sky::default(),
+            ground,
+            camera: Camera::default(),
+            controls: Controls::default(),
+            effects: Effects::default(),
+            squads: Squads::default(),
+            options: Options::default(),
+            ambient: Ambient::default(),
+            layers: Layers { flat, sorted, over, top },
+            labels: Labels::new(parent),
+            overlay: Overlay::None,
+            overlay_stale: false,
+            overlay_wait: 0.0,
+            session: None,
+            colors: Vec::new(),
+            wall_clock: 0.0,
+            frame_time: 0.016,
+            refused: 0.0,
+            cursor_wait: 0.0,
+            grid: 0.0,
+            fill: 0.0,
+        }
+    }
+
+    pub fn set_overlay(&mut self, o: Overlay) {
+        self.overlay = o;
+        self.overlay_stale = true;
+        self.overlay_wait = 0.0;
+    }
+
+    fn restart(&mut self, m: &Mirror) {
+        self.session = Some(m.session);
+        self.ground.reset(m);
+        self.effects.clear();
+        self.squads.clear();
+        self.ambient.clear();
+        self.sky = Sky::default();
+        self.camera.set_map(m.map_w, m.map_h);
+        self.camera.jump(tile_px(m.start) + Vector2::ONE * T / 2.0);
+        self.controls.set_mode(Mode::Select);
+        self.controls.select(Selection::None);
+        self.colors.clear();
+    }
+
+    /// Runs one frame. `false` when there is no world to show.
+    pub fn frame(&mut self, m: &mut Mirror, dt: f32, w: &Window) -> bool {
+        self.wall_clock += dt;
+        self.frame_time = dt;
+        let size = m.map_w as usize * m.map_h as usize;
+        if size == 0 || m.tiles.len() < size {
+            return false;
+        }
+        if self.session != Some(m.session) || !self.ground.is_for(m) {
+            self.restart(m);
+        }
+        let dirty = std::mem::take(&mut m.dirty_tiles);
+        for fx in std::mem::take(&mut m.fx) {
+            if let Fx::Shot { from, .. } = fx {
+                self.squads.strike(m, from);
+            }
+            if let Some(hit) = self.effects.handle(&self.art, fx) {
+                self.shake(hit);
+            }
+        }
+        for hit in self.effects.update(&self.art, dt) {
+            self.shake(hit);
+        }
+
+        self.controls.mouse = w.mouse;
+        let mut push = w.push;
+        if self.options.edge_scroll && w.focused {
+            push += edge_push(w);
+        }
+        self.camera.update(dt, w.size, w.stretch, push);
+        self.sky.update(&m.world, dt, self.options.weather);
+
+        let colors: Vec<(CivId, u8)> = m.civs.iter().map(|c| (c.id, c.color)).collect();
+        let recolor = colors != self.colors;
+        self.colors = colors;
+        let built = self.ground.sync(m, &dirty, recolor, dt);
+        self.overlay_stale |= built || !dirty.is_empty();
+        self.squads.update(m, dt);
+        self.controls.prune(m);
+        self.update_hover(m);
+        self.refresh_overlay(m, dt);
+
+        self.cursor_wait -= dt;
+        if self.cursor_wait <= 0.0 {
+            self.cursor_wait = 0.2;
+            let p = self.camera.to_world(self.controls.mouse) / T;
+            m.cursor_out = Some(Pos::new(p.x.clamp(0.0, m.map_w as f32), p.y.clamp(0.0, m.map_h as f32)));
+        }
+        self.draw(m, dt);
+        true
+    }
+
+    fn shake(&mut self, (at, power): (Vector2, f32)) {
+        if self.options.screen_shake && self.camera.view().grow(40.0).contains_point(at) {
+            self.camera.bump(power);
+        }
+    }
+
+    fn refresh_overlay(&mut self, m: &Mirror, dt: f32) {
+        let want = if self.overlay.paints() { 0.62 } else { 0.0 };
+        self.ground.overlay_alpha += (want - self.ground.overlay_alpha) * (1.0 - (-dt * 12.0).exp());
+        self.overlay_wait -= dt;
+        if self.overlay.paints() && self.overlay_stale && self.overlay_wait <= 0.0 {
+            self.overlay_stale = false;
+            self.overlay_wait = 0.4;
+            self.overlay.paint(m, &mut self.ground);
+        }
+    }
+
+    fn draw(&mut self, m: &Mirror, dt: f32) {
+        for b in self.layers.all() {
+            b.clear();
+        }
+        let preview = Preview::of(self, m);
+        let planning = !matches!(self.controls.mode, Mode::Select | Mode::Target(_));
+        let ease = 1.0 - (-dt * 10.0).exp();
+        let want = match (planning, self.options.grid) {
+            (true, _) => 0.34,
+            (false, true) => 0.22,
+            _ => 0.0,
+        };
+        self.grid += (want - self.grid) * ease;
+        let want = if self.overlay == Overlay::Borders { 1.0 } else { 0.0 };
+        self.fill += (want - self.fill) * ease;
+
+        let ring = match (&preview, self.controls.selection.buildings()) {
+            (Some(p), _) => {
+                let good = if p.verdict.ok { (0.65, 0.88, 0.45) } else { (0.94, 0.42, 0.36) };
+                p.reach.map(|r| (r, Color::from_rgb(good.0, good.1, good.2)))
+            }
+            (None, [id]) => {
+                let reach = m.buildings.get(id).and_then(|b| placement::reach(b.kind, b.at));
+                reach.map(|r| (r, Color::from_rgb(0.984, 0.875, 0.42)))
+            }
+            _ => None,
+        };
+        self.ground.set_sky(&self.sky, &self.art);
+        self.ground.set_aids(self.grid, self.fill, ring);
+
+        let mut view = self.camera.view();
+        // Reach out for things standing beyond the edge: far down, because they are tall.
+        view.position -= Vector2::new(2.5 * T, 2.0 * T);
+        view.size += Vector2::new(5.0 * T, 6.0 * T);
+        // Whatever the player is attending to should not hide behind a tower.
+        let mut focus = vec![self.camera.to_world(self.controls.mouse)];
+        focus.extend(self.controls.selection.units().iter().filter_map(|u| self.squads.map.get(u)).map(|s| s.pos));
+        for b in self.controls.selection.buildings().iter().filter_map(|b| m.buildings.get(b)) {
+            focus.push(tile_px(b.at) + Vector2::ONE * b.kind.def().size as f32 * T / 2.0);
+        }
+        let hovering = matches!(self.controls.mode, Mode::Select | Mode::Demolish | Mode::Target(_));
+        let c = Ctx {
+            m,
+            art: &self.art,
+            sky: &self.sky,
+            ground: &self.ground,
+            cam: &self.camera,
+            effects: &self.effects,
+            view,
+            dt,
+            t: self.sky.clock,
+            wall: self.wall_clock,
+            picked: self.controls.selection.buildings(),
+            hovered: self.controls.hover.building.filter(|_| hovering),
+            chosen: self.controls.selection.units(),
+            hovered_unit: self.controls.hover.unit.filter(|_| hovering),
+            focus: &focus,
+            show_health: self.options.show_health,
+            planning,
+        };
+        self.ambient.update(&c);
+        let l = &mut self.layers;
+        scene::draw_nature(&c, l);
+        scene::draw_buildings(&c, l);
+        self.squads.draw(&c, l);
+        self.ambient.draw(&c, l);
+        self.effects.draw(&self.art, view, &mut l.flat, &mut l.sorted, &mut l.over);
+        ambient::weather(&c, l);
+        draw_selected(&c, &self.controls, l);
+        if let Some(p) = &preview {
+            p.draw(&c, self.refused, l);
+        }
+        self.effects.draw_marks(&self.art, &mut l.top);
+        if let Some(band) = self.controls.band() {
+            let (a, b) = (self.camera.to_world(band.position), self.camera.to_world(band.end()));
+            let line = 2.0 / self.camera.zoom;
+            let (px, size) = (self.art.shapes.px, b - a);
+            l.top.push(Quad::rect(px, a.x, a.y, size.x, size.y, Tint::Good).alpha(0.14));
+            let sides = [
+                (a.x, a.y, size.x, line),
+                (a.x, b.y - line, size.x, line),
+                (a.x, a.y, line, size.y),
+                (b.x - line, a.y, line, size.y),
+            ];
+            for (x, y, w, h) in sides {
+                l.top.push(Quad::rect(px, x, y, w, h, Tint::Good));
+            }
+        }
+        for b in l.all() {
+            b.upload();
+        }
+        self.labels.draw(m, &self.camera, &self.effects, &self.art, self.controls.hover.building);
+        self.refused = (self.refused - dt).max(0.0);
+        if let Some(p) = preview {
+            self.controls.report(p.verdict);
+        }
+    }
+
+    pub fn home(&self, m: &Mirror) -> Vector2 {
+        let capital = m.my_civ.and_then(|c| m.civ(c)).and_then(|c| c.capital);
+        let is_mine = |b: &&BuildingView| b.kind == BuildingKind::TownCenter && Some(b.owner) == m.my_civ;
+        let town = || m.buildings.values().find(is_mine).map(|b| b.at);
+        capital.or_else(town).map_or(tile_px(m.start), |at| tile_px(at) + Vector2::ONE * 1.5 * T)
+    }
+
+    pub fn take_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.controls.events)
+    }
+}
+
+fn edge_push(w: &Window) -> Vector2 {
+    const EDGE: f32 = 5.0;
+    let axis = |v: f32, max: f32| match v {
+        v if v < EDGE => -1.0,
+        v if v > max - EDGE => 1.0,
+        _ => 0.0,
+    };
+    let inside = Rect2::new(Vector2::ZERO, w.size).grow(1.0).contains_point(w.mouse);
+    if inside { Vector2::new(axis(w.mouse.x, w.size.x), axis(w.mouse.y, w.size.y)) } else { Vector2::ZERO }
+}

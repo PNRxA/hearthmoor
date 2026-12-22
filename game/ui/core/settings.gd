@@ -1,0 +1,121 @@
+extends Node
+## Player preferences, saved to user://settings.cfg. Autoload `Settings`.
+
+signal changed(key: String)
+
+const PATH := "user://settings.cfg"
+const DEFAULTS := {
+	"vol_master": 0.8, "vol_music": 0.6, "vol_ambience": 0.7, "vol_sfx": 0.8,
+	"ui_scale": 1.0, "fullscreen": false, "vsync": true,
+	"edge_scroll": true, "screen_shake": true, "weather": true, "markers": false, "hints": true, "show_health": true,
+	"grid": false,
+	"name": "", "culture": "aldermoor",
+}
+
+var _values: Dictionary = DEFAULTS.duplicate()
+## `{address, name}` of servers joined before, newest first.
+var recent_servers: Array[Dictionary] = []
+var _file := ConfigFile.new()
+
+
+func _ready() -> void:
+	if _file.load(PATH) == OK:
+		for key: String in DEFAULTS:
+			var v: Variant = _file.get_value("settings", key, DEFAULTS[key])
+			if typeof(v) == typeof(DEFAULTS[key]):
+				_values[key] = v
+		for s: Variant in _file.get_value("servers", "recent", []) as Array:
+			if s is Dictionary:
+				recent_servers.append(s as Dictionary)
+	if text("name").is_empty():
+		var user := OS.get_environment("USER" if OS.get_name() != "Windows" else "USERNAME")
+		_values["name"] = "Ruler" if user.is_empty() or user == "root" else user.capitalize().left(24)
+	_apply_window()
+	_apply_audio()
+
+
+func value(key: String) -> Variant:
+	return _values[key]
+
+
+func on(key: String) -> bool:
+	return bool(_values[key])
+
+
+func num(key: String) -> float:
+	return float(_values[key])
+
+
+func text(key: String) -> String:
+	return str(_values[key])
+
+
+func put(key: String, v: Variant) -> void:
+	if _values[key] == v:
+		return
+	_values[key] = v
+	if key.begins_with("vol_"):
+		_apply_audio()
+	elif key == "fullscreen" or key == "vsync":
+		_apply_window()
+	changed.emit(key)
+	_save_soon()
+
+
+func remember_server(address: String, server_name: String) -> void:
+	recent_servers = recent_servers.filter(func(s: Dictionary) -> bool: return s.get("address", "") != address)
+	recent_servers.push_front({"address": address, "name": server_name})
+	recent_servers.resize(mini(recent_servers.size(), 5))
+	_save_soon()
+
+
+func forget_server(address: String) -> void:
+	recent_servers = recent_servers.filter(func(s: Dictionary) -> bool: return s.get("address", "") != address)
+	_save_soon()
+
+
+var _save_queued := false
+
+
+func _save_soon() -> void:
+	if _save_queued:
+		return
+	_save_queued = true
+	await get_tree().create_timer(0.4).timeout
+	_save_queued = false
+	_save()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and _save_queued:
+		_save()
+
+
+func _save() -> void:
+	for key: String in _values:
+		_file.set_value("settings", key, _values[key])
+	_file.set_value("servers", "recent", recent_servers)
+	_file.save(PATH)
+
+
+func _apply_window() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var full := on("fullscreen")
+	var is_full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+	if full != is_full:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if full else DisplayServer.WINDOW_MODE_WINDOWED)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if on("vsync") else DisplayServer.VSYNC_DISABLED)
+
+
+func _apply_audio() -> void:
+	for bus: String in ["Master", "Music", "Ambience", "Sfx"]:
+		var i := AudioServer.get_bus_index(bus)
+		if i < 0:
+			AudioServer.add_bus()
+			i = AudioServer.bus_count - 1
+			AudioServer.set_bus_name(i, bus)
+			AudioServer.set_bus_send(i, "Master")
+		var v := num("vol_" + bus.to_lower())
+		AudioServer.set_bus_volume_db(i, linear_to_db(v * v))
+		AudioServer.set_bus_mute(i, v <= 0.001)

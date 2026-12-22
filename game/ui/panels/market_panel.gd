@@ -1,0 +1,161 @@
+class_name MarketPanel
+extends HudWin
+## The world market and this realm's trade routes.
+
+const AMOUNTS: Array[int] = [10, 25, 50, 100]
+
+var _rows: Dictionary = {}
+var _amount := 25
+var _pick: Segments
+var _gold: Label
+var _routes: VBoxContainer
+var _route_key := ""
+var _note: Control
+
+
+func _init(owner_hud: Hud) -> void:
+	super(owner_hud, "Market", Vector2(1040, 640))
+
+
+func build() -> void:
+	var cols := Ui.hbox(16)
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(cols)
+	var left := Ui.vbox(6)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 2.3
+	cols.add_child(left)
+	_pick = Segments.new()
+	for a in AMOUNTS:
+		_pick.add(str(a), str(a), "", "", "SmallButton")
+	_pick.select(str(_amount))
+	_pick.picked.connect(func(id: String) -> void:
+		_amount = id.to_int()
+		refresh())
+	_gold = Ui.label("")
+	left.add_child(Ui.hbox(8, [Ui.img(Ui.icon("resource/gold"), 16), _gold, Ui.spacer(), Ui.label("Trade in lots of", "Muted"), _pick]))
+	_note = Ui.box("PageInsetPanel", Ui.para("Build a Market Square to trade with the world. Prices are shown for your curiosity.", "Bad"))
+	left.add_child(_note)
+	var list := Ui.vbox(2)
+	left.add_child(Ui.scroll(list))
+	for d: Dictionary in Db.list("resources"):
+		if str(d["id"]) != "gold":
+			list.add_child(_row(d))
+	var right := Ui.vbox(6)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.custom_minimum_size.x = 250 if Ui.screen().x >= 1000.0 else 180
+	cols.add_child(right)
+	right.add_child(Ui.label("Trade routes", "Head"))
+	_routes = Ui.vbox(4)
+	right.add_child(Ui.scroll(_routes))
+	Game.market_updated.connect(refresh)
+	Game.own_updated.connect(refresh)
+	refresh()
+
+
+func _row(d: Dictionary) -> Control:
+	var id := str(d["id"])
+	var name := Ui.label(str(d["name"]))
+	name.custom_minimum_size.x = 60
+	var stock := Ui.label("", "Muted")
+	stock.custom_minimum_size.x = 46
+	stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	Ui.tip(stock, "In your stores")
+	var spark := Spark.new()
+	spark.custom_minimum_size.x = 60
+	spark.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	Ui.tip(spark, func() -> String:
+		var now := float((Game.market()["prices"] as Dictionary)[id])
+		var base := float(d["base_price"])
+		return "%s\n%s gold each. Usually %s.\n%s" % [d["name"], Ui.trim(now), Ui.trim(base),
+			Ui.colored("Cheap right now", Ui.GOOD) if now < base * 0.9 else (Ui.colored("Dear right now", Ui.BAD) if now > base * 1.1 else "A fair price")])
+	var price := Ui.label("")
+	price.custom_minimum_size.x = 40
+	price.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var buy := Ui.button("", "", func() -> void: _trade(id, 1), "SmallButton")
+	var sell := Ui.button("", "", func() -> void: _trade(id, -1), "SmallButton")
+	for b: Button in [buy, sell]:
+		b.custom_minimum_size.x = 88
+		b.icon = Ui.icon("resource/gold")
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	Ui.tip(buy, func() -> String: return "Buy %d %s\nAbout %s gold. Buying pushes the price up." % [_amount, str(d["name"]).to_lower(), Ui.num(_total(id))])
+	Ui.tip(sell, func() -> String: return "Sell %d %s\nAbout %s gold. Selling pushes the price down." % [_amount, str(d["name"]).to_lower(), Ui.num(_total(id))])
+	var icon := Ui.img(Ui.icon("resource/" + id), 32)
+	Ui.tip(icon, Tips.resource.bind(id))
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", ThemeBuilder.flat(Color("dcc394", 0.35 if _rows.size() % 2 == 0 else 0.0), 2))
+	p.add_child(Ui.hbox(8, [icon, name, stock, spark, price, buy, sell]))
+	_rows[id] = {"stock": stock, "spark": spark, "price": price, "buy": buy, "sell": sell, "base": float(d["base_price"]), "last": -1.0}
+	return p
+
+
+func _total(id: String) -> float:
+	return float((Game.market()["prices"] as Dictionary).get(id, 0.0)) * _amount
+
+
+func _trade(id: String, dir: int) -> void:
+	Game.command("market_trade", {"resource": id, "amount": _amount * dir})
+	Sound.play("coins")
+
+
+func refresh() -> void:
+	var m: Dictionary = Game.market()
+	var own := Db.own()
+	if m.is_empty() or own.is_empty():
+		return
+	var stock: Dictionary = own["stock"]
+	var gold := float(stock["gold"])
+	var open := not Game.my_buildings("market").is_empty() or not Game.my_buildings("dock").is_empty()
+	_note.visible = not open
+	_gold.text = "%s gold" % Ui.num(gold)
+	for id: String in _rows:
+		var r: Dictionary = _rows[id]
+		var price := float((m["prices"] as Dictionary).get(id, 0.0))
+		var base := float(r["base"])
+		(r["stock"] as Label).text = Ui.num(float(stock[id]))
+		if price != float(r["last"]):
+			r["last"] = price
+			var l: Label = r["price"]
+			l.text = "%.2f" % price
+			l.theme_type_variation = "Good" if price < base * 0.9 else ("Bad" if price > base * 1.1 else "")
+			(r["spark"] as Spark).set_points((m["history"] as Dictionary).get(id, PackedFloat32Array()) as PackedFloat32Array, base)
+		var total := price * _amount
+		var buy: Button = r["buy"]
+		buy.text = "Buy %s" % Ui.num(total)
+		buy.disabled = not open or gold < total
+		var sell: Button = r["sell"]
+		sell.text = "Sell %s" % Ui.num(total)
+		sell.disabled = not open or float(stock[id]) < _amount
+	_refresh_routes(own)
+
+
+func _refresh_routes(own: Dictionary) -> void:
+	var idle: Array[int] = []
+	for u: int in Game.my_units("caravan"):
+		if str(Game.unit(u).get("activity", "")) != "trading":
+			idle.append(u)
+	var key := "%s%s" % [own["routes"], idle]
+	if key == _route_key:
+		return
+	_route_key = key
+	clear(_routes)
+	var total := 0.0
+	for route: Dictionary in own["routes"]:
+		total += float(route["gold_per_minute"])
+		var id := int(route["id"])
+		var name := Ui.para(str(route["label"]), "")
+		var stop := Ui.button("", "cross", func() -> void: Game.command("cancel_route", {"route": id}), "SmallButton")
+		Ui.tip(stop, "End this route")
+		var gain := Tokens.new(true)
+		gain.set_flows({"gold": float(route["gold_per_minute"])})
+		_routes.add_child(Ui.box("CardPanel", Ui.hbox(6, [name, gain, stop])))
+	for u in idle:
+		var go := Ui.button("Send", "", func() -> void:
+			close()
+			hud.pick_route(u), "SmallButton")
+		var text := Ui.para("Caravan waiting for a route", "")
+		_routes.add_child(Ui.box("CardPanel", Ui.hbox(6, [Ui.img(Ui.icon("unit/caravan"), 32), text, go])))
+	if _routes.get_child_count() == 0:
+		_routes.add_child(Ui.para("No caravans yet. Train one at a Town Hall, Market Square or Trading Post, then choose where it trades."))
+	elif total > 0.0:
+		_routes.add_child(Ui.label("%s gold per minute in all" % Ui.signed(total), "Good"))

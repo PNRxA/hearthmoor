@@ -1,0 +1,46 @@
+class_name Popups
+extends VBoxContainer
+## Requests that wait for an answer without stopping the game: co-rulers and postponed decisions.
+
+var _hud: Hud
+var _dilemma: Button
+
+
+func _init(hud: Hud) -> void:
+	_hud = hud
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_theme_constant_override("separation", 6)
+	_dilemma = Ui.button("", "dilemma", func() -> void: _hud.open_dilemma())
+	_dilemma.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_dilemma.visible = false
+	Ui.tip(_dilemma, "A decision is waiting\nIf you do not choose in time, your council will.")
+	add_child(_dilemma)
+	Game.co_rule_request.connect(_on_request)
+	Game.own_updated.connect(refresh)
+
+
+func refresh() -> void:
+	var d: Variant = Db.own().get("dilemma")
+	_dilemma.visible = d is Dictionary and not _hud.dilemma_open()
+	if _dilemma.visible:
+		Ui.set_text(_dilemma, "%s  %s" % [Db.label("dilemmas", str((d as Dictionary)["dilemma"])), Ui.ticks(float((d as Dictionary)["ticks_left"]))])
+
+
+func _on_request(player: int, name: String) -> void:
+	Sound.play("notice_info")
+	var text := Ui.para("%s would like to rule alongside you." % name, "")
+	text.custom_minimum_size.x = 300
+	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var p := Ui.box("TipPanel")
+	var answer := func(yes: bool) -> void:
+		Game.answer_co_rule(player, yes)
+		p.queue_free()
+	var row := Ui.hbox(8, [Ui.button("Welcome them", "check", answer.bind(true)), Ui.button("Not now", "cross", answer.bind(false))])
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	p.add_child(Ui.vbox(8, [text, row]))
+	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	add_child(p)
+	Ui.pop_in(p)

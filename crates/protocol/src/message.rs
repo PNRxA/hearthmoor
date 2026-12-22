@@ -128,7 +128,7 @@ pub enum ServerMsg {
     },
     /// Tiles the civ has learned about or that changed in view. Row-major `(index, tile)`, index = y * map_w + x.
     Tiles(Vec<(u32, Tile)>),
-    /// Complete visibility grid, 2 bits per tile (`Sight`), packed with [`pack_sight`]. Sent when it changes.
+    /// Complete visibility grid, row-major, run-length encoded with [`pack_sight`]. Sent when it changes.
     Sight(Vec<u8>),
     /// Entity changes since the last update. Removed means destroyed or out of sight;
     /// buildings that merely leave sight are *not* removed.

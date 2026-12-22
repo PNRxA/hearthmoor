@@ -303,7 +303,7 @@ impl Tech {
             t(
                 Iron,
                 Warfare,
-                95.0,
+                270.0,
                 &[Tech::BronzeWorking, Tech::Kilns],
                 &[E::UnitAttack(0.05)],
                 "Harder to make, harder to break.",
@@ -311,7 +311,7 @@ impl Tech {
             t(
                 Iron,
                 Growth,
-                85.0,
+                240.0,
                 &[Tech::Agriculture, Tech::Masonry],
                 &[],
                 "Let the wind do the work.",
@@ -319,7 +319,7 @@ impl Tech {
             t(
                 Iron,
                 Society,
-                90.0,
+                250.0,
                 &[Tech::Trade, Tech::BronzeWorking],
                 &[E::GoldIncome(0.10)],
                 "Everyone agrees this small disc is worth a goat.",
@@ -327,7 +327,7 @@ impl Tech {
             t(
                 Iron,
                 Industry,
-                88.0,
+                240.0,
                 &[Tech::Carpentry, Tech::Trade],
                 &[E::TradeIncome(0.15)],
                 "The far shore has a far shore of its own.",
@@ -335,7 +335,7 @@ impl Tech {
             t(
                 Iron,
                 Society,
-                100.0,
+                280.0,
                 &[Tech::Writing],
                 &[E::Knowledge(0.10)],
                 "But why?",
@@ -343,7 +343,7 @@ impl Tech {
             t(
                 Iron,
                 Society,
-                92.0,
+                260.0,
                 &[Tech::Writing, Tech::Masonry],
                 &[E::Happiness(2.0)],
                 "Big questions deserve big ceilings.",
@@ -351,7 +351,7 @@ impl Tech {
             t(
                 Iron,
                 Growth,
-                98.0,
+                270.0,
                 &[Tech::Masonry, Tech::Kilns],
                 &[E::Health(8.0), E::PopGrowth(0.10)],
                 "Water, politely asked to walk uphill.",
@@ -359,7 +359,7 @@ impl Tech {
             t(
                 Iron,
                 Industry,
-                105.0,
+                290.0,
                 &[Tech::Masonry, Tech::Carpentry],
                 &[E::BuildSpeed(0.15)],
                 "Give me a lever and somewhere to stand.",
@@ -367,7 +367,7 @@ impl Tech {
             t(
                 Iron,
                 Growth,
-                90.0,
+                250.0,
                 &[Tech::Herbalism, Tech::AnimalHusbandry],
                 &[E::FoodOutput(0.15)],
                 "Fields need holidays too.",
@@ -376,7 +376,7 @@ impl Tech {
             t(
                 Crown,
                 Society,
-                190.0,
+                1110.0,
                 &[Tech::Philosophy, Tech::Brewing],
                 &[E::Culture(0.15)],
                 "The mask slips, and the crowd goes silent.",
@@ -384,7 +384,7 @@ impl Tech {
             t(
                 Crown,
                 Society,
-                210.0,
+                1220.0,
                 &[Tech::Philosophy, Tech::Theology],
                 &[E::Knowledge(0.15)],
                 "Rows of desks, rows of futures.",
@@ -392,7 +392,7 @@ impl Tech {
             t(
                 Crown,
                 Industry,
-                200.0,
+                1180.0,
                 &[Tech::Engineering, Tech::Milling],
                 &[E::IndustryOutput(0.10)],
                 "Cogs upon cogs upon cogs.",
@@ -400,7 +400,7 @@ impl Tech {
             t(
                 Crown,
                 Warfare,
-                205.0,
+                1200.0,
                 &[Tech::IronWorking, Tech::HorsebackRiding],
                 &[E::UnitHp(0.10)],
                 "Steel, oaths and very expensive horses.",
@@ -408,7 +408,7 @@ impl Tech {
             t(
                 Crown,
                 Industry,
-                195.0,
+                1140.0,
                 &[Tech::Currency, Tech::IronWorking],
                 &[E::GoldIncome(0.10)],
                 "The ruler's face in every pocket.",
@@ -416,7 +416,7 @@ impl Tech {
             t(
                 Crown,
                 Industry,
-                200.0,
+                1180.0,
                 &[Tech::Currency, Tech::Weaving],
                 &[E::IndustryOutput(0.15)],
                 "Seven years of sweeping, then the secrets.",
@@ -424,7 +424,7 @@ impl Tech {
             t(
                 Crown,
                 Growth,
-                215.0,
+                1260.0,
                 &[Tech::Engineering, Tech::Aqueducts],
                 &[E::HouseCapacity(0.15), E::BuildSpeed(0.10)],
                 "Arches holding up the sky.",
@@ -432,7 +432,7 @@ impl Tech {
             t(
                 Crown,
                 Warfare,
-                190.0,
+                1110.0,
                 &[Tech::Engineering, Tech::Archery],
                 &[E::BuildingHp(0.35)],
                 "Think like the enemy, then build in the way.",
@@ -441,7 +441,7 @@ impl Tech {
             t(
                 Reason,
                 Society,
-                380.0,
+                2480.0,
                 &[Tech::Coinage, Tech::Education],
                 &[E::GoldIncome(0.20), E::TradeIncome(0.20)],
                 "Money that makes money while it sleeps.",
@@ -449,7 +449,7 @@ impl Tech {
             t(
                 Reason,
                 Warfare,
-                400.0,
+                2620.0,
                 &[Tech::Machinery, Tech::Fortification],
                 &[E::UnitAttack(0.15)],
                 "Thunder in a barrel.",
@@ -457,7 +457,7 @@ impl Tech {
             t(
                 Reason,
                 Society,
-                420.0,
+                2750.0,
                 &[Tech::Education, Tech::Sailing],
                 &[E::Knowledge(0.20), E::Vision(2.0)],
                 "We are very small, and we worked it out.",
@@ -465,7 +465,7 @@ impl Tech {
             t(
                 Reason,
                 Growth,
-                390.0,
+                2540.0,
                 &[Tech::Education, Tech::Herbalism],
                 &[E::Health(15.0), E::PopGrowth(0.25)],
                 "Wash your hands. No, really.",
@@ -473,7 +473,7 @@ impl Tech {
             t(
                 Reason,
                 Industry,
-                410.0,
+                2680.0,
                 &[Tech::Machinery, Tech::Guilds],
                 &[E::IndustryOutput(0.25), E::GatherOutput(0.25)],
                 "The workshop hums by itself now.",
@@ -481,7 +481,7 @@ impl Tech {
             t(
                 Reason,
                 Society,
-                600.0,
+                3910.0,
                 &[Tech::Astronomy, Tech::Medicine, Tech::Banking],
                 &[E::Knowledge(0.10), E::Culture(0.25), E::Happiness(5.0)],
                 "Dare to know.",

@@ -1,1 +1,297 @@
+//! The Hearthmoor world simulation: no IO, no clocks, no threads.
+//!
+//! [`Sim`] owns a whole world and is advanced by [`Sim::step`]. The same seed and the same commands always give the
+//! same world. Each system lives in its own module as an `impl Sim` block.
 
+pub mod ai;
+pub mod pathfind;
+pub mod worldgen;
+
+mod combat;
+mod command;
+mod construction;
+mod dilemma;
+mod diplomacy;
+mod economy;
+mod explore;
+mod land;
+mod mods;
+mod objectives;
+mod raiders;
+mod research;
+mod rng;
+mod save;
+mod spawn;
+mod state;
+mod table;
+mod territory;
+mod trade;
+mod units;
+mod view;
+mod vision;
+mod weather;
+
+pub use save::LoadError;
+
+use hm_content::*;
+use hm_protocol::*;
+use land::Land;
+use serde::{Deserialize, Serialize};
+use state::*;
+use std::collections::BTreeMap;
+use table::Table;
+
+/// Living realms at any one time; each needs its own banner colour.
+pub const MAX_CIVS: usize = 16;
+/// Longest side of a map, in tiles.
+const MAX_SIDE: u16 = 1024;
+/// Seconds of simulation covered by one economy update, which each realm gets every `ECON_TICKS`.
+const ECON_TICKS: u64 = TICKS_PER_SECOND as u64;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SimConfig {
+    pub seed: u64,
+    pub width: u16,
+    pub height: u16,
+    pub ai_civs: u16,
+    pub raiders: bool,
+    pub protection_ticks: u32,
+}
+
+impl Default for SimConfig {
+    fn default() -> Self {
+        Self {
+            seed: 1,
+            width: 256,
+            height: 256,
+            ai_civs: 5,
+            raiders: true,
+            protection_ticks: 15 * 60 * TICKS_PER_SECOND,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Controller {
+    Human,
+    /// Keeps the realm running while its player is away.
+    Steward,
+    Ai,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CivSpec {
+    pub name: String,
+    pub culture: Culture,
+    pub controller: Controller,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Audience {
+    All,
+    Civ(CivId),
+    /// Any civ that can see this spot.
+    Seen(Pos),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SimEvent {
+    Notice(Audience, Notice),
+    Fx(Audience, Fx),
+}
+
+/// The whole world.
+#[derive(Serialize, Deserialize)]
+pub struct Sim {
+    cfg: SimConfig,
+    tick: u64,
+    rng: rng::Rng,
+    land: Land,
+    starts: Vec<TilePos>,
+    civs: Vec<Civ>,
+    buildings: Table<Building>,
+    units: Table<Unit>,
+    pois: Table<Poi>,
+    routes: Table<Route>,
+    offers: Table<Offer>,
+    pacts: BTreeMap<(u16, u16), Pact>,
+    market: Market,
+    weather: Weather,
+    weather_until: u64,
+    next_camp: u64,
+    next_id: u32,
+    land_dirty: bool,
+    roads_dirty: bool,
+    #[serde(skip)]
+    events: Vec<SimEvent>,
+    #[serde(skip)]
+    cells: units::Cells,
+    /// `civs.len()` squared; true where the row is at war with the column.
+    #[serde(skip)]
+    war: Vec<bool>,
+}
+
+impl Sim {
+    /// Generates the map and settles the AI civs.
+    pub fn new(cfg: SimConfig) -> Self {
+        // Keep the grid small enough for its indices and the protocol's frames.
+        let map = worldgen::generate(cfg.seed, cfg.width.min(MAX_SIDE), cfg.height.min(MAX_SIDE));
+        let tiles = (map.terrain.iter().zip(&map.feature))
+            .map(|(&terrain, &feature)| Tile {
+                terrain,
+                feature,
+                road: false,
+                owner: None,
+            })
+            .collect();
+        let mut sim = Self {
+            rng: rng::Rng::new(cfg.seed ^ 0x6865_6172_7468),
+            tick: 0,
+            land: Land::new(map.w, map.h, tiles),
+            starts: map.starts,
+            civs: Vec::new(),
+            buildings: Table::default(),
+            units: Table::default(),
+            pois: Table::default(),
+            routes: Table::default(),
+            offers: Table::default(),
+            pacts: BTreeMap::new(),
+            market: Market::new(),
+            weather: Weather::Clear,
+            weather_until: TICKS_PER_DAY,
+            next_camp: 5 * u64::from(TICKS_PER_SECOND) * 60,
+            next_id: 1,
+            land_dirty: false,
+            roads_dirty: false,
+            events: Vec::new(),
+            cells: units::Cells::default(),
+            war: Vec::new(),
+            cfg,
+        };
+        for (kind, at) in map.pois {
+            if sim.cfg.raiders || kind != PoiKind::RaiderCamp {
+                sim.add_poi(kind, at);
+            }
+        }
+        for _ in 0..usize::from(sim.cfg.ai_civs).min(MAX_CIVS) {
+            let spec = sim.random_ai();
+            if sim.spawn_civ(spec).is_none() {
+                break;
+            }
+        }
+        sim.events.clear();
+        sim
+    }
+
+    pub fn step(&mut self) {
+        self.tick += 1;
+        self.weather_step();
+        self.market_step();
+        for c in 0..self.civs.len() {
+            if !self.civs[c].fallen && (self.tick + c as u64).is_multiple_of(ECON_TICKS) {
+                self.economy(c);
+            }
+        }
+        self.units_step();
+        self.raiders_step();
+        self.trade_step();
+        self.diplomacy_step();
+        if self.tick.is_multiple_of(ECON_TICKS) {
+            self.explore_step();
+            self.territory_step();
+        }
+        self.vision_step();
+        for c in 0..self.civs.len() {
+            if !self.civs[c].fallen
+                && self.civs[c].controller != Controller::Human
+                && (self.tick + c as u64 * 7).is_multiple_of(20)
+            {
+                self.think(c);
+            }
+        }
+    }
+
+    fn think(&mut self, c: usize) {
+        let steward = self.civs[c].controller == Controller::Steward;
+        let mut memory = std::mem::take(&mut self.civs[c].memory);
+        let orders = ai::think(self, CivId(c as u16), steward, &mut memory);
+        self.civs[c].memory = memory;
+        for order in orders {
+            // The AI plays by the same rules as everyone and simply tries again later.
+            let _ = self.command(CivId(c as u16), &order);
+        }
+    }
+
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+    pub fn size(&self) -> (u16, u16) {
+        (self.land.w, self.land.h)
+    }
+    /// Tiles off the map read as deep water.
+    pub fn tile(&self, p: TilePos) -> Tile {
+        self.land.get(p).copied().unwrap_or(Tile {
+            terrain: Terrain::DeepWater,
+            feature: Feature::None,
+            road: false,
+            owner: None,
+        })
+    }
+    /// Increments whenever any tile changes.
+    pub fn tiles_revision(&self) -> u64 {
+        self.land.rev
+    }
+    pub fn drain_events(&mut self) -> Vec<SimEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    fn new_id(&mut self) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+    /// The civ's index if it exists and has not fallen.
+    fn living(&self, civ: CivId) -> Option<usize> {
+        let c = usize::from(civ.0);
+        self.civs.get(c).is_some_and(|v| !v.fallen).then_some(c)
+    }
+    fn season(&self) -> Season {
+        Season::ALL[(self.tick / TICKS_PER_SEASON % 4) as usize]
+    }
+
+    fn tell(&mut self, civ: CivId, kind: NoticeKind, text: impl Into<String>, at: Option<TilePos>) {
+        self.notice(Audience::Civ(civ), kind, text, at);
+    }
+    fn notice(&mut self, who: Audience, kind: NoticeKind, text: impl Into<String>, at: Option<TilePos>) {
+        self.push_event(SimEvent::Notice(
+            who,
+            Notice {
+                kind,
+                text: text.into(),
+                at,
+            },
+        ));
+    }
+    /// Like [`Self::tell`], but at most once per `secs` for each kind of nag.
+    fn nag(&mut self, civ: CivId, nag: Nag, secs: u64, kind: NoticeKind, text: String, at: Option<TilePos>) {
+        let now = self.tick;
+        let c = &mut self.civs[usize::from(civ.0)];
+        if c.nags.get(&nag).is_none_or(|t| *t <= now) {
+            c.nags.insert(nag, now + secs * u64::from(TICKS_PER_SECOND));
+            self.tell(civ, kind, text, at);
+        }
+    }
+    fn fx(&mut self, at: Pos, fx: Fx) {
+        self.push_event(SimEvent::Fx(Audience::Seen(at), fx));
+    }
+    fn push_event(&mut self, e: SimEvent) {
+        // Nobody listening: do not hoard.
+        if self.events.len() >= 20_000 {
+            self.events.clear();
+        }
+        self.events.push(e);
+    }
+}
+
+#[cfg(test)]
+mod tests;

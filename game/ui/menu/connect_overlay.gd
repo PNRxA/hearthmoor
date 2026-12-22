@@ -1,0 +1,97 @@
+class_name ConnectOverlay
+extends Control
+## Covers the menu while loading, or sits on top of a running game while the connection is being restored.
+
+signal cancelled
+
+const TIPS := [
+	"Wells and shrines turn huts into cottages. Cottages pay more tax.",
+	"A steward keeps your realm running while you are away. It never starts wars.",
+	"Farms love meadows and autumn. Fill your stores before winter.",
+	"Lumber camps work best with at least fourteen trees in reach.",
+	"Culture pushes your borders outward. Monuments are a steady source.",
+	"Spears stop cavalry, cavalry catches archers, archers thin out infantry.",
+	"Hold Shift and click a technology to plan several ahead.",
+	"Scouts can explore on their own. Ruins often hide something useful.",
+	"Tools make every workplace faster for as long as you have some in store.",
+	"A caravan earns more the further it travels.",
+	"Roads let everyone move faster, and bridges cross the shallows.",
+	"Harsh taxes fill the treasury and empty the houses.",
+	"Click a message on the right to fly to where it happened.",
+	"Press Enter to chat and Tab to choose who hears you.",
+]
+
+var _title: Label
+var _tip: Label
+var _dim: ColorRect
+var _backdrop: Backdrop
+var _cancel: Button
+var _spin: TextureRect
+var _timer: Timer
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_dim = ColorRect.new()
+	_dim.color = Color(Ui.INK, 0.55)
+	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_dim)
+	var v := Ui.vbox(8)
+	v.custom_minimum_size.x = 420
+	_spin = Ui.img(Ui.icon("time"), 32)
+	_spin.pivot_offset = Vector2(16, 16)
+	_title = Ui.label("", "Head")
+	var row := Ui.hbox(10, [_spin, _title])
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	_tip = Ui.para("", "Muted")
+	_tip.custom_minimum_size = Vector2(400, 44)
+	_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	v.add_child(_tip)
+	_cancel = Ui.button("Cancel", "", func() -> void: cancelled.emit())
+	_cancel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(_cancel)
+	var p := Ui.box("TipPanel", v)
+	p.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	p.grow_vertical = Control.GROW_DIRECTION_BOTH
+	add_child(p)
+	_timer = Timer.new()
+	_timer.wait_time = 6.0
+	_timer.timeout.connect(_next_tip)
+	add_child(_timer)
+	visible = false
+
+
+func open(text: String, over_game: bool) -> void:
+	_title.text = text
+	_dim.color.a = 0.35 if over_game else 0.55
+	_cancel.text = "Leave" if over_game else "Cancel"
+	if visible:
+		return
+	visible = true
+	_next_tip()
+	_timer.start()
+	modulate.a = 0.0
+	create_tween().tween_property(self, "modulate:a", 1.0, 0.2)
+	var t := _spin.create_tween().set_loops()
+	t.tween_property(_spin, "rotation", PI, 0.3).set_delay(0.6)
+	t.tween_property(_spin, "rotation", TAU, 0.3).set_delay(0.6)
+	t.tween_callback(func() -> void: _spin.rotation = 0.0)
+	set_meta("tween", t)
+
+
+func close() -> void:
+	if not visible:
+		return
+	visible = false
+	_timer.stop()
+	(get_meta("tween") as Tween).kill()
+	_spin.rotation = 0.0
+
+
+func _next_tip() -> void:
+	_tip.text = str(TIPS.pick_random())

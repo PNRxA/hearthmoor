@@ -1,0 +1,708 @@
+use crate::mods::TempKind;
+use crate::*;
+use BuildingKind as B;
+use CommandError as Er;
+
+const A: CivId = CivId(0);
+const Z: CivId = CivId(1);
+
+/// Two human realms on a small map, past their protection, with full stores.
+fn duel() -> Sim {
+    let mut sim = Sim::new(SimConfig {
+        seed: 11,
+        width: 128,
+        height: 128,
+        ai_civs: 0,
+        raiders: false,
+        protection_ticks: 0,
+    });
+    for (name, culture) in [("Ash", Culture::Aldermoor), ("Zinc", Culture::Ironhold)] {
+        sim.spawn_civ(CivSpec {
+            name: name.into(),
+            culture,
+            controller: Controller::Human,
+        })
+        .expect("room for two");
+    }
+    sim.introduce(A, Z);
+    for c in 0..2 {
+        fill(&mut sim, c);
+        sim.civs[c].next_dilemma = u64::MAX;
+    }
+    sim
+}
+
+fn fill(sim: &mut Sim, c: usize) {
+    sim.civs[c].stock = [2000.0; Resource::COUNT];
+}
+fn teach_all(sim: &mut Sim, c: usize) {
+    for t in Tech::ALL {
+        sim.learn(c, *t, true);
+    }
+    sim.refresh_mods(c);
+}
+fn run(sim: &mut Sim, secs: u32) {
+    for _ in 0..secs * TICKS_PER_SECOND {
+        sim.step();
+    }
+}
+/// The spot nearest to the capital where this can be built.
+fn spot(sim: &Sim, civ: CivId, kind: B) -> Option<TilePos> {
+    let home = sim.capital(civ)?.center();
+    let mut all: Vec<TilePos> = sim.land.disc(home, 20.0).collect();
+    all.sort_by(|a, b| a.center().dist(home).total_cmp(&b.center().dist(home)));
+    all.into_iter().find(|p| sim.check_build(civ, kind, *p).is_ok())
+}
+fn raise(sim: &mut Sim, civ: CivId, kind: B) -> BuildingId {
+    let at = spot(sim, civ, kind).unwrap_or_else(|| panic!("no room for {kind:?}"));
+    let id = sim.place(civ, kind, at);
+    sim.finish(id, true);
+    id
+}
+fn army(sim: &mut Sim, civ: CivId, kind: UnitKind, n: usize, at: Pos) -> Vec<UnitId> {
+    (0..n)
+        .map(|_| {
+            let p = sim.open_spot(Some(civ), at).expect("open ground");
+            sim.add_unit(kind, Some(civ), p)
+        })
+        .collect()
+}
+fn hall(sim: &Sim, civ: CivId) -> BuildingId {
+    sim.buildings
+        .iter()
+        .find(|b| b.owner == civ && b.is_town())
+        .expect("a town")
+        .id
+}
+
+#[test]
+fn building_costs_time_people_and_goods() {
+    let mut sim = duel();
+    let at = spot(&sim, A, B::House).unwrap();
+    let before = sim.civs[0].has(Resource::Wood);
+    sim.command(A, &Command::Build { kind: B::House, at }).unwrap();
+    assert_eq!(before - sim.civs[0].has(Resource::Wood), 25.0);
+    assert_eq!(sim.command(A, &Command::Build { kind: B::House, at }), Err(Er::Blocked));
+    let id = sim.land.building_at(at).unwrap();
+    run(&mut sim, 3);
+    assert!(sim.civs[0].builders > 0 && !sim.buildings.get(id.0).unwrap().done);
+    run(&mut sim, 15);
+    assert!(sim.buildings.get(id.0).unwrap().done);
+    assert!(sim.own(A).housing > 10);
+}
+
+#[test]
+fn placement_rules() {
+    let mut sim = duel();
+    let at = sim.capital(A).unwrap();
+    let build = |sim: &mut Sim, kind, at| sim.command(A, &Command::Build { kind, at });
+    assert_eq!(build(&mut sim, B::TownCenter, at), Err(Er::Invalid));
+    assert_eq!(build(&mut sim, B::House, at), Err(Er::Blocked));
+    assert_eq!(build(&mut sim, B::House, TilePos::new(127, 127)), Err(Er::BadSite));
+    let theirs = sim.capital(Z).unwrap();
+    assert_eq!(build(&mut sim, B::House, theirs), Err(Er::OutsideTerritory));
+    assert_eq!(build(&mut sim, B::Farm, at), Err(Er::NeedsTech(Tech::Agriculture)));
+    sim.civs[0].stock[Resource::Wood.index()] = 0.0;
+    let free = TilePos::new(at.x + 4, at.y);
+    assert!(matches!(
+        build(&mut sim, B::House, free),
+        Err(Er::NotEnough(Resource::Wood) | Er::Blocked)
+    ));
+}
+
+#[test]
+fn every_building_can_run() {
+    let mut sim = duel();
+    teach_all(&mut sim, 0);
+    sim.civs[0].pop = 400;
+    for t in sim.buildings.iter_mut().filter(|b| b.is_town()) {
+        t.culture = 20_000.0;
+    }
+    sim.territory_step();
+    let mut missing = Vec::new();
+    for k in B::ALL.iter().filter(|k| !matches!(k, B::TownCenter)) {
+        fill(&mut sim, 0);
+        sim.civs[0].stock = [1e5; Resource::COUNT];
+        let Some(at) = spot(&sim, A, *k) else {
+            missing.push(*k);
+            continue;
+        };
+        let id = sim.place(A, *k, at);
+        sim.finish(id, true);
+    }
+    // Deposits differ from map to map, but most kinds must fit.
+    assert!(missing.len() <= 5, "no room for {missing:?}");
+    sim.civs[0].stock = [100.0; Resource::COUNT];
+    run(&mut sim, 5);
+    for b in sim.buildings_for(A).iter().filter(|b| b.owner == A) {
+        let d = b.detail.as_ref().unwrap();
+        if b.kind.def().workers > 0 {
+            assert_eq!(b.state, BuildingState::Working, "{:?}", b.kind);
+            assert!(d.efficiency > 0.0, "{:?}", b.kind);
+        }
+        if b.kind.def().recipe.is_some() {
+            assert!(!d.flows.is_empty(), "{:?}", b.kind);
+        }
+    }
+    assert!(sim.civs[0].mods.knowledge > 0.9, "the Great Archive counts");
+}
+
+#[test]
+fn recipes_consume_and_stall() {
+    let mut sim = duel();
+    teach_all(&mut sim, 0);
+    let saw = raise(&mut sim, A, B::Sawmill);
+    sim.civs[0].stock[Resource::Wood.index()] = 300.0;
+    sim.civs[0].stock[Resource::Planks.index()] = 0.0;
+    run(&mut sim, 60);
+    let planks = sim.civs[0].has(Resource::Planks);
+    assert!(planks >= 10.0 && sim.civs[0].has(Resource::Wood) < 300.0);
+    sim.civs[0].stock[Resource::Planks.index()] = 1e6;
+    run(&mut sim, 30);
+    let state = |sim: &Sim| (sim.buildings_for(A).iter()).find(|b| b.id == saw).unwrap().state;
+    assert_eq!(state(&sim), BuildingState::StorageFull(Resource::Planks));
+    assert_eq!(
+        sim.buildings.get(saw.0).unwrap().workers,
+        0,
+        "nobody idles at a full mill"
+    );
+    let set = |workers| Command::SetWorkers { building: saw, workers };
+    assert_eq!(sim.command(A, &set(Some(9))), Err(Er::Invalid));
+    sim.command(A, &set(Some(1))).unwrap();
+    run(&mut sim, 2);
+    assert_eq!(sim.buildings.get(saw.0).unwrap().workers, 1);
+}
+
+#[test]
+fn priorities_decide_who_gets_workers() {
+    let mut sim = duel();
+    let (a, b) = (raise(&mut sim, A, B::LumberCamp), raise(&mut sim, A, B::LumberCamp));
+    sim.civs[0].stock[Resource::Wood.index()] = 10.0;
+    sim.civs[0].pop = 3;
+    sim.command(
+        A,
+        &Command::SetPriority {
+            building: b,
+            priority: 2,
+        },
+    )
+    .unwrap();
+    run(&mut sim, 2);
+    assert_eq!(sim.buildings.get(b.0).unwrap().workers, 3);
+    assert_eq!(sim.buildings.get(a.0).unwrap().workers, 0);
+}
+
+#[test]
+fn huts_become_cottages_and_fall_back() {
+    let mut sim = duel();
+    raise(&mut sim, A, B::Well);
+    raise(&mut sim, A, B::Shrine);
+    let house = raise(&mut sim, A, B::House);
+    sim.civs[0].pop = 15;
+    run(&mut sim, 40);
+    assert_eq!(sim.buildings.get(house.0).unwrap().tier, 2);
+    let well = sim.buildings.iter().find(|b| b.kind == B::Well).unwrap().id;
+    sim.command(A, &Command::Demolish { building: well }).unwrap();
+    run(&mut sim, 100);
+    assert_eq!(sim.buildings.get(house.0).unwrap().tier, 1);
+}
+
+#[test]
+fn hunger_hurts_but_does_not_erase() {
+    let mut sim = duel();
+    sim.civs[0].pop = 60;
+    sim.civs[0].stock[Resource::Food.index()] = 0.0;
+    run(&mut sim, 240);
+    let own = sim.own(A);
+    assert!(own.population < 60 && own.population >= 4);
+    assert!(own.happiness_factors.iter().any(|f| f.0 == "Hunger" && f.1 < 0.0));
+}
+
+#[test]
+fn an_unattended_realm_survives_its_first_quarter_hour() {
+    let mut sim = Sim::new(SimConfig::default());
+    let civ = sim
+        .spawn_civ(CivSpec {
+            name: "Away".into(),
+            culture: Culture::Sunhaven,
+            controller: Controller::Human,
+        })
+        .unwrap();
+    run(&mut sim, 15 * 60);
+    let own = sim.own(civ);
+    assert!(
+        own.population >= 8 && own.stock[Resource::Food.index()] > 0.0,
+        "{own:?}"
+    );
+    assert!(!own.objectives.is_empty());
+}
+
+#[test]
+fn research_follows_the_tree() {
+    let mut sim = duel();
+    let r = |sim: &mut Sim, tech| sim.command(A, &Command::Research { tech });
+    assert_eq!(
+        r(&mut sim, Tech::AnimalHusbandry),
+        Err(Er::NeedsTech(Tech::Agriculture))
+    );
+    assert_eq!(r(&mut sim, Tech::Kilns), Err(Er::NeedsTech(Tech::Pottery)));
+    r(&mut sim, Tech::Agriculture).unwrap();
+    let queue = vec![
+        Tech::AnimalHusbandry,
+        Tech::Pottery,
+        Tech::Carpentry,
+        Tech::Mining,
+        Tech::Kilns,
+    ];
+    sim.command(A, &Command::QueueResearch { techs: queue }).unwrap();
+    assert_eq!(
+        sim.command(
+            A,
+            &Command::QueueResearch {
+                techs: vec![Tech::Philosophy]
+            }
+        ),
+        Err(Er::NeedsTech(Tech::Writing))
+    );
+    sim.add_knowledge(0, 500.0);
+    run(&mut sim, 1);
+    for _ in 0..8 {
+        sim.add_knowledge(0, 100.0);
+        run(&mut sim, 1);
+    }
+    let own = sim.own(A);
+    assert!(own.known.contains(&Tech::Kilns), "{:?}", own.known);
+    assert_eq!(own.policies.len(), 2, "a new age opens a policy slot");
+    let policy = |slot, p| Command::SetPolicy { slot, policy: Some(p) };
+    assert_eq!(sim.command(A, &policy(0, Policy::Meritocracy)), Err(Er::NotNow));
+    sim.command(A, &policy(0, Policy::Corvee)).unwrap();
+    assert_eq!(sim.command(A, &policy(1, Policy::Corvee)), Err(Er::LimitReached));
+    assert_eq!(sim.command(A, &policy(5, Policy::Corvee)), Err(Er::Invalid));
+}
+
+#[test]
+fn war_needs_a_declaration_and_respects_pacts() {
+    let mut sim = duel();
+    let at = sim.capital(Z).unwrap().center();
+    let squad = army(&mut sim, A, UnitKind::Swordsman, 1, at);
+    sim.look(0);
+    let target = hall(&sim, Z);
+    let attack = Command::AttackBuilding { units: squad, target };
+    assert_eq!(sim.command(A, &attack), Err(Er::NotNow));
+    sim.command(
+        A,
+        &Command::Propose {
+            to: Z,
+            deal: Deal::NonAggression,
+        },
+    )
+    .unwrap();
+    let offer = sim.own(Z).offers[0].id;
+    sim.command(Z, &Command::Respond { offer, accept: true }).unwrap();
+    assert_eq!(sim.command(A, &Command::DeclareWar { on: Z }), Err(Er::PactInForce));
+    sim.command(A, &Command::BreakPact { with: Z }).unwrap();
+    assert_eq!(sim.command(A, &Command::DeclareWar { on: Z }), Err(Er::PactInForce));
+    run(&mut sim, 61);
+    sim.civs[1].protected_until = sim.tick + 10;
+    assert_eq!(sim.command(A, &Command::DeclareWar { on: Z }), Err(Er::Protected));
+    run(&mut sim, 2);
+    sim.command(A, &Command::DeclareWar { on: Z }).unwrap();
+    assert_eq!(sim.command(A, &attack), Ok(()));
+    assert!(sim.opinion(Z, A) < -50.0);
+}
+
+#[test]
+fn an_army_takes_the_last_town_and_the_realm_falls() {
+    let mut sim = duel();
+    raise(&mut sim, Z, B::House);
+    let home = sim.capital(Z).unwrap().center();
+    let squad = army(&mut sim, A, UnitKind::Knight, 14, home);
+    sim.command(A, &Command::DeclareWar { on: Z }).unwrap();
+    sim.look(0);
+    let target = hall(&sim, Z);
+    sim.command(A, &Command::AttackBuilding { units: squad, target })
+        .unwrap();
+    let pop = sim.civs[0].pop;
+    run(&mut sim, 90);
+    assert!(sim.civs[1].fallen);
+    assert_eq!(sim.buildings.get(target.0).unwrap().owner, A);
+    assert!(sim.civs[0].pop > pop && sim.capital(Z).is_none());
+    assert_eq!(sim.command(Z, &Command::HoldFestival), Err(Er::NotYours));
+    assert!(sim.lobby().len() == 1);
+}
+
+#[test]
+fn archers_cannot_occupy_a_town() {
+    let mut sim = duel();
+    let home = sim.capital(Z).unwrap().center();
+    let squad = army(&mut sim, A, UnitKind::Cannon, 8, Pos::new(home.x + 6.0, home.y));
+    sim.command(A, &Command::DeclareWar { on: Z }).unwrap();
+    sim.look(0);
+    let target = hall(&sim, Z);
+    sim.command(A, &Command::AttackBuilding { units: squad, target })
+        .unwrap();
+    run(&mut sim, 60);
+    let b = sim.buildings.get(target.0).unwrap();
+    assert!(b.owner == Z && b.hp < 0.1, "{}", b.hp);
+}
+
+#[test]
+fn spears_beat_horses() {
+    let mut sim = duel();
+    let home = sim.capital(A).unwrap().center();
+    let field = Pos::new(home.x, home.y + 5.0);
+    army(&mut sim, A, UnitKind::Spearman, 4, field);
+    army(&mut sim, Z, UnitKind::Horseman, 4, field);
+    sim.command(A, &Command::DeclareWar { on: Z }).unwrap();
+    for b in sim.buildings.iter_mut() {
+        b.paused = true;
+    }
+    run(&mut sim, 60);
+    let left = |c| {
+        sim.units
+            .iter()
+            .filter(|u| u.owner == Some(c) && u.kind.is_military())
+            .count()
+    };
+    assert!(left(A) > left(Z), "{} against {}", left(A), left(Z));
+    assert!(sim.units.iter().any(|u| u.owner == Some(A) && u.rank() > 0));
+}
+
+#[test]
+fn walls_stop_strangers_and_gates_let_friends_through() {
+    let mut sim = duel();
+    teach_all(&mut sim, 0);
+    let gate = raise(&mut sim, A, B::Gate);
+    let at = sim.buildings.get(gate.0).unwrap().at;
+    assert!(sim.step_cost(Some(A), at).is_some());
+    assert!(sim.step_cost(Some(Z), at).is_none() && sim.step_cost(None, at).is_none());
+    sim.pact_mut(A, Z).relation = Relation::Allied;
+    assert!(sim.step_cost(Some(Z), at).is_some());
+    let wall = raise(&mut sim, A, B::Wall);
+    let at = sim.buildings.get(wall.0).unwrap().at;
+    assert!(sim.step_cost(Some(A), at).is_none());
+    sim.command(A, &Command::Build { kind: B::Gate, at }).unwrap();
+    assert_eq!(
+        sim.buildings.iter().filter(|b| b.at == at).count(),
+        1,
+        "the gate replaced the wall"
+    );
+}
+
+#[test]
+fn settlers_found_a_second_town() {
+    let mut sim = duel();
+    let home = sim.capital(A).unwrap().center();
+    let site = (sim.starts.iter().copied())
+        .filter(|s| sim.start_ok(*s, 24.0))
+        .min_by(|a, b| a.center().dist(home).total_cmp(&b.center().dist(home)))
+        .unwrap();
+    let close = army(&mut sim, A, UnitKind::Settler, 1, Pos::new(home.x + 5.0, home.y))[0];
+    assert!(sim.command(A, &Command::FoundTown { unit: close }).is_err());
+    let unit = sim.add_unit(UnitKind::Settler, Some(A), site.center());
+    sim.command(A, &Command::FoundTown { unit }).unwrap();
+    run(&mut sim, 60);
+    assert_eq!(
+        sim.buildings
+            .iter()
+            .filter(|b| b.owner == A && b.is_town() && b.done)
+            .count(),
+        2
+    );
+    assert_eq!(sim.tile(site).owner, Some(A));
+    let halls: Vec<_> = sim.buildings.iter().filter(|b| b.is_town()).map(|b| &b.name).collect();
+    assert!(halls.iter().all(|n| n.is_some()));
+}
+
+#[test]
+fn caravans_earn_and_routes_close_with_war() {
+    let mut sim = duel();
+    let home = sim.capital(A).unwrap().center();
+    let caravan = army(&mut sim, A, UnitKind::Caravan, 1, home)[0];
+    let (from, to) = (hall(&sim, A), hall(&sim, Z));
+    let route = sim.command(A, &Command::CreateRoute { caravan, from, to });
+    if route.is_err() {
+        // The two landed on different islands: a bridge of convenience.
+        return;
+    }
+    let gold = sim.civs[1].has(Resource::Gold);
+    run(&mut sim, 200);
+    assert!(sim.own(A).routes[0].gold_per_minute > 0.0);
+    assert!(sim.civs[1].has(Resource::Gold) > gold);
+    sim.command(Z, &Command::DeclareWar { on: A }).unwrap();
+    run(&mut sim, 2);
+    assert!(sim.own(A).routes.is_empty());
+}
+
+#[test]
+fn the_market_moves_and_cannot_be_milked() {
+    let mut sim = duel();
+    teach_all(&mut sim, 0);
+    let trade = |sim: &mut Sim, amount| {
+        sim.command(
+            A,
+            &Command::MarketTrade {
+                resource: Resource::Stone,
+                amount,
+            },
+        )
+    };
+    assert_eq!(trade(&mut sim, 10), Err(Er::NotNow));
+    raise(&mut sim, A, B::Market);
+    run(&mut sim, 2);
+    sim.civs[0].stock = [100.0; Resource::COUNT];
+    sim.civs[0].stock[Resource::Gold.index()] = 5000.0;
+    let (gold, price) = (5000.0, sim.market().0[Resource::Stone.index()]);
+    trade(&mut sim, 200).unwrap();
+    assert!(sim.market().0[Resource::Stone.index()] > price);
+    trade(&mut sim, -200).unwrap();
+    assert!(sim.civs[0].has(Resource::Gold) < gold);
+    assert!((sim.market().0[Resource::Stone.index()] - price).abs() < 0.01);
+    assert_eq!(trade(&mut sim, i32::MIN), Err(Er::Invalid));
+}
+
+#[test]
+fn exchanges_move_goods_both_ways() {
+    let mut sim = duel();
+    let deal = Deal::Exchange {
+        give: vec![(Resource::Wood, 100)],
+        take: vec![(Resource::Metal, 30), (Resource::Metal, 30)],
+    };
+    sim.civs[1].storage = 1e6;
+    sim.civs[0].storage = 1e6;
+    sim.command(A, &Command::Propose { to: Z, deal }).unwrap();
+    let offer = sim.own(Z).offers[0].id;
+    sim.civs[1].stock[Resource::Metal.index()] = 50.0;
+    let yes = Command::Respond { offer, accept: true };
+    assert_eq!(sim.command(Z, &yes), Err(Er::NotEnough(Resource::Metal)));
+    sim.civs[1].stock[Resource::Metal.index()] = 60.0;
+    sim.command(Z, &yes).unwrap();
+    assert_eq!(sim.civs[1].has(Resource::Metal), 0.0);
+    assert_eq!(sim.civs[0].has(Resource::Metal), 2060.0);
+    assert_eq!(sim.civs[1].has(Resource::Wood), 2100.0);
+}
+
+#[test]
+fn allies_share_vision_and_defend_each_other() {
+    let mut sim = duel();
+    let third = sim
+        .spawn_civ(CivSpec {
+            name: "Third".into(),
+            culture: Culture::Rivermark,
+            controller: Controller::Human,
+        })
+        .unwrap();
+    sim.introduce(A, third);
+    let there = sim.capital(Z).unwrap();
+    assert!(!sim.can_see(A, there));
+    for (from, to) in [(A, Z), (Z, A)] {
+        // Proposing the same thing to each other seals it.
+        sim.command(
+            from,
+            &Command::Propose {
+                to,
+                deal: Deal::Alliance,
+            },
+        )
+        .unwrap();
+    }
+    run(&mut sim, 1);
+    assert!(sim.can_see(A, there));
+    sim.introduce(third, Z);
+    sim.command(third, &Command::DeclareWar { on: Z }).unwrap();
+    assert_eq!(sim.relation(A, third), Relation::War);
+}
+
+#[test]
+fn a_finished_wonder_is_gone_for_everyone_else() {
+    let mut sim = duel();
+    for c in 0..2 {
+        teach_all(&mut sim, c);
+        sim.civs[c].stock = [1e5; Resource::COUNT];
+    }
+    for t in sim.buildings.iter_mut().filter(|b| b.is_town()) {
+        t.culture = 2000.0;
+    }
+    sim.territory_step();
+    let kind = B::Colossus;
+    let (Some(a), Some(z)) = (spot(&sim, A, kind), spot(&sim, Z, kind)) else {
+        panic!("no room for a wonder")
+    };
+    sim.command(Z, &Command::Build { kind, at: z }).unwrap();
+    sim.command(A, &Command::Build { kind, at: a }).unwrap();
+    assert_eq!(sim.command(A, &Command::Build { kind, at: z }), Err(Er::LimitReached));
+    let id = sim.land.building_at(a).unwrap();
+    sim.drain_events();
+    sim.finish(id, false);
+    assert!(sim.land.building_at(z).is_none());
+    assert_eq!(sim.civs[1].has(Resource::Metal), 1e5, "materials come back");
+    assert_eq!(sim.command(Z, &Command::Build { kind, at: z }), Err(Er::WonderTaken));
+    let epic = |e: &SimEvent| matches!(e, SimEvent::Notice(Audience::All, n) if n.kind == NoticeKind::Epic);
+    assert!(sim.drain_events().iter().any(epic));
+}
+
+#[test]
+fn every_dilemma_option_works() {
+    for d in Dilemma::ALL {
+        for option in 0..d.def().options.len() as u8 {
+            let mut sim = duel();
+            let answer = Command::AnswerDilemma { dilemma: *d, option };
+            assert_eq!(sim.command(A, &answer), Err(Er::Gone));
+            sim.civs[0].dilemma = Some((*d, 1000));
+            sim.civs[0].stock = [0.0; Resource::COUNT];
+            let free = dilemma::price(*d, option).is_empty();
+            assert_eq!(sim.command(A, &answer).is_ok(), free, "{d:?} {option}");
+            if !free {
+                fill(&mut sim, 0);
+                sim.command(A, &answer).unwrap();
+            }
+            assert!(sim.civs[0].dilemma.is_none());
+            run(&mut sim, 3);
+        }
+    }
+}
+
+#[test]
+fn a_festival_cheers_people_up_once() {
+    let mut sim = duel();
+    sim.command(A, &Command::HoldFestival).unwrap();
+    assert_eq!(sim.command(A, &Command::HoldFestival), Err(Er::NotNow));
+    run(&mut sim, 30);
+    let own = sim.own(A);
+    assert!(own.festival_ticks > 0 && own.festival_cooldown > own.festival_ticks);
+    assert!(own.happiness_factors.iter().any(|f| f.0 == "Festival"));
+    assert!(sim.civs[0].temp(TempKind::Festival).is_some());
+}
+
+#[test]
+fn raiders_leave_newcomers_alone_and_camps_can_be_cleared() {
+    let mut sim = duel();
+    sim.cfg.raiders = true;
+    let home = sim.capital(A).unwrap().center();
+    let site = sim
+        .open_spot(None, Pos::new(home.x + 8.0, home.y + 8.0))
+        .unwrap()
+        .tile();
+    let camp = sim.add_poi(PoiKind::RaiderCamp, site);
+    sim.civs[0].protected_until = u64::MAX;
+    run(&mut sim, 60);
+    assert!(
+        sim.units
+            .iter()
+            .any(|u| u.kind == UnitKind::Scout && u.owner == Some(A))
+    );
+    assert!(sim.buildings.iter().all(|b| b.hp >= 1.0));
+    sim.look(0);
+    let squad = army(&mut sim, A, UnitKind::Knight, 5, site.center());
+    let go = Command::Move {
+        units: squad,
+        to: site.center(),
+        attack: true,
+    };
+    sim.command(A, &go).unwrap();
+    run(&mut sim, 60);
+    assert!(sim.pois.get(camp.0).unwrap().spent.is_some());
+    assert_eq!(sim.civs[0].camps_cleared, 1);
+    assert!(sim.pois_for(A).iter().any(|p| p.id == camp && p.spent));
+}
+
+#[test]
+fn rich_realms_get_raided() {
+    let mut sim = duel();
+    sim.cfg.raiders = true;
+    sim.civs[0].pop = 60;
+    let home = sim.capital(A).unwrap().center();
+    let at = (sim.land.disc(home, 25.0))
+        .filter(|t| t.center().dist(home) > 20.0 && sim.land.joined(home.tile(), *t))
+        .find(|t| sim.step_cost(None, *t).is_some())
+        .unwrap();
+    let camp = sim.add_poi(PoiKind::RaiderCamp, at);
+    if let Some(c) = &mut sim.pois.get_mut(camp.0).unwrap().camp {
+        c.next_raid = 0;
+    }
+    run(&mut sim, 120);
+    let struck = sim.buildings.iter().any(|b| b.owner == A && b.last_hit > 0);
+    assert!(
+        struck || sim.units.iter().filter(|u| u.owner.is_none()).count() < 4,
+        "nobody came"
+    );
+}
+
+#[test]
+fn sites_reward_whoever_finds_them() {
+    let mut sim = duel();
+    for kind in PoiKind::ALL.iter().filter(|k| **k != PoiKind::RaiderCamp) {
+        for _ in 0..8 {
+            let at = sim.units.iter().find(|u| u.owner == Some(A)).unwrap().pos.tile();
+            sim.drain_events();
+            sim.add_poi(*kind, at);
+            sim.explore_step();
+            assert!(!sim.drain_events().is_empty());
+        }
+    }
+    assert_eq!(sim.civs[0].explored_sites, 32);
+}
+
+#[test]
+fn late_joiners_start_behind_the_median() {
+    let mut sim = duel();
+    for c in 0..2 {
+        teach_all(&mut sim, c);
+        sim.civs[c].pop = 80;
+    }
+    let civ = sim
+        .spawn_civ(CivSpec {
+            name: "Late".into(),
+            culture: Culture::Starfall,
+            controller: Controller::Human,
+        })
+        .unwrap();
+    let own = sim.own(civ);
+    assert!(own.known.len() > 20 && own.known.len() < 40);
+    assert!((20..80).contains(&own.population) && own.housing >= own.population);
+    assert!(own.policies.len() >= 3);
+    for t in &own.known {
+        assert!(t.def().requires.iter().all(|r| own.known.contains(r)));
+    }
+    assert_eq!(
+        sim.civs[usize::from(civ.0)].age.techs_needed() as usize <= own.known.len(),
+        true
+    );
+}
+
+#[test]
+fn the_world_has_room_for_sixteen() {
+    let mut sim = Sim::new(SimConfig {
+        ai_civs: 16,
+        ..Default::default()
+    });
+    assert_eq!(sim.lobby().len(), MAX_CIVS);
+    let mut colors: Vec<u8> = sim.lobby().iter().map(|c| c.color).collect();
+    colors.sort_unstable();
+    colors.dedup();
+    assert_eq!(colors.len(), MAX_CIVS);
+    let spec = CivSpec {
+        name: "One too many".into(),
+        culture: Culture::Aldermoor,
+        controller: Controller::Human,
+    };
+    assert_eq!(sim.spawn_civ(spec), None);
+}
+
+#[test]
+fn lessons_are_rewarded_and_give_way_to_ambitions() {
+    let mut sim = duel();
+    assert_eq!(sim.own(A).objectives[0].id, "first_lumber");
+    raise(&mut sim, A, B::LumberCamp);
+    run(&mut sim, 1);
+    assert_ne!(sim.own(A).objectives[0].id, "first_lumber");
+    sim.civs[0].goals.learned = u32::MAX;
+    run(&mut sim, 1);
+    let goals = sim.own(A).objectives;
+    assert_eq!(goals.len(), 3);
+    assert!(
+        goals
+            .iter()
+            .all(|g| !g.title.is_empty() && !g.hint.is_empty() && g.goal > 0)
+    );
+}

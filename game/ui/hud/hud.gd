@@ -1,0 +1,597 @@
+class_name Hud
+extends Node
+## The in-game interface: owns every widget and window, routes hotkeys, and links the UI to the WorldView.
+
+signal leave_requested
+
+const PANELS := {
+	"tech": ["research", "panel_tech", "Technologies (T)\nPlan what your scholars study."],
+	"realm": ["crown", "panel_realm", "Realm (R)\nEconomy, laws, taxes and festivals."],
+	"market": ["market", "panel_market", "Market (M)\nBuy, sell and run trade routes."],
+	"diplomacy": ["diplomacy", "panel_diplomacy", "Diplomacy (F)\nNeighbours, deals and wars."],
+	"chronicle": ["score", "panel_chronicle", "Chronicle (L)\nWho leads, and the wonders of the world."],
+	"help": ["help", "panel_help", "Help (F1)\nHow everything works."],
+}
+const FX_SOUNDS := {
+	"built": "build_complete", "destroyed": "building_destroyed", "unit_died": "unit_death", "house_upgraded": "house_upgrade",
+	"town_founded": "town_founded", "coins": "coins",
+}
+const EDGE := 8.0
+const TOP := 62.0
+
+## The `WorldView` in world.tscn.
+var view: Node2D
+var notices: Notices
+var banner: EventBanner
+
+var _root: Control
+var _win_root: Control
+var _left: VBoxContainer
+var _right: VBoxContainer
+var _research: ResearchWidget
+var _goals: Objectives
+var _selection: SelectionPanel
+var _chat: Chat
+var _build: BuildBar
+var _map: Minimap
+var _overlays: OverlayMenu
+var _players: PlayerList
+var _popups: Popups
+var _prompt: PanelContainer
+var _prompt_text: Rich
+var _toasts: VBoxContainer
+var _shortcuts: Dictionary = {}
+var _badges: Dictionary = {}
+var _windows: Array[Win] = []
+var _panel_id := ""
+var _dilemma: DilemmaWin
+var _mode := ""
+var _target: Callable
+var _speed_before := 1
+var _idle_at := 0
+## Control groups live in the WorldView; this only remembers which keys are taken by one.
+var _group_keys: Dictionary = {}
+var _spot_ok := false
+var _hover: Dictionary = {}
+## What `Game.civs()` last said, by id.
+var _civs: Dictionary = {}
+
+
+func _init(world_view: Node2D) -> void:
+	view = world_view
+
+
+func _ready() -> void:
+	# First of all listeners, so that everyone else sees fresh data.
+	Game.civs_updated.connect(_civs.clear)
+	_root = Ui.layer_root(10, self)
+	_win_root = Ui.layer_root(15, self)
+	banner = EventBanner.new()
+	_build_left()
+	_build_right()
+	_build = BuildBar.new(self)
+	_build.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(_build)
+	_build_center()
+	_root.add_child(TopBar.new(self))
+	_players = PlayerList.new(self)
+	_root.add_child(_players)
+	_root.add_child(PlacementTip.new(self))
+	_root.add_child(banner)
+	view.mode_changed.connect(_on_mode)
+	view.target_picked.connect(_on_target)
+	view.hover_changed.connect(func(info: Dictionary) -> void: _hover = info)
+	view.placement_info.connect(func(valid: bool, _reason: String, _detail: String) -> void: _spot_ok = valid)
+	Game.command_failed.connect(func(_seq: int, _name: String, reason: String) -> void: toast(reason))
+	Game.dilemma_received.connect(func(_id: String) -> void: open_dilemma.call_deferred())
+	Game.own_updated.connect(_refresh_badges)
+	Game.tech_completed.connect(func(_id: String) -> void:
+		Sound.play("research_complete"))
+	Game.fx.connect(_on_fx)
+	Game.world_updated.connect(_update_mood)
+	Game.civs_updated.connect(_update_mood)
+	Settings.changed.connect(_apply_option)
+	for key: String in ["edge_scroll", "screen_shake", "weather", "grid", "show_health"]:
+		_apply_option(key)
+	Ui.scale_changed.connect(layout)
+	layout()
+	_update_mood()
+	var listen := Timer.new()
+	listen.wait_time = 4.0
+	listen.autostart = true
+	listen.timeout.connect(_update_ambience)
+	add_child(listen)
+	if Db.own().get("dilemma") is Dictionary:
+		open_dilemma.call_deferred()
+
+
+# --- Layout -----------------------------------------------------------------
+
+func _build_left() -> void:
+	_left = Ui.vbox(6)
+	_root.add_child(_left)
+	_research = ResearchWidget.new(self)
+	_research.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_goals = Objectives.new()
+	_goals.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_chat = Chat.new()
+	_selection = SelectionPanel.new(self)
+	_selection.minimum_size_changed.connect(func() -> void: layout.call_deferred())
+	for c: Control in [_research, _goals, Ui.spacer(), _chat, _selection]:
+		_left.add_child(c)
+
+
+func _build_right() -> void:
+	_right = Ui.vbox(6)
+	_root.add_child(_right)
+	var row := Ui.hbox(2)
+	for id: String in PANELS:
+		var spec: Array = PANELS[id]
+		var b := Ui.button("", str(spec[0]), toggle_panel.bind(id), "IconButton")
+		Ui.tip(b, spec[2])
+		row.add_child(b)
+		_shortcuts[id] = b
+		var dot := Ui.img(Ui.icon("info"), 16)
+		dot.position = Vector2(26, -2)
+		dot.visible = false
+		b.add_child(dot)
+		_badges[id] = dot
+	var bar := PanelContainer.new()
+	bar.add_theme_stylebox_override("panel", ThemeBuilder._pad(Ui.panel("dark"), 6, 5, 6, 6))
+	bar.add_child(row)
+	bar.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_right.add_child(bar)
+	notices = Notices.new(self)
+	notices.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_right.add_child(notices)
+	_right.add_child(Ui.spacer())
+	_overlays = OverlayMenu.new(self)
+	_overlays.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_right.add_child(_overlays)
+	var tools := Ui.hbox(2)
+	tools.alignment = BoxContainer.ALIGNMENT_END
+	for t: Array in [
+		["home", "Home (H)\nFly to your capital.", func() -> void: view.focus_home()],
+		["overlay", "Overlays (O)\nColour the map by fertility, borders or services.", func() -> void: _overlays.visible = not _overlays.visible],
+		["ping", "Ping (Alt + click)\nPoint something out to allies and co-rulers.", _ping],
+		["chat", "Chat (Enter)", func() -> void: _chat.open()],
+		["players", "Players (hold Tab)", _toggle_players],
+	]:
+		var b := Ui.button("", str(t[0]), t[2] as Callable, "SmallButton")
+		Ui.tip(b, t[1])
+		tools.add_child(b)
+	_right.add_child(tools)
+	_map = Minimap.new(self)
+	_map.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_right.add_child(_map)
+
+
+func _build_center() -> void:
+	_toasts = Ui.vbox(4)
+	_prompt_text = Rich.new()
+	_prompt = Ui.box("TipPanel", _prompt_text)
+	_prompt.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prompt.visible = false
+	_build.add_child(_toasts)
+	_build.add_child(_prompt)
+	_build.move_child(_prompt, 0)
+	_build.move_child(_toasts, 0)
+	_popups = Popups.new(self)
+	_popups.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	_popups.offset_top = TOP + 4.0
+	_root.add_child(_popups)
+
+
+func layout() -> void:
+	var s := Ui.screen()
+	var tight := s.x < 1000.0
+	var w := 296.0 if tight else 336.0
+	_left.position = Vector2(EDGE, TOP)
+	_left.custom_minimum_size.x = w
+	_left.size = Vector2(w, s.y - TOP - EDGE)
+	_research.custom_minimum_size.x = 210.0 if tight else 250.0
+	_goals.custom_minimum_size.x = _research.custom_minimum_size.x
+	_map.set_side(130.0 if tight else 190.0)
+	_right.size = Vector2(Notices.WIDTH, s.y - TOP - EDGE)
+	_right.position = Vector2(s.x - Notices.WIDTH - EDGE, TOP)
+	_build.offset_left = w + EDGE * 2.0
+	_build.offset_right = -(_map.side + 20.0 + EDGE * 2.0)
+	notices.limit = clampi(int((s.y - TOP - _map.side - 116.0) / 60.0), 1, 6)
+	_build.offset_bottom = -EDGE
+	_players.reset_size()
+	_players.position = Vector2(roundf((s.x - _players.custom_minimum_size.x) * 0.5), TOP + 20.0)
+	# Goals, then research, give way when a selection needs the room.
+	var need := _selection.get_combined_minimum_size().y if _selection.visible else 0.0
+	_goals.crowded = s.y - TOP - need < 260.0
+	_research.visible = s.y - TOP - need > 90.0
+	_settle.call_deferred(Vector2(w, s.y - TOP - EDGE))
+
+
+## Containers grow with their content but only shrink when told to.
+func _settle(size: Vector2) -> void:
+	_left.size = size
+	_right.size.y = size.y
+
+
+## Width between the side columns, where the build cards live.
+func free_width() -> float:
+	return Ui.screen().x - _left.size.x - _map.side - 20.0 - EDGE * 4.0
+
+
+# --- Windows ----------------------------------------------------------------
+
+func toggle_panel(id: String) -> void:
+	if _panel_id == id:
+		_windows[0].close()
+		return
+	_close_all()
+	var w: Win
+	match id:
+		"tech":
+			w = TechPanel.new(self)
+		"realm":
+			w = RealmPanel.new(self)
+		"market":
+			w = MarketPanel.new(self)
+		"diplomacy":
+			w = DiplomacyPanel.new(self)
+		"chronicle":
+			w = ChroniclePanel.new(self)
+		_:
+			w = HelpPanel.new()
+	_panel_id = id
+	_build.open("")
+	view.cancel_mode()
+	open_window(w)
+
+
+func open_window(w: Win) -> void:
+	_windows.append(w)
+	w.closed.connect(func() -> void:
+		_windows.erase(w)
+		w.queue_free()
+		if _windows.is_empty():
+			_panel_id = "")
+	_win_root.add_child(w)
+
+
+func _close_all() -> void:
+	for w: Win in _windows.duplicate():
+		w.close()
+	_panel_id = ""
+
+
+func open_menu() -> void:
+	_close_all()
+	var m := PauseMenu.new(self)
+	m.leave.connect(func() -> void: leave_requested.emit())
+	open_window(m)
+
+
+func dilemma_open() -> bool:
+	return _dilemma != null
+
+
+func open_dilemma() -> void:
+	var d: Variant = Db.own().get("dilemma")
+	if not d is Dictionary or _dilemma != null:
+		return
+	_dilemma = DilemmaWin.new(str((d as Dictionary)["dilemma"]))
+	_dilemma.closed.connect(func() -> void:
+		_dilemma = null
+		_popups.refresh())
+	Sound.play("dilemma")
+	open_window(_dilemma)
+	_popups.refresh()
+
+
+func _refresh_badges() -> void:
+	var own := Db.own()
+	_set_badge("tech", own.get("researching") == null)
+	_set_badge("diplomacy", (own.get("offers", []) as Array).any(func(o: Dictionary) -> bool: return int(o["to"]) == Game.my_civ()))
+	_set_badge("realm", (own.get("policies", []) as Array).has(null))
+	if _dilemma != null and not own.get("dilemma") is Dictionary:
+		_dilemma.close()
+
+
+func _set_badge(id: String, on: bool) -> void:
+	(_badges[id] as Control).visible = on
+
+
+# --- Messages ---------------------------------------------------------------
+
+## A short refusal or hint above the build bar.
+func toast(text: String, error := true) -> void:
+	if error:
+		Sound.play("ui_error")
+	for c: Control in _toasts.get_children():
+		if str(c.get_meta("text")) == text:
+			Ui.flash(c)
+			return
+	var l := Ui.label(text, "Bad" if error else "")
+	var p := Ui.box("TipPanel", Ui.hbox(6, [Ui.img(Ui.icon("cross" if error else "info"), 16), l]))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	p.set_meta("text", text)
+	_toasts.add_child(p)
+	if _toasts.get_child_count() > 3:
+		_toasts.get_child(0).queue_free()
+	Ui.pop_in(p)
+	var t := p.create_tween()
+	t.tween_interval(2.6)
+	t.tween_property(p, "modulate:a", 0.0, 0.4)
+	t.tween_callback(p.queue_free)
+
+
+## Tells the player what the current mode expects. Cleared when the mode ends.
+func set_prompt(rich: String) -> void:
+	_prompt_text.set_rich(rich)
+	_prompt.visible = true
+	_prompt.reset_size()
+
+
+func _on_mode(mode: String) -> void:
+	_mode = mode
+	_prompt.visible = not mode.is_empty()
+	if mode.is_empty():
+		_target = Callable()
+
+
+## Asks for a click on the map. `done` gets `(tile, unit, building)` with -1 for nothing.
+func pick_target(purpose: String, prompt: String, done: Callable) -> void:
+	view.begin_target(purpose)
+	_target = done
+	set_prompt(prompt)
+
+
+func _on_target(tile: Vector2i, unit: int, building: int) -> void:
+	var done := _target
+	_target = Callable()
+	_prompt.visible = false
+	if done.is_valid():
+		done.call(tile, unit, building)
+
+
+func _ping() -> void:
+	pick_target("ping", "[i ping] Click a place to point it out.", func(tile: Vector2i, _u: int, _b: int) -> void:
+		Game.ping_map(Vector2(tile) + Vector2(0.5, 0.5)))
+
+
+## Starts choosing where `caravan` should trade. It leaves from the nearest town of ours.
+func pick_route(caravan: int) -> void:
+	pick_target("route", "[i route] Click a town, market, dock or trading post to trade with.",
+		func(_tile: Vector2i, _u: int, building: int) -> void:
+			if building < 0 or Game.building(building).is_empty():
+				toast("Pick a town, market, dock or trading post")
+				return
+			var start := _nearest_trade_place(caravan, building)
+			if start < 0:
+				toast("You need a town to trade from")
+				return
+			Game.command("create_route", {"caravan": caravan, "from": start, "to": building}))
+
+
+func _nearest_trade_place(caravan: int, except: int) -> int:
+	var at: Vector2 = Game.unit(caravan).get("pos", Vector2.ZERO)
+	var best := -1
+	var best_d := INF
+	for kind: String in ["town_center", "market", "dock", "trading_post"]:
+		for id: int in Game.my_buildings(kind):
+			var d := at.distance_to(Vector2(Game.building(id)["at"] as Vector2i))
+			if id != except and d < best_d:
+				best = id
+				best_d = d
+	return best
+
+
+# --- Lookups ----------------------------------------------------------------
+
+func civ(id: int) -> Dictionary:
+	if _civs.is_empty():
+		for c: Dictionary in Game.civs():
+			_civs[int(c["id"])] = c
+	return _civs.get(id, {})
+
+
+## Terrain facts of a tile that was just clicked, from the WorldView's hover report.
+func tile_info(tile: Vector2i) -> Dictionary:
+	return _hover if _hover.get("tile", Vector2i(-1, -1)) == tile else {}
+
+
+# --- Input ------------------------------------------------------------------
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if _chat.is_open or event.is_echo():
+		return
+	if event.is_action("players"):
+		_players.visible = event.is_pressed()
+		if event.is_pressed():
+			_players.visible = false
+			_players.open()
+		get_viewport().set_input_as_handled()
+		return
+	if not event.is_pressed():
+		return
+	var used := true
+	if event.is_action("back"):
+		_back()
+	elif event.is_action("chat"):
+		_chat.open()
+	elif event.is_action("home"):
+		view.focus_home()
+	elif event.is_action("overlay"):
+		_overlays.visible = not _overlays.visible
+	elif event.is_action("next_idle"):
+		_next_idle()
+	elif event.is_action("tool_road"):
+		_build.tool("road")
+	elif event.is_action("tool_demolish"):
+		_build.tool("demolish")
+	elif event.is_action("pause_game") and Game.is_host():
+		_toggle_pause()
+	elif event.is_action("speed_up") and Game.is_host():
+		Game.set_speed(mini(3, int(Game.world()["speed"]) + 1))
+	elif event.is_action("speed_down") and Game.is_host():
+		Game.set_speed(maxi(1, int(Game.world()["speed"]) - 1))
+	else:
+		used = _number_key(event as InputEventKey) or _panel_key(event)
+	if used:
+		get_viewport().set_input_as_handled()
+
+
+func _panel_key(event: InputEvent) -> bool:
+	for id: String in PANELS:
+		if event.is_action(str((PANELS[id] as Array)[1])):
+			toggle_panel(id)
+			return true
+	return false
+
+
+func _number_key(k: InputEventKey) -> bool:
+	if k == null or k.keycode < KEY_0 or k.keycode > KEY_9:
+		return false
+	var n := int(k.keycode) - KEY_0
+	if k.ctrl_pressed:
+		_group_keys[n] = _selection.has_units()
+		if n > 0 and _group_keys[n]:
+			toast("Group %d set. Press %d to select it." % [n, n], false)
+		return false
+	if _build.open_category.is_empty() and _group_keys.get(n, false):
+		return false
+	if not _build.open_category.is_empty():
+		_build.pick(10 if n == 0 else n)
+	elif n >= 1 and n <= BuildBar.CATEGORIES.size():
+		_build.open(str(BuildBar.CATEGORIES.keys()[n - 1]))
+	return true
+
+
+## Sounds for clicks on the world. The WorldView does the actual work.
+func _unhandled_input(event: InputEvent) -> void:
+	var b := event as InputEventMouseButton
+	if b == null or not b.pressed:
+		return
+	if b.button_index == MOUSE_BUTTON_RIGHT and _mode.is_empty() and _selection.has_units():
+		Sound.play("order_attack" if b.ctrl_pressed else "order_move")
+	elif b.button_index == MOUSE_BUTTON_LEFT and _spot_ok:
+		if _mode.begins_with("place"):
+			Sound.play("build_place")
+		elif _mode == "demolish":
+			Sound.play("demolish")
+		elif _mode in ["road", "wall"]:
+			Sound.play("road_place")
+
+
+## Closes the top-most thing, or opens the menu when nothing is left.
+func _back() -> void:
+	if not _windows.is_empty():
+		_windows[_windows.size() - 1].close()
+	elif not _mode.is_empty():
+		view.cancel_mode()
+	elif not _build.open_category.is_empty():
+		_build.open("")
+	elif _overlays.visible:
+		_overlays.visible = false
+	elif _selection.has_selection():
+		view.clear_selection()
+	else:
+		open_menu()
+
+
+func _toggle_pause() -> void:
+	var now := int(Game.world()["speed"])
+	if now > 0:
+		_speed_before = now
+	Game.set_speed(0 if now > 0 else _speed_before)
+
+
+func _toggle_players() -> void:
+	if _players.visible:
+		_players.visible = false
+	else:
+		_players.open()
+
+
+func _next_idle() -> void:
+	var idle: Array[int] = []
+	for id: int in Game.my_units(""):
+		if str(Game.unit(id).get("activity", "")) == "idle":
+			idle.append(id)
+	if idle.is_empty():
+		toast("Nobody is standing idle", false)
+		return
+	_idle_at = (_idle_at + 1) % idle.size()
+	var id := idle[_idle_at]
+	view.select_units(PackedInt32Array([id]))
+	view.focus_tile(Vector2i(Game.unit(id)["pos"] as Vector2))
+
+
+# --- World reactions --------------------------------------------------------
+
+func _apply_option(key: String) -> void:
+	if key in ["edge_scroll", "screen_shake", "weather", "grid", "show_health"]:
+		view.set_option(key, Settings.on(key))
+
+
+func _on_fx(name: String, at: Vector2, data: Dictionary) -> void:
+	var id := str(FX_SOUNDS.get(name, ""))
+	if name == "shot":
+		id = "catapult" if bool(data.get("siege", false)) else "arrow_shot"
+	# What happens off screen is only faintly heard.
+	var near := (view.camera_rect() as Rect2).grow(4.0).has_point(at)
+	if not id.is_empty():
+		Sound.play(id, 0.0 if near else -14.0)
+
+
+func _update_mood() -> void:
+	var moods: Array[String] = []
+	if Game.civs().any(func(c: Dictionary) -> bool: return str(c["relation"]) == "war" and int(c["id"]) != Game.my_civ()):
+		moods.append("war")
+	var t := float(Game.world().get("time_of_day", 0.5))
+	var season := str(Game.world().get("season", "spring"))
+	var night := t < 0.2 or t > 0.82
+	if night:
+		moods.append("night")
+	moods.append(season)
+	Sound.set_mood(moods)
+
+
+## Birds, crickets, weather, surf and street noise, by what the camera is looking at. Checked every few seconds.
+func _update_ambience() -> void:
+	var w: Dictionary = Game.world()
+	var t := float(w.get("time_of_day", 0.5))
+	var night := t < 0.22 or t > 0.8
+	var winter := str(w.get("season", "")) == "winter"
+	var layers: Dictionary = {}
+	if str(w.get("weather", "")) in ["rain", "storm"]:
+		layers["rain"] = 0.0
+	elif winter:
+		layers["wind_winter"] = 0.0
+	else:
+		layers["crickets_night" if night else "birds_day"] = 0.0
+	var cam: Rect2 = view.camera_rect()
+	if not night:
+		for id: int in Game.my_buildings("town_center"):
+			if cam.grow(2.0).has_point(Vector2(Game.building(id)["at"] as Vector2i)):
+				layers["town_bustle"] = -3.0
+	var wet := _water_share(cam)
+	if wet > 0.12:
+		layers["waves"] = lerpf(-12.0, 0.0, minf(1.0, wet * 1.6))
+	Sound.set_ambience(layers)
+
+
+## How much of the view is water, judged by the colours of the minimap.
+func _water_share(area: Rect2) -> float:
+	var tex: Texture2D = view.minimap_texture()
+	if tex == null:
+		return 0.0
+	var img := tex.get_image()
+	if img == null or img.is_empty():
+		return 0.0
+	var wet := 0
+	for i in 63:
+		var p := Vector2i(area.position + area.size * Vector2((i % 9 + 0.5) / 9.0, (i / 9 + 0.5) / 7.0))
+		if Rect2i(Vector2i.ZERO, img.get_size()).has_point(p):
+			var c := img.get_pixelv(p)
+			wet += 1 if c.a > 0.5 and c.b > c.r * 1.7 and c.b > 0.2 else 0
+	return wet / 63.0

@@ -1,0 +1,330 @@
+//! Finding room for new realms, including ones that join a world already in motion.
+
+use crate::land::center;
+use crate::state::Civ;
+use crate::*;
+use std::collections::BTreeSet;
+
+/// Starting stock of a realm in a young world.
+const START: &[Amount] = &[
+    (Resource::Gold, 80.0),
+    (Resource::Food, 200.0),
+    (Resource::Wood, 190.0),
+    (Resource::Stone, 75.0),
+];
+const START_POP: u32 = 10;
+
+fn median(mut v: Vec<f32>) -> f32 {
+    v.sort_by(f32::total_cmp);
+    v.get(v.len().saturating_sub(1) / 2).copied().unwrap_or(0.0)
+}
+
+impl Sim {
+    /// An AI realm with a culture that is not overrepresented yet.
+    pub(crate) fn random_ai(&mut self) -> CivSpec {
+        let count = |k: Culture| self.civs.iter().filter(|c| c.culture_kind == k).count();
+        let least = Culture::ALL.iter().map(|k| count(*k)).min().unwrap_or(0);
+        let rare: Vec<Culture> = Culture::ALL.iter().copied().filter(|k| count(*k) == least).collect();
+        let culture = rare[self.rng.below(rare.len())];
+        CivSpec {
+            name: culture.name().into(),
+            culture,
+            controller: Controller::Ai,
+        }
+    }
+
+    fn unique_name(&self, wanted: &str) -> String {
+        let clean: String = (wanted.chars())
+            .filter(|c| !c.is_control())
+            .take(MAX_NAME_LEN)
+            .collect();
+        let base = match clean.trim() {
+            "" => "Nameless Realm".to_string(),
+            s => s.to_string(),
+        };
+        let taken = |n: &str| self.civs.iter().any(|c| c.name == n);
+        if !taken(&base) {
+            return base;
+        }
+        (["New", "Greater", "Upper", "Far", "Elder"]
+            .iter()
+            .map(|p| format!("{p} {base}")))
+        .chain((2..).map(|n| format!("{base} {n}")))
+        .find(|n| !taken(n))
+        .unwrap_or(base)
+    }
+
+    /// Whether a town hall centred here has solid, unclaimed ground and distance from others.
+    pub(crate) fn start_ok(&self, at: TilePos, spacing: f32) -> bool {
+        let (w, h) = (self.land.w, self.land.h);
+        if at.x < 4 || at.y < 4 || at.x + 5 > w || at.y + 5 > h {
+            return false;
+        }
+        let nw = TilePos::new(at.x - 1, at.y - 1);
+        let clear = self.land.square(nw, 3).all(|p| {
+            let t = self.land.tiles[self.land.idx(p)];
+            t.terrain.buildable()
+                && t.feature.clearable()
+                && !t.road
+                && t.owner.is_none()
+                && self.land.building_at(p).is_none()
+        });
+        clear
+            && !(self.buildings.iter()).any(|b| b.is_town() && b.center().dist(at.center()) < spacing)
+            && !(self.pois.iter()).any(|p| p.camp.is_none() && p.at.center().dist(at.center()) < 2.5)
+    }
+
+    /// The best remaining site: good land, away from strong neighbours.
+    fn pick_start(&mut self) -> Option<TilePos> {
+        let score = |sim: &Self, at: TilePos, rank: usize| {
+            let mut s = -(rank as f32) * 1.5;
+            for b in sim.buildings.iter().filter(|b| b.is_town()) {
+                let d = b.center().dist(at.center());
+                let might = 1.0 + sim.civs[usize::from(b.owner.0)].score.total() as f32 / 400.0;
+                s -= (70.0 - d).max(0.0) * 0.8 * might.min(3.0);
+            }
+            s
+        };
+        for spacing in [34.0, 27.0, 22.0] {
+            let best = (self.starts.iter().enumerate())
+                .filter(|(_, at)| self.start_ok(**at, spacing))
+                .map(|(i, at)| (score(self, *at, i), *at))
+                .max_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, at)) = best {
+                return Some(at);
+            }
+        }
+        // Every prepared site is taken: look for any decent patch.
+        let mut best: Option<(f32, TilePos)> = None;
+        for _ in 0..1500 {
+            let at = self.land.pos_of(self.rng.below(self.land.tiles.len()));
+            if !self.start_ok(at, 22.0) {
+                continue;
+            }
+            let c = at.center();
+            let trees = self
+                .land
+                .count(c, 9.0, &[Feature::Forest, Feature::Pine, Feature::Palm]);
+            let stone = self.land.count(c, 11.0, &[Feature::StoneDeposit]);
+            let fertile: f32 = (self.land.disc(c, 8.0))
+                .map(|p| self.land.tiles[self.land.idx(p)].terrain.fertility())
+                .sum();
+            if trees < 12 || fertile < 60.0 {
+                continue;
+            }
+            let s = score(self, at, 0) + fertile / 10.0 + if stone > 0 { 20.0 } else { 0.0 };
+            if best.is_none_or(|(b, _)| s > b) {
+                best = Some((s, at));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// Settles a new realm. `None` if the world is full.
+    pub fn spawn_civ(&mut self, spec: CivSpec) -> Option<CivId> {
+        let living: Vec<usize> = (0..self.civs.len()).filter(|c| !self.civs[*c].fallen).collect();
+        if living.len() >= MAX_CIVS || self.civs.len() >= usize::from(u16::MAX) {
+            return None;
+        }
+        let used: Vec<u8> = living.iter().map(|c| self.civs[*c].color).collect();
+        // Each culture leans towards its own colours; any free one will do.
+        let color = (0..MAX_CIVS as u8)
+            .map(|k| (k + spec.culture.index() as u8 * 3) % MAX_CIVS as u8)
+            .find(|k| !used.contains(k))?;
+        let at = self.pick_start()?;
+        let c = self.civs.len();
+        let id = CivId(c as u16);
+        let name = self.unique_name(&spec.name);
+
+        // Newcomers start at a share of what the median realm has, never ahead of it.
+        let mid = |f: &dyn Fn(&Civ) -> f32| median(living.iter().map(|c| f(&self.civs[*c])).collect());
+        let techs = (mid(&|c| c.tech_count() as f32) * 0.7) as usize;
+        let mid_pop = mid(&|c| c.pop as f32);
+        let stock: Vec<f32> = Resource::ALL.iter().map(|r| mid(&|c| c.has(*r)) * 0.5).collect();
+        let pop = START_POP.max((mid_pop * 0.35) as u32).min(35);
+
+        let first_dilemma = self.tick + (self.rng.range(4.5, 7.0) * 600.0) as u64;
+        let human = spec.controller == Controller::Human;
+        let mut civ = Civ {
+            id,
+            name: name.clone(),
+            culture_kind: spec.culture,
+            controller: spec.controller,
+            color,
+            fallen: false,
+            founded: self.tick,
+            stock: Stock::default(),
+            rates: Stock::default(),
+            storage: BuildingKind::TownCenter.def().storage,
+            pop,
+            pop_part: 0.0,
+            housing: START_POP,
+            employed: 0,
+            jobs: 0,
+            builders: 0,
+            growth: 0.0,
+            happiness: 55.0,
+            happiness_factors: Vec::new(),
+            health: 55.0,
+            health_factors: Vec::new(),
+            coverage: Default::default(),
+            tech_mask: 0,
+            tech_points: vec![0.0; Tech::COUNT],
+            researching: None,
+            research_queue: Vec::new(),
+            spare_points: 0.0,
+            knowledge_rate: 0.0,
+            age: Age::Hearth,
+            policies: vec![None],
+            taxes: TaxRate::Normal,
+            culture: 0.0,
+            culture_rate: 0.0,
+            festival_ready: 0,
+            temps: Vec::new(),
+            mods: Default::default(),
+            mods_dirty: true,
+            upkeep: 0.0,
+            protected_until: self.tick + u64::from(self.cfg.protection_ticks),
+            provoked_until: 0,
+            hungry: 0,
+            broke: 0,
+            weariness: 0,
+            dilemma: None,
+            next_dilemma: first_dilemma,
+            opinions: BTreeMap::new(),
+            met: BTreeSet::new(),
+            nags: BTreeMap::new(),
+            built: 0,
+            best_house: 1,
+            trades: 0,
+            explored_sites: 0,
+            camps_cleared: 0,
+            land: 0,
+            score: ScoreCard::default(),
+            goals: objectives::Goals {
+                active: human,
+                ..Default::default()
+            },
+            memory: ai::Memory::default(),
+            sight: vec![Sight::Unknown; self.land.tiles.len()],
+            all_seeing: false,
+        };
+        for (r, n) in START {
+            civ.stock[r.index()] = *n;
+        }
+        for (s, half) in civ.stock.iter_mut().zip(stock) {
+            *s = s.max(half.min(350.0));
+        }
+        self.civs.push(civ);
+        // Cheapest first, so prerequisites and earlier ages come before what builds on them.
+        for _ in 0..techs {
+            let next = (Tech::ALL.iter())
+                .filter(|t| {
+                    let civ = &self.civs[c];
+                    !civ.knows(**t) && t.def().age <= civ.age && t.def().requires.iter().all(|r| civ.knows(*r))
+                })
+                .min_by(|a, b| a.def().cost.total_cmp(&b.def().cost));
+            match next {
+                Some(t) => self.learn(c, *t, true),
+                None => break,
+            }
+        }
+
+        let nw = TilePos::new(at.x - 1, at.y - 1);
+        self.banish_camps(at.center());
+        let town = self.place(id, BuildingKind::TownCenter, nw);
+        let town_name = self.town_name(spec.culture);
+        if let Some(b) = self.buildings.get_mut(town.0) {
+            b.name = Some(town_name.clone());
+        }
+        self.finish(town, true);
+        self.refresh_mods(c);
+        self.territory_step();
+        self.shelter(id, at, pop.saturating_sub(START_POP));
+        self.look(c);
+        self.reveal(c, at.center(), 17.0);
+        let door = Pos::new(f32::from(at.x) + 0.5, f32::from(at.y) + 3.0);
+        let spot = self.open_spot(Some(id), door).unwrap_or(door);
+        self.add_unit(UnitKind::Scout, Some(id), spot);
+
+        self.fx(at.center(), Fx::TownFounded { at: nw });
+        if self.tick > 0 {
+            let text = format!("A new realm has been founded: {name}, at {town_name}.");
+            self.notice(Audience::All, NoticeKind::Info, text, None);
+        }
+        if human {
+            let mins = self.cfg.protection_ticks / (60 * TICKS_PER_SECOND);
+            let text = format!("Welcome to {town_name}. For {mins} minutes no realm or raider will touch you.");
+            self.tell(id, NoticeKind::Good, text, Some(at));
+        }
+        Some(id)
+    }
+
+    /// Finished huts for the extra families of a late joiner.
+    fn shelter(&mut self, id: CivId, at: TilePos, people: u32) {
+        let mut spots: Vec<TilePos> = self.land.disc(at.center(), 7.5).collect();
+        spots.sort_by(|a, b| a.center().dist(at.center()).total_cmp(&b.center().dist(at.center())));
+        let mut left = people.div_ceil(HOUSE_TIERS[0].capacity);
+        for p in spots {
+            if left == 0 {
+                break;
+            }
+            // Leave a lane between the houses and around the hall.
+            let clear = self.land.square(p, 2).chain(self.land.edge(p, 2)).all(|q| {
+                let t = self.land.tiles[self.land.idx(q)];
+                self.land.building_at(q).is_none() && t.terrain.buildable() && t.feature.clearable()
+            });
+            if clear && self.land.square(p, 2).count() == 4 {
+                let h = self.place(id, BuildingKind::House, p);
+                self.finish(h, true);
+                left -= 1;
+            }
+        }
+        let civ = &mut self.civs[usize::from(id.0)];
+        civ.housing += people.div_ceil(HOUSE_TIERS[0].capacity).saturating_sub(left) * HOUSE_TIERS[0].capacity;
+        civ.pop = civ.pop.min(civ.housing);
+    }
+
+    /// No camp sits on a newcomer's doorstep.
+    fn banish_camps(&mut self, at: Pos) {
+        let close: Vec<PoiId> = (self.pois.iter())
+            .filter(|p| p.camp.is_some() && p.at.center().dist(at) < 24.0)
+            .map(|p| p.id)
+            .collect();
+        for id in close {
+            self.pois.remove(id.0);
+            let gang: Vec<UnitId> = (self.units.iter())
+                .filter(|u| u.raider.is_some_and(|r| r.camp == id))
+                .map(|u| u.id)
+                .collect();
+            for u in gang {
+                self.units.remove(u.0);
+            }
+        }
+    }
+
+    /// Changes who gives the orders. Fallen civs cannot be controlled.
+    pub fn set_controller(&mut self, civ: CivId, who: Controller) {
+        let Some(c) = self.living(civ) else { return };
+        let me = &mut self.civs[c];
+        if me.controller == who {
+            return;
+        }
+        me.controller = who;
+        me.memory = ai::Memory::default();
+        if who == Controller::Human && !me.goals.active {
+            // Taking over a running realm: skip the lessons it has outgrown.
+            me.goals.active = true;
+            if me.age > Age::Hearth || me.pop >= 30 {
+                me.goals.learned = u32::MAX;
+            }
+        }
+    }
+
+    pub fn capital(&self, civ: CivId) -> Option<TilePos> {
+        (self.buildings.iter())
+            .filter(|b| b.owner == civ && b.is_town())
+            .min_by_key(|b| (!b.done, b.id))
+            .map(|b| center(b.at, b.size()).tile())
+    }
+}

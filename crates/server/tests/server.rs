@@ -1,0 +1,619 @@
+//! Drives a real server over real sockets.
+
+mod common;
+
+use common::*;
+use futures_util::SinkExt;
+use hm_content::*;
+use hm_protocol::*;
+use hm_server::*;
+use std::{
+    fs,
+    sync::atomic::Ordering::Relaxed,
+    time::{Duration, Instant},
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+    time::sleep,
+};
+use tokio_tungstenite::tungstenite::Message;
+
+fn server() -> ServerHandle {
+    spawn_with(config(), quick()).unwrap()
+}
+
+/// Tries spots around the capital until a farm goes up.
+async fn build_something(c: &mut Client) -> BuildingId {
+    let before: Vec<_> = c.buildings.keys().copied().collect();
+    let start = c.start;
+    for r in 2..12i32 {
+        for (dx, dy) in [(r, 0), (0, r), (-r, 0), (0, -r), (r, r), (-r, -r), (r, -r), (-r, r)] {
+            let at = TilePos::new((start.x as i32 + dx) as u16, (start.y as i32 + dy) as u16);
+            if c.order(Command::Build {
+                kind: BuildingKind::House,
+                at,
+            })
+            .await
+            .is_ok()
+            {
+                c.until(|c, _| c.buildings.len() > before.len()).await;
+                return *c.buildings.keys().find(|id| !before.contains(id)).unwrap();
+            }
+        }
+    }
+    panic!("nowhere to build");
+}
+
+#[tokio::test]
+async fn first_player_founds_a_realm_quickly() {
+    let s = server();
+    let mut c = Client::lobby(s.addr, hello(1, " Ana\u{202e} ")).await;
+    let lobby = c.lobby.clone().unwrap();
+    assert_eq!(
+        (lobby.server_name.as_str(), lobby.players, lobby.yours),
+        ("Test", 0, None)
+    );
+    assert_eq!(lobby.civs.len(), 2);
+
+    let start = Instant::now();
+    c.join(JoinMode::Auto).await;
+    assert!(start.elapsed() < Duration::from_secs(1), "took {:?}", start.elapsed());
+    assert!(c.host && !c.resumed);
+    let civ = c.civ;
+    c.until(|c, _| c.ruler_of(civ).is_some_and(|r| r == (Ruler::Human, vec!["Ana".into()])))
+        .await;
+    c.until(|c, _| c.players.len() == 1).await;
+    assert_eq!(c.sight.len(), 192 * 192);
+    let home = c.start.y as u32 * 192 + c.start.x as u32;
+    assert!(c.tiles.contains_key(&home));
+    assert!(c.tiles.len() < 192 * 192 / 2, "must not be told about unexplored land");
+    assert!(c.buildings.values().all(|b| b.owner == civ && b.detail.is_some()));
+
+    build_something(&mut c).await;
+    c.until(|c, m| matches!(m, ServerMsg::World(_)) && c.world.tick > 5)
+        .await;
+}
+
+#[tokio::test]
+async fn second_player_drops_in_and_both_know() {
+    let s = server();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    ana.send(ClientMsg::SetSpeed(3)).await;
+    ana.until(|c, _| c.world.speed == 3).await;
+
+    let mut bob = Client::play(s.addr, 2, "ana", JoinMode::Auto).await;
+    assert_ne!(ana.civ, bob.civ);
+    assert!(!bob.host);
+    bob.until(|c, _| c.players.len() == 2).await;
+    let mut names: Vec<_> = bob.players.iter().map(|p| p.name.clone()).collect();
+    names.sort();
+    assert_eq!(names, ["Ana", "ana 2"], "names are unique");
+    ana.until(|c, _| c.notices.iter().any(|n| n.starts_with("ana 2 has founded ")))
+        .await;
+    ana.until(|c, _| c.world.speed == 1).await;
+    ana.send(ClientMsg::SetSpeed(0)).await;
+
+    ana.send(ClientMsg::Chat {
+        channel: ChatChannel::World,
+        text: "hello\u{7} there".into(),
+    })
+    .await;
+    let ServerMsg::Chat { from, text, .. } = bob.until(|_, m| matches!(m, ServerMsg::Chat { .. })).await else {
+        unreachable!()
+    };
+    assert_eq!((from.as_str(), text.as_str()), ("Ana", "hello there"));
+    ana.send(ClientMsg::Chat {
+        channel: ChatChannel::Civ,
+        text: "secret".into(),
+    })
+    .await;
+    ana.until(|_, m| matches!(m, ServerMsg::Chat { text, .. } if text == "secret"))
+        .await;
+    for _ in 0..10 {
+        ana.send(ClientMsg::Chat {
+            channel: ChatChannel::World,
+            text: "spam".into(),
+        })
+        .await;
+    }
+    ana.until(|c, _| c.notices.iter().any(|n| n.contains("too fast"))).await;
+    let mut spam = 0;
+    let end = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < end {
+        match bob.recv().await {
+            ServerMsg::Chat { text, .. } if text == "spam" => spam += 1,
+            ServerMsg::Chat { text, .. } => assert_ne!(text, "secret"),
+            _ => {}
+        }
+    }
+    assert!((1..6).contains(&spam), "{spam}");
+    assert_eq!(bob.world.speed, 1, "shared worlds never pause");
+}
+
+#[tokio::test]
+async fn token_resumes_and_replaces_a_stale_connection() {
+    let s = server();
+    let mut old = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    let mut bob = Client::play(s.addr, 2, "Bob", JoinMode::Auto).await;
+    let house = build_something(&mut old).await;
+
+    let mut new = Client::lobby(s.addr, hello(1, "Ana")).await;
+    assert_eq!(new.lobby.as_ref().unwrap().yours, Some(old.civ));
+    new.join(JoinMode::Auto).await;
+    assert_eq!((new.civ, new.me, new.resumed), (old.civ, old.me, true));
+    assert!(new.buildings.contains_key(&house));
+    old.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+    assert!(old.next().await.is_none());
+
+    // Vanish without a word and come back within the grace period.
+    drop(new);
+    sleep(Duration::from_millis(200)).await;
+    let new = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    assert_eq!(new.civ, old.civ);
+    bob.watch(Duration::from_millis(900)).await;
+    assert!(
+        !bob.notices.iter().any(|n| n.contains("Ana has")),
+        "seamless: {:?}",
+        bob.notices
+    );
+    assert_eq!(bob.players.len(), 2);
+}
+
+#[tokio::test]
+async fn stewards_take_over() {
+    let s = server();
+    let ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    let mut bob = Client::play(s.addr, 2, "Bob", JoinMode::Auto).await;
+    let mut eve = Client::lobby(s.addr, hello(3, "Eve")).await;
+    let civ = ana.civ;
+    let ruler = move |c: &Client| c.ruler_of(civ).map(|r| r.0);
+
+    let gone = Instant::now();
+    drop(ana);
+    bob.until(|c, _| c.players.len() == 1).await;
+    assert_eq!(ruler(&bob), Some(Ruler::Human), "grace period");
+    bob.until(|c, _| ruler(c) == Some(Ruler::Steward)).await;
+    assert!(gone.elapsed() >= Duration::from_millis(600));
+    bob.until(|c, _| c.notices.iter().any(|n| n.contains("hands of a steward")))
+        .await;
+
+    eve.send(ClientMsg::Join(JoinMode::TakeOver(civ))).await;
+    assert!(eve.refused().await.contains("waiting for its ruler"));
+
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    assert_eq!((ana.civ, ana.resumed), (civ, true));
+    bob.until(|c, _| ruler(c) == Some(Ruler::Human)).await;
+    bob.until(|c, _| c.notices.iter().any(|n| n.starts_with("Ana has returned to ")))
+        .await;
+
+    // A polite goodbye skips the grace period.
+    ana.send(ClientMsg::Leave).await;
+    let left = Instant::now();
+    bob.until(|c, _| ruler(c) == Some(Ruler::Steward)).await;
+    assert!(left.elapsed() < Duration::from_millis(550), "{:?}", left.elapsed());
+}
+
+#[tokio::test]
+async fn taking_over_and_sharing_a_realm() {
+    let s = server();
+    let mut ana = Client::lobby(s.addr, hello(1, "Ana")).await;
+    let ai = ana.lobby.as_ref().unwrap().civs[0].id;
+    let mut bob = Client::lobby(s.addr, hello(2, "Bob")).await;
+    bob.send(ClientMsg::Join(JoinMode::CoRule(ai))).await;
+    bob.refused().await;
+    ana.join(JoinMode::TakeOver(ai)).await;
+    assert_eq!(ana.civ, ai);
+    bob.send(ClientMsg::Join(JoinMode::TakeOver(ai))).await;
+    assert!(bob.refused().await.contains("has a ruler"));
+
+    let ask = async |bob: &mut Client, ana: &mut Client| {
+        bob.send(ClientMsg::Join(JoinMode::CoRule(ai))).await;
+        bob.until(|_, m| *m == ServerMsg::CoRulePending { civ: ai }).await;
+        match ana.until(|_, m| matches!(m, ServerMsg::CoRuleRequest { .. })).await {
+            ServerMsg::CoRuleRequest { player, name } if name == "Bob" => player,
+            m => panic!("{m:?}"),
+        }
+    };
+    let player = ask(&mut bob, &mut ana).await;
+    ana.send(ClientMsg::AnswerCoRule { player, accept: false }).await;
+    assert!(bob.refused().await.contains("declined"));
+    let player = ask(&mut bob, &mut ana).await;
+    ana.send(ClientMsg::AnswerCoRule { player, accept: true }).await;
+    bob.until(|c, _| c.own.is_some()).await;
+    assert_eq!(bob.civ, ai);
+    ana.until(|c, _| c.ruler_of(ai).is_some_and(|r| r.1.len() == 2)).await;
+
+    let house = build_something(&mut bob).await;
+    ana.until(|c, _| c.buildings.contains_key(&house)).await;
+    bob.send(ClientMsg::Cursor { at: Pos::new(3.0, 4.0) }).await;
+    let ServerMsg::Cursors(cursors) = ana.until(|_, m| matches!(m, ServerMsg::Cursors(_))).await else {
+        unreachable!()
+    };
+    assert_eq!(cursors, [(bob.me, "Bob".into(), Pos::new(3.0, 4.0))]);
+    bob.send(ClientMsg::PingMap { at: Pos::new(5.0, 5.0) }).await;
+    ana.until(|_, m| matches!(m, ServerMsg::MapPing { from, .. } if from == "Bob"))
+        .await;
+
+    // One of two rulers leaving changes nothing for the realm, and Bob may return although it is empty.
+    ana.send(ClientMsg::Leave).await;
+    bob.until(|c, _| c.players.len() == 1).await;
+    bob.watch(Duration::from_millis(500)).await;
+    assert_eq!(bob.ruler_of(ai).unwrap(), (Ruler::Human, vec!["Bob".into()]));
+    bob.send(ClientMsg::Leave).await;
+    let bob = Client::play(s.addr, 2, "Bob", JoinMode::CoRule(ai)).await;
+    assert!(bob.resumed);
+}
+
+#[tokio::test]
+async fn bad_versions_and_passwords_are_refused() {
+    let cfg = ServerConfig {
+        password: Some("hunter2".into()),
+        ..config()
+    };
+    let s = spawn_with(cfg, quick()).unwrap();
+    let old = Hello {
+        version: PROTOCOL_VERSION + 1,
+        ..hello(1, "Ana")
+    };
+    let wrong = Hello {
+        password: Some("hunter3".into()),
+        ..hello(1, "Ana")
+    };
+    for (hello, expect) in [
+        (old, "older"),
+        (hello(1, "Ana"), "needs a password"),
+        (wrong, "Wrong password"),
+    ] {
+        let mut c = Client::connect(s.addr).await;
+        c.send(ClientMsg::Hello(hello)).await;
+        let reason = c.refused().await;
+        assert!(reason.contains(expect), "{reason}");
+        assert!(c.next().await.is_none(), "closed after refusal");
+    }
+    // A future version whose message we cannot even decode.
+    let mut c = Client::connect(s.addr).await;
+    c.ws.send(Message::Binary(vec![0, 99, 1, 2, 3].into())).await.unwrap();
+    assert!(c.refused().await.contains("older"));
+
+    Client::lobby(
+        s.addr,
+        Hello {
+            password: Some("hunter2".into()),
+            ..hello(1, "Ana")
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn hostile_input_only_hurts_the_sender() {
+    let s = server();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+
+    let mut seed = 1u32;
+    let mut noise = |n: usize| -> Vec<u8> {
+        let mut next = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 24) as u8
+        };
+        (0..n).map(|_| next()).collect()
+    };
+    for i in 0..40 {
+        let mut c = Client::connect(s.addr).await;
+        if i % 2 == 0 {
+            c.send(ClientMsg::Hello(hello(50, "Mallory"))).await;
+        }
+        let _ = c.ws.send(Message::Binary(noise(1 + i * 3).into())).await;
+        while c.next().await.is_some() {}
+    }
+    // Too big, wrong type, nonsense order of messages.
+    let mut c = Client::lobby(s.addr, hello(51, "Mallory")).await;
+    let _ = c.ws.send(Message::Binary(vec![0; MAX_CLIENT_FRAME + 1].into())).await;
+    while c.next().await.is_some() {}
+    let mut c = Client::lobby(s.addr, hello(52, "Mallory")).await;
+    let _ = c.ws.send(Message::Text("hi".into())).await;
+    c.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+    let mut c = Client::lobby(s.addr, hello(53, "Mallory")).await;
+    c.send(ClientMsg::Command {
+        seq: 1,
+        command: Command::HoldFestival,
+    })
+    .await;
+    c.send(ClientMsg::AnswerCoRule {
+        player: PlayerId(1),
+        accept: true,
+    })
+    .await;
+    c.send(ClientMsg::Hello(hello(1, "Ana"))).await;
+    c.send(ClientMsg::Join(JoinMode::TakeOver(CivId(999)))).await;
+    c.refused().await;
+    // Not a WebSocket at all.
+    let mut raw = TcpStream::connect(s.addr).await.unwrap();
+    raw.write_all(&noise(9000)).await.unwrap();
+    let _ = raw.read_to_end(&mut Vec::new()).await;
+    // A web page trying its luck.
+    let mut raw = TcpStream::connect(s.addr).await.unwrap();
+    raw.write_all(b"GET / HTTP/1.1\r\nOrigin: http://evil\r\nUpgrade: websocket\r\n\r\n")
+        .await
+        .unwrap();
+    let mut answer = String::new();
+    raw.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.contains("403"));
+
+    let far = TilePos::new(u16::MAX, u16::MAX);
+    let pos = Pos::new(f32::MAX, -f32::MAX);
+    let ids: Vec<_> = ana.units.keys().copied().collect();
+    let nobody = CivId(u16::MAX);
+    let b = BuildingId(u32::MAX);
+    let mine = *ana.buildings.keys().next().unwrap();
+    for cmd in [
+        Command::Build {
+            kind: BuildingKind::GrandCathedral,
+            at: far,
+        },
+        Command::BuildRoad { tiles: vec![far; 1000] },
+        Command::BuildWall { tiles: vec![far; 1000] },
+        Command::RemoveRoad { tiles: vec![far; 5000] },
+        Command::Demolish { building: b },
+        Command::SetWorkers {
+            building: mine,
+            workers: Some(255),
+        },
+        Command::SetPriority {
+            building: mine,
+            priority: 255,
+        },
+        Command::CancelTrain {
+            building: mine,
+            index: 255,
+        },
+        Command::Train {
+            building: mine,
+            unit: UnitKind::Warlord,
+        },
+        Command::SetRally {
+            building: mine,
+            at: Some(pos),
+        },
+        Command::Move {
+            units: ids.clone(),
+            to: pos,
+            attack: true,
+        },
+        Command::Move {
+            units: ids.clone(),
+            to: Pos::new(f32::NAN, 1.0),
+            attack: true,
+        },
+        Command::AttackUnit {
+            units: ids.clone(),
+            target: ids.first().copied().unwrap_or_default(),
+        },
+        Command::AttackBuilding {
+            units: ids,
+            target: mine,
+        },
+        Command::QueueResearch {
+            techs: vec![Tech::ALL[0]; 1000],
+        },
+        Command::SetPolicy {
+            slot: 255,
+            policy: None,
+        },
+        Command::AnswerDilemma {
+            dilemma: Dilemma::ALL[0],
+            option: 255,
+        },
+        Command::MarketTrade {
+            resource: Resource::Gold,
+            amount: i32::MIN,
+        },
+        Command::MarketTrade {
+            resource: Resource::Food,
+            amount: i32::MIN,
+        },
+        Command::MarketTrade {
+            resource: Resource::Food,
+            amount: i32::MAX,
+        },
+        Command::CreateRoute {
+            caravan: UnitId(u32::MAX),
+            from: b,
+            to: mine,
+        },
+        Command::Propose {
+            to: nobody,
+            deal: Deal::Alliance,
+        },
+        Command::Propose {
+            to: ana.civ,
+            deal: Deal::Exchange {
+                give: vec![(Resource::Food, u32::MAX); 9],
+                take: vec![],
+            },
+        },
+        Command::Respond {
+            offer: OfferId(u32::MAX),
+            accept: true,
+        },
+        Command::DeclareWar { on: nobody },
+        Command::DeclareWar { on: ana.civ },
+        Command::BreakPact { with: nobody },
+        Command::SendGift {
+            to: nobody,
+            resource: Resource::Gold,
+            amount: u32::MAX,
+        },
+        Command::SendGift {
+            to: ana.civ,
+            resource: Resource::Gold,
+            amount: u32::MAX,
+        },
+    ] {
+        let _ = ana.order(cmd).await;
+    }
+    ana.send(ClientMsg::Cursor {
+        at: Pos::new(f32::NAN, f32::INFINITY),
+    })
+    .await;
+    ana.send(ClientMsg::PingMap { at: pos }).await;
+
+    // Far more orders than anyone needs: refused, not queued.
+    for seq in 0..900 {
+        ana.send(ClientMsg::Command {
+            seq: 10_000 + seq,
+            command: Command::Demolish { building: b },
+        })
+        .await;
+    }
+    ana.until(|_, m| {
+        matches!(
+            m,
+            ServerMsg::CommandResult {
+                seq: 10_899,
+                result: Err(CommandError::NotNow)
+            }
+        )
+    })
+    .await;
+    ana.send(ClientMsg::Ping { nonce: 5 }).await;
+    ana.until(|_, m| *m == ServerMsg::Pong { nonce: 5 }).await;
+    assert!(s.is_running());
+}
+
+#[tokio::test]
+async fn slow_clients_do_not_stall_others() {
+    let tuning = Tuning {
+        idle_timeout: Duration::from_secs(3),
+        grace: Duration::from_secs(60),
+        ..quick()
+    };
+    let s = spawn_with(config(), tuning).unwrap();
+    let mut fast = Client::play(s.addr, 1, "Fast", JoinMode::Auto).await;
+    let mut slow = Client::play(s.addr, 2, "Slow", JoinMode::Auto).await;
+    fast.until(|c, _| c.players.len() == 2).await;
+
+    // `slow` stops reading. Its queue may fill up, but `fast` must keep getting updates on time.
+    let (mut last, mut worst) = (Instant::now(), Duration::ZERO);
+    let end = last + Duration::from_secs(8);
+    while Instant::now() < end {
+        fast.send(ClientMsg::Ping { nonce: 1 }).await;
+        fast.until(|_, m| matches!(m, ServerMsg::World(_))).await;
+        worst = worst.max(last.elapsed());
+        last = Instant::now();
+    }
+    assert!(worst < Duration::from_millis(2000), "gap of {worst:?}");
+    // It answered no pings either, so by now it has been let go, with its seat kept.
+    fast.until(|c, _| c.players.len() == 1).await;
+    slow.watch(Duration::from_millis(500)).await;
+    let back = Client::play(s.addr, 2, "Slow", JoinMode::Auto).await;
+    assert_eq!(back.civ, slow.civ);
+}
+
+#[tokio::test]
+async fn worlds_survive_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("world.hearth");
+    let cfg = ServerConfig {
+        save_path: Some(path.clone()),
+        ..config()
+    };
+
+    let s = spawn_with(cfg.clone(), quick()).unwrap();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    let house = build_something(&mut ana).await;
+    ana.until(|c, m| matches!(m, ServerMsg::World(_)) && c.world.tick > 20)
+        .await;
+    assert!(spawn_with(cfg.clone(), quick()).is_err(), "one server per save");
+    s.stop();
+    ana.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+
+    let bytes = fs::read(&path).unwrap();
+    assert!(!bytes.windows(32).any(|w| w == token(1)), "tokens are never stored");
+
+    let s = spawn_with(cfg.clone(), quick()).unwrap();
+    let mut bob = Client::play(s.addr, 2, "Bob", JoinMode::Auto).await;
+    let civ = ana.civ;
+    bob.until(|c, _| c.ruler_of(civ).is_some_and(|r| r.0 == Ruler::Steward))
+        .await;
+    let back = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    assert_eq!((back.civ, back.resumed), (civ, true));
+    assert!(back.buildings.contains_key(&house));
+    assert!(back.world.tick > 20);
+    assert!(back.tiles.len() >= ana.tiles.len());
+    drop(s);
+
+    // A damaged save stops the server from starting and stays as it is.
+    let mut bytes = fs::read(&path).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 0xff;
+    fs::write(&path, &bytes).unwrap();
+    let error = format!("{:#}", spawn_with(cfg, quick()).err().unwrap());
+    assert!(error.contains("left untouched"), "{error}");
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+#[tokio::test]
+async fn solo_worlds_wait_for_their_player() {
+    let s = spawn_with(ServerConfig { solo: true, ..config() }, quick()).unwrap();
+    let ticks = || s.stats().ticks.load(Relaxed);
+    sleep(Duration::from_millis(400)).await;
+    assert_eq!(ticks(), 0);
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    ana.send(ClientMsg::SetSpeed(3)).await;
+    ana.until(|c, _| c.world.speed == 3).await;
+    let before = ticks();
+    ana.watch(Duration::from_secs(1)).await;
+    assert!((20..=36).contains(&(ticks() - before)), "{}", ticks() - before);
+    ana.send(ClientMsg::SetSpeed(0)).await;
+    ana.until(|c, _| c.world.speed == 0).await;
+    let paused = ticks();
+    build_something(&mut ana).await;
+    assert_eq!(ticks(), paused, "building works while paused");
+    ana.send(ClientMsg::SetSpeed(2)).await;
+    ana.until(|c, _| c.world.speed == 2).await;
+    drop(ana);
+    sleep(Duration::from_millis(300)).await;
+    let gone = ticks();
+    sleep(Duration::from_millis(400)).await;
+    assert_eq!(ticks(), gone);
+    let ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    assert_eq!(ana.world.speed, 2, "carries on as before");
+}
+
+#[tokio::test]
+async fn full_servers_keep_seats_for_returning_rulers() {
+    let s = spawn_with(
+        ServerConfig {
+            max_players: 1,
+            ..config()
+        },
+        quick(),
+    )
+    .unwrap();
+    let ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    let mut bob = Client::lobby(s.addr, hello(2, "Bob")).await;
+    drop(ana);
+    bob.send(ClientMsg::Join(JoinMode::Auto)).await;
+    assert!(bob.refused().await.contains("full"));
+    bob.until(|_, m| matches!(m, ServerMsg::Lobby(_))).await;
+    sleep(Duration::from_millis(900)).await;
+    bob.join(JoinMode::Auto).await;
+}
+
+#[tokio::test]
+async fn health_check() {
+    let s = server();
+    let addr = s.addr;
+    let _ana = Client::play(addr, 1, "Ana", JoinMode::Auto).await;
+    sleep(Duration::from_millis(300)).await;
+    let body = tokio::task::spawn_blocking(move || check_health(addr))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        body.contains(r#""players":1"#) && body.contains(r#""year":1"#) && body.contains("version"),
+        "{body}"
+    );
+}

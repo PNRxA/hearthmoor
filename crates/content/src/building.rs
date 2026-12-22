@@ -149,7 +149,7 @@ pub const HOUSE_TIERS: &[HouseTier] = &[
     HouseTier {
         name: "Hut",
         capacity: 5,
-        tax: 0.6,
+        tax: 0.4,
         needs: &[],
         consumes: &[],
         upgrade_cost: &[],
@@ -157,7 +157,7 @@ pub const HOUSE_TIERS: &[HouseTier] = &[
     HouseTier {
         name: "Cottage",
         capacity: 9,
-        tax: 0.9,
+        tax: 0.5,
         needs: &[Service::Water, Service::Faith],
         consumes: &[],
         upgrade_cost: &[(Planks, 12.0)],
@@ -165,7 +165,7 @@ pub const HOUSE_TIERS: &[HouseTier] = &[
     HouseTier {
         name: "Townhouse",
         capacity: 14,
-        tax: 1.3,
+        tax: 0.65,
         needs: &[Service::Water, Service::Faith, Service::Trade, Service::Leisure],
         consumes: &[(Cloth, 0.03)],
         upgrade_cost: &[(Planks, 20.0), (Bricks, 20.0)],
@@ -173,7 +173,7 @@ pub const HOUSE_TIERS: &[HouseTier] = &[
     HouseTier {
         name: "Manor",
         capacity: 20,
-        tax: 1.9,
+        tax: 0.85,
         needs: &[
             Service::Water,
             Service::Faith,
@@ -248,7 +248,7 @@ const WONDER: BuildingDef = BuildingDef {
     category: BuildCategory::Wonder,
     size: 4,
     upkeep: 0.0,
-    build_secs: 600.0,
+    build_secs: 1000.0,
     hp: 1500.0,
     limit: 1,
     ..BASE
@@ -267,7 +267,7 @@ impl BuildingKind {
                 radius: 11.0,
                 storage: 400.0,
                 culture: 2.0,
-                knowledge: 2.0,
+                knowledge: 5.0,
                 trains: &[UnitKind::Scout, UnitKind::Militia, UnitKind::Settler, UnitKind::Caravan],
                 ..BASE
             },
@@ -684,7 +684,7 @@ impl BuildingKind {
             // Wonders
             BuildingDef {
                 desc: "Every book ever copied. All knowledge gained is increased by 25%.",
-                cost: &[(Planks, 400.0), (Stone, 400.0), (Gold, 300.0)],
+                cost: &[(Planks, 1350.0), (Stone, 1350.0), (Gold, 1800.0)],
                 knowledge: 20.0,
                 culture: 8.0,
                 tech: Some(Tech::Philosophy),
@@ -692,14 +692,14 @@ impl BuildingKind {
             },
             BuildingDef {
                 desc: "It watches the horizon. All gold income is increased by 20%.",
-                cost: &[(Metal, 350.0), (Stone, 400.0), (Gold, 300.0)],
+                cost: &[(Metal, 1200.0), (Stone, 1350.0), (Gold, 1800.0)],
                 culture: 10.0,
                 tech: Some(Tech::Currency),
                 ..WONDER
             },
             BuildingDef {
                 desc: "A mountain of flowers. Food output +20% and every citizen is happier.",
-                cost: &[(Bricks, 400.0), (Planks, 300.0), (Food, 500.0)],
+                cost: &[(Bricks, 1350.0), (Planks, 1050.0), (Food, 1650.0)],
                 culture: 12.0,
                 services: &[Service::Beauty],
                 radius: 25.0,
@@ -708,7 +708,7 @@ impl BuildingKind {
             },
             BuildingDef {
                 desc: "Generations to build. Brings faith to the whole realm and +50% culture.",
-                cost: &[(Bricks, 600.0), (Stone, 600.0), (Gold, 600.0)],
+                cost: &[(Bricks, 2000.0), (Stone, 2000.0), (Gold, 3600.0)],
                 culture: 20.0,
                 services: &[Service::Faith],
                 radius: 999.0,
@@ -717,7 +717,7 @@ impl BuildingKind {
             },
             BuildingDef {
                 desc: "Maps the heavens and the realm below. Reveals the whole map.",
-                cost: &[(Bricks, 500.0), (Metal, 400.0), (Gold, 800.0)],
+                cost: &[(Bricks, 1650.0), (Metal, 1350.0), (Gold, 4800.0)],
                 knowledge: 40.0,
                 culture: 10.0,
                 tech: Some(Tech::Astronomy),
@@ -726,13 +726,13 @@ impl BuildingKind {
             BuildingDef {
                 desc: "The oldest dream of the first settlers, grown at last. Completing it wins the age for its people.",
                 cost: &[
-                    (Bricks, 800.0),
-                    (Planks, 800.0),
-                    (Metal, 500.0),
-                    (Cloth, 300.0),
-                    (Gold, 1500.0),
+                    (Bricks, 2700.0),
+                    (Planks, 2700.0),
+                    (Metal, 1650.0),
+                    (Cloth, 1050.0),
+                    (Gold, 9000.0),
                 ],
-                build_secs: 1200.0,
+                build_secs: 2000.0,
                 culture: 50.0,
                 services: &[Service::Beauty, Service::Faith, Service::Health],
                 radius: 40.0,

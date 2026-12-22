@@ -1,0 +1,868 @@
+//! The `GameClient` node: everything GDScript can ask or tell the game. See `docs/ARCHITECTURE.md`.
+
+use crate::{
+    address::Address,
+    catalog, dict, files, lan,
+    mirror::{Mirror, SharedMirror, mirror},
+    net::{Event, Link, Session, Target},
+    order,
+};
+use godot::{
+    classes::{INode, Node, ProjectSettings, node::ProcessMode},
+    prelude::*,
+};
+use hm_content::{Resource, *};
+use hm_protocol::*;
+use hm_server::ServerConfig;
+use hm_sim::SimConfig;
+use std::{
+    collections::{HashMap, VecDeque},
+    net::{Ipv4Addr, SocketAddr},
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+/// `own_updated` and its siblings fire at most this often each.
+const UPDATE_PERIOD: Duration = Duration::from_millis(200);
+const CURSOR_PERIOD: Duration = Duration::from_millis(200);
+const AUTOSAVE_SECS: u32 = 60;
+const OPEN_GAME_PLAYERS: u32 = 16;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum State {
+    #[default]
+    Offline,
+    Connecting,
+    Lobby,
+    Joining,
+    Playing,
+}
+
+impl State {
+    fn id(self) -> &'static str {
+        match self {
+            State::Offline => "offline",
+            State::Connecting => "connecting",
+            State::Lobby => "lobby",
+            State::Joining => "joining",
+            State::Playing => "playing",
+        }
+    }
+}
+
+/// Signals waiting for the end of the frame, when nothing is borrowed and handlers may call us back.
+enum Out {
+    State(State),
+    Failed(String),
+    Lobby,
+    CoRulePending(CivId),
+    Notice(Notice),
+    CommandFailed(u32, &'static str, String),
+    Chat(String, u8, ChatChannel, String),
+    CoRuleRequest(PlayerId, String),
+    MapPing(String, u8, Pos),
+    Fx(Fx),
+    Dilemma(Dilemma),
+    Age(Age),
+    Tech(Tech),
+}
+
+#[derive(Clone, Copy)]
+enum Topic {
+    Own,
+    Civs,
+    World,
+    Market,
+    Players,
+}
+
+/// An `*_updated` signal that is sent when due rather than for every message.
+#[derive(Clone, Copy, Default)]
+struct Update {
+    pending: bool,
+    sent: Option<Instant>,
+}
+
+/// The parts of our realm whose changes are announced. `None` until first heard of after joining.
+#[derive(Default)]
+struct Known {
+    techs: Option<Vec<Tech>>,
+    age: Option<Age>,
+    /// Outer `None`: not heard yet. Inner: no dilemma is open.
+    dilemma: Option<Option<Dilemma>>,
+}
+
+#[derive(GodotClass)]
+#[class(init, base = Node)]
+pub struct GameClient {
+    base: Base<Node>,
+    #[init(val = mirror())]
+    mirror: SharedMirror,
+    state: State,
+    link: Option<Link>,
+    #[init(val = "Ruler".into())]
+    name: String,
+    #[init(val = Culture::Aldermoor)]
+    culture: Culture,
+    host: bool,
+    /// Address of our own server if friends can reach it.
+    open_at: Option<SocketAddr>,
+    lobby: Option<Lobby>,
+    players: Vec<PlayerInfo>,
+    prices: Vec<f32>,
+    price_history: Vec<Vec<f32>>,
+    known: Known,
+    last_seq: u32,
+    /// Commands without an answer yet.
+    in_flight: HashMap<u32, &'static str>,
+    signals_out: VecDeque<Out>,
+    updates: [Update; 5],
+    cursor_sent: Option<Instant>,
+    catalog: Option<VarDictionary>,
+}
+
+#[godot_api]
+impl INode for GameClient {
+    fn ready(&mut self) {
+        // The world goes on while the scene tree is paused.
+        self.base_mut().set_process_mode(ProcessMode::ALWAYS);
+    }
+
+    fn process(&mut self, _delta: f64) {
+        self.receive();
+        self.send_orders();
+        self.emit_signals();
+    }
+
+    fn exit_tree(&mut self) {
+        // Quitting: do not let the process end before the goodbye is out and the world is saved.
+        if let Some(link) = self.link.take() {
+            link.close();
+        }
+        self.reset(State::Offline);
+    }
+}
+
+#[godot_api]
+impl GameClient {
+    #[signal]
+    fn state_changed(state: GString);
+    #[signal]
+    fn connection_failed(reason: GString);
+    #[signal]
+    fn lobby_received(lobby: VarDictionary);
+    #[signal]
+    fn co_rule_pending(civ: i64);
+    #[signal]
+    fn own_updated();
+    #[signal]
+    fn civs_updated();
+    #[signal]
+    fn world_updated();
+    #[signal]
+    fn market_updated();
+    #[signal]
+    fn players_updated();
+    #[signal]
+    fn notice(kind: GString, text: GString, tile: Vector2i);
+    #[signal]
+    fn command_failed(seq: i64, name: GString, reason: GString);
+    #[signal]
+    fn chat_received(from: GString, color: i64, channel: GString, text: GString);
+    #[signal]
+    fn co_rule_request(player: i64, name: GString);
+    #[signal]
+    fn map_ping(from: GString, color: i64, at: Vector2);
+    #[signal]
+    fn fx(name: GString, at: Vector2, data: VarDictionary);
+    #[signal]
+    fn dilemma_received(id: GString);
+    #[signal]
+    fn age_reached(age_id: GString);
+    #[signal]
+    fn tech_completed(tech_id: GString);
+
+    // Coming and going
+
+    #[func]
+    fn connect_state(&self) -> GString {
+        self.state.id().into()
+    }
+
+    #[func]
+    fn start_solo(&mut self, save_name: GString, opts: VarDictionary) {
+        self.leave();
+        match self.solo_config(&save_name.to_string(), &opts) {
+            Ok(config) => self.open(Target::Solo(Box::new(config)), None),
+            Err(reason) => self.fail(reason),
+        }
+    }
+
+    #[func]
+    fn connect_to(&mut self, address: GString, password: GString) {
+        self.leave();
+        let password = Some(password.to_string()).filter(|p| !p.is_empty());
+        match Address::parse(&address.to_string()) {
+            Ok(address) => self.open(Target::Remote(address), password),
+            Err(reason) => self.fail(reason),
+        }
+    }
+
+    #[func]
+    fn set_profile(&mut self, name: GString, culture_id: GString) {
+        let name = clip(&name.to_string(), MAX_NAME_LEN);
+        self.name = if name.is_empty() { "Ruler".into() } else { name };
+        match Culture::from_id(&culture_id.to_string()) {
+            Some(culture) => self.culture = culture,
+            None => godot_error!("set_profile: there is no culture \"{culture_id}\""),
+        }
+    }
+
+    #[func]
+    fn join(&mut self, mode: GString, civ_id: i64) {
+        if self.state != State::Lobby {
+            godot_error!("join: only possible in the lobby, not while {}", self.state.id());
+            return;
+        }
+        let civ = u16::try_from(civ_id).map(CivId);
+        let mode = match (mode.to_string().as_str(), civ) {
+            ("auto", _) => JoinMode::Auto,
+            ("new", _) => JoinMode::NewCiv,
+            ("take_over", Ok(civ)) => JoinMode::TakeOver(civ),
+            ("co_rule", Ok(civ)) => JoinMode::CoRule(civ),
+            _ => {
+                godot_error!("join: cannot join as \"{mode}\" with civ {civ_id}");
+                return;
+            }
+        };
+        self.send(ClientMsg::Join(mode));
+        self.set_state(State::Joining);
+    }
+
+    #[func]
+    fn leave(&mut self) {
+        // For solo games this waits until the world is saved.
+        self.link = None;
+        if self.state != State::Offline {
+            self.signals_out.clear();
+            self.reset(State::Offline);
+            self.signals_out.push_back(Out::State(State::Offline));
+        }
+    }
+
+    #[func]
+    fn list_saves(&self) -> Array<VarDictionary> {
+        let saves = files::list_saves(&saves_dir());
+        dict::dicts(
+            saves
+                .iter()
+                .map(|(name, modified)| dict::dict_of! { "name": *name, "modified": *modified }),
+        )
+    }
+
+    #[func]
+    fn delete_save(&mut self, name: GString) {
+        if let Err(e) = files::delete_save(&saves_dir(), &name.to_string()) {
+            godot_error!("delete_save: could not delete \"{name}\": {e}");
+        }
+    }
+
+    #[func]
+    fn host_address(&self) -> GString {
+        let Some(open_at) = self.open_at else {
+            return GString::new();
+        };
+        let ip = lan::address().unwrap_or(Ipv4Addr::LOCALHOST.into());
+        GString::from(&SocketAddr::new(ip, open_at.port()).to_string())
+    }
+
+    #[func]
+    fn is_host(&self) -> bool {
+        self.host
+    }
+
+    // Orders
+
+    #[func]
+    fn command(&mut self, name: GString, args: VarDictionary) -> i64 {
+        match order::parse(&name.to_string(), &args) {
+            Ok(command) => self.order(command).into(),
+            Err(reason) => {
+                godot_error!("command \"{name}\": {reason}");
+                -1
+            }
+        }
+    }
+
+    #[func]
+    fn chat(&mut self, channel: GString, text: GString) {
+        let channel = match channel.to_string().as_str() {
+            "world" => ChatChannel::World,
+            "allies" => ChatChannel::Allies,
+            "civ" => ChatChannel::Civ,
+            _ => {
+                godot_error!("chat: there is no channel \"{channel}\"");
+                return;
+            }
+        };
+        let text = clip(&text.to_string(), MAX_CHAT_LEN);
+        if !text.is_empty() {
+            self.send_playing(ClientMsg::Chat { channel, text });
+        }
+    }
+
+    #[func]
+    fn ping_map(&mut self, at: Vector2) {
+        if at.is_finite() {
+            self.send_playing(ClientMsg::PingMap {
+                at: Pos::new(at.x, at.y),
+            });
+        }
+    }
+
+    #[func]
+    fn set_speed(&mut self, n: i64) {
+        self.send_playing(ClientMsg::SetSpeed(n.clamp(0, 3) as u8));
+    }
+
+    #[func]
+    fn answer_co_rule(&mut self, player: i64, accept: bool) {
+        match player.try_into().map(PlayerId) {
+            Ok(player) => self.send_playing(ClientMsg::AnswerCoRule { player, accept }),
+            Err(_) => godot_error!("answer_co_rule: {player} is not a player id"),
+        }
+    }
+
+    // What we know
+
+    #[func]
+    fn own(&self) -> VarDictionary {
+        dict::own(&self.mirror.borrow().own)
+    }
+
+    #[func]
+    fn civs(&self) -> Array<VarDictionary> {
+        dict::dicts(self.mirror.borrow().civs.iter().map(dict::civ))
+    }
+
+    #[func]
+    fn my_civ(&self) -> i64 {
+        self.mirror.borrow().my_civ.map_or(-1, |c| c.0.into())
+    }
+
+    #[func]
+    fn world(&self) -> VarDictionary {
+        dict::world(&self.mirror.borrow().world)
+    }
+
+    #[func]
+    fn market(&self) -> VarDictionary {
+        dict::market(&self.prices, &self.price_history)
+    }
+
+    #[func]
+    fn players(&self) -> Array<VarDictionary> {
+        dict::dicts(self.players.iter().map(dict::player))
+    }
+
+    #[func]
+    fn lobby(&self) -> VarDictionary {
+        self.lobby.as_ref().map(dict::lobby).unwrap_or_default()
+    }
+
+    #[func]
+    fn building(&self, id: i64) -> VarDictionary {
+        let mirror = self.mirror.borrow();
+        let found = u32::try_from(id)
+            .ok()
+            .and_then(|id| mirror.buildings.get(&BuildingId(id)));
+        found.map(dict::building).unwrap_or_default()
+    }
+
+    #[func]
+    fn unit(&self, id: i64) -> VarDictionary {
+        let mirror = self.mirror.borrow();
+        let found = u32::try_from(id).ok().and_then(|id| mirror.units.get(&UnitId(id)));
+        found.map(|u| dict::unit(&u.view)).unwrap_or_default()
+    }
+
+    #[func]
+    fn my_buildings(&self, kind_id: GString) -> PackedInt32Array {
+        let Ok(kind) = filter("my_buildings", &kind_id, BuildingKind::from_id) else {
+            return PackedInt32Array::new();
+        };
+        let mirror = self.mirror.borrow();
+        let mine = mirror.buildings.values().filter(|b| Some(b.owner) == mirror.my_civ);
+        sorted(mine.filter(|b| kind.is_none_or(|k| b.kind == k)).map(|b| b.id.0))
+    }
+
+    #[func]
+    fn my_units(&self, kind_id: GString) -> PackedInt32Array {
+        let Ok(kind) = filter("my_units", &kind_id, UnitKind::from_id) else {
+            return PackedInt32Array::new();
+        };
+        let mirror = self.mirror.borrow();
+        let mine = mirror
+            .units
+            .values()
+            .filter(|u| u.view.owner.is_some() && u.view.owner == mirror.my_civ);
+        sorted(
+            mine.filter(|u| kind.is_none_or(|k| u.view.kind == k))
+                .map(|u| u.view.id.0),
+        )
+    }
+
+    #[func]
+    fn catalog(&mut self) -> VarDictionary {
+        self.catalog
+            .get_or_insert_with(|| catalog::build().into_read_only())
+            .clone()
+    }
+
+    #[func]
+    fn can_afford(&self, cost: VarDictionary) -> bool {
+        let mirror = self.mirror.borrow();
+        cost.iter_shared().all(|(id, amount)| {
+            let resource = id
+                .try_to::<GString>()
+                .ok()
+                .and_then(|id| Resource::from_id(&id.to_string()));
+            let (Some(resource), Ok(amount)) = (resource, amount.try_to_relaxed::<f64>()) else {
+                godot_error!("can_afford: not a cost: {id}: {amount}");
+                return false;
+            };
+            mirror.own.stock.get(resource.index()).copied().unwrap_or(0.0) as f64 >= amount
+        })
+    }
+
+    /// Why this can never be placed right now, wherever and however rich we are.
+    #[func]
+    fn building_locked_reason(&self, kind_id: GString) -> GString {
+        match BuildingKind::from_id(&kind_id.to_string()) {
+            Some(kind) => GString::from(&locked_reason(&self.mirror.borrow(), kind)),
+            None => {
+                godot_error!("building_locked_reason: there is no building \"{kind_id}\"");
+                "Unknown building".into()
+            }
+        }
+    }
+}
+
+fn locked_reason(mirror: &Mirror, kind: BuildingKind) -> String {
+    let def = kind.def();
+    if kind == BuildingKind::TownCenter {
+        return "Send settlers to found a new town".into();
+    }
+    if let Some(tech) = def.tech.filter(|t| !mirror.own.known.contains(t)) {
+        return CommandError::NeedsTech(tech).to_string();
+    }
+    if kind.is_wonder() {
+        let mut standing = mirror.buildings.values().filter(|b| b.kind == kind);
+        if standing.any(|b| Some(b.owner) == mirror.my_civ || !matches!(b.state, BuildingState::Constructing(_))) {
+            return CommandError::WonderTaken.to_string();
+        }
+    }
+    let mine = mirror
+        .buildings
+        .values()
+        .filter(|b| b.kind == kind && Some(b.owner) == mirror.my_civ)
+        .count();
+    if def.limit > 0 && mine >= def.limit as usize {
+        return CommandError::LimitReached.to_string();
+    }
+    String::new()
+}
+
+/// Trims, and cuts to at most `max` characters.
+fn clip(text: &str, max: usize) -> String {
+    text.trim().chars().take(max).collect::<String>().trim_end().into()
+}
+
+/// "" asks for every kind.
+fn filter<T>(method: &str, id: &GString, from_id: fn(&str) -> Option<T>) -> Result<Option<T>, ()> {
+    if id.is_empty() {
+        return Ok(None);
+    }
+    from_id(&id.to_string())
+        .map(Some)
+        .ok_or_else(|| godot_error!("{method}: there is no kind \"{id}\""))
+}
+
+fn sorted(ids: impl Iterator<Item = u32>) -> PackedInt32Array {
+    let mut ids: Vec<i32> = ids.map(|i| i as i32).collect();
+    ids.sort_unstable();
+    ids.into()
+}
+
+fn user_path(path: &str) -> PathBuf {
+    let path = ProjectSettings::singleton().globalize_path(&format!("user://{path}"));
+    path.to_string().into()
+}
+
+fn saves_dir() -> PathBuf {
+    user_path("saves")
+}
+
+fn new_seed() -> u64 {
+    let mut bytes = [0; 8];
+    // If this fails we get the same world as last time, which is no disaster.
+    let _ = getrandom::fill(&mut bytes);
+    u64::from_ne_bytes(bytes)
+}
+
+impl GameClient {
+    fn solo_config(&self, name: &str, opts: &VarDictionary) -> Result<ServerConfig, String> {
+        fn opt<T: FromGodot>(opts: &VarDictionary, key: &str) -> Result<Option<T>, String> {
+            let value = opts.get(key).filter(|v| !v.is_nil());
+            value
+                .map(|v| v.try_to().map_err(|_| format!("\"{key}\" cannot be {v}")))
+                .transpose()
+        }
+        let dir = saves_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make a place for saved games: {e}"))?;
+        let defaults = SimConfig::default();
+        let size = opt::<i64>(opts, "size")?.map_or(defaults.width, |s| s.clamp(96, 512) as u16);
+        let open = opt(opts, "open")?.unwrap_or(false);
+        Ok(ServerConfig {
+            bind: match open {
+                true => (Ipv4Addr::UNSPECIFIED, DEFAULT_PORT),
+                false => (Ipv4Addr::LOCALHOST, 0),
+            }
+            .into(),
+            name: format!("{}'s world", self.name),
+            password: None,
+            max_players: if open { OPEN_GAME_PLAYERS } else { 1 },
+            save_path: Some(files::save_path(&dir, name)),
+            autosave_secs: AUTOSAVE_SECS,
+            solo: true,
+            sim: SimConfig {
+                seed: opt::<i64>(opts, "seed")?.map_or_else(new_seed, |s| s as u64),
+                width: size,
+                height: size,
+                ai_civs: opt::<i64>(opts, "ai_civs")?.map_or(defaults.ai_civs, |n| n.clamp(0, 15) as u16),
+                raiders: opt(opts, "raiders")?.unwrap_or(defaults.raiders),
+                ..defaults
+            },
+        })
+    }
+
+    fn open(&mut self, target: Target, password: Option<String>) {
+        let token = match files::identity(&user_path("identity")) {
+            Ok(token) => token,
+            Err(e) => return self.fail(format!("Could not read or create your player identity: {e}")),
+        };
+        let hello = Hello {
+            version: PROTOCOL_VERSION,
+            token,
+            name: self.name.clone(),
+            culture: self.culture,
+            password,
+        };
+        self.link = Some(Link::open(Session { target, hello }));
+        self.set_state(State::Connecting);
+    }
+
+    fn set_state(&mut self, state: State) {
+        if self.state != state {
+            self.state = state;
+            self.signals_out.push_back(Out::State(state));
+        }
+    }
+
+    /// Back to the start, for this reason.
+    fn fail(&mut self, reason: String) {
+        self.link = None;
+        self.reset(self.state);
+        self.set_state(State::Offline);
+        self.signals_out.push_back(Out::Failed(reason));
+    }
+
+    fn reset(&mut self, state: State) {
+        self.state = state;
+        self.mirror.borrow_mut().clear();
+        self.host = false;
+        self.open_at = None;
+        self.lobby = None;
+        self.players.clear();
+        self.prices.clear();
+        self.price_history.clear();
+        self.known = Known::default();
+        self.in_flight.clear();
+        self.updates = Default::default();
+    }
+
+    fn send(&self, msg: ClientMsg) {
+        if let Some(link) = &self.link {
+            link.send(msg);
+        }
+    }
+
+    /// For messages that mean nothing outside the world and are not worth an error.
+    fn send_playing(&self, msg: ClientMsg) {
+        if self.state == State::Playing {
+            self.send(msg);
+        }
+    }
+
+    fn order(&mut self, command: Command) -> u32 {
+        self.last_seq = self.last_seq.wrapping_add(1);
+        let (seq, name) = (self.last_seq, order::name(&command));
+        if self.state == State::Playing {
+            self.in_flight.insert(seq, name);
+            self.send(ClientMsg::Command { seq, command });
+        } else {
+            let reason = match self.state {
+                State::Connecting => "Not connected right now, one moment",
+                _ => "You are not in a world",
+            };
+            self.signals_out.push_back(Out::CommandFailed(seq, name, reason.into()));
+        }
+        seq
+    }
+
+    fn send_orders(&mut self) {
+        let (orders, cursor) = {
+            let mut mirror = self.mirror.borrow_mut();
+            (std::mem::take(&mut mirror.outbox), mirror.cursor_out.take())
+        };
+        for command in orders {
+            self.order(command);
+        }
+        if let Some(at) = cursor
+            && self.has_co_rulers()
+            && self.cursor_sent.is_none_or(|t| t.elapsed() >= CURSOR_PERIOD)
+        {
+            self.cursor_sent = Some(Instant::now());
+            self.send_playing(ClientMsg::Cursor { at });
+        }
+    }
+
+    fn has_co_rulers(&self) -> bool {
+        let my_civ = self.mirror.borrow().my_civ;
+        my_civ.is_some() && self.players.iter().filter(|p| p.civ == my_civ).count() > 1
+    }
+
+    fn receive(&mut self) {
+        while let Some(event) = self.link.as_ref().and_then(Link::poll) {
+            match event {
+                Event::Hosting(at) => self.open_at = (!at.ip().is_loopback()).then_some(at),
+                Event::Msg(msg) => self.handle(msg),
+                Event::Reconnecting => {
+                    self.in_flight.clear();
+                    self.set_state(State::Connecting);
+                }
+                Event::Ended(reason) => self.fail(reason),
+            }
+        }
+    }
+
+    fn updated(&mut self, topic: Topic) {
+        self.updates[topic as usize].pending = true;
+    }
+
+    fn handle(&mut self, msg: ServerMsg) {
+        match msg {
+            ServerMsg::Lobby(lobby) => {
+                self.lobby = Some(lobby);
+                self.set_state(State::Lobby);
+                self.signals_out.push_back(Out::Lobby);
+            }
+            ServerMsg::CoRulePending { civ } => self.signals_out.push_back(Out::CoRulePending(civ)),
+            ServerMsg::Welcome {
+                civ,
+                map_w,
+                map_h,
+                start,
+                host,
+                ..
+            } => {
+                let mut mirror = self.mirror.borrow_mut();
+                if mirror.my_civ != Some(civ) {
+                    self.known = Known::default();
+                }
+                mirror.begin(civ, map_w, map_h, start);
+                drop(mirror);
+                self.host = host;
+                if self.state != State::Connecting {
+                    self.set_state(State::Joining);
+                }
+            }
+            ServerMsg::Tiles(tiles) => self.mirror.borrow_mut().apply_tiles(tiles),
+            ServerMsg::Sight(packed) => self.mirror.borrow_mut().apply_sight(&packed),
+            ServerMsg::Entities {
+                buildings,
+                buildings_gone,
+                units,
+                units_gone,
+                pois,
+                pois_gone,
+                ..
+            } => {
+                let mut mirror = self.mirror.borrow_mut();
+                mirror.apply_buildings(buildings, buildings_gone);
+                mirror.apply_units(units, units_gone, Instant::now());
+                mirror.apply_pois(pois, pois_gone);
+            }
+            ServerMsg::Own(own) => {
+                self.announce(&own);
+                self.mirror.borrow_mut().own = *own;
+                self.updated(Topic::Own);
+                // Only now is there something to show.
+                self.set_state(State::Playing);
+            }
+            ServerMsg::Civs(civs) => {
+                let my_civ = self.mirror.borrow().my_civ;
+                if let Some(me) = civs.iter().find(|c| Some(c.id) == my_civ) {
+                    let old = self.known.age.replace(me.age);
+                    if old.is_some_and(|old| me.age > old) {
+                        self.signals_out.push_back(Out::Age(me.age));
+                    }
+                }
+                self.mirror.borrow_mut().civs = civs;
+                self.updated(Topic::Civs);
+            }
+            ServerMsg::World(world) => {
+                self.mirror.borrow_mut().world = world;
+                self.updated(Topic::World);
+            }
+            ServerMsg::Market { prices, history } => {
+                (self.prices, self.price_history) = (prices, history);
+                self.updated(Topic::Market);
+            }
+            ServerMsg::Notices(notices) => self.signals_out.extend(notices.into_iter().map(Out::Notice)),
+            ServerMsg::Fx(fx) => {
+                self.mirror.borrow_mut().push_fx(&fx);
+                self.signals_out.extend(fx.into_iter().map(Out::Fx));
+            }
+            ServerMsg::CommandResult { seq, result } => {
+                let name = self.in_flight.remove(&seq);
+                if let (Some(name), Err(e)) = (name, result) {
+                    self.signals_out.push_back(Out::CommandFailed(seq, name, e.to_string()));
+                }
+            }
+            ServerMsg::Chat {
+                from,
+                color,
+                channel,
+                text,
+            } => self.signals_out.push_back(Out::Chat(from, color, channel, text)),
+            ServerMsg::MapPing { from, color, at } => self.signals_out.push_back(Out::MapPing(from, color, at)),
+            ServerMsg::CoRuleRequest { player, name } => self.signals_out.push_back(Out::CoRuleRequest(player, name)),
+            ServerMsg::Cursors(cursors) => self.mirror.borrow_mut().cursors = cursors,
+            ServerMsg::PlayerList(players) => {
+                self.players = players;
+                self.updated(Topic::Players);
+            }
+            // Turned down in the lobby, where we can choose something else.
+            ServerMsg::Refused { reason } => {
+                self.set_state(State::Lobby);
+                self.signals_out.extend([Out::Failed(reason), Out::Lobby]);
+            }
+            // The network thread deals with goodbyes.
+            ServerMsg::Goodbye { .. } | ServerMsg::Pong { .. } => {}
+        }
+    }
+
+    /// Queues signals for what is new in our realm.
+    fn announce(&mut self, own: &OwnCiv) {
+        if let Some(old) = &self.known.techs {
+            let new = own.known.iter().filter(|t| !old.contains(t));
+            self.signals_out.extend(new.map(|t| Out::Tech(*t)));
+        }
+        if self.known.techs.as_ref() != Some(&own.known) {
+            self.known.techs = Some(own.known.clone());
+        }
+        let dilemma = own.dilemma.map(|d| d.dilemma);
+        let old = self.known.dilemma.replace(dilemma);
+        if let (Some(old), Some(new)) = (old, dilemma)
+            && old != Some(new)
+        {
+            self.signals_out.push_back(Out::Dilemma(new));
+        }
+    }
+
+    /// Handlers may call any method here, including `leave`, which empties the queue.
+    fn emit_signals(&mut self) {
+        while let Some(out) = self.signals_out.pop_front() {
+            self.emit(out);
+        }
+        let now = Instant::now();
+        for topic in [Topic::Own, Topic::Civs, Topic::World, Topic::Market, Topic::Players] {
+            let update = &mut self.updates[topic as usize];
+            if update.pending && update.sent.is_none_or(|t| now - t >= UPDATE_PERIOD) {
+                *update = Update {
+                    pending: false,
+                    sent: Some(now),
+                };
+                match topic {
+                    Topic::Own => self.signals().own_updated().emit(),
+                    Topic::Civs => self.signals().civs_updated().emit(),
+                    Topic::World => self.signals().world_updated().emit(),
+                    Topic::Market => self.signals().market_updated().emit(),
+                    Topic::Players => self.signals().players_updated().emit(),
+                }
+            }
+        }
+    }
+
+    fn emit(&mut self, out: Out) {
+        match out {
+            Out::State(state) => self.signals().state_changed().emit(state.id()),
+            Out::Failed(reason) => self.signals().connection_failed().emit(&reason),
+            Out::Lobby => {
+                let lobby = self.lobby();
+                self.signals().lobby_received().emit(&lobby);
+            }
+            Out::CoRulePending(civ) => self.signals().co_rule_pending().emit(i64::from(civ.0)),
+            Out::Notice(n) => {
+                let kind = match n.kind {
+                    NoticeKind::Info => "info",
+                    NoticeKind::Good => "good",
+                    NoticeKind::Warning => "warning",
+                    NoticeKind::Danger => "danger",
+                    NoticeKind::Epic => "epic",
+                };
+                let tile = n.at.map_or(Vector2i::new(-1, -1), dict::tile);
+                self.signals().notice().emit(kind, &n.text, tile);
+            }
+            Out::CommandFailed(seq, name, reason) => {
+                self.signals().command_failed().emit(i64::from(seq), name, &reason);
+            }
+            Out::Chat(from, color, channel, text) => {
+                let channel = match channel {
+                    ChatChannel::World => "world",
+                    ChatChannel::Allies => "allies",
+                    ChatChannel::Civ => "civ",
+                };
+                self.signals()
+                    .chat_received()
+                    .emit(&from, i64::from(color), channel, &text);
+            }
+            Out::CoRuleRequest(player, name) => {
+                self.signals().co_rule_request().emit(i64::from(player.0), &name);
+            }
+            Out::MapPing(from, color, at) => {
+                self.signals().map_ping().emit(&from, i64::from(color), dict::pos(at));
+            }
+            Out::Fx(fx) => {
+                let (name, at, data) = dict::fx(&fx);
+                self.signals().fx().emit(name, at, &data);
+            }
+            Out::Dilemma(d) => self.signals().dilemma_received().emit(d.id()),
+            Out::Age(a) => self.signals().age_reached().emit(a.id()),
+            Out::Tech(t) => self.signals().tech_completed().emit(t.id()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipping() {
+        assert_eq!(clip("  hi  ", 9), "hi");
+        assert_eq!(clip("ééé", 2), "éé");
+        assert_eq!(clip("ab cd", 3), "ab");
+    }
+}

@@ -1,0 +1,615 @@
+//! Sockets: accepting, handshakes, health checks and the two IO tasks behind every player.
+//! Nothing here touches the world; messages go to the game loop through a bounded channel.
+
+use crate::{Shared, save::TokenHash, text::Bucket};
+use futures_util::{SinkExt, StreamExt, stream::SplitSink, stream::SplitStream};
+use hm_protocol::*;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    hint::black_box,
+    io::Cursor,
+    net::{IpAddr, Ipv6Addr, SocketAddr},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU16, AtomicUsize, Ordering::Relaxed},
+    },
+    time::{Duration, Instant},
+};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    sync::{Semaphore, mpsc},
+    time::{sleep, timeout},
+};
+use tokio_tungstenite::{
+    WebSocketStream, accept_async_with_config,
+    tungstenite::{self, Bytes, Message, protocol::WebSocketConfig},
+};
+use tokio_util::sync::CancellationToken;
+
+pub type ConnId = u64;
+
+/// Longest HTTP request head we are willing to read.
+const MAX_HEAD: usize = 8 * 1024;
+/// Messages that may wait for a client, and their total size, before it is considered lost.
+const QUEUE_MESSAGES: usize = 1024;
+const QUEUE_BYTES: usize = 4 * 1024 * 1024;
+/// Above this the client gets no world updates until it has caught up.
+const CONGESTED_BYTES: usize = 48 * 1024;
+/// Longest list a single order may carry.
+const MAX_LIST: usize = 1024;
+
+pub enum ToGame {
+    Hello { conn: ConnId, hello: Greeting },
+    Msg(ConnId, ClientMsg),
+    Gone(ConnId),
+}
+
+/// A client that passed version and password checks.
+pub struct Greeting {
+    pub token: TokenHash,
+    pub name: String,
+    pub culture: hm_content::Culture,
+    pub peer: Peer,
+    pub out: Outbox,
+    pub ping_ms: Arc<AtomicU16>,
+}
+
+/// Where a connection really comes from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Peer {
+    pub ip: IpAddr,
+    /// On this very machine and not through a proxy.
+    pub local: bool,
+}
+
+/// Queue to one client. Sending never blocks: a client that lets it overflow is disconnected.
+#[derive(Clone)]
+pub struct Outbox {
+    tx: mpsc::Sender<Message>,
+    queued: Arc<AtomicUsize>,
+    kill: CancellationToken,
+}
+
+impl Outbox {
+    fn new() -> (Self, mpsc::Receiver<Message>) {
+        let (tx, rx) = mpsc::channel(QUEUE_MESSAGES);
+        let out = Self {
+            tx,
+            queued: Arc::default(),
+            kill: CancellationToken::new(),
+        };
+        (out, rx)
+    }
+
+    pub fn send(&self, msg: &ServerMsg) {
+        self.send_bytes(encode(msg).into());
+    }
+
+    pub fn send_bytes(&self, bytes: Bytes) {
+        let len = bytes.len();
+        let queued = self.queued.fetch_add(len, Relaxed) + len;
+        if queued > QUEUE_BYTES || self.tx.try_send(Message::Binary(bytes)).is_err() {
+            self.kill.cancel();
+        }
+    }
+
+    pub fn congested(&self) -> bool {
+        self.queued.load(Relaxed) > CONGESTED_BYTES
+    }
+
+    /// Closes the connection once everything queued has been sent.
+    pub fn close(&self) {
+        if self.tx.try_send(Message::Close(None)).is_err() {
+            self.kill.cancel();
+        }
+    }
+
+    pub fn goodbye(&self, reason: &str) {
+        self.send(&ServerMsg::Goodbye { reason: reason.into() });
+        self.close();
+    }
+
+    pub async fn closed(&self) {
+        self.tx.closed().await;
+    }
+}
+
+/// Connections per address, so that one stranger cannot use up all the seats.
+#[derive(Default)]
+pub struct IpCounts(Mutex<HashMap<IpAddr, u32>>);
+
+struct IpGuard<'a>(&'a IpCounts, IpAddr);
+
+impl IpCounts {
+    fn enter(&self, ip: IpAddr, limit: u32) -> Option<IpGuard<'_>> {
+        let ip = subnet(ip);
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let n = map.entry(ip).or_default();
+        (*n < limit).then(|| {
+            *n += 1;
+            IpGuard(self, ip)
+        })
+    }
+}
+
+impl Drop for IpGuard<'_> {
+    fn drop(&mut self) {
+        let mut map = self.0.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = map.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                map.remove(&self.1);
+            }
+        }
+    }
+}
+
+/// IPv6 customers usually own a whole /64, so count that as one address.
+pub fn subnet(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => Ipv6Addr::from_bits(v6.to_bits() >> 64 << 64).into(),
+        v4 => v4,
+    }
+}
+
+pub async fn accept_loop(listener: TcpListener, shared: Arc<Shared>, game: mpsc::Sender<ToGame>) {
+    let seats = Arc::new(Semaphore::new(shared.max_players as usize * 2 + 64));
+    let mut next_id: ConnId = 0;
+    loop {
+        let Ok(seat) = seats.clone().acquire_owned().await else {
+            return;
+        };
+        let (stream, addr) = match listener.accept().await {
+            Ok(x) => x,
+            Err(e) => {
+                // Usually out of file descriptors; do not spin.
+                tracing::warn!("accept failed: {e}");
+                sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        };
+        next_id += 1;
+        let (shared, game, id) = (shared.clone(), game.clone(), next_id);
+        tokio::spawn(async move {
+            let _seat = seat;
+            if let Err(e) = connection(id, stream, addr, &shared, &game).await {
+                tracing::debug!(%addr, "connection {id}: {e:#}");
+            }
+        });
+    }
+}
+
+async fn connection(
+    id: ConnId,
+    mut stream: TcpStream,
+    addr: SocketAddr,
+    shared: &Shared,
+    game: &mpsc::Sender<ToGame>,
+) -> anyhow::Result<()> {
+    let tuning = &shared.tuning;
+    let peer = addr.ip().to_canonical();
+    let limited = |ip| shared.ips.enter(ip, tuning.connections_per_ip);
+    let crowded = || anyhow::anyhow!("too many connections from this address");
+    let _direct = match peer.is_loopback() || tuning.trust_proxy {
+        true => None,
+        false => Some(limited(peer).ok_or_else(crowded)?),
+    };
+    stream.set_nodelay(true)?;
+    let deadline = Instant::now() + tuning.handshake_timeout;
+    let head = timeout(tuning.handshake_timeout, read_head(&mut stream)).await??;
+    let request = Request::parse(&head);
+
+    if !request.upgrade {
+        let body = shared.stats.json();
+        let (status, body) = match request.path {
+            "/healthz" => ("200 OK", body.as_str()),
+            _ => (
+                "404 Not Found",
+                "This is a Hearthmoor game server. Connect with the game.\n",
+            ),
+        };
+        let response = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+            if status.starts_with('2') {
+                "application/json"
+            } else {
+                "text/plain"
+            },
+            body.len(),
+        );
+        let body = if request.head_only { "" } else { body };
+        timeout(tuning.handshake_timeout, async {
+            stream.write_all((response + body).as_bytes()).await?;
+            stream.shutdown().await
+        })
+        .await??;
+        return Ok(());
+    }
+    if request.has_origin {
+        // Only browsers send this. Without the check any web page could drive a game running on this machine.
+        stream
+            .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await?;
+        anyhow::bail!("refused a web page");
+    }
+
+    let peer = match request.forwarded_for {
+        Some(ip) if tuning.trust_proxy => Peer { ip, local: false },
+        _ => Peer {
+            ip: peer,
+            local: peer.is_loopback() && !request.forwarded,
+        },
+    };
+    let _seat = match peer.local || _direct.is_some() {
+        true => None,
+        false => Some(limited(peer.ip).ok_or_else(crowded)?),
+    };
+
+    let (r, w) = stream.into_split();
+    let stream = tokio::io::join(Cursor::new(head).chain(r), w);
+    let config = WebSocketConfig::default()
+        .read_buffer_size(8 * 1024)
+        .write_buffer_size(16 * 1024)
+        .max_message_size(Some(MAX_CLIENT_FRAME))
+        .max_frame_size(Some(MAX_CLIENT_FRAME));
+    let left = || deadline.saturating_duration_since(Instant::now());
+    let ws = timeout(left(), accept_async_with_config(stream, Some(config))).await??;
+    let (sink, mut source) = ws.split();
+    let (out, queue) = Outbox::new();
+    let ping_ms = Arc::new(AtomicU16::new(0));
+    let epoch = Instant::now();
+    let kill = out.kill.clone();
+    let queued = out.queued.clone();
+    let ping_every = tuning.ping_interval;
+    let stall = tuning.idle_timeout;
+    let writer = tokio::spawn(async move {
+        tokio::select! {
+            r = write_loop(sink, queue, &queued, epoch, ping_every, stall) => {
+                if let Err(e) = r { tracing::debug!("connection {id}: {e:#}"); }
+            }
+            () = kill.cancelled() => {}
+        }
+        kill.cancel();
+    });
+
+    let mut joined = false;
+    let result = async {
+        let hello = tokio::select! {
+            r = timeout(left(), next_binary(&mut source)) => r??,
+            () = out.kill.cancelled() => return Ok(()),
+        };
+        let hello = match check_hello(&hello, shared) {
+            Ok(h) => h,
+            Err(reason) => {
+                // Slows down password guessing.
+                sleep(tuning.refusal_delay).await;
+                out.send(&ServerMsg::Refused { reason });
+                out.close();
+                return Ok(());
+            }
+        };
+        let hello = Greeting {
+            token: Sha256::digest(hello.token).into(),
+            name: hello.name,
+            culture: hello.culture,
+            peer,
+            out: out.clone(),
+            ping_ms: ping_ms.clone(),
+        };
+        tracing::debug!("connection {id} from {} says hello", peer.ip);
+        game.send(ToGame::Hello { conn: id, hello }).await?;
+        joined = true;
+        read_loop(id, &mut source, &out, game, epoch, &ping_ms, stall).await
+    }
+    .await;
+    if joined {
+        let _ = game.send(ToGame::Gone(id)).await;
+    }
+    if result.is_err() {
+        out.close();
+    }
+    // The writer stops by itself after a close; do not wait forever for a dead peer.
+    drop(source);
+    let abort = writer.abort_handle();
+    if timeout(Duration::from_secs(3), writer).await.is_err() {
+        abort.abort();
+    }
+    result
+}
+
+type Source<S> = SplitStream<WebSocketStream<S>>;
+
+async fn next_binary<S: AsyncRead + AsyncWrite + Unpin>(source: &mut Source<S>) -> anyhow::Result<Bytes> {
+    loop {
+        match source.next().await {
+            Some(Ok(Message::Binary(b))) => return Ok(b),
+            Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+            Some(Ok(Message::Text(_) | Message::Frame(_))) => anyhow::bail!("unexpected frame"),
+            Some(Ok(Message::Close(_))) | None => anyhow::bail!("closed"),
+            Some(Err(e)) => return Err(e.into()),
+        }
+    }
+}
+
+async fn read_loop<S: AsyncRead + AsyncWrite + Unpin>(
+    id: ConnId,
+    source: &mut Source<S>,
+    out: &Outbox,
+    game: &mpsc::Sender<ToGame>,
+    epoch: Instant,
+    ping_ms: &AtomicU16,
+    idle: Duration,
+) -> anyhow::Result<()> {
+    // Any frame at all, and orders weighted by size. Generous enough for painting roads and houses.
+    let mut frames = Bucket::new(200.0, 1000.0);
+    let mut orders = Bucket::new(60.0, 300.0);
+    loop {
+        let frame = tokio::select! {
+            f = timeout(idle, source.next()) => f?,
+            () = out.kill.cancelled() => return Ok(()),
+        };
+        if !frames.take(1.0) {
+            out.goodbye("Your game is sending too much");
+            return Ok(());
+        }
+        let bytes = match frame {
+            None | Some(Ok(Message::Close(_))) => return Ok(()),
+            Some(Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed)) => return Ok(()),
+            Some(Err(e)) => return Err(e.into()),
+            Some(Ok(Message::Pong(sent))) => {
+                if let Ok(sent) = sent[..].try_into().map(u64::from_le_bytes) {
+                    let rtt = (epoch.elapsed().as_millis() as u64).saturating_sub(sent);
+                    ping_ms.store(rtt.min(9999) as u16, Relaxed);
+                }
+                continue;
+            }
+            Some(Ok(Message::Binary(b))) => b,
+            Some(Ok(Message::Ping(_))) => continue,
+            Some(Ok(_)) => {
+                out.goodbye("Your game sent something this server does not understand");
+                return Ok(());
+            }
+        };
+        match decode::<ClientMsg>(&bytes) {
+            Err(e) => {
+                tracing::debug!("connection {id}: {e}");
+                out.goodbye("Your game sent something this server does not understand");
+                return Ok(());
+            }
+            Ok(ClientMsg::Ping { nonce }) => out.send(&ServerMsg::Pong { nonce }),
+            Ok(ClientMsg::Command { seq, command }) => {
+                let result = match vet(&command) {
+                    Some(len) if orders.take(1.0 + len as f32 / 32.0) => {
+                        game.send(ToGame::Msg(id, ClientMsg::Command { seq, command })).await?;
+                        continue;
+                    }
+                    Some(_) => CommandError::NotNow,
+                    None => CommandError::Invalid,
+                };
+                out.send(&ServerMsg::CommandResult {
+                    seq,
+                    result: Err(result),
+                });
+            }
+            // Cosmetic, so drop it when busy.
+            Ok(msg @ ClientMsg::Cursor { .. }) => drop(game.try_send(ToGame::Msg(id, msg))),
+            Ok(msg) => game.send(ToGame::Msg(id, msg)).await?,
+        }
+    }
+}
+
+async fn write_loop<S: AsyncRead + AsyncWrite + Unpin>(
+    mut sink: SplitSink<WebSocketStream<S>, Message>,
+    mut queue: mpsc::Receiver<Message>,
+    queued: &AtomicUsize,
+    epoch: Instant,
+    ping_every: Duration,
+    stall: Duration,
+) -> anyhow::Result<()> {
+    let mut ping = tokio::time::interval(ping_every);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        let mut next = tokio::select! {
+            m = queue.recv() => m,
+            _ = ping.tick() => {
+                let now = epoch.elapsed().as_millis() as u64;
+                Some(Message::Ping(now.to_le_bytes().to_vec().into()))
+            }
+        };
+        if next.is_none() {
+            next = Some(Message::Close(None));
+        }
+        let mut sent = 0;
+        while let Some(msg) = next {
+            let closing = msg.is_close();
+            if msg.is_binary() {
+                sent += msg.len();
+            }
+            timeout(stall, sink.feed(msg)).await??;
+            if closing {
+                timeout(stall, sink.close()).await??;
+                return Ok(());
+            }
+            next = queue.try_recv().ok();
+        }
+        timeout(stall, sink.flush()).await??;
+        queued.fetch_sub(sent, Relaxed);
+    }
+}
+
+fn check_hello(frame: &[u8], shared: &Shared) -> Result<Hello, String> {
+    // The version leads the message, so it can be read even if the rest has changed shape.
+    let version = match postcard::take_from_bytes::<(u32, u32)>(frame) {
+        Ok(((0, version), _)) => version,
+        _ => return Err("This does not look like a Hearthmoor client".into()),
+    };
+    if version != PROTOCOL_VERSION {
+        let (old, new) = if version < PROTOCOL_VERSION {
+            ("game", "server")
+        } else {
+            ("server", "game")
+        };
+        return Err(format!(
+            "Your {old} is older than the {new}. Please update it. (Game protocol {version}, server {PROTOCOL_VERSION})"
+        ));
+    }
+    let Ok(ClientMsg::Hello(hello)) = decode(frame) else {
+        return Err("Your game sent something this server does not understand".into());
+    };
+    match (&shared.password, &hello.password) {
+        (None, _) => Ok(hello),
+        (Some(want), Some(got)) if same_digest(want, &Sha256::digest(got).into()) => Ok(hello),
+        (Some(_), None) => Err("This server needs a password".into()),
+        (Some(_), Some(_)) => Err("Wrong password".into()),
+    }
+}
+
+/// Constant-time comparison.
+fn same_digest(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    black_box(a.iter().zip(b).fold(0, |acc, (x, y)| black_box(acc | (x ^ y)))) == 0
+}
+
+/// Rejects orders no honest client sends; otherwise returns the length of any list in it.
+fn vet(cmd: &Command) -> Option<usize> {
+    let finite = |p: &Pos| p.x.is_finite() && p.y.is_finite();
+    let len = match cmd {
+        Command::BuildRoad { tiles } | Command::RemoveRoad { tiles } | Command::BuildWall { tiles } => tiles.len(),
+        Command::Move { units, to, .. } if finite(to) => units.len(),
+        Command::Move { .. } => return None,
+        Command::SetRally { at: Some(p), .. } if !finite(p) => return None,
+        Command::AttackUnit { units, .. }
+        | Command::AttackBuilding { units, .. }
+        | Command::Stop { units }
+        | Command::SetStance { units, .. }
+        | Command::AutoExplore { units, .. }
+        | Command::Disband { units } => units.len(),
+        Command::QueueResearch { techs } => techs.len(),
+        Command::Propose {
+            deal: Deal::Exchange { give, take },
+            ..
+        } => give.len() + take.len(),
+        _ => 0,
+    };
+    (len <= MAX_LIST).then_some(len)
+}
+
+async fn read_head(stream: &mut TcpStream) -> anyhow::Result<Vec<u8>> {
+    let mut head = Vec::with_capacity(1024);
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+        anyhow::ensure!(head.len() < MAX_HEAD, "request too long");
+        anyhow::ensure!(stream.read_buf(&mut head).await? > 0, "closed before a request");
+    }
+    Ok(head)
+}
+
+/// The little we need to know about an HTTP request; tungstenite validates real handshakes itself.
+#[derive(Default)]
+struct Request<'a> {
+    path: &'a str,
+    head_only: bool,
+    upgrade: bool,
+    has_origin: bool,
+    /// Came through a reverse proxy.
+    forwarded: bool,
+    /// Address the nearest proxy saw.
+    forwarded_for: Option<IpAddr>,
+}
+
+impl<'a> Request<'a> {
+    fn parse(head: &'a [u8]) -> Self {
+        let mut r = Self::default();
+        let head = head
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .map_or(head, |end| &head[..end]);
+        let mut lines = std::str::from_utf8(head).unwrap_or_default().split("\r\n");
+        let mut first = lines.next().unwrap_or_default().split(' ');
+        r.head_only = first.next() == Some("HEAD");
+        r.path = first.next().unwrap_or_default();
+        for (name, value) in lines.filter_map(|l| l.split_once(':')) {
+            let value = value.trim();
+            match name.to_ascii_lowercase().as_str() {
+                "upgrade" => r.upgrade |= value.eq_ignore_ascii_case("websocket"),
+                "origin" => r.has_origin = true,
+                "forwarded" | "x-real-ip" | "via" => r.forwarded = true,
+                "x-forwarded-for" => {
+                    r.forwarded = true;
+                    r.forwarded_for = value.rsplit(',').next().and_then(|ip| ip.trim().parse().ok());
+                }
+                _ => {}
+            }
+        }
+        r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn requests() {
+        let r =
+            Request::parse(b"GET / HTTP/1.1\r\nUPGRADE: WebSocket\r\nX-Forwarded-For: 1.1.1.1, 2.2.2.2\r\n\r\njunk");
+        assert!(r.upgrade && r.forwarded && !r.has_origin);
+        assert_eq!(r.forwarded_for, Some([2, 2, 2, 2].into()));
+        assert_eq!(Request::parse(b"HEAD /healthz HTTP/1.1\r\n\r\n").path, "/healthz");
+        Request::parse(b"\xff\xfe\r\n\r\n");
+    }
+
+    #[test]
+    fn hostile_orders() {
+        let at = Pos::new(f32::NAN, 0.0);
+        assert_eq!(
+            vet(&Command::Move {
+                units: vec![],
+                to: at,
+                attack: false
+            }),
+            None
+        );
+        assert_eq!(
+            vet(&Command::BuildRoad {
+                tiles: vec![TilePos::default(); MAX_LIST + 1]
+            }),
+            None
+        );
+        assert_eq!(
+            vet(&Command::BuildRoad {
+                tiles: vec![TilePos::default(); 9]
+            }),
+            Some(9)
+        );
+    }
+
+    #[test]
+    fn overflowing_clients_are_cut_off() {
+        let (out, _queue) = Outbox::new();
+        out.send_bytes(vec![0; CONGESTED_BYTES].into());
+        assert!(!out.congested());
+        out.send_bytes(vec![0; 1].into());
+        assert!(out.congested() && !out.kill.is_cancelled());
+        for _ in 0..QUEUE_MESSAGES {
+            out.send_bytes(Bytes::new());
+        }
+        assert!(out.kill.is_cancelled());
+
+        let (out, _queue) = Outbox::new();
+        out.send_bytes(vec![0; QUEUE_BYTES + 1].into());
+        assert!(out.kill.is_cancelled());
+    }
+
+    #[test]
+    fn addresses() {
+        let counts = IpCounts::default();
+        let a: IpAddr = "2001:db8::1".parse().unwrap();
+        let b: IpAddr = "2001:db8::2".parse().unwrap();
+        let guard = counts.enter(a, 1).unwrap();
+        assert!(counts.enter(b, 1).is_none(), "same /64");
+        drop(guard);
+        assert!(counts.enter(b, 1).is_some());
+        assert_eq!(subnet("::ffff:1.2.3.4".parse().unwrap()), IpAddr::from([1, 2, 3, 4]));
+    }
+}

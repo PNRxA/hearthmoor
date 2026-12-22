@@ -1,0 +1,314 @@
+//! Protocol views as Godot dictionaries, field for field. Missing values are `null`.
+
+use godot::prelude::*;
+use hm_content::{Resource, *};
+use hm_protocol::*;
+
+/// Builds a `VarDictionary` from anything Godot understands.
+macro_rules! dict_of {
+    ($($key:literal: $value:expr),* $(,)?) => {{
+        let mut d = ::godot::builtin::VarDictionary::new();
+        $( d.set($key, &::godot::meta::ToGodot::to_variant(&$value)); )*
+        d
+    }};
+}
+pub(crate) use dict_of;
+
+pub fn or_null<T: ToGodot>(value: Option<T>) -> Variant {
+    value.map_or_else(Variant::nil, |v| v.to_variant())
+}
+
+pub fn strings<'a>(items: impl IntoIterator<Item = &'a str>) -> Array<GString> {
+    items.into_iter().map(GString::from).collect()
+}
+
+pub fn dicts(items: impl IntoIterator<Item = VarDictionary>) -> Array<VarDictionary> {
+    items.into_iter().collect()
+}
+
+pub fn tile(t: TilePos) -> Vector2i {
+    Vector2i::new(t.x.into(), t.y.into())
+}
+
+pub fn pos(p: Pos) -> Vector2 {
+    Vector2::new(p.x, p.y)
+}
+
+/// Amounts keyed by resource id.
+pub fn amounts<T: ToGodot + Copy>(items: &[(Resource, T)]) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    for (r, v) in items {
+        d.set(r.id(), &v.to_variant());
+    }
+    d
+}
+
+/// A vector indexed by `Resource::index()`, keyed by id. Always has every resource.
+fn per_resource(values: &[f32]) -> VarDictionary {
+    let mut d = VarDictionary::new();
+    for r in Resource::ALL {
+        d.set(r.id(), &values.get(r.index()).copied().unwrap_or(0.0).to_variant());
+    }
+    d
+}
+
+fn pairs<T: ToGodot>(items: &[(String, T)]) -> VarArray {
+    let pair = |(label, v): &(String, T)| -> Variant {
+        let pair: VarArray = [label.to_variant(), v.to_variant()].into_iter().collect();
+        pair.to_variant()
+    };
+    items.iter().map(pair).collect()
+}
+
+fn score(s: &ScoreCard) -> VarDictionary {
+    dict_of! {
+        "people": s.people, "land": s.land, "knowledge": s.knowledge, "culture": s.culture,
+        "wealth": s.wealth, "might": s.might, "wonders": s.wonders, "total": s.total(),
+    }
+}
+
+fn deal(deal: &Deal) -> VarDictionary {
+    let (kind, give, take): (_, &[_], &[_]) = match deal {
+        Deal::Peace => ("peace", &[], &[]),
+        Deal::NonAggression => ("non_aggression", &[], &[]),
+        Deal::TradePact => ("trade_pact", &[], &[]),
+        Deal::Alliance => ("alliance", &[], &[]),
+        Deal::Exchange { give, take } => ("exchange", give, take),
+    };
+    dict_of! { "type": kind, "give": amounts(give), "take": amounts(take) }
+}
+
+pub fn own(o: &OwnCiv) -> VarDictionary {
+    let routes = o.routes.iter().map(|r| {
+        dict_of! {
+            "id": r.id.0, "caravan": r.caravan.0, "from": r.from.0, "to": r.to.0,
+            "label": r.label, "gold_per_minute": r.gold_per_minute,
+        }
+    });
+    let offers = o.offers.iter().map(|f| {
+        dict_of! {
+            "id": f.id.0, "from": f.from.0, "to": f.to.0, "deal": deal(&f.deal), "ticks_left": f.ticks_left,
+        }
+    });
+    let objectives = o.objectives.iter().map(|g| {
+        dict_of! {
+            "id": g.id, "title": g.title, "hint": g.hint, "progress": g.progress, "goal": g.goal, "reward": g.reward,
+        }
+    });
+    let dilemma = o
+        .dilemma
+        .map(|d| dict_of! { "dilemma": d.dilemma.id(), "ticks_left": d.ticks_left });
+    let policies: VarArray = o.policies.iter().map(|p| or_null(p.map(Policy::id))).collect();
+    dict_of! {
+        "stock": per_resource(&o.stock),
+        "rates": per_resource(&o.rates),
+        "storage": o.storage,
+        "population": o.population,
+        "housing": o.housing,
+        "employed": o.employed,
+        "jobs": o.jobs,
+        "builders": o.builders,
+        "happiness": o.happiness,
+        "happiness_factors": pairs(&o.happiness_factors),
+        "health": o.health,
+        "health_factors": pairs(&o.health_factors),
+        "growth": o.growth,
+        "knowledge_rate": o.knowledge_rate,
+        "culture": o.culture,
+        "culture_rate": o.culture_rate,
+        "researching": or_null(o.researching.map(Tech::id)),
+        "research_points": o.research_points,
+        "research_queue": strings(o.research_queue.iter().map(|t| t.id())),
+        "known": strings(o.known.iter().map(|t| t.id())),
+        "policies": policies,
+        "taxes": or_null(o.taxes.map(TaxRate::id)),
+        "festival_ticks": o.festival_ticks,
+        "festival_cooldown": o.festival_cooldown,
+        "upkeep": o.upkeep,
+        "score": score(&o.score),
+        "routes": dicts(routes),
+        "offers": dicts(offers),
+        "dilemma": or_null(dilemma),
+        "objectives": dicts(objectives),
+        "protected_ticks": o.protected_ticks,
+        "modifiers": pairs(&o.modifiers),
+    }
+}
+
+fn ruler(r: Ruler) -> &'static str {
+    match r {
+        Ruler::Human => "human",
+        Ruler::Steward => "steward",
+        Ruler::Ai => "ai",
+        Ruler::Fallen => "fallen",
+    }
+}
+
+pub fn civ(c: &CivPublic) -> VarDictionary {
+    let relation = match c.relation {
+        Relation::War => "war",
+        Relation::Neutral => "neutral",
+        Relation::NonAggression => "non_aggression",
+        Relation::Allied => "allied",
+    };
+    dict_of! {
+        "id": c.id.0,
+        "name": c.name,
+        "culture": c.culture.id(),
+        "color": c.color,
+        "ruler": ruler(c.ruler),
+        "rulers": strings(c.rulers.iter().map(String::as_str)),
+        "age": c.age.id(),
+        "score": c.score,
+        "population": c.population,
+        "capital": or_null(c.capital.map(tile)),
+        "relation": relation,
+        "trade_pact": c.trade_pact,
+        "opinion": c.opinion,
+        "met": c.met,
+    }
+}
+
+pub fn world(w: &WorldInfo) -> VarDictionary {
+    dict_of! {
+        "tick": w.tick as i64, "season": w.season.id(), "year": w.year, "time_of_day": w.time_of_day,
+        "weather": w.weather.id(), "speed": w.speed,
+    }
+}
+
+pub fn market(prices: &[f32], history: &[Vec<f32>]) -> VarDictionary {
+    let mut lines = VarDictionary::new();
+    for r in Resource::ALL {
+        let line = history.get(r.index()).map_or(&[][..], Vec::as_slice);
+        lines.set(r.id(), &PackedFloat32Array::from(line).to_variant());
+    }
+    dict_of! { "prices": per_resource(prices), "history": lines }
+}
+
+pub fn player(p: &PlayerInfo) -> VarDictionary {
+    dict_of! {
+        "id": p.id.0, "name": p.name, "civ": or_null(p.civ.map(|c| c.0)), "ping_ms": p.ping_ms, "host": p.host,
+    }
+}
+
+pub fn lobby(l: &Lobby) -> VarDictionary {
+    let civs = l.civs.iter().map(|c| {
+        dict_of! {
+            "id": c.id.0, "name": c.name, "culture": c.culture.id(), "color": c.color, "ruler": ruler(c.ruler),
+            "rulers": strings(c.rulers.iter().map(String::as_str)), "age": c.age.id(), "score": c.score,
+            "population": c.population,
+        }
+    });
+    dict_of! {
+        "server_name": l.server_name,
+        "players": l.players,
+        "max_players": l.max_players,
+        "year": l.year,
+        "season": l.season.id(),
+        "civs": dicts(civs),
+        "yours": or_null(l.yours.map(|c| c.0)),
+    }
+}
+
+fn services(s: &[Service]) -> Array<GString> {
+    strings(s.iter().map(|s| s.id()))
+}
+
+pub fn building(b: &BuildingView) -> VarDictionary {
+    let (state, value) = match b.state {
+        BuildingState::Constructing(f) => ("constructing", f.to_variant()),
+        BuildingState::Working => ("working", Variant::nil()),
+        BuildingState::Passive => ("passive", Variant::nil()),
+        BuildingState::Paused => ("paused", Variant::nil()),
+        BuildingState::NoWorkers => ("no_workers", Variant::nil()),
+        BuildingState::MissingInput(r) => ("missing_input", r.id().to_variant()),
+        BuildingState::StorageFull(r) => ("storage_full", r.id().to_variant()),
+        BuildingState::Burning => ("burning", Variant::nil()),
+    };
+    let detail = b.detail.as_ref().map(|d| {
+        dict_of! {
+            "workers": d.workers,
+            "workers_wanted": or_null(d.workers_wanted),
+            "priority": d.priority,
+            "efficiency": d.efficiency,
+            "progress": d.progress,
+            "flows": amounts(&d.flows),
+            "residents": d.residents,
+            "capacity": d.capacity,
+            "services": services(&d.services),
+            "missing": services(&d.missing),
+            "queue": strings(d.queue.iter().map(|u| u.id())),
+            "train_progress": d.train_progress,
+            "rally": or_null(d.rally.map(pos)),
+        }
+    });
+    dict_of! {
+        "id": b.id.0,
+        "kind": b.kind.id(),
+        "owner": b.owner.0,
+        "at": tile(b.at),
+        "tier": b.tier,
+        "hp": b.hp,
+        "max_hp": b.max_hp,
+        "state": dict_of! { "type": state, "value": value },
+        "name": or_null(b.name.as_deref()),
+        "detail": or_null(detail),
+    }
+}
+
+pub fn unit(u: &UnitView) -> VarDictionary {
+    let activity = match u.activity {
+        UnitActivity::Idle => "idle",
+        UnitActivity::Moving => "moving",
+        UnitActivity::Fighting => "fighting",
+        UnitActivity::Trading => "trading",
+        UnitActivity::Exploring => "exploring",
+    };
+    let stance = match u.stance {
+        Stance::Aggressive => "aggressive",
+        Stance::Defensive => "defensive",
+        Stance::HoldGround => "hold_ground",
+    };
+    dict_of! {
+        "id": u.id.0,
+        "kind": u.kind.id(),
+        "owner": or_null(u.owner.map(|c| c.0)),
+        "pos": pos(u.pos),
+        "hp": u.hp,
+        "max_hp": u.max_hp,
+        "activity": activity,
+        "target": or_null(u.target.map(pos)),
+        "stance": stance,
+        "rank": u.rank,
+    }
+}
+
+/// Name, place in tiles and extra data of the `fx` signal. Effects on buildings are placed at their middle.
+pub fn fx(fx: &Fx) -> (&'static str, Vector2, VarDictionary) {
+    let middle = |at: TilePos, kind: BuildingKind| tile(at).to_vector2() + Vector2::splat(kind.def().size as f32 / 2.0);
+    match *fx {
+        Fx::Built { at, kind } => (
+            "built",
+            middle(at, kind),
+            dict_of! { "kind": kind.id(), "tile": tile(at) },
+        ),
+        Fx::Destroyed { at, kind } => (
+            "destroyed",
+            middle(at, kind),
+            dict_of! { "kind": kind.id(), "tile": tile(at) },
+        ),
+        Fx::UnitDied { at, kind } => ("unit_died", pos(at), dict_of! { "kind": kind.id() }),
+        Fx::Shot { from, to, siege } => ("shot", pos(from), dict_of! { "to": pos(to), "siege": siege }),
+        Fx::HouseUpgraded { at } => (
+            "house_upgraded",
+            middle(at, BuildingKind::House),
+            dict_of! { "tile": tile(at) },
+        ),
+        Fx::TownFounded { at } => (
+            "town_founded",
+            middle(at, BuildingKind::TownCenter),
+            dict_of! { "tile": tile(at) },
+        ),
+        Fx::Coins { at, amount } => ("coins", pos(at), dict_of! { "amount": amount }),
+    }
+}

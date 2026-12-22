@@ -1,0 +1,105 @@
+use crate::*;
+
+const MAGIC: &[u8; 4] = b"HMSV";
+/// The save format is the exact shape of [`Sim`] and everything in it, including the enums in `hm-content` and
+/// `hm-protocol`. **Every change to that shape must bump this**: a field added, removed, reordered or retyped, or an
+/// enum variant inserted. Otherwise older saves are reported as damaged instead of as belonging to another version.
+const VERSION: u32 = 2;
+
+#[derive(Debug, thiserror::Error)]
+pub enum LoadError {
+    #[error("this is not a Hearthmoor save")]
+    NotASave,
+    #[error("this save was made by a different version of Hearthmoor (save format {found}, this game reads {expected})")]
+    Version { found: u32, expected: u32 },
+    #[error("the save is damaged: {0}")]
+    Damaged(String),
+}
+
+impl Sim {
+    pub fn save(&self) -> Vec<u8> {
+        let mut out = MAGIC.to_vec();
+        out.extend(VERSION.to_le_bytes());
+        out.extend(postcard::to_stdvec(self).expect("a world always serialises"));
+        out
+    }
+
+    pub fn load(bytes: &[u8]) -> Result<Self, LoadError> {
+        let rest = bytes.strip_prefix(MAGIC).ok_or(LoadError::NotASave)?;
+        let (version, body) = rest.split_first_chunk::<4>().ok_or(LoadError::NotASave)?;
+        let found = u32::from_le_bytes(*version);
+        if found != VERSION {
+            return Err(LoadError::Version {
+                found,
+                expected: VERSION,
+            });
+        }
+        let mut sim: Sim = postcard::from_bytes(body).map_err(|e| LoadError::Damaged(e.to_string()))?;
+        sim.check().map_err(|e| LoadError::Damaged(e.into()))?;
+        sim.land.rebuild_occupancy(&sim.buildings);
+        sim.land.refresh_regions();
+        Ok(sim)
+    }
+
+    /// Guards every index the simulation relies on.
+    fn check(&self) -> Result<(), &'static str> {
+        let (w, h) = (self.land.w, self.land.h);
+        let n = usize::from(w) * usize::from(h);
+        if n == 0 || self.land.tiles.len() != n {
+            return Err("the map has the wrong size");
+        }
+        let civs = self.civs.len();
+        let known = |c: CivId| usize::from(c.0) < civs;
+        if (self.civs.iter().enumerate()).any(|(i, c)| {
+            usize::from(c.id.0) != i
+                || c.sight.len() != n
+                || c.tech_points.len() != Tech::COUNT
+                || c.opinions.keys().chain(&c.met).any(|o| usize::from(*o) >= civs)
+        }) {
+            return Err("a realm is incomplete");
+        }
+        if self.land.tiles.iter().any(|t| t.owner.is_some_and(|o| !known(o)))
+            || self.pacts.keys().any(|(a, b)| !known(CivId(*a)) || !known(CivId(*b)))
+            || (self.offers.iter()).any(|o| !known(o.from) || !known(o.to))
+            || self.routes.iter().any(|r| !known(r.civ))
+        {
+            return Err("something belongs to an unknown realm");
+        }
+        let sorted = self.buildings.is_sorted() && self.units.is_sorted() && self.pois.is_sorted();
+        if !sorted || !self.routes.is_sorted() || !self.offers.is_sorted() {
+            return Err("entities are out of order");
+        }
+        let on_map = |p: TilePos| p.x < w && p.y < h;
+        if (self.buildings.iter()).any(|b| !known(b.owner) || !on_map(b.at) || !(1..=4).contains(&b.tier))
+            || (self.units.iter()).any(|u| u.owner.is_some_and(|o| !known(o)) || !on_map(u.pos.tile()))
+            || self.pois.iter().any(|p| !on_map(p.at))
+        {
+            return Err("something stands outside the world");
+        }
+        if self.market.history.len() != Resource::COUNT {
+            return Err("the market is missing");
+        }
+        Ok(())
+    }
+}
+
+/// Stores visibility run-length encoded.
+pub(crate) mod packed_sight {
+    use super::*;
+    use serde::{Deserializer, Serializer, de::Error};
+
+    /// The largest map there can be.
+    const MAX_TILES: u32 = MAX_SIDE as u32 * MAX_SIDE as u32;
+
+    pub fn serialize<S: Serializer>(v: &[Sight], s: S) -> Result<S::Ok, S::Error> {
+        (v.len() as u32, pack_sight(v)).serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Sight>, D::Error> {
+        let (len, packed) = <(u32, Vec<u8>)>::deserialize(d)?;
+        // `Sim::check` compares it with the map; this only stops a damaged length from claiming gigabytes.
+        if len > MAX_TILES {
+            return Err(D::Error::custom("the visibility grid is too large"));
+        }
+        Ok(unpack_sight(&packed, len as usize))
+    }
+}
