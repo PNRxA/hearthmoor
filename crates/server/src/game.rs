@@ -3,7 +3,7 @@
 use crate::{
     ServerConfig, Shared,
     net::{ConnId, Greeting, Outbox, Peer, ToGame, subnet},
-    save::{Sessions, Store, TokenHash},
+    save::{Clock, Sessions, Store, TokenHash},
     text::{Bucket, clean, player_name},
     view::{CivView, PlayerSync},
 };
@@ -98,6 +98,8 @@ enum Entry {
     Returned,
     Founded,
     TookOver,
+    /// Took over because there was no room for a new realm.
+    Assigned,
     CoRules,
 }
 
@@ -113,6 +115,7 @@ pub struct Game {
     sim: Sim,
     store: Option<Arc<Store>>,
     sessions: Sessions,
+    clock: Clock,
     conns: HashMap<ConnId, Conn>,
     players: BTreeMap<PlayerId, Player>,
     ids: HashMap<TokenHash, PlayerId>,
@@ -170,6 +173,7 @@ impl Game {
             market: sim.market(),
             sim,
             store: store.map(Arc::new),
+            clock: Clock::start(sessions.saved_at),
             sessions,
             conns: HashMap::new(),
             players: BTreeMap::new(),
@@ -296,6 +300,9 @@ impl Game {
         let start = Instant::now();
         self.updates += 1;
         self.expire(start);
+        if self.updates.is_multiple_of(5) {
+            self.give_up_abandoned();
+        }
         self.collect_events();
 
         self.forget_unwatched_views();
@@ -709,10 +716,25 @@ impl Game {
         let (civ, entry) = match mode {
             JoinMode::Auto => match account.civ.filter(|c| living(*c).is_ok()) {
                 Some(civ) => (civ, Entry::Returned),
-                None => (self.found(peer, culture)?, Entry::Founded),
+                None => match self.found(peer, culture)? {
+                    Some(civ) => (civ, Entry::Founded),
+                    None => {
+                        let civ = self.vacant_realm().ok_or(
+                            "The world is full and every realm has a ruler. Ask one of them to let you rule alongside them",
+                        )?;
+                        self.claim(peer)?;
+                        (civ, Entry::Assigned)
+                    }
+                },
             },
-            JoinMode::NewCiv => (self.found(peer, culture)?, Entry::Founded),
+            JoinMode::NewCiv => {
+                let full =
+                    "There is no room left for another realm. You can still take one over or rule alongside someone";
+                (self.found(peer, culture)?.ok_or(full)?, Entry::Founded)
+            }
             JoinMode::TakeOver(civ) => match living(civ)?.ruler {
+                // Theirs once, abandoned since, and still free.
+                Ruler::Ai if account.ruled.contains(&civ) => (civ, Entry::Returned),
                 Ruler::Ai => {
                     self.claim(peer)?;
                     (civ, Entry::TookOver)
@@ -741,7 +763,39 @@ impl Game {
             }
         };
         self.admit(conn, civ, entry);
+        // Only those who did not choose need to be told what happened.
+        let mut news = Vec::new();
+        if let (JoinMode::Auto, Some(lost)) = (&mode, account.lost) {
+            news.push(format!(
+                "{lost} was given to a new ruler while you were away, so you start afresh."
+            ));
+        }
+        if entry == Entry::Assigned {
+            news.push(format!("The world is full, so you now rule {}.", self.civ_name(civ)));
+        }
+        if let (false, Some(c)) = (news.is_empty(), self.conns.get(&conn)) {
+            let at = self.sim.capital(civ);
+            let notice = |text| Notice {
+                kind: NoticeKind::Info,
+                text,
+                at,
+            };
+            c.hello
+                .out
+                .send(&ServerMsg::Notices(news.into_iter().map(notice).collect()));
+        }
         Ok(())
+    }
+
+    /// The AI realm that suits a newcomer best.
+    fn vacant_realm(&self) -> Option<CivId> {
+        let at_war = |civ| {
+            let others = self.sim.civs_for(civ);
+            others
+                .iter()
+                .any(|o| o.id != civ && o.ruler != Ruler::Fallen && o.relation == Relation::War)
+        };
+        pick_vacant(&self.sim.lobby(), at_war)
     }
 
     /// Counts a founding or takeover against the address, so that one visitor cannot use up the world.
@@ -761,7 +815,8 @@ impl Game {
         Ok(())
     }
 
-    fn found(&mut self, peer: Peer, culture: Culture) -> Result<CivId, String> {
+    /// `None` if the world is full, which does not count as a claim.
+    fn found(&mut self, peer: Peer, culture: Culture) -> Result<Option<CivId>, String> {
         self.claim(peer)?;
         let taken: Vec<String> = self.sim.lobby().into_iter().map(|c| c.name).collect();
         let names = culture.def().town_names.iter().map(|n| n.to_string());
@@ -772,8 +827,11 @@ impl Game {
             culture,
             controller: Controller::Human,
         };
-        let full = "There is no room left for another realm. You can still take one over or rule alongside someone";
-        self.sim.spawn_civ(spec).ok_or_else(|| full.into())
+        let civ = self.sim.spawn_civ(spec);
+        if let (None, Some(times)) = (civ, self.claims.get_mut(&subnet(peer.ip))) {
+            times.pop_back();
+        }
+        Ok(civ)
     }
 
     fn ask_to_co_rule(&mut self, conn: ConnId, civ: CivId) {
@@ -820,8 +878,13 @@ impl Game {
         let taken: Vec<String> = self.players.values().map(|p| p.name.to_lowercase()).collect();
         let name = player_name(&raw_name, &taken);
         let others = rulers(&self.players, civ);
+        if matches!(entry, Entry::TookOver | Entry::Assigned) {
+            self.revoke_claims(civ);
+        }
+        self.sessions.last_ruled.insert(civ, self.clock.now());
         let account = self.sessions.accounts.entry(token).or_default();
         account.civ = Some(civ);
+        account.lost = None;
         if !account.ruled.contains(&civ) {
             account.ruled.push(civ);
         }
@@ -896,7 +959,7 @@ impl Game {
             match entry {
                 Entry::Returned => format!("{name} has returned to {realm}"),
                 Entry::Founded => format!("{name} has founded {realm}"),
-                Entry::TookOver => format!("{name} now rules {realm}"),
+                Entry::TookOver | Entry::Assigned => format!("{name} now rules {realm}"),
                 Entry::CoRules => format!("{name} now rules {realm} alongside {}", others.join(" and ")),
             },
         );
@@ -956,6 +1019,45 @@ impl Game {
         }
     }
 
+    /// Whoever ruled this realm before it was abandoned has no right to it any more.
+    fn revoke_claims(&mut self, civ: CivId) {
+        let realm = self.civ_name(civ);
+        for account in self.sessions.accounts.values_mut() {
+            account.ruled.retain(|c| *c != civ);
+            if account.civ == Some(civ) {
+                account.civ = None;
+                account.lost = Some(realm.clone());
+            }
+        }
+    }
+
+    /// Gives realms whose rulers have not been seen for long to the AI. They can still return until someone takes over.
+    fn give_up_abandoned(&mut self) {
+        let limit = self.cfg.abandon_after.as_millis() as u64;
+        if self.cfg.solo || limit == 0 {
+            return;
+        }
+        let now = self.clock.now();
+        for civ in self.online().map(|(_, p)| p.civ).collect::<Vec<_>>() {
+            self.sessions.last_ruled.insert(civ, now);
+        }
+        for c in self.sim.lobby().into_iter().filter(|c| c.ruler == Ruler::Steward) {
+            let seen = *self.sessions.last_ruled.entry(c.id).or_insert(now);
+            if now.saturating_sub(seen) >= limit {
+                self.sim.set_controller(c.id, Controller::Ai);
+                self.civs_due = true;
+                let text = format!("{} has been abandoned and awaits a new ruler", c.name);
+                tracing::info!("{text}");
+                let notice = Notice {
+                    kind: NoticeKind::Info,
+                    text,
+                    at: None,
+                };
+                self.tell_all(&ServerMsg::Notices(vec![notice]));
+            }
+        }
+    }
+
     fn expire(&mut self, now: Instant) {
         let tuning = &self.shared.tuning;
         let expired = |p: &Player| matches!(p.link, Link::Down { since } if now - since >= tuning.grace);
@@ -988,6 +1090,7 @@ impl Game {
 
     fn pack_sessions(&self) -> Result<Vec<u8>> {
         let mut sessions = self.sessions.clone();
+        sessions.saved_at = self.clock.now();
         for (civ, view) in &self.views {
             remember(&mut sessions, *civ, view);
         }
@@ -1072,6 +1175,21 @@ fn remember(sessions: &mut Sessions, civ: CivId, view: &CivView) {
     sessions.memories.push((civ, view.save()));
 }
 
+/// Prefers AI realms at peace, then those closest to the median score: neither doomed nor a gift.
+fn pick_vacant(civs: &[LobbyCiv], at_war: impl Fn(CivId) -> bool) -> Option<CivId> {
+    let mut scores: Vec<u32> = civs
+        .iter()
+        .filter(|c| c.ruler != Ruler::Fallen)
+        .map(|c| c.score)
+        .collect();
+    scores.sort_unstable();
+    let median = *scores.get(scores.len() / 2)?;
+    civs.iter()
+        .filter(|c| c.ruler == Ruler::Ai)
+        .min_by_key(|c| (at_war(c.id), c.score.abs_diff(median)))
+        .map(|c| c.id)
+}
+
 fn on_map(sim: &Sim, at: Pos) -> Option<Pos> {
     let (w, h) = sim.size();
     (at.x.is_finite() && at.y.is_finite()).then(|| Pos::new(at.x.clamp(0.0, w as f32), at.y.clamp(0.0, h as f32)))
@@ -1082,4 +1200,39 @@ fn is_diplomacy(cmd: &Command) -> bool {
         cmd,
         Command::Respond { .. } | Command::DeclareWar { .. } | Command::BreakPact { .. } | Command::SendGift { .. }
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hm_content::Age;
+
+    #[test]
+    fn newcomers_get_a_middling_realm_at_peace() {
+        let civ = |id, ruler, score| LobbyCiv {
+            id: CivId(id),
+            name: String::new(),
+            culture: Culture::Aldermoor,
+            color: 0,
+            ruler,
+            rulers: vec![],
+            age: Age::Hearth,
+            score,
+            population: 0,
+        };
+        use Ruler::*;
+        let civs = [
+            civ(0, Ai, 900),
+            civ(1, Ai, 100),
+            civ(2, Human, 95),
+            civ(3, Ai, 80),
+            civ(4, Ai, 5),
+            civ(5, Fallen, 0),
+        ];
+        assert_eq!(pick_vacant(&civs, |_| false), Some(CivId(1)));
+        assert_eq!(pick_vacant(&civs, |c| c.0 == 1), Some(CivId(3)));
+        assert_eq!(pick_vacant(&civs, |_| true), Some(CivId(1)));
+        assert_eq!(pick_vacant(&civs[2..3], |_| false), None);
+        assert_eq!(pick_vacant(&[], |_| false), None);
+    }
 }

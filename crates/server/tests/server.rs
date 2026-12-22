@@ -603,6 +603,140 @@ async fn full_servers_keep_seats_for_returning_rulers() {
 }
 
 #[tokio::test]
+async fn full_worlds_offer_an_existing_realm() {
+    let s = server();
+    let mut players = Vec::new();
+    let is_told = |c: &Client| {
+        c.notices
+            .iter()
+            .any(|n| n.starts_with("The world is full, so you now rule "))
+    };
+    let refusal = loop {
+        let n = players.len() as u8 + 1;
+        assert!(n < 30, "the world never fills up");
+        let mut c = Client::lobby(s.addr, hello(n, &format!("P{n}"))).await;
+        let vacant: Vec<_> = c
+            .lobby
+            .as_ref()
+            .unwrap()
+            .civs
+            .iter()
+            .filter(|c| c.ruler == Ruler::Ai)
+            .map(|c| c.id)
+            .collect();
+        c.send(ClientMsg::Join(JoinMode::Auto)).await;
+        let mut refused = None;
+        c.until(|c, m| {
+            if let ServerMsg::Refused { reason } = m {
+                refused = Some(reason.clone());
+            }
+            refused.is_some() || c.own.is_some()
+        })
+        .await;
+        if let Some(reason) = refused {
+            assert!(vacant.is_empty());
+            break reason;
+        }
+        if vacant.contains(&c.civ) {
+            c.until(|c, _| is_told(c)).await;
+            assert!(!c.resumed);
+            // Being strict about new realms.
+            let mut picky = Client::lobby(s.addr, hello(100, "Picky")).await;
+            picky.send(ClientMsg::Join(JoinMode::NewCiv)).await;
+            assert!(picky.refused().await.contains("no room"));
+        }
+        players.push(c);
+    };
+    assert!(refusal.contains("alongside"), "{refusal}");
+    assert_eq!(
+        players.iter().filter(|c| is_told(c)).count(),
+        2,
+        "both AI realms were handed out"
+    );
+}
+
+#[tokio::test]
+async fn abandoned_realms_can_be_taken_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = ServerConfig {
+        save_path: Some(dir.path().join("world.hearth")),
+        abandon_after: Duration::from_secs(3),
+        ..config()
+    };
+    let s = spawn_with(cfg.clone(), quick()).unwrap();
+    let mut bob = Client::play(s.addr, 2, "Bob", JoinMode::Auto).await;
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    let civ = ana.civ;
+    let ruler = move |c: &Client| c.ruler_of(civ).map(|r| r.0);
+    ana.send(ClientMsg::Leave).await;
+    bob.until(|c, _| ruler(c) == Some(Ruler::Steward)).await;
+    let left = Instant::now();
+    bob.until(|c, _| ruler(c) == Some(Ruler::Ai)).await;
+    assert!(left.elapsed() > Duration::from_millis(2500), "{:?}", left.elapsed());
+    bob.until(|c, _| c.notices.iter().any(|n| n.contains("has been abandoned")))
+        .await;
+
+    // Back before anyone else took it. Bob has been here all along and keeps his.
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    assert_eq!((ana.civ, ana.resumed), (civ, true));
+    bob.until(|c, _| ruler(c) == Some(Ruler::Human)).await;
+    assert_eq!(bob.ruler_of(bob.civ).unwrap().0, Ruler::Human);
+
+    // Time spent switched off counts.
+    ana.send(ClientMsg::Leave).await;
+    bob.until(|c, _| ruler(c) == Some(Ruler::Steward)).await;
+    s.stop();
+    sleep(Duration::from_secs(3)).await;
+    let s = spawn_with(cfg, quick()).unwrap();
+    let mut eve = Client::lobby(s.addr, hello(3, "Eve")).await;
+    let led_by_ai = |l: &Lobby| l.civs.iter().any(|c| c.id == civ && c.ruler == Ruler::Ai);
+    eve.until(|c, _| c.lobby.as_ref().is_some_and(led_by_ai)).await;
+    eve.join(JoinMode::TakeOver(civ)).await;
+    assert_eq!((eve.civ, eve.resumed), (civ, false));
+
+    let mut ana = Client::lobby(s.addr, hello(1, "Ana")).await;
+    assert_eq!(ana.lobby.as_ref().unwrap().yours, None);
+    ana.join(JoinMode::Auto).await;
+    assert_ne!(ana.civ, civ);
+    assert!(!ana.resumed);
+    ana.until(|c, _| c.notices.iter().any(|n| n.contains("while you were away")))
+        .await;
+    drop(ana);
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    assert!(ana.resumed);
+    ana.watch(Duration::from_millis(500)).await;
+    assert!(
+        !ana.notices.iter().any(|n| n.contains("while you were away")),
+        "told only once"
+    );
+}
+
+#[tokio::test]
+async fn realms_are_never_abandoned_in_solo_games_or_when_turned_off() {
+    let solo = ServerConfig {
+        solo: true,
+        max_players: 2,
+        abandon_after: Duration::from_millis(1),
+        ..config()
+    };
+    let never = ServerConfig {
+        abandon_after: Duration::ZERO,
+        ..config()
+    };
+    for cfg in [solo, never] {
+        let s = spawn_with(cfg, quick()).unwrap();
+        let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+        let mut bob = Client::play(s.addr, 2, "Bob", JoinMode::Auto).await;
+        let civ = ana.civ;
+        ana.send(ClientMsg::Leave).await;
+        bob.until(|c, _| c.ruler_of(civ).is_some_and(|r| r.0 == Ruler::Steward))
+            .await;
+        bob.watch(Duration::from_millis(2500)).await;
+        assert_eq!(bob.ruler_of(civ).unwrap().0, Ruler::Steward);
+    }
+}
+
+#[tokio::test]
 async fn health_check() {
     let s = server();
     let addr = s.addr;

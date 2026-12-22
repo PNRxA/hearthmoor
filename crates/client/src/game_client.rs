@@ -543,6 +543,7 @@ impl GameClient {
                 raiders: opt(opts, "raiders")?.unwrap_or(defaults.raiders),
                 ..defaults
             },
+            ..ServerConfig::default()
         })
     }
 

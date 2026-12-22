@@ -39,6 +39,9 @@ pub struct ServerConfig {
     /// Belongs to one player: they may pause and change speed while alone, and it stands still while nobody is
     /// connected. Friends may still join if `max_players` allows it.
     pub solo: bool,
+    /// A realm that no human has ruled for this long becomes an AI realm that others may take over. Zero means
+    /// never. Solo games ignore it.
+    pub abandon_after: Duration,
     /// Used only when there is no save to continue.
     pub sim: SimConfig,
 }
@@ -53,6 +56,7 @@ impl Default for ServerConfig {
             save_path: None,
             autosave_secs: 120,
             solo: false,
+            abandon_after: Duration::from_secs(7 * 24 * 3600),
             sim: SimConfig::default(),
         }
     }

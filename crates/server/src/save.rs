@@ -8,15 +8,16 @@ use hm_protocol::CivId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     ffi::OsString,
     fs::{self, File, TryLockError},
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
+    time::{Duration, Instant, SystemTime},
 };
 
 const MAGIC: &[u8; 8] = b"HEARTHSV";
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 const HEADER: usize = 20;
 const BACKUPS: u32 = 3;
 
@@ -28,6 +29,10 @@ pub struct Sessions {
     pub accounts: HashMap<TokenHash, Account>,
     /// What each civ last saw of tiles and buildings that are now out of sight.
     pub memories: Vec<(CivId, crate::view::SavedMemory)>,
+    /// When a human last ruled each civ, by [`Clock`].
+    pub last_ruled: BTreeMap<CivId, u64>,
+    /// [`Clock`] time of this save.
+    pub saved_at: u64,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -36,6 +41,35 @@ pub struct Account {
     pub civ: Option<CivId>,
     /// Every civ they have ever been let into.
     pub ruled: Vec<CivId>,
+    /// Name of the realm somebody else took over while they were away, until they have been told.
+    pub lost: Option<String>,
+}
+
+/// Milliseconds since 1970 that never run backwards. The system clock is read once, at startup, to learn how long
+/// the server was down; later changes to it have no effect, and a clock that is behind the save counts as no time.
+pub struct Clock {
+    base: u64,
+    started: Instant,
+}
+
+impl Clock {
+    pub fn start(saved_at: u64) -> Self {
+        let wall = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        Self::starting_at(saved_at, wall)
+    }
+
+    fn starting_at(saved_at: u64, wall: Duration) -> Self {
+        Self {
+            base: saved_at.max(wall.as_millis() as u64),
+            started: Instant::now(),
+        }
+    }
+
+    pub fn now(&self) -> u64 {
+        self.base.saturating_add(self.started.elapsed().as_millis() as u64)
+    }
 }
 
 /// Exclusive owner of one save file and its backups.
@@ -161,6 +195,7 @@ mod tests {
             Account {
                 civ: Some(CivId(3)),
                 ruled: vec![CivId(3)],
+                lost: None,
             },
         );
         postcard::to_stdvec(&s).unwrap()
@@ -185,6 +220,20 @@ mod tests {
         drop(store);
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 4, "no litter");
         Store::open(path).unwrap();
+    }
+
+    #[test]
+    fn clocks_never_run_backwards() {
+        let day = 24 * 3600 * 1000;
+        let at = |days: u64| Duration::from_millis(days * day);
+        // Down for two days.
+        let now = Clock::starting_at(100 * day, at(102)).now() - 100 * day;
+        assert!((2 * day..2 * day + 1000).contains(&now));
+        // Started with a dead clock battery, then saved and restarted with the right time: one day away is one day.
+        let saved = Clock::starting_at(100 * day, at(0)).now();
+        assert!((100 * day..100 * day + 1000).contains(&saved));
+        assert_eq!((Clock::starting_at(saved, at(101)).now() - saved + 1000) / day, 1);
+        Clock::starting_at(u64::MAX, at(1)).now();
     }
 
     #[test]

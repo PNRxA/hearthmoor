@@ -30,6 +30,9 @@ struct Args {
     /// Seconds a disconnected ruler keeps control before a steward takes over
     #[arg(long, env = "HEARTHMOOR_GRACE", default_value_t = 30)]
     grace: u64,
+    /// Days without a visit after which a realm is given to the computer, and may be taken over. 0 means never
+    #[arg(long, env = "HEARTHMOOR_ABANDON_AFTER", default_value_t = 7, value_parser = clap::value_parser!(u32).range(0..=36500))]
+    abandon_after: u32,
     /// Connections allowed from one address
     #[arg(long, env = "HEARTHMOOR_CONNECTIONS_PER_IP", default_value_t = 8)]
     connections_per_ip: u32,
@@ -78,6 +81,7 @@ fn main() -> Result<()> {
         save_path: Some(args.save),
         autosave_secs: args.autosave,
         solo: false,
+        abandon_after: Duration::from_secs(u64::from(args.abandon_after) * 24 * 3600),
         sim: SimConfig {
             seed,
             width: args.size,

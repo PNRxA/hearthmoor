@@ -67,7 +67,8 @@ fed, repair and defend, and never declare war, found towns, tear things down or 
 
 ```rust
 pub struct ServerConfig { pub bind: SocketAddr, pub name: String, pub password: Option<String>, pub max_players: u32,
-                          pub save_path: Option<PathBuf>, pub autosave_secs: u32, pub solo: bool, pub sim: SimConfig }
+                          pub save_path: Option<PathBuf>, pub autosave_secs: u32, pub solo: bool,
+                          pub abandon_after: Duration, pub sim: SimConfig }
 /// Runs on its own thread with its own tokio runtime. Dropping the handle stops and saves.
 pub fn spawn(cfg: ServerConfig) -> anyhow::Result<ServerHandle>;   // ServerHandle { pub addr: SocketAddr, .. ; pub fn stop(self) }
 ```
@@ -97,7 +98,7 @@ Methods
 - `chat(channel: String, text: String)` "world" | "allies" | "civ"; `ping_map(at: Vector2)`; `set_speed(n: int)`; `answer_co_rule(player: int, accept: bool)`
 - `own() -> Dictionary` the `OwnCiv` struct field for field; `stock`/`rates` keyed by resource id; factors as `[[label, value], ...]`;
   techs, policies, taxes as string ids; `score` a Dictionary plus `total`
-- `civs() -> Array[Dictionary]` the `CivPublic` list (relation "war|neutral|non_aggression|allied", ruler "human|steward|ai|fallen"); `my_civ() -> int`
+- `civs() -> Array[Dictionary]` the `CivPublic` list (relation "war|neutral|non_aggression|allied", ruler "human|steward|ai|fallen", `wonders` building ids of finished wonders, known even for unmet civs); `my_civ() -> int`
 - `world() -> Dictionary` `WorldInfo`; `market() -> Dictionary` `{prices:{id:float}, history:{id:PackedFloat32Array}}`
 - `players() -> Array[Dictionary]`; `is_host() -> bool`; `lobby() -> Dictionary`
 - `building(id: int) -> Dictionary`, `unit(id: int) -> Dictionary` view structs field for field, empty if unknown.

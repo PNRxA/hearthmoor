@@ -41,6 +41,7 @@ Every flag has an environment variable. Flags win.
 | `--save` | `HEARTHMOOR_SAVE` | `saves/world.hearth` | Created if missing |
 | `--autosave` | `HEARTHMOOR_AUTOSAVE` | `120` | Seconds |
 | `--grace` | `HEARTHMOOR_GRACE` | `30` | Seconds a disconnected ruler keeps control before a steward steps in |
+| `--abandon-after` | `HEARTHMOOR_ABANDON_AFTER` | `7` | Days without a visit before a realm may be taken over, 0 for never. See below |
 | `--connections-per-ip` | `HEARTHMOOR_CONNECTIONS_PER_IP` | `8` | Raise it for a LAN party behind one address |
 | `--trust-proxy` | `HEARTHMOOR_TRUST_PROXY` | `false` | See below |
 | `--seed` | `HEARTHMOOR_SEED` | random | New worlds only |
@@ -71,6 +72,15 @@ then claim any address.
 
 In Compose, add Caddy as a second service, use `reverse_proxy hearthmoor:7777`, set `HEARTHMOOR_TRUST_PROXY: "true"` on the
 server and remove its `ports`.
+
+## When the world fills up
+
+A world holds up to 16 living realms. Once there is no room for another, newcomers are given an AI realm, and when none of
+those is left either they can ask a ruler to share theirs.
+
+A realm whose player leaves is kept by a steward. If no human has ruled it for `--abandon-after` days, it becomes an AI realm
+that anyone may take over. Its old ruler can still walk back in until somebody does; after that they start afresh. Time the
+server spends switched off counts too, so raise the setting before a long break.
 
 ## Saves and backups
 

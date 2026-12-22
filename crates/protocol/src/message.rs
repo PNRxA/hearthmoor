@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// How a player wants to enter the world.
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum JoinMode {
-    /// Return to the civ this token ruled before; otherwise found a new one.
+    /// Return to the civ this token ruled before; otherwise found a new one or, in a full world, take over an AI civ.
     #[default]
     Auto,
     /// Found a new civ even if an old one is waiting.
