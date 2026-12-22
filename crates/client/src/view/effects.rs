@@ -16,6 +16,9 @@ const RUBBLE_SECS: f32 = 50.0;
 /// Attack animations let go on their third frame.
 const RELEASE: f32 = 0.24;
 
+/// A sound effect by its id in the audio manifest, and where it comes from in art pixels.
+pub type Noise = (&'static str, Vector2);
+
 struct Particle {
     sprite: Sprite,
     pos: Vector2,
@@ -290,8 +293,8 @@ impl Effects {
         }
     }
 
-    /// Moves everything on; returns impacts that shook the ground.
-    pub fn update(&mut self, art: &Art, dt: f32) -> Vec<(Vector2, f32)> {
+    /// Moves everything on; returns impacts that shook the ground. Every impact is added to `sounds`.
+    pub fn update(&mut self, art: &Art, dt: f32, sounds: &mut Vec<Noise>) -> Vec<(Vector2, f32)> {
         for p in &mut self.particles {
             p.age += dt;
             p.pos += p.vel * dt;
@@ -310,6 +313,7 @@ impl Effects {
         });
         let mut shakes = Vec::new();
         for (at, siege) in hits {
+            sounds.push((if siege { "boulder_hit" } else { "arrow_hit" }, at));
             if siege {
                 self.emit(art.fx.blast, at, 0.0, Vector2::ZERO, 0.0, 0.0, 0.6, Tint::None);
                 self.particles.last_mut().unwrap().unlit = true;

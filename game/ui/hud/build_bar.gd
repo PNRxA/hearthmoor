@@ -20,6 +20,8 @@ var _tabs: Dictionary = {}
 var _cards: Dictionary = {}
 var _tools: Dictionary = {}
 var _last: Dictionary = {}
+## Something was just built, so the cards need not come back when placing ends.
+var _done := false
 
 
 func _init(hud: Hud) -> void:
@@ -101,6 +103,7 @@ func open(id: String) -> void:
 	if id.is_empty():
 		Ui.hide_tip()
 		return
+	_hud.close_panels()
 	_hud.view.cancel_mode()
 	for c in _flow.get_children():
 		_flow.remove_child(c)
@@ -118,6 +121,11 @@ func open(id: String) -> void:
 	_fit()
 	Ui.pop_in(_tray)
 	Sound.play("ui_open")
+
+
+## A building was put down.
+func placed() -> void:
+	_done = true
 
 
 ## Picks the `n`th card, counting from 1.
@@ -214,6 +222,7 @@ func _place(id: String) -> void:
 
 
 func tool(id: String) -> void:
+	_hud.close_panels()
 	open("")
 	match id:
 		"road":
@@ -230,6 +239,9 @@ func tool(id: String) -> void:
 
 func _on_mode(mode: String) -> void:
 	# Get out of the way while something is being placed.
+	if mode.is_empty() and _done:
+		open("")
+	_done = false
 	_tray.visible = not open_category.is_empty() and mode.is_empty()
 	if _tray.visible:
 		_refresh()

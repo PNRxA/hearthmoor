@@ -318,6 +318,8 @@ impl Mind<'_> {
             .cloned();
         let Some(them) = next else { return };
         let patience = (3.0 + 3.0 * self.roll(1)) * MINUTE as f32;
+        // People have better things to do than answer the same envoy every few minutes.
+        let patience = patience * if them.ruler == Ruler::Human { 3.0 } else { 1.0 };
         self.mem.pause(Chore::Court(them.id), self.now + patience as u64);
 
         let feeling = self.feeling(them.id);
@@ -339,7 +341,11 @@ impl Mind<'_> {
         let prey = self.persona.war > 1.2 && score < my_score * 0.95 && !human;
         let deal = if prey {
             None
-        } else if !them.trade_pact && feeling > -8.0 * self.persona.trade {
+        } else if !them.trade_pact
+            && self.knows(Tech::Trade)
+            && them.age >= Age::Bronze
+            && feeling > -8.0 * self.persona.trade
+        {
             Some(Deal::TradePact)
         } else if them.relation == Relation::Neutral
             && (feeling > 6.0 && self.persona.war < 1.15 || score > my_score * 1.5)
@@ -698,12 +704,12 @@ impl Mind<'_> {
             for x in (4..self.w - 4).step_by(2) {
                 let c = Pos::new(x as f32 + 0.5, y as f32 + 0.5);
                 let home = self.home_dist(c);
-                if !(18.0..=40.0).contains(&home) {
+                if !(28.0..=54.0).contains(&home) {
                     continue;
                 }
                 let closest = |list: &[Pos]| list.iter().map(|p| p.dist(c)).fold(f32::MAX, f32::min);
                 let rival = closest(&foreign);
-                if rival < 20.0 || closest(&camps) < 13.0 {
+                if rival < 30.0 || closest(&camps) < 13.0 {
                     continue;
                 }
                 let at = TilePos::new(x as u16, y as u16);
@@ -743,12 +749,12 @@ impl Mind<'_> {
                         }
                     }
                 }
-                let mut s = land / 12.0 + trees.min(40.0) / 8.0 - (home - 22.0).abs() * 0.35 - from.dist(c) * 0.08;
+                let mut s = land / 12.0 + trees.min(40.0) / 8.0 - (home - 32.0).abs() * 0.35 - from.dist(c) * 0.08;
                 for (n, f) in found.iter().zip(wanted) {
                     let need = if missing.contains(&f) { 5.0 } else { 1.0 };
                     s += (n.min(4.0) / 4.0) * need;
                 }
-                s -= (30.0 - rival).max(0.0) * 0.4;
+                s -= (38.0 - rival).max(0.0) * 0.4;
                 if land > 110.0 && best.is_none_or(|b| s > b.0) {
                     best = Some((s, at));
                 }

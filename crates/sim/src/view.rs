@@ -197,7 +197,7 @@ impl Sim {
         let festival = v.temp(mods::TempKind::Festival).unwrap_or(0);
         OwnCiv {
             stock: v.stock.to_vec(),
-            rates: v.rates.to_vec(),
+            rates: v.flows.to_vec(),
             storage: v.storage,
             population: v.pop,
             housing: v.housing,

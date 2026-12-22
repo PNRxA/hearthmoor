@@ -239,6 +239,7 @@ impl Builder<'_> {
                 prev: view.pos,
                 view,
                 updated: Instant::now(),
+                glide: crate::mirror::UPDATE_SECS,
             },
         );
         id

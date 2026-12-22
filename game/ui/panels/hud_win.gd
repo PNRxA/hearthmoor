@@ -1,8 +1,10 @@
 class_name HudWin
 extends Win
-## A window inside the game. Leaves the top bar visible.
+## A window inside the game. Leaves the top bar visible, and the right-hand column too where there is room.
 
 var hud: Hud
+## Uses the whole width, covering the shortcuts, news and minimap.
+var wide := false
 
 
 func _init(owner_hud: Hud, window_title: String, window_size: Vector2) -> void:
@@ -12,7 +14,13 @@ func _init(owner_hud: Hud, window_title: String, window_size: Vector2) -> void:
 
 func area() -> Rect2:
 	var s := Ui.screen()
-	return Rect2(8, 72, s.x - 16, s.y - 80)
+	var right := Notices.WIDTH + Hud.EDGE if docked() else 0.0
+	return Rect2(8, 72, s.x - 16 - right, s.y - 80)
+
+
+## Whether the right-hand column stays in view beside this window.
+func docked() -> bool:
+	return not wide and Ui.screen().x >= 1200.0
 
 
 ## A row of tabs above the page content; `show` gets the chosen id.

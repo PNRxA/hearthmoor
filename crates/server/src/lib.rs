@@ -3,6 +3,7 @@
 //! One loop owns the simulation, sessions and replication ([`game`]); sockets live in their own tasks
 //! ([`net`]) and talk to it through bounded queues. The game client embeds this crate for solo play.
 
+mod away;
 mod game;
 mod net;
 mod save;
@@ -82,6 +83,8 @@ pub struct Tuning {
     pub claims_per_ip: usize,
     /// Believe `X-Forwarded-For`. Only for servers reachable solely through a reverse proxy.
     pub trust_proxy: bool,
+    /// Runs the world this many times faster. For ageing worlds and soak tests.
+    pub time_lapse: u32,
 }
 
 impl Default for Tuning {
@@ -96,6 +99,7 @@ impl Default for Tuning {
             connections_per_ip: 8,
             claims_per_ip: 5,
             trust_proxy: false,
+            time_lapse: 1,
         }
     }
 }
@@ -136,16 +140,57 @@ impl Stats {
 /// What the connection tasks need to know.
 struct Shared {
     password: Option<[u8; 32]>,
-    max_players: u32,
+    /// Can grow while the server runs, see [`Door`].
+    max_players: AtomicU32,
     tuning: Tuning,
     ips: net::IpCounts,
     stats: Arc<Stats>,
+}
+
+/// Lets more people into a server that is already running. Harmless once the server is gone.
+#[derive(Clone)]
+pub struct Door {
+    runtime: tokio::runtime::Handle,
+    shared: Arc<Shared>,
+    game: tokio::sync::mpsc::Sender<net::ToGame>,
+}
+
+impl std::fmt::Debug for Door {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Door")
+    }
+}
+
+impl Door {
+    /// Listens on one more address and seats up to `max_players`. Whoever is playing notices nothing.
+    /// Port 0 picks a free one. Returns the address actually bound.
+    pub fn open(&self, bind: SocketAddr, max_players: u32) -> Result<SocketAddr> {
+        let listener = listen(bind)?;
+        let addr = listener.local_addr()?;
+        let listener = {
+            let _in_rt = self.runtime.enter();
+            tokio::net::TcpListener::from_std(listener)?
+        };
+        self.shared.max_players.fetch_max(max_players, Relaxed);
+        self.shared.stats.max_players.fetch_max(max_players, Relaxed);
+        self.runtime
+            .spawn(net::accept_loop(listener, self.shared.clone(), self.game.clone()));
+        tracing::info!("also listening on {addr}");
+        Ok(addr)
+    }
+}
+
+fn listen(bind: SocketAddr) -> Result<std::net::TcpListener> {
+    let listener = std::net::TcpListener::bind(bind).with_context(|| format!("cannot listen on {bind}"))?;
+    listener.set_nonblocking(true)?;
+    Ok(listener)
 }
 
 /// A running server. Dropping it says goodbye to everyone, saves and waits for that to finish.
 pub struct ServerHandle {
     /// The address actually bound.
     pub addr: SocketAddr,
+    door: Door,
     stats: Arc<Stats>,
     stop: CancellationToken,
     thread: Option<JoinHandle<()>>,
@@ -154,8 +199,17 @@ pub struct ServerHandle {
 impl ServerHandle {
     pub fn stop(self) {}
 
+    pub fn door(&self) -> Door {
+        self.door.clone()
+    }
+
     pub fn stats(&self) -> &Stats {
         &self.stats
+    }
+
+    /// The same numbers for a thread of their own.
+    pub fn stats_shared(&self) -> Arc<Stats> {
+        self.stats.clone()
     }
 
     /// False once the server has died on its own, which it only does if the simulation is beyond repair.
@@ -180,8 +234,7 @@ pub fn spawn(cfg: ServerConfig) -> Result<ServerHandle> {
 }
 
 pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
-    let listener = std::net::TcpListener::bind(cfg.bind).with_context(|| format!("cannot listen on {}", cfg.bind))?;
-    listener.set_nonblocking(true)?;
+    let listener = listen(cfg.bind)?;
     let addr = listener.local_addr()?;
 
     let stats = Arc::new(Stats::default());
@@ -189,7 +242,7 @@ pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
     let stop = CancellationToken::new();
     let shared = Arc::new(Shared {
         password: cfg.password.as_ref().map(|p| Sha256::digest(p).into()),
-        max_players: cfg.max_players,
+        max_players: cfg.max_players.into(),
         tuning,
         ips: net::IpCounts::default(),
         stats: stats.clone(),
@@ -221,21 +274,34 @@ pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
                 }
             };
             let (tx, rx) = tokio::sync::mpsc::channel(4096);
-            rt.spawn(net::accept_loop(listener, shared, tx));
-            let _ = ready_tx.send(Ok(()));
+            rt.spawn(net::accept_loop(listener, shared.clone(), tx.clone()));
+            let runtime = rt.handle().clone();
+            let _ = ready_tx.send(Ok(Door {
+                runtime,
+                shared,
+                game: tx,
+            }));
             // The game loop runs right here, so a heavy tick never blocks the IO threads.
             rt.block_on(game.run(rx, stopped));
             rt.shutdown_timeout(Duration::from_millis(200));
         })?;
-    let handle = ServerHandle {
+    let ready = ready_rx.recv().context("the server crashed while starting").flatten();
+    let door = match ready {
+        Ok(door) => door,
+        Err(e) => {
+            // Wait until it has let go of the save.
+            let _ = thread.join();
+            return Err(e);
+        }
+    };
+    tracing::info!("listening on {addr}");
+    Ok(ServerHandle {
         addr,
+        door,
         stats,
         stop,
         thread: Some(thread),
-    };
-    ready_rx.recv().context("the server crashed while starting")??;
-    tracing::info!("listening on {addr}");
-    Ok(handle)
+    })
 }
 
 /// Asks a server on this machine for its status. Used by the container health check.

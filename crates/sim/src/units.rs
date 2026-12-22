@@ -9,12 +9,14 @@ const DT: f32 = 1.0 / TICKS_PER_SECOND as f32;
 /// Path searches per tick, and how many tiles each may visit.
 const PATHS_PER_TICK: usize = 4;
 pub(crate) const PATH_NODES: usize = 14_000;
-/// Elbow room between units, in tiles.
-const PERSONAL_SPACE: f32 = 0.75;
+/// Elbow room between squads that share a side, in tiles, so that each can be told apart even on the march.
+const PERSONAL_SPACE: f32 = 1.35;
+/// The same between strangers, who may want to come within arm's reach.
+const ARMS_LENGTH: f32 = 0.75;
 /// Squads at rest keep this far apart, so that each can be seen and clicked.
-const REST_SPACE: f32 = 1.2;
+const REST_SPACE: f32 = 1.7;
 /// How far a squad looks for a place to rest.
-const REST_REACH: f32 = 8.0;
+const REST_REACH: f32 = 10.0;
 const MAX_QUEUE: usize = 8;
 const MAX_UNITS: usize = 200;
 /// Side of a spatial bucket, in tiles.
@@ -89,6 +91,15 @@ impl Sim {
             return Some(1.0 / ROAD_SPEED);
         }
         Some(t.terrain.move_cost()? * t.feature.move_cost())
+    }
+
+    /// Like [`Self::step_cost`], but people may also cut through the yards of their own realm's buildings.
+    /// Walls stay walls.
+    fn squeeze_cost(&self, owner: Option<CivId>, p: TilePos, toll: f32) -> Option<f32> {
+        self.step_cost(owner, p).or_else(|| {
+            let b = self.buildings.get(self.land.building_at(p)?.0)?;
+            (Some(b.owner) == owner && !matches!(b.kind, BuildingKind::Wall | BuildingKind::Gate)).then_some(toll)
+        })
     }
 
     fn unit_step(&mut self, i: usize, hits: &mut Vec<combat::Hit>) {
@@ -196,7 +207,7 @@ impl Sim {
         let (owner, pos) = (u.owner, u.pos);
         let boost = owner.map_or(1.0, |o| mult(self.civs[usize::from(o.0)].mods.speed));
         let speed = u.def().speed * boost * self.weather_speed() * DT;
-        let Some(cost) = self.step_cost(owner, pos.tile()) else {
+        let Some(cost) = self.squeeze_cost(owner, pos.tile(), 1.6) else {
             // Something was built on top of it.
             if let Some(p) = self.open_spot(owner, pos) {
                 self.units[i].pos = p;
@@ -210,7 +221,7 @@ impl Sim {
         } else {
             Pos::new(pos.x + (next.x - pos.x) / d * step, pos.y + (next.y - pos.y) / d * step)
         };
-        let free = |s: &Self, p: Pos| p.tile() == pos.tile() || s.step_cost(owner, p.tile()).is_some();
+        let free = |s: &Self, p: Pos| p.tile() == pos.tile() || s.squeeze_cost(owner, p.tile(), 1.6).is_some();
         // Slide along obstacles rather than stopping dead.
         let slide = [to, Pos::new(to.x, pos.y), Pos::new(pos.x, to.y)]
             .into_iter()
@@ -243,10 +254,18 @@ impl Sim {
 
     /// Out of path: either done, or still waiting for one.
     fn arrived(&mut self, i: usize) {
-        let u = &mut self.units[i];
+        let u = &self.units[i];
         if u.want.is_some() {
             return;
         }
+        // Halted halfway through somebody's yard: step back outside.
+        let (owner, pos) = (u.owner, u.pos);
+        if self.step_cost(owner, pos.tile()).is_none()
+            && let Some(p) = self.open_spot(owner, pos)
+        {
+            self.units[i].pos = p;
+        }
+        let u = &mut self.units[i];
         match u.order {
             Order::Move { .. } => {
                 u.order = Order::Idle;
@@ -295,8 +314,22 @@ impl Sim {
     }
 
     pub(crate) fn path_for(&self, owner: Option<CivId>, from: Pos, to: Pos, nodes: usize) -> Option<Vec<Pos>> {
+        let (w, h) = (self.land.w, self.land.h);
         let cost = |p: TilePos| self.step_cost(owner, p);
-        pathfind::find_path(self.land.w, self.land.h, &cost, from, to, nodes)
+        let path = pathfind::find_path(w, h, &cost, from, to, nodes);
+        let end = path.as_ref().and_then(|p| p.last().copied()).unwrap_or(from);
+        // Hemmed in by our own houses? Nobody starves behind a neighbour's fence.
+        if owner.is_none() || end.dist(to) < 3.6 || end.dist(from) > 12.0 {
+            return path;
+        }
+        let goal = match self.step_cost(owner, to.tile()) {
+            Some(_) => to,
+            None => self.open_spot(owner, to)?,
+        };
+        let cost = |p: TilePos| self.squeeze_cost(owner, p, 7.0);
+        let round = pathfind::find_path(w, h, &cost, from, goal, nodes);
+        let closer = |p: &Vec<Pos>| p.last().is_some_and(|l| l.dist(to) + 2.0 < end.dist(to));
+        round.filter(closer).or(path)
     }
 
     /// Whether a straight walk between two nearby points stays on open ground.
@@ -323,10 +356,11 @@ impl Sim {
                     continue;
                 }
                 let d = a.pos.dist(b.pos);
-                if d >= PERSONAL_SPACE {
+                let room = if a.owner == b.owner { PERSONAL_SPACE } else { ARMS_LENGTH };
+                if d >= room {
                     continue;
                 }
-                let push = (PERSONAL_SPACE - d) * 0.25;
+                let push = (room - d) * 0.25;
                 if d > 0.01 {
                     px += (a.pos.x - b.pos.x) / d * push;
                     py += (a.pos.y - b.pos.y) / d * push;
@@ -549,7 +583,7 @@ impl Sim {
             if slots.len() == units.len() {
                 break;
             }
-            let (r, a) = (1.3 * (k as f32).sqrt(), k as f32 * 2.399_963);
+            let (r, a) = (1.7 * (k as f32).sqrt(), k as f32 * 2.399_963);
             let Some(p) = self.on_map(Pos::new(anchor.x + r * a.cos(), anchor.y + r * a.sin())) else {
                 continue;
             };

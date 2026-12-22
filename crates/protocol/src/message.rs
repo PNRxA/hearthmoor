@@ -177,9 +177,11 @@ pub enum ServerMsg {
     Pong {
         nonce: u32,
     },
-    /// The server is going away.
+    /// The server is hanging up.
     Goodbye {
         reason: String,
+        /// It expects to be back shortly, so keep trying. False when returning would be pointless or unwelcome.
+        back_soon: bool,
     },
 }
 

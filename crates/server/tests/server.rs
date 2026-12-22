@@ -751,3 +751,117 @@ async fn health_check() {
         "{body}"
     );
 }
+
+#[tokio::test]
+async fn solo_games_can_be_opened_while_playing() {
+    let solo = ServerConfig {
+        solo: true,
+        max_players: 1,
+        ..config()
+    };
+    let s = spawn_with(solo, quick()).unwrap();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    // Opened from the pause menu, so the world stands still.
+    ana.send(ClientMsg::SetSpeed(0)).await;
+    ana.until(|c, _| c.world.speed == 0).await;
+    let at = s.door().open(([127, 0, 0, 1], 0).into(), 4).unwrap();
+    assert_ne!(at.port(), s.addr.port());
+
+    let bob = Client::play(at, 2, "Bob", JoinMode::Auto).await;
+    assert_eq!(bob.lobby.as_ref().unwrap().max_players, 4);
+    assert_ne!(bob.civ, ana.civ);
+    // Ana never lost her connection, and shared worlds do not wait for one ruler.
+    ana.until(|c, _| c.players.len() == 2 && c.world.speed == 1).await;
+    ana.send(ClientMsg::SetSpeed(0)).await;
+    ana.watch(Duration::from_millis(500)).await;
+    assert_eq!(ana.world.speed, 1);
+
+    // The host quits: her guests are told so, and not to wait for her.
+    let door = s.door();
+    let stopping = tokio::task::spawn_blocking(move || s.stop());
+    let mut bob = bob;
+    let bye = bob.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+    assert!(matches!(bye, ServerMsg::Goodbye { reason, back_soon: false } if reason.contains("host has closed")));
+    stopping.await.unwrap();
+    // A door to a server that is gone leads nowhere, quietly.
+    let _ = door.open(([127, 0, 0, 1], 0).into(), 4);
+}
+
+#[tokio::test]
+async fn shared_servers_ask_everyone_to_come_back() {
+    let s = server();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    s.stop();
+    let bye = ana.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+    assert!(matches!(bye, ServerMsg::Goodbye { back_soon: true, .. }));
+}
+
+#[tokio::test]
+async fn joining_twice_enters_once() {
+    let s = server();
+    let mut ana = Client::lobby(s.addr, hello(1, "Ana")).await;
+    for _ in 0..8 {
+        ana.send(ClientMsg::Join(JoinMode::Auto)).await;
+    }
+    let mut welcomes = 0;
+    ana.until(|_, m| {
+        assert!(
+            !matches!(m, ServerMsg::Refused { .. }),
+            "not a word about joining too often"
+        );
+        welcomes += matches!(m, ServerMsg::Welcome { .. }) as u32;
+        matches!(m, ServerMsg::World(w) if w.tick > 10)
+    })
+    .await;
+    assert_eq!(welcomes, 1);
+}
+
+#[tokio::test]
+async fn returning_rulers_hear_what_happened() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = ServerConfig {
+        save_path: Some(dir.path().join("world.hearth")),
+        ..config()
+    };
+    let fast = Tuning {
+        time_lapse: 40,
+        ..quick()
+    };
+    let s = spawn_with(cfg.clone(), fast.clone()).unwrap();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    let left_at = ana.world.tick;
+    ana.send(ClientMsg::Leave).await;
+    let ticks = |s: &ServerHandle| s.stats().ticks.load(Relaxed);
+    while ticks(&s) < 200 {
+        sleep(Duration::from_millis(20)).await;
+    }
+    s.stop();
+
+    // The report spans restarts.
+    let s = spawn_with(cfg, fast).unwrap();
+    while ticks(&s) < 2 * TICKS_PER_DAY {
+        sleep(Duration::from_millis(20)).await;
+    }
+    let told = |c: &Client| c.notices.iter().filter(|n| n.contains("While you were away")).count();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    ana.until(|c, _| told(c) == 1).await;
+    let text = ana
+        .notices
+        .iter()
+        .find(|n| n.starts_with("While you were away, "))
+        .unwrap();
+    assert!(
+        text.contains("day") && text.contains("people") && text.contains("buildings"),
+        "{text}"
+    );
+    assert!(ana.world.tick > left_at + TICKS_PER_DAY);
+
+    // Neither a blip nor a stranger's first visit is worth a report.
+    drop(ana);
+    sleep(Duration::from_millis(100)).await;
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    let mut bob = Client::play(s.addr, 2, "Bob", JoinMode::Auto).await;
+    ana.watch(Duration::from_millis(400)).await;
+    bob.watch(Duration::from_millis(400)).await;
+    assert_eq!((told(&ana), told(&bob)), (0, 0));
+}

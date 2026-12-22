@@ -551,6 +551,10 @@ impl<'a, 'b> Scorer<'a, 'b> {
         let c = center(self.kind, at);
         let d = town.center.dist(c);
         let remote = !matches!(self.def.site, Site::Any);
+        // Towns end somewhere: beyond the last houses there should be countryside, not the next town.
+        if d > if remote { 17.0 } else { 14.0 } {
+            return None;
+        }
         let (x, y) = (i32::from(at.x), i32::from(at.y));
 
         // Keep the planned streets open. Things that must go where nature put it may cross them at a price.

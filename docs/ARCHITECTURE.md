@@ -70,11 +70,24 @@ pub struct ServerConfig { pub bind: SocketAddr, pub name: String, pub password: 
                           pub save_path: Option<PathBuf>, pub autosave_secs: u32, pub solo: bool,
                           pub abandon_after: Duration, pub sim: SimConfig }
 /// Runs on its own thread with its own tokio runtime. Dropping the handle stops and saves.
-pub fn spawn(cfg: ServerConfig) -> anyhow::Result<ServerHandle>;   // ServerHandle { pub addr: SocketAddr, .. ; pub fn stop(self) }
+pub fn spawn(cfg: ServerConfig) -> anyhow::Result<ServerHandle>;   // ServerHandle { pub addr: SocketAddr, .. ; pub fn stop(self); pub fn door(&self) -> Door }
+/// Lets more people into a running server by listening on a second address. Whoever is playing notices nothing.
+impl Door { pub fn open(&self, bind: SocketAddr, max_players: u32) -> anyhow::Result<SocketAddr>; }
 ```
 
 Join flow and message order are documented on `ClientMsg` / `ServerMsg`. Updates go out at 5 Hz and only contain what changed.
 Solo games may pause; shared games never do.
+
+Coming and going:
+- `Goodbye { reason, back_soon }`: a dedicated server that stops sets `back_soon`, and clients keep trying to return for ten
+  minutes. A host who quits an open solo game does not: guests are told that the world was closed.
+- A connection that drops is replaced within the `grace` period without anyone else noticing. The client keeps its picture of the
+  world, camera and selection, and the first update after `Welcome` corrects it. That first look always ends with `Market`;
+  whatever it did not mention is gone (`Mirror::confirm`).
+- `Join(Auto)` from someone who already plays is ignored, and clients answer only the first `Lobby` of a connection.
+- When the last ruler of a realm goes, `away` takes a census and collects bad news. When they return they get a few notices:
+  days passed, people, buildings, a new age, and trouble. It is kept in the save.
+- `Tuning::time_lapse` runs the world faster than real time, for soak tests and for ageing worlds (`examples/bots.rs`).
 
 ## Client bridge (Rust <-> GDScript)
 
@@ -85,7 +98,12 @@ Two Rust classes. GDScript never touches the network or world state directly.
 State: `connect_state() -> String` ("offline", "connecting", "lobby", "joining", "playing").
 
 Methods
-- `start_solo(save_name: String, opts: Dictionary)` opts: `seed:int, size:int, ai_civs:int, raiders:bool, open:bool` (open = listen on LAN, port 7777)
+- `start_solo(save_name: String, opts: Dictionary)` opts: `seed:int, size:int, ai_civs:int, raiders:bool, open:bool` (open = as if `open_to_friends()` was called at once)
+- `is_hosting() -> bool` this world runs inside our own game; `is_open() -> bool` friends can join it
+- `open_to_friends() -> String` opens the running solo game without interrupting it and returns the address friends type in.
+  Prefers port 7777, takes any free one otherwise. "" on failure, with a warning `notice`. The pause menu shows it as "Open to
+  friends" while `is_hosting() and not is_open()`, then as "Copy <address>"
+- `reconnect_reason() -> String` what happened to the connection, while `connecting` with a world still on screen
 - `connect_to(address: String, password: String)` accepts `host`, `host:port`, `ws://`, `wss://`
 - `set_profile(name: String, culture_id: String)` call before connecting
 - `join(mode: String, civ_id: int)` mode: "auto" | "new" | "take_over" | "co_rule"
@@ -103,6 +121,7 @@ Methods
 - `players() -> Array[Dictionary]`; `is_host() -> bool`; `lobby() -> Dictionary`
 - `building(id: int) -> Dictionary`, `unit(id: int) -> Dictionary` view structs field for field, empty if unknown.
   `state` is `{type:"working"|"constructing"|"no_workers"|..., value: float|String}`
+- a `build` order shows on the map at once and vanishes if the server refuses; `my_buildings` only lists what the server knows
 - `my_buildings(kind_id: String) -> PackedInt32Array` ("" = all); `my_units(kind_id: String) -> PackedInt32Array`
 - `catalog() -> Dictionary` everything from `hm-content`, once, for tooltips:
   `resources, buildings, units, techs, policies, cultures, ages, dilemmas, house_tiers, taxes, services, terrain, features` each
@@ -138,7 +157,7 @@ right-clicking with a training building selected sets its rally point.
 Signals
 `selection_changed(sel: Dictionary)` `{type:"none"|"building"|"units"|"tile", ids: PackedInt32Array, tile: Vector2i}`,
 `mode_changed(mode: String)`, `placement_info(valid: bool, reason: String, detail: String)`, `hover_changed(info: Dictionary)`,
-`target_picked(tile: Vector2i, unit: int, building: int)`
+`target_picked(tile: Vector2i, unit: int, building: int)`, `sound(id: String, at: Vector2)` a sound effect id heard at a place in tiles: shots, blades, hammers, thunder
 
 ## Art
 

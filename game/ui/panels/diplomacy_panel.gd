@@ -19,10 +19,11 @@ var _timers: Array[Array] = []
 var _give: Dictionary = {}
 var _take: Dictionary = {}
 var _war_armed := false
+var _drawn_at := 0
 
 
 func _init(owner_hud: Hud) -> void:
-	super(owner_hud, "Diplomacy", Vector2(1080, 640))
+	super(owner_hud, "Diplomacy", Vector2(976, 640))
 
 
 func build() -> void:
@@ -51,10 +52,16 @@ func refresh() -> void:
 	if _selected < 0 or hud.civ(_selected).is_empty():
 		_selected = int(others[0]["id"]) if not others.is_empty() and bool(others[0]["met"]) else -1
 	_refresh_offers()
-	var key := str(others) + str(_selected)
-	if key == _key:
+	# Scores tick over all the time. Rebuilding for each would pull buttons away from under the mouse.
+	var facts := others.map(func(c: Dictionary) -> Array:
+		return [c["id"], c["name"], c["met"], c["relation"], c["trade_pact"], c["ruler"], c["rulers"], c["age"], c["capital"], c["opinion"]])
+	var key := str(facts) + str(_selected)
+	var now := Time.get_ticks_msec()
+	var idle := now - _drawn_at > 8000 and not _war_armed and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if key == _key and not idle:
 		return
 	_key = key
+	_drawn_at = now
 	clear(_list)
 	for c in others:
 		_list.add_child(_row(c))
@@ -135,9 +142,10 @@ func _show() -> void:
 	if str(c["ruler"]) == "ai":
 		var o := int(c["opinion"])
 		var bar := Meter.new(16, "green" if o >= 20 else ("gold" if o > -20 else "red"))
+		bar.centered = true
 		bar.set_value((o + 100.0) / 200.0)
-		bar.caption = "%s (%s)" % ["Friendly" if o >= 50 else ("Warm" if o >= 15 else ("Indifferent" if o > -15 else ("Cold" if o > -50 else "Hostile"))), Ui.signed(o)]
-		var row := Ui.hbox(8, [Ui.label("Opinion", "Muted"), bar])
+		var word := "%s (%s)" % ["Friendly" if o >= 50 else ("Warm" if o >= 15 else ("Indifferent" if o > -15 else ("Cold" if o > -50 else "Hostile"))), Ui.signed(o)]
+		var row := Ui.hbox(8, [Ui.label("Opinion", "Muted"), bar, Ui.label(word)])
 		Ui.tip(row, "Opinion of you\nGifts, trade and shared enemies raise it. Broken pacts and crowding their borders lower it.")
 		_detail.add_child(row)
 	_detail.add_child(_actions(c, relation))
@@ -170,14 +178,18 @@ func _actions(c: Dictionary, relation: String) -> Control:
 		Ui.tip(b, "Break the pact\nOthers will remember that your word is worth less.")
 		flow.add_child(b)
 	elif relation == "neutral":
-		var b := Ui.button("Declare war", "war", Callable())
+		var b := Ui.button("Really declare war?" if _war_armed else "Declare war", "war", Callable())
 		b.pressed.connect(func() -> void:
 			if _war_armed:
 				Game.command("declare_war", {"on": id})
 				_war_armed = false
 			else:
 				_war_armed = true
-				b.text = "Really declare war?")
+				b.text = "Really declare war?"
+				b.get_tree().create_timer(4.0).timeout.connect(func() -> void:
+					_war_armed = false
+					if is_instance_valid(b):
+						b.text = "Declare war"))
 		Ui.tip(b, "Declare war\nThere is no taking it back until both sides agree to peace.")
 		flow.add_child(b)
 	return flow

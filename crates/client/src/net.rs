@@ -4,10 +4,10 @@
 use crate::address::Address;
 use futures_util::{SinkExt, StreamExt};
 use hm_protocol::*;
-use hm_server::{ServerConfig, ServerHandle};
+use hm_server::{Door, ServerConfig, ServerHandle};
 use std::{
     io,
-    net::SocketAddr,
+    net::{Ipv4Addr, SocketAddr},
     sync::{Arc, mpsc},
     thread::JoinHandle,
     time::Duration,
@@ -24,19 +24,25 @@ use tokio_tungstenite::{
 
 const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often we make sure the other side is still there, and how long it may stay silent.
-const HEARTBEAT: Duration = Duration::from_secs(4);
-const SILENCE: Duration = Duration::from_secs(15);
+const HEARTBEAT: Duration = Duration::from_secs(2);
+/// A new connection is much quicker than an old one waiting for its lost packets, and nobody notices the difference.
+const SILENCE: Duration = Duration::from_secs(8);
 const FIRST_RETRY: Duration = Duration::from_millis(250);
-const MAX_RETRY: Duration = Duration::from_secs(8);
-const GIVE_UP: Duration = Duration::from_secs(180);
+const MAX_RETRY: Duration = Duration::from_secs(5);
+/// Long enough for a server to be updated.
+const GIVE_UP: Duration = Duration::from_secs(600);
 /// A server may briefly refuse us while it still holds our dead connection.
 const MAX_REFUSALS: u32 = 4;
+const OPEN_GAME_PLAYERS: u32 = 16;
 const PART_TIMEOUT: Duration = Duration::from_millis(500);
 
 pub enum Target {
     Remote(Address),
     /// Run the server ourselves, and join it without stopping at the lobby.
-    Solo(Box<ServerConfig>),
+    Solo {
+        config: Box<ServerConfig>,
+        open: bool,
+    },
 }
 
 pub struct Session {
@@ -46,11 +52,11 @@ pub struct Session {
 
 #[derive(Debug)]
 pub enum Event {
-    /// Our own server is up.
-    Hosting(SocketAddr),
+    /// Our own server is up, and friends can reach it at this address.
+    Hosting(Door, Option<SocketAddr>),
     Msg(ServerMsg),
-    /// Dropped while playing; trying to get back in.
-    Reconnecting,
+    /// Dropped while playing, for this reason; trying to get back in.
+    Reconnecting(String),
     /// It is over, for this reason.
     Ended(String),
 }
@@ -66,7 +72,7 @@ pub struct Link {
 
 impl Link {
     pub fn open(session: Session) -> Self {
-        let solo = matches!(session.target, Target::Solo(_));
+        let solo = matches!(session.target, Target::Solo { .. });
         let (to_server, outgoing) = unbounded_channel();
         let (events_in, events) = mpsc::channel();
         let thread = std::thread::Builder::new()
@@ -122,9 +128,9 @@ fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::S
     };
     let (address, server) = match session.target {
         Target::Remote(address) => (address, None),
-        Target::Solo(config) => match host(*config) {
-            Ok(server) => {
-                let _ = events.send(Event::Hosting(server.addr));
+        Target::Solo { config, open } => match host(*config, open) {
+            Ok((server, open_at)) => {
+                let _ = events.send(Event::Hosting(server.door(), open_at));
                 (loopback(server.addr), Some(server))
             }
             Err(reason) => {
@@ -152,20 +158,18 @@ fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::S
     }
 }
 
-fn host(config: ServerConfig) -> Result<ServerHandle, String> {
-    let bind = config.bind;
-    hm_server::spawn(config).map_err(|e| {
-        let io = e.chain().find_map(|c| c.downcast_ref::<io::Error>());
-        match io.map(io::Error::kind) {
-            Some(io::ErrorKind::AddrInUse) => {
-                format!(
-                    "Port {} is already in use. Is another game open to friends on this computer?",
-                    bind.port()
-                )
-            }
-            _ => format!("Could not start the world: {e:#}"),
-        }
-    })
+fn host(config: ServerConfig, open: bool) -> Result<(ServerHandle, Option<SocketAddr>), String> {
+    let server = hm_server::spawn(config).map_err(|e| format!("Could not start the world: {e:#}"))?;
+    let open_at = open.then(|| open_to_friends(&server.door())).transpose()?;
+    Ok((server, open_at))
+}
+
+/// Lets others on the network join our world. Prefers the usual port, which friends may leave out.
+pub fn open_to_friends(door: &Door) -> Result<SocketAddr, String> {
+    let open = |port| door.open((Ipv4Addr::UNSPECIFIED, port).into(), OPEN_GAME_PLAYERS);
+    open(DEFAULT_PORT)
+        .or_else(|_| open(0))
+        .map_err(|e| format!("Could not open your world: {e:#}"))
 }
 
 fn loopback(bound: SocketAddr) -> Address {
@@ -184,6 +188,8 @@ enum End {
     Left,
     /// No point in trying again.
     Final(String),
+    /// The server went away for a moment.
+    Closed(String),
     Refused(String),
     Lost(String),
 }
@@ -209,12 +215,12 @@ impl Connection {
                 End::Left => return None,
                 End::Final(reason) => return Some(reason),
                 End::Refused(reason) => (reason, true),
-                End::Lost(reason) => (reason, false),
+                End::Closed(reason) | End::Lost(reason) => (reason, false),
             };
             if self.playing {
                 self.auto_join = true;
                 (dropped, retry, refusals) = (Instant::now(), FIRST_RETRY, 0);
-                self.emit(Event::Reconnecting);
+                self.emit(Event::Reconnecting(reason));
             } else if was_playing {
                 refusals += refused as u32;
                 retry = (retry * 2).min(MAX_RETRY);
@@ -257,7 +263,7 @@ impl Connection {
 
     async fn talk(&mut self, socket: &mut Socket) -> End {
         let mut heard = Instant::now();
-        let mut in_lobby = false;
+        let (mut in_lobby, mut asked) = (false, false);
         let mut heartbeat = tokio::time::interval(HEARTBEAT);
         let lost = || End::Lost("The connection was lost".into());
         loop {
@@ -275,8 +281,12 @@ impl Connection {
                     match msg {
                         // Later refusals leave us in the lobby to choose something else.
                         ServerMsg::Refused { reason } if self.auto_join || !in_lobby => return End::Refused(reason),
-                        ServerMsg::Goodbye { reason } => return End::Final(reason),
+                        ServerMsg::Goodbye { reason, back_soon: true } => return End::Closed(reason),
+                        ServerMsg::Goodbye { reason, .. } => return End::Final(reason),
+                        // The server repeats the lobby until we are in. Asking again would have us enter twice.
+                        ServerMsg::Lobby(_) if self.auto_join && asked => {}
                         ServerMsg::Lobby(_) if self.auto_join => {
+                            asked = true;
                             let join = encode(&ClientMsg::Join(JoinMode::Auto));
                             if socket.send(Message::binary(join)).await.is_err() {
                                 return lost();
@@ -350,9 +360,12 @@ async fn dial(address: &Address) -> Result<Socket, String> {
 }
 
 fn tls() -> Result<Connector, String> {
-    let roots = rustls::RootCertStore {
+    #[allow(unused_mut)]
+    let mut roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
+    #[cfg(test)]
+    roots.add_parsable_certificates(tests::TRUSTED.get().cloned());
     // The suggested replacement needs a C toolchain with CMake on every platform we build for.
     #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
@@ -461,7 +474,7 @@ mod tests {
         assert!(matches!(next(&link), Event::Msg(ServerMsg::Lobby(_))));
         link.send(ClientMsg::Join(JoinMode::NewCiv));
         assert!(matches!(next(&link), Event::Msg(ServerMsg::Welcome { .. })));
-        assert!(matches!(next(&link), Event::Reconnecting));
+        assert!(matches!(next(&link), Event::Reconnecting(_)));
         assert!(matches!(next(&link), Event::Msg(ServerMsg::Welcome { .. })));
         link.send(ClientMsg::SetSpeed(2));
         link.close();
@@ -482,6 +495,7 @@ mod tests {
             .await;
             peer.send(ServerMsg::Goodbye {
                 reason: "Closing".into(),
+                back_soon: false,
             })
             .await;
             // Hanging up with a ping unread would reset the connection and lose the goodbye.
@@ -504,8 +518,133 @@ mod tests {
         assert!(matches!(next(&Link::open(s)), Event::Ended(r) if r.contains("no server called")));
     }
 
+    /// A certificate authority that exists only in this test run.
+    pub static TRUSTED: std::sync::OnceLock<rustls::pki_types::CertificateDer<'static>> = std::sync::OnceLock::new();
+
+    /// A reverse proxy with TLS in front of `backend`, like the one docs/HOSTING.md suggests. Returns its port and
+    /// the authority behind its certificate.
+    async fn tls_proxy(backend: SocketAddr) -> (u16, rustls::pki_types::CertificateDer<'static>) {
+        use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca = CertificateParams::new(vec![]).unwrap();
+        ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let root = ca.self_signed(&ca_key).unwrap().der().clone();
+        let key = KeyPair::generate().unwrap();
+        let leaf = CertificateParams::new(vec!["localhost".into()]).unwrap();
+        let leaf = leaf.signed_by(&key, &Issuer::new(ca, ca_key)).unwrap();
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![leaf.der().clone()],
+                rustls::pki_types::PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
+            )
+            .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let Ok(mut outside) = acceptor.accept(tcp).await else {
+                        return;
+                    };
+                    let mut inside = TcpStream::connect(backend).await.unwrap();
+                    let _ = tokio::io::copy_bidirectional(&mut outside, &mut inside).await;
+                });
+            }
+        });
+        (port, root)
+    }
+
     #[test]
-    fn tls_is_configured() {
-        assert!(tls().is_ok());
+    fn plays_through_a_tls_proxy_it_trusts() {
+        let server = hm_server::spawn(ServerConfig {
+            bind: (Ipv4Addr::LOCALHOST, 0).into(),
+            sim: hm_server::SimConfig {
+                width: 128,
+                height: 128,
+                ai_civs: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (port, root) = rt.block_on(tls_proxy(server.addr));
+        TRUSTED.set(root).unwrap();
+        let (untrusted, _) = rt.block_on(tls_proxy(server.addr));
+        let secure = |port| {
+            let mut s = session(port);
+            s.target = Target::Remote(Address::parse(&format!("wss://localhost:{port}")).unwrap());
+            Link::open(s)
+        };
+
+        let link = secure(port);
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Lobby(_))));
+        link.send(ClientMsg::Join(JoinMode::Auto));
+        let mut seen = 0;
+        while seen < 20 {
+            match next(&link) {
+                Event::Msg(_) => seen += 1,
+                e => panic!("{e:?}"),
+            }
+        }
+        link.close();
+
+        // Somebody else's certificate, or none at all, ends the matter before we say who we are.
+        for port in [untrusted, server.addr.port()] {
+            let refused = next(&secure(port));
+            assert!(
+                matches!(&refused, Event::Ended(r) if r.contains("secure connection")),
+                "{refused:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn asks_to_enter_once_however_often_the_lobby_comes() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let listener = rt.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+        let link = Link::open(session(listener.local_addr().unwrap().port()));
+        let lobby = || {
+            ServerMsg::Lobby(Lobby {
+                server_name: "S".into(),
+                players: 0,
+                max_players: 1,
+                year: 1,
+                season: Season::Spring,
+                civs: vec![],
+                yours: None,
+            })
+        };
+        let server = rt.spawn(async move {
+            let mut peer = Peer::accept(&listener).await;
+            peer.recv().await;
+            peer.welcome().await;
+            // Restarting: worth waiting for.
+            peer.send(ServerMsg::Goodbye {
+                reason: "Back soon".into(),
+                back_soon: true,
+            })
+            .await;
+            let mut peer = Peer::accept(&listener).await;
+            peer.send(lobby()).await;
+            peer.send(lobby()).await;
+            assert_eq!(peer.recv().await, ClientMsg::Join(JoinMode::Auto));
+            peer.welcome().await;
+            assert_eq!(peer.recv().await, ClientMsg::SetSpeed(1), "and not another join");
+        });
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Lobby(_))));
+        link.send(ClientMsg::Join(JoinMode::NewCiv));
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Welcome { .. })));
+        assert!(matches!(next(&link), Event::Reconnecting(r) if r == "Back soon"));
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Welcome { .. })));
+        link.send(ClientMsg::SetSpeed(1));
+        rt.block_on(server).unwrap();
     }
 }

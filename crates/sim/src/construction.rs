@@ -6,9 +6,13 @@ use crate::*;
 use CommandError as Er;
 
 /// Town halls must be this far apart.
-pub(crate) const TOWN_SPACING: f32 = 17.0;
+pub(crate) const TOWN_SPACING: f32 = 26.0;
 /// Buildings a single realm may own, walls included.
 const MAX_BUILDINGS: usize = 1200;
+
+fn road_cost(t: Terrain) -> Cost {
+    if t.is_water() { BRIDGE_COST } else { ROAD_COST }
+}
 
 impl Sim {
     /// Whether `civ` could place this building here right now, and if not, why.
@@ -155,7 +159,7 @@ impl Sim {
             self.town_founded(id);
         } else if kind.is_wonder() {
             self.wonder_finished(civ, kind, at);
-        } else if first && !matches!(kind, BuildingKind::Wall | BuildingKind::Garden) {
+        } else if first && !matches!(kind, BuildingKind::Wall | BuildingKind::Garden) && !self.about_to_learn(c, kind) {
             let text = format!("Your first {} is finished.", kind.name());
             self.tell(civ, NoticeKind::Good, text, Some(at));
         }
@@ -257,28 +261,52 @@ impl Sim {
         Ok(())
     }
 
-    /// Lays road on every tile it can. Fails only if nothing at all could be done.
+    /// Orders and pays for road on every tile it can. Fails only if nothing at all could be done.
     pub(crate) fn build_road(&mut self, civ: CivId, tiles: &[TilePos]) -> Result<(), CommandError> {
-        let mut laid = 0;
-        let mut opened = false;
+        let c = usize::from(civ.0);
+        let mut any = false;
         let mut err = Er::Invalid;
         for &p in tiles.iter().take(1024) {
-            match self.lay_road(civ, p) {
+            if self.civs[c].roadworks.contains(&p) {
+                err = Er::Blocked;
+                continue;
+            }
+            match self.check_road(civ, p).and_then(|cost| self.civs[c].pay(cost)) {
                 Ok(()) => {
-                    laid += 1;
-                    opened |= self.tile(p).terrain.move_cost().is_none();
+                    self.civs[c].roadworks.push_back(p);
+                    any = true;
                 }
                 Err(e) => err = e,
             }
         }
-        self.roads_dirty |= laid > 0;
-        if opened {
-            self.land.refresh_regions();
-        }
-        if laid > 0 { Ok(()) } else { Err(err) }
+        if any { Ok(()) } else { Err(err) }
     }
 
-    fn lay_road(&mut self, civ: CivId, p: TilePos) -> Result<(), CommandError> {
+    /// The road gang lays the next tile of what was ordered.
+    pub(crate) fn roads_step(&mut self, c: usize) {
+        let civ = CivId(c as u16);
+        while let Some(p) = self.civs[c].roadworks.pop_front() {
+            if self.check_road(civ, p).is_err() {
+                // Something got there first.
+                let cost = road_cost(self.tile(p).terrain);
+                self.civs[c].refund(cost, 1.0);
+                continue;
+            }
+            if self.tile(p).feature != Feature::None {
+                self.land.set_feature(p, Feature::None);
+                self.refresh_sites(p.center());
+            }
+            self.land.set_road(p, true);
+            self.roads_dirty = true;
+            if self.tile(p).terrain.move_cost().is_none() {
+                self.land.refresh_regions();
+            }
+            break;
+        }
+    }
+
+    /// Whether `civ` may lay road here, and for how much.
+    fn check_road(&self, civ: CivId, p: TilePos) -> Result<Cost, CommandError> {
         let t = *self.land.get(p).ok_or(Er::BadSite)?;
         if t.road {
             return Err(Er::Blocked);
@@ -291,27 +319,26 @@ impl Sim {
         if self.civs[c].sight[self.land.idx(p)] == Sight::Unknown {
             return Err(Er::OutsideTerritory);
         }
-        let cost = match t.terrain {
-            Terrain::DeepWater => return Err(Er::BadSite),
-            Terrain::Water => BRIDGE_COST,
-            _ => ROAD_COST,
-        };
+        if t.terrain == Terrain::DeepWater {
+            return Err(Er::BadSite);
+        }
         if self.land.building_at(p).is_some() || !t.feature.clearable() {
             return Err(Er::Blocked);
         }
-        self.civs[c].pay(cost)?;
-        if t.feature != Feature::None {
-            self.land.set_feature(p, Feature::None);
-            self.refresh_sites(p.center());
-        }
-        self.land.set_road(p, true);
-        Ok(())
+        Ok(road_cost(t.terrain))
     }
 
     pub(crate) fn remove_road(&mut self, civ: CivId, tiles: &[TilePos]) -> Result<(), CommandError> {
+        let c = usize::from(civ.0);
         let mut any = false;
         let mut closed = false;
         for &p in tiles.iter().take(1024) {
+            if let Some(i) = self.civs[c].roadworks.iter().position(|q| *q == p) {
+                self.civs[c].roadworks.remove(i);
+                let cost = road_cost(self.tile(p).terrain);
+                self.civs[c].refund(cost, 1.0);
+                any = true;
+            }
             let mine = |t: &Tile| t.road && t.owner.is_none_or(|o| o == civ);
             let explored = self.land.has(p) && self.civs[usize::from(civ.0)].sight[self.land.idx(p)] != Sight::Unknown;
             // Gatehouses keep the road under them.

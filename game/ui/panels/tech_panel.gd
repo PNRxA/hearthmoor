@@ -19,6 +19,7 @@ var _drag := false
 
 func _init(owner_hud: Hud) -> void:
 	super(owner_hud, "Technologies", Vector2(1262, 690))
+	wide = true
 
 
 func build() -> void:

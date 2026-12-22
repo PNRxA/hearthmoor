@@ -14,6 +14,8 @@ var _hud: Hud
 var _address := ""
 var _password := ""
 var _leaving := false
+## The solo world being played: its name and options.
+var _solo: Array = []
 ## Why the last choice in the lobby did not work.
 var _refusal := ""
 
@@ -52,6 +54,7 @@ func _show_menu() -> void:
 func _start_solo(save_name: String, opts: Dictionary) -> void:
 	_address = ""
 	_leaving = false
+	_solo = [save_name, opts]
 	Game.set_profile(Settings.text("name"), Settings.text("culture"))
 	Game.start_solo(save_name, opts)
 
@@ -68,7 +71,7 @@ func _on_state(state: String) -> void:
 	match state:
 		"connecting":
 			if _hud != null:
-				_overlay.open("Reconnecting", true)
+				_overlay.open("Reconnecting", true, Game.reconnect_reason() + ". You will be back by yourself as soon as it answers.")
 			else:
 				_overlay.open("Waking the world" if _address.is_empty() else "Finding %s" % _address, false)
 		"joining":
@@ -93,12 +96,14 @@ func _on_lobby(info: Dictionary) -> void:
 		# Coming back to a realm whose screen is still up: no questions.
 		Game.join("auto", -1)
 		return
-	_clear_lobby()
-	_clear_menu()
-	_lobby = LobbyWin.new(info)
-	_lobby.chosen.connect(func(mode: String, civ: int) -> void: Game.join(mode, civ))
-	_lobby.closed.connect(_leave)
-	_menu_root.add_child(_lobby)
+	if _lobby == null:
+		_clear_menu()
+		_lobby = LobbyWin.new(info)
+		_lobby.chosen.connect(func(mode: String, civ: int) -> void: Game.join(mode, civ))
+		_lobby.closed.connect(_leave)
+		_menu_root.add_child(_lobby)
+	else:
+		_lobby.refresh(info)
 	if not _refusal.is_empty():
 		_lobby.show_message(_refusal, true)
 		_refusal = ""
@@ -147,6 +152,7 @@ func _enter_game() -> void:
 	add_child(_world)
 	_hud = Hud.new(_world as Node2D)
 	_hud.leave_requested.connect(_leave)
+	_hud.afresh_requested.connect(_start_afresh)
 	add_child(_hud)
 
 
@@ -155,6 +161,15 @@ func _leave() -> void:
 	Game.leave()
 	_overlay.close()
 	_show_menu()
+
+
+## Goes back into the same world, where a fallen ruler founds a new realm.
+func _start_afresh() -> void:
+	_leave()
+	if _address.is_empty():
+		_start_solo(str(_solo[0]), _solo[1] as Dictionary)
+	else:
+		_join_server(_address, _password)
 
 
 func _clear_menu() -> void:

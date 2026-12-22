@@ -10,11 +10,14 @@ var _pick: Segments
 var _gold: Label
 var _routes: VBoxContainer
 var _route_key := ""
+## Income figures by route id, and their sum.
+var _gains: Dictionary = {}
+var _total_line: Label
 var _note: Control
 
 
 func _init(owner_hud: Hud) -> void:
-	super(owner_hud, "Market", Vector2(1040, 640))
+	super(owner_hud, "Market", Vector2(976, 640))
 
 
 func build() -> void:
@@ -78,8 +81,8 @@ func _row(d: Dictionary) -> Control:
 		b.custom_minimum_size.x = 88
 		b.icon = Ui.icon("resource/gold")
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	Ui.tip(buy, func() -> String: return "Buy %d %s\nAbout %s gold. Buying pushes the price up." % [_amount, str(d["name"]).to_lower(), Ui.num(_total(id))])
-	Ui.tip(sell, func() -> String: return "Sell %d %s\nAbout %s gold. Selling pushes the price down." % [_amount, str(d["name"]).to_lower(), Ui.num(_total(id))])
+	Ui.tip(buy, func() -> String: return "Buy %d %s\nAbout %s gold. Buying pushes the price up." % [_amount, str(d["name"]).to_lower(), Ui.num(_total(id, 1))])
+	Ui.tip(sell, func() -> String: return "Sell %d %s\nAbout %s gold. Selling pushes the price down." % [_amount, str(d["name"]).to_lower(), Ui.num(_total(id, -1))])
 	var icon := Ui.img(Ui.icon("resource/" + id), 32)
 	Ui.tip(icon, Tips.resource.bind(id))
 	var p := PanelContainer.new()
@@ -89,8 +92,10 @@ func _row(d: Dictionary) -> Control:
 	return p
 
 
-func _total(id: String) -> float:
-	return float((Game.market()["prices"] as Dictionary).get(id, 0.0)) * _amount
+## What a deal comes to, with the merchants' cut. `dir` is 1 to buy and -1 to sell.
+func _total(id: String, dir: int) -> float:
+	var fee := 0.17 if Game.my_buildings("dock").is_empty() else 0.09
+	return float((Game.market()["prices"] as Dictionary).get(id, 0.0)) * _amount * (1.0 + fee * dir)
 
 
 func _trade(id: String, dir: int) -> void:
@@ -119,12 +124,12 @@ func refresh() -> void:
 			l.text = "%.2f" % price
 			l.theme_type_variation = "Good" if price < base * 0.9 else ("Bad" if price > base * 1.1 else "")
 			(r["spark"] as Spark).set_points((m["history"] as Dictionary).get(id, PackedFloat32Array()) as PackedFloat32Array, base)
-		var total := price * _amount
+		var cost := _total(id, 1)
 		var buy: Button = r["buy"]
-		buy.text = "Buy %s" % Ui.num(total)
-		buy.disabled = not open or gold < total
+		buy.text = "Buy %s" % Ui.num(cost)
+		buy.disabled = not open or gold < cost
 		var sell: Button = r["sell"]
-		sell.text = "Sell %s" % Ui.num(total)
+		sell.text = "Sell %s" % Ui.num(_total(id, -1))
 		sell.disabled = not open or float(stock[id]) < _amount
 	_refresh_routes(own)
 
@@ -134,20 +139,31 @@ func _refresh_routes(own: Dictionary) -> void:
 	for u: int in Game.my_units("caravan"):
 		if str(Game.unit(u).get("activity", "")) != "trading":
 			idle.append(u)
-	var key := "%s%s" % [own["routes"], idle]
+	# Incomes drift all the time; only the figures follow them, so that buttons stay under the mouse.
+	var ids: Array = (own["routes"] as Array).map(func(r: Dictionary) -> Array: return [r["id"], r["label"]])
+	var key := "%s%s" % [ids, idle]
+	var total := 0.0
+	for route: Dictionary in own["routes"]:
+		var income := float(route["gold_per_minute"])
+		total += income
+		if key == _route_key:
+			(_gains[int(route["id"])] as Tokens).set_flows({"gold": income})
 	if key == _route_key:
+		if _total_line != null:
+			_total_line.text = "%s gold per minute in all" % Ui.signed(total)
 		return
 	_route_key = key
 	clear(_routes)
-	var total := 0.0
+	_gains.clear()
+	_total_line = null
 	for route: Dictionary in own["routes"]:
-		total += float(route["gold_per_minute"])
 		var id := int(route["id"])
 		var name := Ui.para(str(route["label"]), "")
 		var stop := Ui.button("", "cross", func() -> void: Game.command("cancel_route", {"route": id}), "SmallButton")
 		Ui.tip(stop, "End this route")
 		var gain := Tokens.new(true)
 		gain.set_flows({"gold": float(route["gold_per_minute"])})
+		_gains[id] = gain
 		_routes.add_child(Ui.box("CardPanel", Ui.hbox(6, [name, gain, stop])))
 	for u in idle:
 		var go := Ui.button("Send", "", func() -> void:
@@ -158,4 +174,5 @@ func _refresh_routes(own: Dictionary) -> void:
 	if _routes.get_child_count() == 0:
 		_routes.add_child(Ui.para("No caravans yet. Train one at a Town Hall, Market Square or Trading Post, then choose where it trades."))
 	elif total > 0.0:
-		_routes.add_child(Ui.label("%s gold per minute in all" % Ui.signed(total), "Good"))
+		_total_line = Ui.label("%s gold per minute in all" % Ui.signed(total), "Good")
+		_routes.add_child(_total_line)

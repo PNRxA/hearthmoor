@@ -2,6 +2,8 @@
 //!
 //! `cargo run --release -p hm-server --example bots -- --bots 16 --secs 60`
 //! starts a server of its own; add `--connect host:port` to load another one instead.
+//! `--time-lapse 8` runs the world eight times faster, so that 15 minutes show what two hours do to it.
+//! `--bots 0 --warmup-ticks 36000 --time-lapse 50 --save old.hearth` ages a world by an hour to look at later.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -33,8 +35,41 @@ struct Args {
     /// Game speed for the first seconds, to give the realms something to show
     #[arg(long, default_value_t = 0)]
     warmup_ticks: u64,
+    /// Run the world this many times faster
+    #[arg(long, default_value_t = 1)]
+    time_lapse: u32,
+    /// Keep the world in this file
+    #[arg(long)]
+    save: Option<std::path::PathBuf>,
+    #[arg(long)]
+    seed: Option<u64>,
     #[arg(long)]
     connect: Option<SocketAddr>,
+}
+
+/// Memory in use by this process, bots and server together.
+fn resident_mb() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let line = status.lines().find(|l| l.starts_with("VmRSS"));
+    line.and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+        .unwrap_or(0)
+        / 1024
+}
+
+async fn watch_health(stats: std::sync::Arc<Stats>) {
+    let start = Instant::now();
+    loop {
+        sleep(Duration::from_secs(30)).await;
+        println!(
+            "{:4} s: tick {}, {} online, {} MB, worst step {:.1} ms, {} skipped",
+            start.elapsed().as_secs(),
+            stats.ticks.load(Relaxed),
+            stats.players.load(Relaxed),
+            resident_mb(),
+            stats.step_max_us.load(Relaxed) as f64 / 1000.0,
+            stats.skipped_ticks.load(Relaxed)
+        );
+    }
 }
 
 #[derive(Default)]
@@ -130,7 +165,13 @@ async fn main() -> anyhow::Result<()> {
             let mut cfg = common::config();
             (cfg.sim.width, cfg.sim.height, cfg.sim.ai_civs) = (args.size, args.size, args.ai_civs);
             let start = Instant::now();
-            let s = spawn(cfg)?;
+            cfg.sim.seed = args.seed.unwrap_or(cfg.sim.seed);
+            cfg.save_path = args.save;
+            let tuning = Tuning {
+                time_lapse: args.time_lapse,
+                ..Tuning::default()
+            };
+            let s = spawn_with(cfg, tuning)?;
             println!("world ready in {:?}", start.elapsed());
             Some(s)
         }
@@ -147,6 +188,12 @@ async fn main() -> anyhow::Result<()> {
         c.send(ClientMsg::Leave).await;
     }
 
+    if args.bots == 0 {
+        return Ok(());
+    }
+    if let Some(s) = &server {
+        tokio::spawn(watch_health(s.stats_shared()));
+    }
     let end = Instant::now() + Duration::from_secs(args.secs);
     let bots: Vec<_> = (0..args.bots).map(|n| tokio::spawn(bot(addr, n, end))).collect();
     let mut total = Report::default();

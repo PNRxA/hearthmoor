@@ -3,6 +3,7 @@
 //! Layout: magic, format version (u32 LE), length of the sessions block (u64 LE), sessions (postcard),
 //! simulation bytes, SHA-256 of everything before it.
 
+use crate::away::Away;
 use anyhow::{Context, Result, bail, ensure};
 use hm_protocol::CivId;
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,26 @@ pub struct Sessions {
     pub last_ruled: BTreeMap<CivId, u64>,
     /// [`Clock`] time of this save.
     pub saved_at: u64,
+    /// Realms whose rulers are all gone, and what has happened since. Follows the rest in the save, so that saves
+    /// from before it existed still load.
+    #[serde(skip)]
+    pub away: BTreeMap<CivId, Away>,
+}
+
+impl Sessions {
+    pub fn pack(&self) -> Result<Vec<u8>> {
+        let mut bytes = postcard::to_stdvec(self)?;
+        bytes.extend(postcard::to_stdvec(&self.away)?);
+        Ok(bytes)
+    }
+
+    fn unpack(bytes: &[u8]) -> Result<Self> {
+        let (mut sessions, rest) = postcard::take_from_bytes::<Self>(bytes)?;
+        if !rest.is_empty() {
+            sessions.away = postcard::from_bytes(rest)?;
+        }
+        Ok(sessions)
+    }
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -178,10 +199,7 @@ fn unpack(bytes: &[u8]) -> Result<(Sessions, Vec<u8>)> {
     ensure!(Sha256::digest(body)[..] == *sum, "the file is damaged");
     let len = u64::from_le_bytes(bytes[12..20].try_into()?) as usize;
     let (sessions, sim) = body[HEADER..].split_at_checked(len).context("the file is damaged")?;
-    Ok((
-        postcard::from_bytes(sessions).context("reading sessions")?,
-        sim.to_vec(),
-    ))
+    Ok((Sessions::unpack(sessions).context("reading sessions")?, sim.to_vec()))
 }
 
 #[cfg(test)]
@@ -220,6 +238,20 @@ mod tests {
         drop(store);
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 4, "no litter");
         Store::open(path).unwrap();
+    }
+
+    #[test]
+    fn absences_are_saved_and_optional() {
+        let mut s = Sessions::unpack(&sessions()).expect("saves from before they existed load");
+        assert!(s.away.is_empty() && s.accounts.len() == 1);
+        let sim = hm_sim::Sim::new(hm_sim::SimConfig {
+            width: 128,
+            height: 128,
+            ..Default::default()
+        });
+        s.away.insert(CivId(0), Away::new(&sim, CivId(0)).unwrap());
+        let s = Sessions::unpack(&s.pack().unwrap()).unwrap();
+        assert_eq!((s.away.len(), s.accounts.len()), (1, 1));
     }
 
     #[test]

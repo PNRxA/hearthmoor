@@ -3,6 +3,8 @@ extends Node
 ## The in-game interface: owns every widget and window, routes hotkeys, and links the UI to the WorldView.
 
 signal leave_requested
+## The realm has fallen and its ruler wants another go in the same world.
+signal afresh_requested
 
 const PANELS := {
 	"tech": ["research", "panel_tech", "Technologies (T)\nPlan what your scholars study."],
@@ -26,6 +28,8 @@ var banner: EventBanner
 
 var _root: Control
 var _win_root: Control
+## Above the windows: short messages.
+var _top_root: Control
 var _left: VBoxContainer
 var _right: VBoxContainer
 var _research: ResearchWidget
@@ -53,6 +57,9 @@ var _idle_at := 0
 var _group_keys: Dictionary = {}
 var _spot_ok := false
 var _player_count := 0
+var _dancing := true
+var _fallen := false
+var _units_known := -1
 var _hover: Dictionary = {}
 ## What `Game.civs()` last said, by id.
 var _civs: Dictionary = {}
@@ -67,6 +74,7 @@ func _ready() -> void:
 	Game.civs_updated.connect(func() -> void: _civs.clear())
 	_root = Ui.layer_root(10, self)
 	_win_root = Ui.layer_root(15, self)
+	_top_root = Ui.layer_root(18, self)
 	banner = EventBanner.new()
 	_build_left()
 	_build_right()
@@ -84,18 +92,24 @@ func _ready() -> void:
 	view.hover_changed.connect(func(info: Dictionary) -> void: _hover = info)
 	view.placement_info.connect(func(valid: bool, _reason: String, _detail: String) -> void: _spot_ok = valid)
 	Game.command_failed.connect(func(_seq: int, _name: String, reason: String) -> void: toast(reason))
-	Game.dilemma_received.connect(func(_id: String) -> void: open_dilemma.call_deferred())
+	Game.dilemma_received.connect(_on_dilemma)
 	Game.own_updated.connect(_refresh_badges)
 	Game.tech_completed.connect(func(_id: String) -> void:
 		Sound.play("research_complete"))
 	Game.fx.connect(_on_fx)
+	view.sound.connect(_hear)
+	Game.own_updated.connect(_listen_for_news)
+	Game.notice.connect(_on_notice)
 	Game.players_updated.connect(_on_players)
 	Game.world_updated.connect(_update_mood)
 	Game.civs_updated.connect(_update_mood)
+	Game.civs_updated.connect(_check_fallen)
 	Settings.changed.connect(_apply_option)
 	for key: String in ["edge_scroll", "screen_shake", "weather", "grid", "show_health"]:
 		_apply_option(key)
-	Ui.scale_changed.connect(layout)
+	Ui.scale_changed.connect(func() -> void:
+		layout()
+		_make_room())
 	layout()
 	_update_mood()
 	var listen := Timer.new()
@@ -176,10 +190,11 @@ func _build_center() -> void:
 	_prompt.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_prompt.visible = false
-	_build.add_child(_toasts)
+	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toasts.alignment = BoxContainer.ALIGNMENT_END
+	_top_root.add_child(_toasts)
 	_build.add_child(_prompt)
 	_build.move_child(_prompt, 0)
-	_build.move_child(_toasts, 0)
 	_popups = Popups.new(self)
 	_popups.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_popups.offset_top = TOP + 4.0
@@ -202,6 +217,10 @@ func layout() -> void:
 	_build.offset_right = -(_map.side + 20.0 + EDGE * 2.0)
 	notices.limit = clampi(int((s.y - TOP - _map.side - 116.0) / 60.0), 1, 6)
 	_build.offset_bottom = -EDGE
+	_toasts.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_toasts.offset_left = _build.offset_left
+	_toasts.offset_right = _build.offset_right
+	_toasts.offset_bottom = -124.0
 	_players.reset_size()
 	_players.position = Vector2(roundf((s.x - _players.custom_minimum_size.x) * 0.5), TOP + 20.0)
 	# Goals, then research, give way when a selection needs the room.
@@ -255,14 +274,35 @@ func open_window(w: Win) -> void:
 		_windows.erase(w)
 		w.queue_free()
 		if _windows.is_empty():
-			_panel_id = "")
+			_panel_id = ""
+		_make_room())
 	_win_root.add_child(w)
+	_make_room()
+
+
+## Whatever a panel would half cover steps aside until it closes.
+func _make_room() -> void:
+	var panel: HudWin = null
+	for w in _windows:
+		if w is HudWin:
+			panel = w
+	_left.visible = panel == null
+	_build.visible = panel == null
+	_popups.visible = panel == null
+	_right.visible = panel == null or panel.docked()
 
 
 func _close_all() -> void:
 	for w: Win in _windows.duplicate():
 		w.close()
 	_panel_id = ""
+
+
+## Closes the big panels but not a decision that is waiting.
+func close_panels() -> void:
+	for w: Win in _windows.duplicate():
+		if w is HudWin:
+			w.close()
 
 
 func open_menu() -> void:
@@ -276,6 +316,15 @@ func dilemma_open() -> bool:
 	return _dilemma != null
 
 
+## Never pushes in front of a ruler in the middle of something; a reminder waits at the top instead.
+func _on_dilemma(_id: String) -> void:
+	if _mode.is_empty() and _windows.is_empty() and _build.open_category.is_empty():
+		open_dilemma.call_deferred()
+	else:
+		Sound.play("dilemma")
+		_popups.refresh.call_deferred()
+
+
 func open_dilemma() -> void:
 	var d: Variant = Db.own().get("dilemma")
 	if not d is Dictionary or _dilemma != null:
@@ -285,6 +334,7 @@ func open_dilemma() -> void:
 		_dilemma = null
 		_popups.refresh())
 	Sound.play("dilemma")
+	_build.open("")
 	open_window(_dilemma)
 	_popups.refresh()
 
@@ -484,6 +534,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif b.button_index == MOUSE_BUTTON_LEFT and _spot_ok:
 		if _mode.begins_with("place"):
 			Sound.play("build_place")
+			_build.placed()
 		elif _mode == "demolish":
 			Sound.play("demolish")
 		elif _mode in ["road", "wall"]:
@@ -541,14 +592,39 @@ func _apply_option(key: String) -> void:
 		view.set_option(key, Settings.on(key))
 
 
-func _on_fx(name: String, at: Vector2, data: Dictionary) -> void:
-	var id := str(FX_SOUNDS.get(name, ""))
-	if name == "shot":
-		id = "catapult" if bool(data.get("siege", false)) else "arrow_shot"
-	# What happens off screen is only faintly heard.
+func _on_fx(name: String, at: Vector2, _data: Dictionary) -> void:
+	if FX_SOUNDS.has(name):
+		_hear(str(FX_SOUNDS[name]), at)
+
+
+## Plays a sound from somewhere on the map. What happens off screen is only faintly heard.
+func _hear(id: String, at: Vector2) -> void:
 	var near := (view.camera_rect() as Rect2).grow(4.0).has_point(at)
-	if not id.is_empty():
-		Sound.play(id, 0.0 if near else -14.0)
+	Sound.play(id, 0.0 if near else -14.0)
+
+
+## Fanfares for what has no effect of its own on the map.
+func _listen_for_news() -> void:
+	var dancing := int(Db.own().get("festival_ticks", 0)) > 0
+	if dancing and not _dancing:
+		Sound.play("festival")
+	_dancing = dancing
+	var units: int = Game.my_units("").size()
+	if _units_known >= 0 and units > _units_known:
+		Sound.play("train_complete")
+	_units_known = units
+
+
+func _on_notice(kind: String, text: String, _tile: Vector2i) -> void:
+	if kind != "epic":
+		return
+	var me := str(civ(Game.my_civ()).get("name", ""))
+	if text.contains("won the age"):
+		if not me.is_empty() and text.contains(me):
+			Sound.play("victory")
+		Sound.sting("wonder")
+	elif text.contains(" has completed "):
+		Sound.sting("wonder")
 
 
 func _on_players() -> void:
@@ -556,6 +632,19 @@ func _on_players() -> void:
 	if _player_count > 0 and now != _player_count:
 		Sound.play("join" if now > _player_count else "leave")
 	_player_count = now
+
+
+## The end of a realm is not the end of the world.
+func _check_fallen() -> void:
+	if _fallen or str(civ(Game.my_civ()).get("ruler", "")) != "fallen":
+		return
+	_fallen = true
+	Sound.sting("defeat")
+	_close_all()
+	view.clear_selection()
+	var end := NoticeWin.new("The hearth goes cold", "Your last town is gone and your people have taken to the roads. The world remembers, and there is still room in it for a new beginning.",
+		[["Start afresh", func() -> void: afresh_requested.emit(), true], ["Leave", func() -> void: leave_requested.emit(), false]])
+	open_window(end)
 
 
 func _update_mood() -> void:

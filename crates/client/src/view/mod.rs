@@ -130,6 +130,9 @@ impl WorldView {
     /// `{tile, sight:0..2, terrain, feature, road, owner, building, unit}`; ids are -1 when absent.
     #[signal]
     fn hover_changed(info: VarDictionary);
+    /// Something was heard: a sound effect id and where, in tiles.
+    #[signal]
+    fn sound(id: GString, at: Vector2);
     #[signal]
     fn target_picked(tile: Vector2i, unit: i64, building: i64);
 
@@ -296,6 +299,10 @@ impl WorldView {
         let Some(events) = self.stage.as_mut().map(|s| s.take_events()) else {
             return;
         };
+        let heard = self.stage.as_mut().map(|s| std::mem::take(&mut s.sounds));
+        for (id, at) in heard.into_iter().flatten() {
+            self.signals().sound().emit(&GString::from(id), at / T);
+        }
         for e in events {
             match e {
                 Event::Selection => {

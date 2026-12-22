@@ -47,6 +47,8 @@ pub const MAX_CIVS: usize = 16;
 const MAX_SIDE: u16 = 1024;
 /// Seconds of simulation covered by one economy update, which each realm gets every `ECON_TICKS`.
 const ECON_TICKS: u64 = TICKS_PER_SECOND as u64;
+/// A road gang lays one tile this often.
+const ROAD_TICKS: u64 = 3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SimConfig {
@@ -190,6 +192,9 @@ impl Sim {
         for c in 0..self.civs.len() {
             if !self.civs[c].fallen && (self.tick + c as u64).is_multiple_of(ECON_TICKS) {
                 self.economy(c);
+            }
+            if self.tick.is_multiple_of(ROAD_TICKS) {
+                self.roads_step(c);
             }
         }
         self.units_step();

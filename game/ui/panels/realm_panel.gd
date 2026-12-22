@@ -9,7 +9,7 @@ var _tick := 0
 
 
 func _init(owner_hud: Hud) -> void:
-	super(owner_hud, "Realm", Vector2(980, 640))
+	super(owner_hud, "Realm", Vector2(976, 640))
 
 
 func build() -> void:
@@ -74,7 +74,7 @@ func _people() -> void:
 			"[i population] %d people" % int(own["population"]), "[i housing] Homes for %d" % int(own["housing"]),
 			"[i growth] %s per minute" % Ui.delta(float(own["growth"]), true),
 			"[i workers] %d of %d jobs filled" % [int(own["employed"]), int(own["jobs"])],
-			"[i builders] %d builders" % int(own["builders"]), "[i unknown] %d without work" % idle,
+			"[i builders] %d builders" % int(own["builders"]), "[i unknown] %d free hands" % idle,
 		]))
 		var lines: Array[String] = []
 		for m: Array in own["modifiers"]:
@@ -165,6 +165,7 @@ func _economy() -> void:
 		var own := Db.own()
 		var cap := float(own["storage"])
 		_tick += 1
+		# Read together, so that what is made and used always adds up to the net.
 		var full := _tick % 5 == 1
 		var flows := _flows(own) if full else {}
 		for id: String in rows:
@@ -176,6 +177,8 @@ func _economy() -> void:
 				var f: Vector2 = flows[id]
 				(r["made"] as Label).text = Ui.signed(f.x) if f.x > 0.04 else ""
 				(r["used"] as Label).text = Ui.signed(-f.y) if f.y > 0.04 else ""
+			if not full:
+				continue
 			var net := float((own["rates"] as Dictionary)[id])
 			var l: Label = r["net"]
 			l.text = Ui.signed(net)

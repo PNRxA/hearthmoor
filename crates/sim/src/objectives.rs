@@ -167,6 +167,22 @@ const LESSONS: &[Lesson] = &[
         (Tools, 10.0),
     ),
     lesson(
+        "first_library",
+        "Written down",
+        "Research Writing, then build a Library. It more than doubles how fast you learn.",
+        Goal::Build(B::Library),
+        1,
+        (Gold, 50.0),
+    ),
+    lesson(
+        "first_soldiers",
+        "Strong arms",
+        "Raiders test every young realm. Select your Town Hall and train two squads of Militia before they come.",
+        Goal::Soldiers,
+        2,
+        (Food, 80.0),
+    ),
+    lesson(
         "first_market",
         "Open for business",
         "Research Trade and build a Market Square. It earns gold and lets you buy whatever you lack.",
@@ -181,6 +197,38 @@ const LESSONS: &[Lesson] = &[
         Goal::Routes,
         1,
         (Gold, 80.0),
+    ),
+    lesson(
+        "second_town",
+        "New horizons",
+        "Train Settlers at your Town Hall, walk them beyond your borders and let them found a second town.",
+        Goal::Towns,
+        2,
+        (Planks, 40.0),
+    ),
+    lesson(
+        "first_tavern",
+        "Last orders",
+        "Research Brewing and open a Tavern. Entertainment lifts spirits, and a Townhouse will not do without it.",
+        Goal::Build(B::Tavern),
+        1,
+        (Ale, 20.0),
+    ),
+    lesson(
+        "first_tools",
+        "Sharp and shiny",
+        "Bronze Working unlocks the Smelter and the Toolsmith. Ore becomes metal, metal becomes tools, and tools speed up all work.",
+        Goal::Build(B::Toolsmith),
+        1,
+        (Metal, 30.0),
+    ),
+    lesson(
+        "iron_age",
+        "The Iron Age",
+        "Discover thirteen technologies. Then the first wonders come within reach.",
+        Goal::Reach(Age::Iron),
+        1,
+        (Gold, 120.0),
     ),
 ];
 
@@ -261,6 +309,16 @@ impl Sim {
     fn open_lessons(&self, c: usize) -> impl Iterator<Item = usize> + '_ {
         let done = self.civs[c].goals.learned;
         (0..LESSONS.len()).filter(move |i| done >> i & 1 == 0).take(SHOWN)
+    }
+
+    /// Whether an open tutorial step asks for this very building.
+    pub(crate) fn about_to_learn(&self, c: usize, kind: BuildingKind) -> bool {
+        self.civs[c].goals.active
+            && self.open_lessons(c).any(|i| match LESSONS[i].goal {
+                Goal::Build(k) => k == kind,
+                Goal::GatherFood => matches!(kind, B::Forager | B::Fishery),
+                _ => false,
+            })
     }
 
     fn grant(&mut self, c: usize, title: &str, (r, n): (Resource, f32)) {
@@ -406,23 +464,22 @@ fn goal_id(g: Goal) -> String {
 }
 
 fn title(a: &Ambition) -> String {
-    let n = a.amount;
     match a.goal {
         Goal::Build(k) if k.is_wonder() => format!("Raise {}", k.name()),
         Goal::Build(k) => format!("Build: {}", k.name()),
         Goal::GatherFood => "Gather food".into(),
-        Goal::HouseTier(t) => format!("{n} homes of {} rank", HOUSE_TIERS[usize::from(t) - 1].name),
-        Goal::People => format!("{n} citizens"),
-        Goal::Techs => format!("{n} discoveries"),
+        Goal::HouseTier(t) => format!("{}s or better", HOUSE_TIERS[usize::from(t) - 1].name),
+        Goal::People => "Citizens".into(),
+        Goal::Techs => "Discoveries".into(),
         Goal::Reach(age) => format!("Enter the {}", age.name()),
-        Goal::Sites => format!("Search {n} sites in the wild"),
+        Goal::Sites => "Search the wilds".into(),
         Goal::Camps => "Destroy a raider camp".into(),
-        Goal::Trades => "Make deals at the market".into(),
-        Goal::Routes => format!("Run {n} trade routes"),
-        Goal::Towns => format!("Rule {n} towns"),
-        Goal::Stock(r) => format!("Save up {n} {}", r.name().to_lowercase()),
-        Goal::Culture => format!("{n} culture"),
-        Goal::Soldiers => format!("An army of {n} squads"),
+        Goal::Trades => "Market deals".into(),
+        Goal::Routes => "Running trade routes".into(),
+        Goal::Towns => "Towns in the realm".into(),
+        Goal::Stock(r) => format!("Save up {}", r.name().to_lowercase()),
+        Goal::Culture => "Gather culture".into(),
+        Goal::Soldiers => "Squads in the army".into(),
         Goal::Allies => "Win an ally".into(),
     }
 }

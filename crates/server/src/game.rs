@@ -2,6 +2,7 @@
 
 use crate::{
     ServerConfig, Shared,
+    away::Away,
     net::{ConnId, Greeting, Outbox, Peer, ToGame, subnet},
     save::{Clock, Sessions, Store, TokenHash},
     text::{Bucket, clean, player_name},
@@ -147,12 +148,15 @@ impl Game {
         let store = cfg.save_path.clone().map(Store::open).transpose()?;
         let saved = store.as_ref().map(Store::load).transpose()?.flatten();
         let (sim, sessions) = match saved {
-            Some((sessions, world)) => {
+            Some((mut sessions, world)) => {
                 let mut sim =
                     Sim::load(&world).context("the save was left untouched, but its world cannot be loaded")?;
                 // Nobody is connected yet, whatever the save remembers.
                 for c in sim.lobby().iter().filter(|c| c.ruler == Ruler::Human) {
                     sim.set_controller(c.id, Controller::Steward);
+                    if let Some(away) = Away::new(&sim, c.id) {
+                        sessions.away.insert(c.id, away);
+                    }
                 }
                 tracing::info!(
                     "continuing year {} with {} realms",
@@ -229,7 +233,8 @@ impl Game {
                 () = sleep_until(wake) => allowance = MESSAGES_PER_TURN,
             }
             let now = Instant::now();
-            let period = Duration::from_secs(1) / (TICKS_PER_SECOND * u32::from(speed.max(1)));
+            let rate = TICKS_PER_SECOND * u32::from(speed.max(1)) * self.shared.tuning.time_lapse.max(1);
+            let period = Duration::from_secs(1) / rate;
             if speed == 0 {
                 next_step = now + period;
             } else if now >= next_step {
@@ -258,6 +263,10 @@ impl Game {
         }
     }
 
+    fn max_players(&self) -> u32 {
+        self.shared.max_players.load(Relaxed)
+    }
+
     fn step(&mut self) {
         let start = Instant::now();
         let ok = catch_unwind(AssertUnwindSafe(|| self.sim.step())).is_ok();
@@ -271,10 +280,20 @@ impl Game {
     }
 
     fn collect_events(&mut self) {
-        for event in self.sim.drain_events() {
+        let events = self.sim.drain_events();
+        self.pass_on(events);
+    }
+
+    fn pass_on(&mut self, events: Vec<SimEvent>) {
+        for event in events {
             let audience = match &event {
                 SimEvent::Notice(a, _) | SimEvent::Fx(a, _) => a,
             };
+            if let SimEvent::Notice(Audience::Civ(civ), notice) = &event
+                && let Some(away) = self.sessions.away.get_mut(civ)
+            {
+                away.hear(notice);
+            }
             for &civ in self.views.keys() {
                 let hears = match audience {
                     Audience::All => true,
@@ -462,7 +481,7 @@ impl Game {
         Lobby {
             server_name: self.cfg.name.clone(),
             players: self.online().count() as u32,
-            max_players: self.cfg.max_players,
+            max_players: self.max_players(),
             year: info.year,
             season: info.season,
             civs,
@@ -689,6 +708,14 @@ impl Game {
 
     fn join(&mut self, conn: ConnId, mode: JoinMode) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
+        // Asked twice, as impatient clients do: they are where they want to be.
+        if mode == JoinMode::Auto && c.stage == Stage::Playing {
+            let ruled = self.players.get(&c.player).and_then(|p| self.civ_info(p.civ));
+            if ruled.is_some_and(|r| r.ruler != Ruler::Fallen) {
+                return;
+            }
+        }
+        let Some(c) = self.conns.get_mut(&conn) else { return };
         if !c.joins.take(1.0) {
             return self.refuse_join(conn, "One moment, please try again shortly");
         }
@@ -701,7 +728,7 @@ impl Game {
         let c = &self.conns[&conn];
         let (me, peer, culture) = (c.player, c.hello.peer, c.hello.culture);
         // Rulers in their grace period still count: their seat is waiting for them.
-        if self.players.keys().filter(|id| **id != me).count() >= self.cfg.max_players as usize {
+        if self.players.keys().filter(|id| **id != me).count() >= self.max_players() as usize {
             return Err("The server is full".into());
         }
         let account = self.sessions.accounts.get(&c.hello.token).cloned().unwrap_or_default();
@@ -762,9 +789,16 @@ impl Game {
                 }
             }
         };
+        let fallen = account
+            .civ
+            .and_then(|c| self.civ_info(c))
+            .filter(|c| c.ruler == Ruler::Fallen);
         self.admit(conn, civ, entry);
         // Only those who did not choose need to be told what happened.
         let mut news = Vec::new();
+        if let (JoinMode::Auto, Some(old)) = (&mode, fallen) {
+            news.push(format!("{} has fallen, so you start afresh.", old.name));
+        }
         if let (JoinMode::Auto, Some(lost)) = (&mode, account.lost) {
             news.push(format!(
                 "{lost} was given to a new ruler while you were away, so you start afresh."
@@ -827,7 +861,12 @@ impl Game {
             culture,
             controller: Controller::Human,
         };
+        self.collect_events();
         let civ = self.sim.spawn_civ(spec);
+        // We announce newcomers ourselves, by the name of their ruler.
+        let mut events = self.sim.drain_events();
+        events.retain(|e| !matches!(e, SimEvent::Notice(Audience::All, _)));
+        self.pass_on(events);
         if let (None, Some(times)) = (civ, self.claims.get_mut(&subnet(peer.ip))) {
             times.pop_back();
         }
@@ -843,11 +882,12 @@ impl Game {
             // Asking means letting go of the old throne first would be a trap; keep it and send them to the lobby.
             return self.refuse_join(conn, "Leave your realm before asking to share another");
         }
+        let taken = names(&self.players);
         c.stage = Stage::Asking(civ, Instant::now());
         c.hello.out.send(&ServerMsg::CoRulePending { civ });
         let request = ServerMsg::CoRuleRequest {
             player: c.player,
-            name: player_name(&c.hello.name, &[]),
+            name: player_name(&c.hello.name, &taken),
         };
         self.tell_civ(civ, &request);
     }
@@ -875,8 +915,7 @@ impl Game {
             self.players.remove(&id);
         }
 
-        let taken: Vec<String> = self.players.values().map(|p| p.name.to_lowercase()).collect();
-        let name = player_name(&raw_name, &taken);
+        let name = player_name(&raw_name, &names(&self.players));
         let others = rulers(&self.players, civ);
         if matches!(entry, Entry::TookOver | Entry::Assigned) {
             self.revoke_claims(civ);
@@ -926,10 +965,12 @@ impl Game {
             host,
             resumed,
         });
-        out.send(&ServerMsg::World(WorldInfo {
+        // To everyone, because arriving can change the speed, and later changes are told relative to this.
+        self.world = WorldInfo {
             speed: self.speed(),
             ..self.sim.world_info()
-        }));
+        };
+        self.tell_all(&ServerMsg::World(self.world));
         self.civs_due = true;
         self.players_changed = true;
         // Do not wait for the next update: the first look at the world should be immediate.
@@ -937,7 +978,14 @@ impl Game {
         if let (Some(p), Some(view)) = (self.players.get_mut(&id), self.views.get(&civ)) {
             p.sync.send(view, self.sim.tick(), &out);
         }
+        // Always last of the first look: clients take it as the sign that they have seen everything.
         out.send(&self.market_msg());
+        let away = self.sessions.away.remove(&civ).filter(|_| entry == Entry::Returned);
+        let news = away.map(|a| a.report(&self.sim, civ)).unwrap_or_default();
+        if !news.is_empty() {
+            out.send(&ServerMsg::Notices(news));
+        }
+        let taken = names(&self.players);
         for c in self
             .conns
             .values()
@@ -945,7 +993,7 @@ impl Game {
         {
             out.send(&ServerMsg::CoRuleRequest {
                 player: c.player,
-                name: player_name(&c.hello.name, &[]),
+                name: player_name(&c.hello.name, &taken),
             });
         }
 
@@ -1015,6 +1063,9 @@ impl Game {
             self.announce(id, format!("{} has left {realm}", p.name));
         } else {
             self.sim.set_controller(p.civ, Controller::Steward);
+            if let Some(away) = Away::new(&self.sim, p.civ) {
+                self.sessions.away.insert(p.civ, away);
+            }
             self.announce(id, format!("{} has left {realm} in the hands of a steward", p.name));
         }
     }
@@ -1094,7 +1145,7 @@ impl Game {
         for (civ, view) in &self.views {
             remember(&mut sessions, *civ, view);
         }
-        Ok(postcard::to_stdvec(&sessions)?)
+        sessions.pack()
     }
 
     /// Serialises here, writes elsewhere.
@@ -1132,13 +1183,18 @@ impl Game {
 
     async fn shut_down(mut self) {
         let broken = self.failed_steps >= MAX_FAILED_STEPS;
-        let reason = if broken {
-            "The server ran into a problem"
-        } else {
-            "The server is shutting down"
+        // A dedicated server that stops is usually being restarted or updated; a player who quits is not coming back
+        // in a minute.
+        let (reason, back_soon) = match (broken, self.cfg.solo) {
+            (true, solo) => ("The server ran into a problem", !solo),
+            (false, true) => (
+                "The host has closed this world. It is saved, so you can return when they open it again.",
+                false,
+            ),
+            (false, false) => ("The server is shutting down", true),
         };
         for c in self.conns.values() {
-            c.hello.out.goodbye(reason);
+            c.hello.out.hang_up(reason, back_soon);
         }
         if let Some(saving) = self.saving.take() {
             let _ = saving.await;
@@ -1160,6 +1216,11 @@ impl Game {
         })
         .await;
     }
+}
+
+/// Lowercase names of everyone in the game.
+fn names(players: &BTreeMap<PlayerId, Player>) -> Vec<String> {
+    players.values().map(|p| p.name.to_lowercase()).collect()
 }
 
 fn rulers(players: &BTreeMap<PlayerId, Player>, civ: CivId) -> Vec<String> {

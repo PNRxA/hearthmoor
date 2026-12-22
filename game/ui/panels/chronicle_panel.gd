@@ -14,7 +14,7 @@ var _key := ""
 
 
 func _init(owner_hud: Hud) -> void:
-	super(owner_hud, "Chronicle", Vector2(1040, 580))
+	super(owner_hud, "Chronicle", Vector2(976, 580))
 
 
 func build() -> void:

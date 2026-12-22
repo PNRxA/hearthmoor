@@ -3,8 +3,8 @@
 use crate::{
     address::Address,
     catalog, dict, files, lan,
-    mirror::{Mirror, SharedMirror, mirror},
-    net::{Event, Link, Session, Target},
+    mirror::{Mirror, SharedMirror, is_planned, mirror},
+    net::{Event, Link, Session, Target, open_to_friends},
     order,
 };
 use godot::{
@@ -13,7 +13,7 @@ use godot::{
 };
 use hm_content::{Resource, *};
 use hm_protocol::*;
-use hm_server::ServerConfig;
+use hm_server::{Door, ServerConfig};
 use hm_sim::SimConfig;
 use std::{
     collections::{HashMap, VecDeque},
@@ -26,7 +26,6 @@ use std::{
 const UPDATE_PERIOD: Duration = Duration::from_millis(200);
 const CURSOR_PERIOD: Duration = Duration::from_millis(200);
 const AUTOSAVE_SECS: u32 = 60;
-const OPEN_GAME_PLAYERS: u32 = 16;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum State {
@@ -105,8 +104,12 @@ pub struct GameClient {
     #[init(val = Culture::Aldermoor)]
     culture: Culture,
     host: bool,
-    /// Address of our own server if friends can reach it.
+    /// Of our own server, when we run one.
+    door: Option<Door>,
+    /// Where friends can reach it.
     open_at: Option<SocketAddr>,
+    /// Why we are reconnecting.
+    dropped: String,
     lobby: Option<Lobby>,
     players: Vec<PlayerInfo>,
     prices: Vec<f32>,
@@ -193,7 +196,10 @@ impl GameClient {
     fn start_solo(&mut self, save_name: GString, opts: VarDictionary) {
         self.leave();
         match self.solo_config(&save_name.to_string(), &opts) {
-            Ok(config) => self.open(Target::Solo(Box::new(config)), None),
+            Ok((config, open)) => {
+                let config = Box::new(config);
+                self.open(Target::Solo { config, open }, None);
+            }
             Err(reason) => self.fail(reason),
         }
     }
@@ -274,6 +280,41 @@ impl GameClient {
         };
         let ip = lan::address().unwrap_or(Ipv4Addr::LOCALHOST.into());
         GString::from(&SocketAddr::new(ip, open_at.port()).to_string())
+    }
+
+    /// Lets friends join the solo game we are playing, without interrupting it. Returns the address they type in,
+    /// or "" if this is not our own world or it cannot be opened, which `notice` explains.
+    #[func]
+    fn open_to_friends(&mut self) -> GString {
+        if let (None, Some(door)) = (self.open_at, &self.door) {
+            match open_to_friends(door) {
+                Ok(at) => self.open_at = Some(at),
+                Err(text) => self.signals_out.push_back(Out::Notice(Notice {
+                    kind: NoticeKind::Warning,
+                    text,
+                    at: None,
+                })),
+            }
+        }
+        self.host_address()
+    }
+
+    /// Whether friends can join the world we are hosting.
+    #[func]
+    fn is_open(&self) -> bool {
+        self.open_at.is_some()
+    }
+
+    /// Whether this world runs inside our own game, so that `open_to_friends` can work.
+    #[func]
+    fn is_hosting(&self) -> bool {
+        self.door.is_some()
+    }
+
+    /// While reconnecting: what happened to the connection.
+    #[func]
+    fn reconnect_reason(&self) -> GString {
+        GString::from(&self.dropped)
     }
 
     #[func]
@@ -392,7 +433,8 @@ impl GameClient {
             return PackedInt32Array::new();
         };
         let mirror = self.mirror.borrow();
-        let mine = mirror.buildings.values().filter(|b| Some(b.owner) == mirror.my_civ);
+        let mine = mirror.buildings.values();
+        let mine = mine.filter(|b| Some(b.owner) == mirror.my_civ && !is_planned(b.id));
         sorted(mine.filter(|b| kind.is_none_or(|k| b.kind == k)).map(|b| b.id.0))
     }
 
@@ -511,7 +553,7 @@ fn new_seed() -> u64 {
 }
 
 impl GameClient {
-    fn solo_config(&self, name: &str, opts: &VarDictionary) -> Result<ServerConfig, String> {
+    fn solo_config(&self, name: &str, opts: &VarDictionary) -> Result<(ServerConfig, bool), String> {
         fn opt<T: FromGodot>(opts: &VarDictionary, key: &str) -> Result<Option<T>, String> {
             let value = opts.get(key).filter(|v| !v.is_nil());
             value
@@ -523,15 +565,12 @@ impl GameClient {
         let defaults = SimConfig::default();
         let size = opt::<i64>(opts, "size")?.map_or(defaults.width, |s| s.clamp(96, 512) as u16);
         let open = opt(opts, "open")?.unwrap_or(false);
-        Ok(ServerConfig {
-            bind: match open {
-                true => (Ipv4Addr::UNSPECIFIED, DEFAULT_PORT),
-                false => (Ipv4Addr::LOCALHOST, 0),
-            }
-            .into(),
+        let config = ServerConfig {
+            // Friends get a second way in, see `open_to_friends`.
+            bind: (Ipv4Addr::LOCALHOST, 0).into(),
             name: format!("{}'s world", self.name),
             password: None,
-            max_players: if open { OPEN_GAME_PLAYERS } else { 1 },
+            max_players: 1,
             save_path: Some(files::save_path(&dir, name)),
             autosave_secs: AUTOSAVE_SECS,
             solo: true,
@@ -544,7 +583,8 @@ impl GameClient {
                 ..defaults
             },
             ..ServerConfig::default()
-        })
+        };
+        Ok((config, open))
     }
 
     fn open(&mut self, target: Target, password: Option<String>) {
@@ -582,7 +622,9 @@ impl GameClient {
         self.state = state;
         self.mirror.borrow_mut().clear();
         self.host = false;
+        self.door = None;
         self.open_at = None;
+        self.dropped.clear();
         self.lobby = None;
         self.players.clear();
         self.prices.clear();
@@ -610,6 +652,9 @@ impl GameClient {
         let (seq, name) = (self.last_seq, order::name(&command));
         if self.state == State::Playing {
             self.in_flight.insert(seq, name);
+            if let Command::Build { kind, at } = command {
+                self.mirror.borrow_mut().plan(seq, kind, at);
+            }
             self.send(ClientMsg::Command { seq, command });
         } else {
             let reason = match self.state {
@@ -646,10 +691,15 @@ impl GameClient {
     fn receive(&mut self) {
         while let Some(event) = self.link.as_ref().and_then(Link::poll) {
             match event {
-                Event::Hosting(at) => self.open_at = (!at.ip().is_loopback()).then_some(at),
+                Event::Hosting(door, open_at) => {
+                    self.door = Some(door);
+                    self.open_at = open_at;
+                }
                 Event::Msg(msg) => self.handle(msg),
-                Event::Reconnecting => {
+                Event::Reconnecting(reason) => {
+                    self.dropped = reason;
                     self.in_flight.clear();
+                    self.mirror.borrow_mut().drop_plans();
                     self.set_state(State::Connecting);
                 }
                 Event::Ended(reason) => self.fail(reason),
@@ -665,10 +715,17 @@ impl GameClient {
         match msg {
             ServerMsg::Lobby(lobby) => {
                 self.lobby = Some(lobby);
-                self.set_state(State::Lobby);
-                self.signals_out.push_back(Out::Lobby);
+                // One sent before the server heard our choice must not undo it.
+                if self.state != State::Joining {
+                    self.set_state(State::Lobby);
+                    self.signals_out.push_back(Out::Lobby);
+                }
             }
-            ServerMsg::CoRulePending { civ } => self.signals_out.push_back(Out::CoRulePending(civ)),
+            // The answer may never come, so other ways in stay open meanwhile.
+            ServerMsg::CoRulePending { civ } => {
+                self.set_state(State::Lobby);
+                self.signals_out.push_back(Out::CoRulePending(civ));
+            }
             ServerMsg::Welcome {
                 civ,
                 map_w,
@@ -697,9 +754,10 @@ impl GameClient {
                 units_gone,
                 pois,
                 pois_gone,
-                ..
+                tick,
             } => {
                 let mut mirror = self.mirror.borrow_mut();
+                mirror.arrived(tick, Instant::now());
                 mirror.apply_buildings(buildings, buildings_gone);
                 mirror.apply_units(units, units_gone, Instant::now());
                 mirror.apply_pois(pois, pois_gone);
@@ -727,6 +785,7 @@ impl GameClient {
                 self.updated(Topic::World);
             }
             ServerMsg::Market { prices, history } => {
+                self.mirror.borrow_mut().confirm();
                 (self.prices, self.price_history) = (prices, history);
                 self.updated(Topic::Market);
             }
@@ -737,6 +796,7 @@ impl GameClient {
             }
             ServerMsg::CommandResult { seq, result } => {
                 let name = self.in_flight.remove(&seq);
+                self.mirror.borrow_mut().settle(seq, result.is_ok());
                 if let (Some(name), Err(e)) = (name, result) {
                     self.signals_out.push_back(Out::CommandFailed(seq, name, e.to_string()));
                 }

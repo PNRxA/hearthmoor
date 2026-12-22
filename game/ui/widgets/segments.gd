@@ -25,6 +25,7 @@ func add(id: String, text: String, icon_id := "", tip: Variant = "", variation :
 
 
 func _pick(id: String) -> void:
+	Sound.play("ui_tab")
 	select(id)
 	picked.emit(id)
 

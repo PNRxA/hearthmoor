@@ -13,6 +13,8 @@ const START: &[Amount] = &[
     (Resource::Stone, 75.0),
 ];
 const START_POP: u32 = 10;
+/// Slate, umber and onyx: hard to make out among trees and roofs, so they are handed out last.
+const DULL_BANNERS: [u8; 3] = [9, 12, 15];
 
 fn median(mut v: Vec<f32>) -> f32 {
     v.sort_by(f32::total_cmp);
@@ -130,7 +132,8 @@ impl Sim {
         // Each culture leans towards its own colours; any free one will do.
         let color = (0..MAX_CIVS as u8)
             .map(|k| (k + spec.culture.index() as u8 * 3) % MAX_CIVS as u8)
-            .find(|k| !used.contains(k))?;
+            .filter(|k| !used.contains(k))
+            .min_by_key(|k| DULL_BANNERS.contains(k))?;
         let at = self.pick_start()?;
         let c = self.civs.len();
         let id = CivId(c as u16);
@@ -154,6 +157,7 @@ impl Sim {
             fallen: false,
             stock: Stock::default(),
             rates: Stock::default(),
+            flows: Stock::default(),
             storage: BuildingKind::TownCenter.def().storage,
             pop,
             pop_part: 0.0,
@@ -162,7 +166,7 @@ impl Sim {
             jobs: 0,
             builders: 0,
             growth: 0.0,
-            happiness: 55.0,
+            happiness: 60.0,
             happiness_factors: Vec::new(),
             health: 55.0,
             health_factors: Vec::new(),
@@ -183,6 +187,7 @@ impl Sim {
             mods: Default::default(),
             mods_dirty: true,
             upkeep: 0.0,
+            roadworks: Default::default(),
             protected_until: self.tick + u64::from(self.cfg.protection_ticks),
             provoked_until: 0,
             raids: 0,

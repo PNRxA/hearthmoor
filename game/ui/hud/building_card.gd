@@ -235,10 +235,13 @@ func _refresh_state(b: Dictionary) -> void:
 	var text := str(spec[0])
 	if text.contains("%s"):
 		text = text % Db.label("resources", str(st["value"])).to_lower()
+	var hp := float(b["hp"]) / maxf(1.0, float(b["max_hp"]))
+	if type == "passive" and hp < 0.95:
+		text = "Damaged"
+		spec = ["", "Amber", "repair"]
 	_state.text = text
 	_state.theme_type_variation = str(spec[1])
 	_state_icon.texture = Ui.icon(str(spec[2]))
-	var hp := float(b["hp"]) / maxf(1.0, float(b["max_hp"]))
 	_hp.set_value(hp)
 	_hp.fill = "green" if hp > 0.6 else ("gold" if hp > 0.3 else "red")
 	_progress.visible = type == "constructing"

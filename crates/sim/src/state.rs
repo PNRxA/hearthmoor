@@ -7,7 +7,7 @@ use crate::{Controller, ai};
 use hm_content::*;
 use hm_protocol::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub(crate) type Stock = [f32; Resource::COUNT];
 
@@ -46,6 +46,8 @@ pub(crate) struct Civ {
 
     pub stock: Stock,
     pub rates: Stock,
+    /// `rates` without the jitter of workplaces that stop and start, for people to read.
+    pub flows: Stock,
     pub storage: f32,
     pub pop: u32,
     /// Fraction of the next citizen, positive or negative.
@@ -82,6 +84,8 @@ pub(crate) struct Civ {
     pub mods: Mods,
     pub mods_dirty: bool,
     pub upkeep: f32,
+    /// Roads ordered and paid for, but not laid yet.
+    pub roadworks: VecDeque<TilePos>,
 
     pub protected_until: u64,
     /// Raiders fight back against a protected realm that attacked them until this tick.

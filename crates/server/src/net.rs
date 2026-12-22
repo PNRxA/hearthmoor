@@ -37,6 +37,8 @@ const QUEUE_MESSAGES: usize = 1024;
 const QUEUE_BYTES: usize = 4 * 1024 * 1024;
 /// Above this the client gets no world updates until it has caught up.
 const CONGESTED_BYTES: usize = 48 * 1024;
+/// How long a client may take to hang up after our goodbye.
+const LINGER: Duration = Duration::from_millis(400);
 /// Longest list a single order may carry.
 const MAX_LIST: usize = 1024;
 
@@ -106,8 +108,17 @@ impl Outbox {
         }
     }
 
+    /// Hangs up for good.
     pub fn goodbye(&self, reason: &str) {
-        self.send(&ServerMsg::Goodbye { reason: reason.into() });
+        self.hang_up(reason, false);
+    }
+
+    /// Hangs up; `back_soon` asks the client to keep trying to come back.
+    pub fn hang_up(&self, reason: &str, back_soon: bool) {
+        self.send(&ServerMsg::Goodbye {
+            reason: reason.into(),
+            back_soon,
+        });
         self.close();
     }
 
@@ -155,7 +166,7 @@ pub fn subnet(ip: IpAddr) -> IpAddr {
 }
 
 pub async fn accept_loop(listener: TcpListener, shared: Arc<Shared>, game: mpsc::Sender<ToGame>) {
-    let seats = Arc::new(Semaphore::new(shared.max_players as usize * 2 + 64));
+    let seats = Arc::new(Semaphore::new(shared.max_players.load(Relaxed) as usize * 2 + 64));
     let mut next_id: ConnId = 0;
     loop {
         let Ok(seat) = seats.clone().acquire_owned().await else {
@@ -257,20 +268,27 @@ async fn connection(
     let left = || deadline.saturating_duration_since(Instant::now());
     let ws = timeout(left(), accept_async_with_config(stream, Some(config))).await??;
     let (sink, mut source) = ws.split();
-    let (out, queue) = Outbox::new();
+    let (out, mut queue) = Outbox::new();
     let ping_ms = Arc::new(AtomicU16::new(0));
     let epoch = Instant::now();
     let kill = out.kill.clone();
     let queued = out.queued.clone();
     let ping_every = tuning.ping_interval;
     let stall = tuning.idle_timeout;
+    let hung_up = CancellationToken::new();
+    let peer_gone = hung_up.clone();
     let writer = tokio::spawn(async move {
-        tokio::select! {
-            r = write_loop(sink, queue, &queued, epoch, ping_every, stall) => {
-                if let Err(e) = r { tracing::debug!("connection {id}: {e:#}"); }
-            }
-            () = kill.cancelled() => {}
+        let done = tokio::select! {
+            r = write_loop(sink, &mut queue, &queued, epoch, ping_every, stall) => r,
+            () = kill.cancelled() => Err(anyhow::anyhow!("cut off")),
+        };
+        match done {
+            // Closing the socket while the client is still talking would reset the connection, and it might never
+            // read our goodbye. Let it hang up first.
+            Ok(()) => drop(timeout(LINGER, peer_gone.cancelled()).await),
+            Err(e) => tracing::debug!("connection {id}: {e:#}"),
         }
+        drop(queue);
         kill.cancel();
     });
 
@@ -304,6 +322,7 @@ async fn connection(
         read_loop(id, &mut source, &out, game, epoch, &ping_ms, stall).await
     }
     .await;
+    hung_up.cancel();
     if joined {
         let _ = game.send(ToGame::Gone(id)).await;
     }
@@ -402,7 +421,7 @@ async fn read_loop<S: AsyncRead + AsyncWrite + Unpin>(
 
 async fn write_loop<S: AsyncRead + AsyncWrite + Unpin>(
     mut sink: SplitSink<WebSocketStream<S>, Message>,
-    mut queue: mpsc::Receiver<Message>,
+    queue: &mut mpsc::Receiver<Message>,
     queued: &AtomicUsize,
     epoch: Instant,
     ping_every: Duration,
@@ -500,6 +519,8 @@ async fn read_head(stream: &mut TcpStream) -> anyhow::Result<Vec<u8>> {
     while !head.windows(4).any(|w| w == b"\r\n\r\n") {
         anyhow::ensure!(head.len() < MAX_HEAD, "request too long");
         anyhow::ensure!(stream.read_buf(&mut head).await? > 0, "closed before a request");
+        // Mostly TLS, from someone who typed wss://. Hanging up at once spares them the wait.
+        anyhow::ensure!(head[0].is_ascii_alphabetic(), "not HTTP");
     }
     Ok(head)
 }

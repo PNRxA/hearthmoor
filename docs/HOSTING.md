@@ -26,7 +26,8 @@ cargo build --release -p hm-server
 ./target/release/hearthmoor-server --name "The Old Country" --save saves/world.hearth
 ```
 
-Stop it with Ctrl+C or SIGTERM; it saves before exiting.
+Stop it with Ctrl+C or SIGTERM; it saves before exiting. Restarting is safe while people play: their games wait for up to ten
+minutes and return by themselves. After an update that changes the protocol they are asked to update first.
 
 ## Settings
 
@@ -98,7 +99,7 @@ Saves contain who ruled what, identified by a hash of each player's secret, neve
 `GET /healthz` on the same port:
 
 ```json
-{"status":"ok","players":3,"max_players":32,"year":12,"version":"0.1.0","protocol":1,"ticks":52144,"tick_avg_ms":0.412}
+{"status":"ok","players":3,"max_players":32,"year":12,"version":"0.1.0","protocol":3,"ticks":52144,"tick_avg_ms":0.412}
 ```
 
 `hearthmoor-server --healthcheck` asks the server on this machine and exits with an error if it does not answer.

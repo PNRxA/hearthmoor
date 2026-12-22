@@ -1,7 +1,13 @@
 //! The client's copy of everything the server has told it. Written by `GameClient`, read by `WorldView`.
 
+use hm_content::{BuildingKind, TICKS_PER_SECOND};
 use hm_protocol::*;
-use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Instant};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+    time::Instant,
+};
 
 pub type SharedMirror = Rc<RefCell<Mirror>>;
 
@@ -20,6 +26,8 @@ pub struct UnitTrack {
     pub view: UnitView,
     pub prev: Pos,
     pub updated: Instant,
+    /// Seconds to get from `prev` to `view.pos`.
+    pub glide: f32,
 }
 
 #[derive(Default)]
@@ -50,6 +58,17 @@ pub struct Mirror {
     /// Orders from the renderer, sent by `GameClient` on its next frame.
     pub outbox: Vec<Command>,
     pub cursor_out: Option<Pos>,
+    /// Arrival and world time of the last update, and by how many seconds updates are usually early or late.
+    pub(crate) last_update: Option<(Instant, u64)>,
+    pub(crate) jitter: f32,
+    /// Since a reconnect: what the server has not mentioned yet and may be gone.
+    pub(crate) unconfirmed: Option<Unconfirmed>,
+}
+
+pub(crate) struct Unconfirmed {
+    buildings: HashSet<BuildingId>,
+    units: HashSet<UnitId>,
+    pois: HashSet<PoiId>,
 }
 
 impl Mirror {
@@ -74,13 +93,17 @@ impl Mirror {
 pub const UPDATE_SECS: f32 = 0.2;
 /// A unit that moved further than this in one update did not walk there.
 const TELEPORT_TILES: f32 = 4.0;
+/// Gliding for longer hides an unsteady line, but shows units further behind where they are.
+const MAX_GLIDE_SECS: f32 = 0.6;
+/// Ids from here on belong to buildings we ordered and the server has not answered about yet.
+const PLANNED: u32 = 0x7000_0000;
 /// One-shot effects kept for a renderer that is not draining them.
 const MAX_FX: usize = 256;
 
 impl UnitTrack {
     /// Where to draw the unit at `now`.
     pub fn at(&self, now: Instant) -> Pos {
-        let t = (now.saturating_duration_since(self.updated).as_secs_f32() / UPDATE_SECS).min(1.0);
+        let t = (now.saturating_duration_since(self.updated).as_secs_f32() / self.glide).min(1.0);
         Pos {
             x: self.prev.x + (self.view.pos.x - self.prev.x) * t,
             y: self.prev.y + (self.view.pos.y - self.prev.y) * t,
@@ -100,9 +123,18 @@ impl Mirror {
         };
     }
 
-    /// Starts a fresh view of a `map_w` by `map_h` world. Returning to the civ we were just playing keeps what
-    /// we know of the realm itself, so that the interface does not flicker.
+    /// Starts a view of a `map_w` by `map_h` world. Returning to the realm we were just playing keeps everything we
+    /// know, so that a reconnect shows neither on the map nor in the interface; see [`Self::confirm`].
     pub fn begin(&mut self, civ: CivId, map_w: u16, map_h: u16, start: TilePos) {
+        if (self.my_civ, self.map_w, self.map_h, self.start) == (Some(civ), map_w, map_h, start) {
+            self.unconfirmed = Some(Unconfirmed {
+                buildings: self.buildings.keys().copied().collect(),
+                units: self.units.keys().copied().collect(),
+                pois: self.pois.keys().copied().collect(),
+            });
+            self.cursors.clear();
+            return;
+        }
         let old = std::mem::take(self);
         let tiles = map_w as usize * map_h as usize;
         *self = Self {
@@ -124,6 +156,15 @@ impl Mirror {
         }
     }
 
+    /// The server has shown us everything there is after a reconnect: whatever it left out is gone.
+    pub fn confirm(&mut self) {
+        if let Some(old) = self.unconfirmed.take() {
+            self.apply_buildings(vec![], old.buildings.into_iter().collect());
+            self.apply_units(vec![], old.units.into_iter().collect(), Instant::now());
+            self.apply_pois(vec![], old.pois.into_iter().collect());
+        }
+    }
+
     pub fn apply_tiles(&mut self, changed: Vec<(u32, Tile)>) {
         for (i, tile) in changed {
             if let Some(slot) = self.tiles.get_mut(i as usize) {
@@ -142,12 +183,65 @@ impl Mirror {
         self.sight_revision += 1;
     }
 
+    /// Learns how steady the line is from an update that shows the world at `tick`.
+    pub fn arrived(&mut self, tick: u64, now: Instant) {
+        if let Some((then, old)) = self.last_update.replace((now, tick)) {
+            let world =
+                tick.saturating_sub(old) as f32 / (TICKS_PER_SECOND * u32::from(self.world.speed.max(1))) as f32;
+            let late = (now.saturating_duration_since(then).as_secs_f32() - world).abs();
+            // More than that is a pause or a reconnect.
+            if late < 2.0 {
+                let weight = if late > self.jitter { 0.2 } else { 0.03 };
+                self.jitter += (late - self.jitter) * weight;
+            }
+        }
+    }
+
+    /// Shows a building at once, before the server has agreed. `order` identifies it for [`Self::settle`].
+    pub fn plan(&mut self, order: u32, kind: BuildingKind, at: TilePos) {
+        let Some(owner) = self.my_civ else { return };
+        let max_hp = kind.def().hp;
+        let plan = BuildingView {
+            id: planned_id(order),
+            kind,
+            owner,
+            at,
+            tier: 1,
+            hp: max_hp,
+            max_hp,
+            state: BuildingState::Constructing(0.0),
+            name: None,
+            detail: None,
+        };
+        self.apply_buildings(vec![plan], vec![]);
+    }
+
+    /// The server has answered an order. A building it agreed to stays until the real one arrives.
+    pub fn settle(&mut self, order: u32, agreed: bool) {
+        if !agreed {
+            self.apply_buildings(vec![], vec![planned_id(order)]);
+        }
+    }
+
+    /// Forgets plans nobody will answer for any more.
+    pub fn drop_plans(&mut self) {
+        let plans = self.buildings.keys().copied().filter(|id| is_planned(*id)).collect();
+        self.apply_buildings(vec![], plans);
+    }
+
     pub fn apply_buildings(&mut self, changed: Vec<BuildingView>, gone: Vec<BuildingId>) {
         let mut looks_changed = false;
         for id in gone {
             looks_changed |= self.buildings.remove(&id).is_some();
         }
         for b in changed {
+            if let Some(old) = &mut self.unconfirmed {
+                old.buildings.remove(&b.id);
+            }
+            // The real thing takes the place of our plan.
+            if !is_planned(b.id) && Some(b.owner) == self.my_civ {
+                self.buildings.retain(|id, old| !is_planned(*id) || old.at != b.at);
+            }
             let looks = |b: &BuildingView| (b.kind, b.owner, b.at, b.tier, b.state);
             let new = looks(&b);
             let old = self.buildings.insert(b.id, b);
@@ -160,18 +254,32 @@ impl Mirror {
         for id in gone {
             self.units.remove(&id);
         }
+        let glide = (UPDATE_SECS + 2.0 * self.jitter).min(MAX_GLIDE_SECS);
         for view in changed {
+            if let Some(old) = &mut self.unconfirmed {
+                old.units.remove(&view.id);
+            }
             // Glide on from where the unit is drawn right now, so that late or early updates do not make it jump.
             let prev = self.units.get(&view.id).map(|u| u.at(now));
             let prev = prev.filter(|p| p.dist(view.pos) < TELEPORT_TILES).unwrap_or(view.pos);
-            let updated = now;
-            self.units.insert(view.id, UnitTrack { view, prev, updated });
+            let track = UnitTrack {
+                view,
+                prev,
+                updated: now,
+                glide,
+            };
+            self.units.insert(track.view.id, track);
         }
     }
 
     pub fn apply_pois(&mut self, changed: Vec<PoiView>, gone: Vec<PoiId>) {
         for id in gone {
             self.pois.remove(&id);
+        }
+        if let Some(old) = &mut self.unconfirmed {
+            for p in &changed {
+                old.pois.remove(&p.id);
+            }
         }
         self.pois.extend(changed.into_iter().map(|p| (p.id, p)));
     }
@@ -181,6 +289,15 @@ impl Mirror {
         let excess = self.fx.len().saturating_sub(MAX_FX);
         self.fx.drain(..excess);
     }
+}
+
+fn planned_id(order: u32) -> BuildingId {
+    BuildingId(PLANNED | (order & 0xff_ffff))
+}
+
+/// Whether this building exists only in our plans so far.
+pub fn is_planned(id: BuildingId) -> bool {
+    id.0 >= PLANNED
 }
 
 #[cfg(test)]
@@ -247,6 +364,88 @@ mod tests {
     }
 
     #[test]
+    fn an_unsteady_line_glides_longer() {
+        let mut m = world();
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        for i in 0..50 {
+            m.arrived(i * 2, t0 + ms(200) * i as u32);
+        }
+        assert!(m.jitter < 1e-3, "{}", m.jitter);
+        // Every other update is 120 ms late. Skipped ones do not count as late.
+        for i in (50..100).filter(|i| i % 7 != 0) {
+            m.arrived(i * 2, t0 + ms(200) * i as u32 + ms(i % 2 * 120));
+        }
+        assert!((0.08..0.13).contains(&m.jitter), "{}", m.jitter);
+        // An hour of nothing teaches nothing.
+        let before = m.jitter;
+        m.arrived(200, t0 + ms(3_600_000));
+        assert_eq!(m.jitter, before);
+    }
+
+    #[test]
+    fn units_keep_walking_on_an_unsteady_line() {
+        // A walk at two tiles a second, updates every 200 ms that arrive 50 to 150 ms later, drawn at 60 Hz.
+        let mut m = world();
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let (mut sent, mut last, mut still, mut frames) = (0u64, None, 0, 0);
+        for frame in 0..1800u64 {
+            let now = frame * 1000 / 60;
+            while sent * 200 + 50 + sent * 7919 % 101 <= now {
+                m.arrived(sent * 2, t0 + ms(now));
+                let view = UnitView {
+                    id: UnitId(1),
+                    kind: UnitKind::Scout,
+                    owner: None,
+                    pos: Pos::new(sent as f32 * 0.4, 0.0),
+                    hp: 1.0,
+                    max_hp: 1.0,
+                    activity: UnitActivity::Moving,
+                    target: None,
+                    stance: Stance::Defensive,
+                    rank: 0,
+                };
+                m.apply_units(vec![view], vec![], t0 + ms(now));
+                sent += 1;
+            }
+            let x = m.units.values().next().map(|u| u.at(t0 + ms(now)).x);
+            // Give it five seconds to get to know the line.
+            if frame > 300
+                && let (Some(x), Some(old)) = (x, last)
+            {
+                frames += 1;
+                still += (x - old < 0.001) as u32;
+            }
+            last = x;
+        }
+        assert!(still * 50 < frames, "stood still in {still} of {frames} frames");
+        assert!(sent as f32 * 0.4 - last.unwrap() < 2.0, "not too far behind");
+    }
+
+    #[test]
+    fn plans_show_until_the_server_answers() {
+        let mut m = world();
+        let at = TilePos::new(2, 2);
+        m.plan(7, BuildingKind::House, at);
+        m.plan(8, BuildingKind::House, TilePos::new(0, 0));
+        assert_eq!(m.buildings.len(), 2);
+        m.settle(8, false);
+        m.settle(7, true);
+        assert_eq!(m.buildings.values().map(|b| b.at).collect::<Vec<_>>(), [at]);
+        assert!(m.buildings.keys().all(|id| is_planned(*id)));
+        let real = BuildingView {
+            id: BuildingId(1),
+            ..m.buildings.values().next().unwrap().clone()
+        };
+        m.apply_buildings(vec![real], vec![]);
+        assert_eq!(m.buildings.keys().collect::<Vec<_>>(), [&BuildingId(1)]);
+        m.plan(9, BuildingKind::Well, at);
+        m.drop_plans();
+        assert_eq!(m.buildings.len(), 1);
+    }
+
+    #[test]
     fn building_revision_ignores_invisible_changes() {
         let mut m = world();
         let mut b = BuildingView {
@@ -273,6 +472,31 @@ mod tests {
         assert!(changed(&b, vec![]));
         assert!(changed(&b, vec![b.id]));
         assert!(!changed(&b, vec![b.id]));
+    }
+
+    #[test]
+    fn a_reconnect_does_not_show() {
+        let mut m = world();
+        let poi = |id| PoiView {
+            id: PoiId(id),
+            kind: PoiKind::Ruins,
+            at: TilePos::new(0, 0),
+            spent: false,
+        };
+        m.apply_pois(vec![poi(1), poi(2)], vec![]);
+        let session = m.session;
+        m.begin(CivId(1), 4, 3, TilePos::new(1, 1));
+        assert_eq!((m.session, m.pois.len()), (session, 2));
+        m.apply_pois(vec![poi(2), poi(3)], vec![]);
+        m.confirm();
+        let mut left: Vec<_> = m.pois.keys().map(|p| p.0).collect();
+        left.sort();
+        assert_eq!(left, [2, 3]);
+        // Only once, and nothing to do at any other time.
+        m.confirm();
+        assert_eq!(m.pois.len(), 2);
+        m.begin(CivId(1), 5, 3, TilePos::new(1, 1));
+        assert!(m.session > session && m.pois.is_empty(), "another world");
     }
 
     #[test]

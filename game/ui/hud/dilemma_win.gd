@@ -11,7 +11,16 @@ static var _longest_id := ""
 
 func _init(dilemma_id: String) -> void:
 	id = dilemma_id
-	super(Db.label("dilemmas", dilemma_id), Vector2(660, 470))
+	super(Db.label("dilemmas", dilemma_id), Vector2(640, 470))
+
+
+## Between the side columns where there is room, so that neither is half covered.
+func area() -> Rect2:
+	var s := Ui.screen()
+	if s.x < 1270.0:
+		return super()
+	var left := SelectionPanel.WIDTH + Hud.EDGE * 2.0
+	return Rect2(left, 18, s.x - left - Notices.WIDTH - Hud.EDGE * 2.0, s.y - 26)
 
 
 func build() -> void:

@@ -30,6 +30,8 @@ pub struct Squad {
     flash: f32,
     /// Seconds since the last shot, so releases line up with projectiles.
     swing: f32,
+    /// How closely the figures stand, 1 in the open and less in a crowd.
+    tight: f32,
     seen: u32,
 }
 
@@ -83,8 +85,14 @@ impl Squads {
     pub fn update(&mut self, m: &crate::mirror::Mirror, dt: f32) {
         self.frame = self.frame.wrapping_add(1);
         let now = Instant::now();
+        // Squads close ranks when others are near, so that each stays a group of its own.
+        let spots: Vec<(UnitId, Pos)> = m.units.iter().map(|(id, t)| (*id, t.view.pos)).collect();
         for (id, track) in &m.units {
             let u = &track.view;
+            let near = (spots.iter())
+                .filter(|(o, _)| o != id)
+                .map(|(_, p)| p.dist(u.pos))
+                .fold(f32::MAX, f32::min);
             let at = track.at(now);
             let pos = Vector2::new(at.x, at.y) * T;
             let n = figure_count(u);
@@ -99,9 +107,12 @@ impl Squads {
                 hp: u.hp,
                 flash: 0.0,
                 swing: 99.0,
+                tight: 1.0,
                 seen: 0,
             });
             s.seen = self.frame;
+            let tight = if near < 1.9 { 0.66 } else { 1.0 };
+            s.tight += (tight - s.tight) * (1.0 - (-dt * 3.0).exp());
             s.pos = pos;
             if u.hp < s.hp - 0.01 {
                 s.flash = 0.13;
@@ -115,7 +126,7 @@ impl Squads {
                 .map(|t| Vector2::new(t.x, t.y) * T);
             let marching = u.activity != UnitActivity::Idle && u.activity != UnitActivity::Fighting;
             for (i, f) in s.figures.iter_mut().enumerate().take(n) {
-                let goal = pos + place(u.kind, *id, i, n);
+                let goal = pos + place(u.kind, *id, i, n) * s.tight;
                 let off = goal - f.pos;
                 if off.length() > 5.0 * T {
                     f.pos = goal;
@@ -146,16 +157,18 @@ impl Squads {
         self.map.retain(|_, s| s.seen == frame);
     }
 
-    /// Someone at `from` just loosed a shot.
-    pub fn strike(&mut self, m: &crate::mirror::Mirror, from: Pos) {
+    /// Someone at `from` just loosed a shot. Returns what kind of squad it was, if it can be seen.
+    pub fn strike(&mut self, m: &crate::mirror::Mirror, from: Pos) -> Option<UnitKind> {
         let near = m
             .units
             .values()
             .filter(|t| t.view.kind.def().range > 2.0 && t.view.pos.dist(from) < 1.0);
         let shooter = near.min_by(|a, b| a.view.pos.dist(from).total_cmp(&b.view.pos.dist(from)));
-        if let Some(s) = shooter.and_then(|t| self.map.get_mut(&t.view.id)) {
+        let shooter = shooter?;
+        if let Some(s) = self.map.get_mut(&shooter.view.id) {
             s.swing = 0.0;
         }
+        Some(shooter.view.kind)
     }
 
     pub fn draw(&self, c: &Ctx, l: &mut Layers) {

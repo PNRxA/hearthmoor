@@ -183,7 +183,7 @@ func _people_tip() -> String:
 	var own := Db.own()
 	var idle := int(own["population"]) - int(own["employed"]) - int(own["builders"])
 	var t := "Population\n%d people in homes for %d\n%s per minute" % [int(own["population"]), int(own["housing"]), Ui.delta(float(own["growth"]))]
-	t += "\n---\n[i workers] %d of %d jobs filled\n[i builders] %d builders\n[i housing] %d without work" % [
+	t += "\n---\n[i workers] %d of %d jobs filled\n[i builders] %d builders\n[i housing] %d free hands" % [
 		int(own["employed"]), int(own["jobs"]), int(own["builders"]), maxi(0, idle)]
 	if int(own["population"]) >= int(own["housing"]):
 		t += "\n---\n" + Ui.colored("Homes are full. Build houses or improve the ones you have.", Ui.AMBER)

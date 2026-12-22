@@ -5,7 +5,7 @@ use super::{
     art::Art,
     batch::{Batch, Quad, Tint},
     camera::Camera,
-    effects::Effects,
+    effects::{Effects, Noise},
     ground::Ground,
     input::{Controls, Event, Mode, Selection},
     labels::Labels,
@@ -15,6 +15,7 @@ use super::{
     scene::{self, Ctx, Layers, T, tile_px},
     sky::Sky,
     units::Squads,
+    util::hashf,
 };
 use crate::mirror::Mirror;
 use godot::prelude::*;
@@ -73,6 +74,8 @@ pub struct Stage {
     session: Option<u32>,
     /// Banner colours the tile texture was painted with.
     colors: Vec<(CivId, u8)>,
+    /// Where roads were when last looked at, one entry per tile.
+    roads: Vec<bool>,
     pub wall_clock: f32,
     pub frame_time: f32,
     /// Counts down after an impossible click, while the preview shakes its head.
@@ -80,6 +83,11 @@ pub struct Stage {
     cursor_wait: f32,
     grid: f32,
     fill: f32,
+    /// Heard since the last time anyone listened.
+    pub sounds: Vec<Noise>,
+    /// Until the next sound of people at work, and of blades.
+    work_wait: f32,
+    clash_wait: f32,
 }
 
 impl Stage {
@@ -118,12 +126,16 @@ impl Stage {
             overlay_wait: 0.0,
             session: None,
             colors: Vec::new(),
+            roads: Vec::new(),
             wall_clock: 0.0,
             frame_time: 0.016,
             refused: 0.0,
             cursor_wait: 0.0,
             grid: 0.0,
             fill: 0.0,
+            sounds: Vec::new(),
+            work_wait: 0.0,
+            clash_wait: 0.0,
         }
     }
 
@@ -146,6 +158,7 @@ impl Stage {
         self.controls.set_mode(Mode::Select);
         self.controls.select(Selection::None);
         self.colors.clear();
+        self.roads.clear();
     }
 
     /// Runs one frame. `false` when there is no world to show.
@@ -160,15 +173,22 @@ impl Stage {
             self.restart(m);
         }
         let dirty = std::mem::take(&mut m.dirty_tiles);
+        self.watch_roads(m, &dirty);
         for fx in std::mem::take(&mut m.fx) {
-            if let Fx::Shot { from, .. } = fx {
-                self.squads.strike(m, from);
+            if let Fx::Shot { from, siege, .. } = fx {
+                let kind = self.squads.strike(m, from);
+                let id = match (siege, kind) {
+                    (true, Some(UnitKind::Cannon)) => "cannon",
+                    (true, _) => "catapult",
+                    _ => "arrow_shot",
+                };
+                self.sounds.push((id, Vector2::new(from.x, from.y) * T));
             }
             if let Some(hit) = self.effects.handle(&self.art, fx) {
                 self.shake(hit);
             }
         }
-        for hit in self.effects.update(&self.art, dt) {
+        for hit in self.effects.update(&self.art, dt, &mut self.sounds) {
             self.shake(hit);
         }
 
@@ -178,7 +198,12 @@ impl Stage {
             push += edge_push(w);
         }
         self.camera.update(dt, w.size, w.stretch, push);
+        let flash = self.sky.flash;
         self.sky.update(&m.world, dt, self.options.weather);
+        if self.sky.flash > flash {
+            self.sounds.push(("thunder", self.camera.pos));
+        }
+        self.listen(m, dt);
 
         let colors: Vec<(CivId, u8)> = m.civs.iter().map(|c| (c.id, c.color)).collect();
         let recolor = colors != self.colors;
@@ -198,6 +223,67 @@ impl Stage {
         }
         self.draw(m, dt);
         true
+    }
+
+    /// Kicks up dust where the road gang has just laid a tile.
+    fn watch_roads(&mut self, m: &Mirror, dirty: &[u32]) {
+        self.roads.resize(m.tiles.len(), false);
+        for &i in dirty {
+            let at = TilePos::new((i % u32::from(m.map_w)) as u16, (i / u32::from(m.map_w)) as u16);
+            let road = m.tile(at).is_some_and(|t| t.road);
+            let new = road && !std::mem::replace(&mut self.roads[i as usize], road);
+            // Whole landscapes coming into sight at once are old news.
+            if new && dirty.len() < 40 && m.sight_at(at) == Sight::Visible {
+                self.effects
+                    .dust(&self.art, tile_px(at) + Vector2::ONE * T / 2.0, 5.0, 4);
+            }
+        }
+    }
+
+    /// Hammers, axes, flames and blades: now and then something going on in view is heard.
+    fn listen(&mut self, m: &Mirror, dt: f32) {
+        // Not while paused, and not from high above.
+        if m.world.speed == 0 || self.camera.level() < 2 {
+            return;
+        }
+        let view = self.camera.view();
+        self.clash_wait -= dt;
+        if self.clash_wait <= 0.0 {
+            self.clash_wait = 0.18 + hashf((self.wall_clock * 60.0) as i32, 5, 91) * 0.3;
+            let duel = m.units.values().find(|t| {
+                let u = &t.view;
+                u.activity == UnitActivity::Fighting
+                    && u.kind.def().range < 2.0
+                    && u.target.is_some_and(|p| p.dist(u.pos) < 2.5)
+                    && view.contains_point(Vector2::new(u.pos.x, u.pos.y) * T)
+            });
+            if let Some(t) = duel {
+                self.sounds
+                    .push(("sword_hit", Vector2::new(t.view.pos.x, t.view.pos.y) * T));
+            }
+        }
+        self.work_wait -= dt;
+        if self.work_wait > 0.0 {
+            return;
+        }
+        let tick = (self.wall_clock * 60.0) as i32;
+        self.work_wait = 0.35 + hashf(tick, 6, 92) * 0.7;
+        let busy: Vec<Noise> = (m.buildings.values())
+            .filter(|b| view.contains_point(tile_px(b.at)) && m.sight_at(b.at) == Sight::Visible)
+            .filter_map(|b| {
+                let id = match (&b.state, b.kind) {
+                    (BuildingState::Constructing(_), _) => "hammer",
+                    (BuildingState::Burning, _) => "fire",
+                    (BuildingState::Working, BuildingKind::LumberCamp) => "chop",
+                    _ => return None,
+                };
+                Some((id, tile_px(b.at)))
+            })
+            .collect();
+        if !busy.is_empty() {
+            let i = (hashf(tick, 7, 93) * busy.len() as f32) as usize;
+            self.sounds.push(busy[i.min(busy.len() - 1)]);
+        }
     }
 
     fn shake(&mut self, (at, power): (Vector2, f32)) {
@@ -339,10 +425,16 @@ impl Stage {
     pub fn home(&self, m: &Mirror) -> Vector2 {
         let capital = m.my_civ.and_then(|c| m.civ(c)).and_then(|c| c.capital);
         let is_mine = |b: &&BuildingView| b.kind == BuildingKind::TownCenter && Some(b.owner) == m.my_civ;
-        let town = || m.buildings.values().find(is_mine).map(|b| b.at);
-        capital
+        let town = || {
+            m.buildings
+                .values()
+                .find(is_mine)
+                .map(|b| tile_px(b.at) + Vector2::ONE * 1.5 * T)
+        };
+        // The capital is given by its middle tile.
+        (capital.map(|at| tile_px(at) + Vector2::ONE * 0.5 * T))
             .or_else(town)
-            .map_or(tile_px(m.start), |at| tile_px(at) + Vector2::ONE * 1.5 * T)
+            .unwrap_or(tile_px(m.start))
     }
 
     pub fn take_events(&mut self) -> Vec<Event> {

@@ -183,7 +183,7 @@ pub const HOUSE_TIERS: &[HouseTier] = &[
             Service::Health,
         ],
         consumes: &[(Cloth, 0.05), (Ale, 0.05)],
-        upgrade_cost: &[(Bricks, 40.0), (Cloth, 15.0), (Tools, 8.0)],
+        upgrade_cost: &[(Bricks, 60.0), (Cloth, 30.0), (Tools, 15.0)],
     },
 ];
 
@@ -248,7 +248,7 @@ const WONDER: BuildingDef = BuildingDef {
     category: BuildCategory::Wonder,
     size: 4,
     upkeep: 0.0,
-    build_secs: 1000.0,
+    build_secs: 4500.0,
     hp: 1500.0,
     limit: 1,
     ..BASE
@@ -683,7 +683,7 @@ impl BuildingKind {
             // Wonders
             BuildingDef {
                 desc: "Every book ever copied. All knowledge gained is increased by 25%.",
-                cost: &[(Planks, 1800.0), (Stone, 1800.0), (Gold, 2450.0)],
+                cost: &[(Planks, 2350.0), (Stone, 2350.0), (Gold, 3250.0)],
                 knowledge: 20.0,
                 culture: 8.0,
                 tech: Some(Tech::Philosophy),
@@ -691,14 +691,14 @@ impl BuildingKind {
             },
             BuildingDef {
                 desc: "It watches the horizon. All gold income is increased by 20%.",
-                cost: &[(Metal, 1600.0), (Stone, 1800.0), (Gold, 2450.0)],
+                cost: &[(Metal, 2100.0), (Stone, 2350.0), (Gold, 3250.0)],
                 culture: 10.0,
                 tech: Some(Tech::Currency),
                 ..WONDER
             },
             BuildingDef {
                 desc: "A mountain of flowers. Food output +20% and every citizen is happier.",
-                cost: &[(Bricks, 1800.0), (Planks, 1400.0), (Food, 2250.0)],
+                cost: &[(Bricks, 2350.0), (Planks, 1850.0), (Food, 2950.0)],
                 culture: 12.0,
                 services: &[Service::Beauty],
                 radius: 25.0,
@@ -707,7 +707,7 @@ impl BuildingKind {
             },
             BuildingDef {
                 desc: "Generations to build. Brings faith to the whole realm and +50% culture.",
-                cost: &[(Bricks, 2000.0), (Stone, 2000.0), (Gold, 3600.0)],
+                cost: &[(Bricks, 2650.0), (Stone, 2650.0), (Gold, 4750.0)],
                 culture: 20.0,
                 services: &[Service::Faith],
                 radius: 999.0,
@@ -716,7 +716,7 @@ impl BuildingKind {
             },
             BuildingDef {
                 desc: "Maps the heavens and the realm below. Reveals the whole map.",
-                cost: &[(Bricks, 1650.0), (Metal, 1350.0), (Gold, 4800.0)],
+                cost: &[(Bricks, 2200.0), (Metal, 1750.0), (Gold, 6350.0)],
                 knowledge: 40.0,
                 culture: 10.0,
                 tech: Some(Tech::Astronomy),
@@ -725,13 +725,13 @@ impl BuildingKind {
             BuildingDef {
                 desc: "The oldest dream of the first settlers, grown at last. Completing it wins the age for its people.",
                 cost: &[
-                    (Bricks, 2700.0),
-                    (Planks, 2700.0),
-                    (Metal, 1650.0),
-                    (Cloth, 1050.0),
-                    (Gold, 9000.0),
+                    (Bricks, 3600.0),
+                    (Planks, 3600.0),
+                    (Metal, 2200.0),
+                    (Cloth, 1400.0),
+                    (Gold, 11900.0),
                 ],
-                build_secs: 2000.0,
+                build_secs: 7000.0,
                 culture: 50.0,
                 services: &[Service::Beauty, Service::Faith, Service::Health],
                 radius: 40.0,

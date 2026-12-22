@@ -9,6 +9,7 @@ const RULER_TEXT := {"human": "Player", "steward": "Steward", "ai": "AI", "falle
 var _info: Dictionary
 var _pending: Label
 var _buttons: Array[Button] = []
+var _scroll: ScrollContainer
 
 
 func _init(info: Dictionary) -> void:
@@ -46,7 +47,27 @@ func build() -> void:
 			list.add_child(_row(c))
 	if list.get_child_count() == 0:
 		list.add_child(Ui.para("Nobody lives here yet. The land is yours to shape."))
-	body.add_child(Ui.scroll(list))
+	_scroll = Ui.scroll(list)
+	body.add_child(_scroll)
+
+
+## Shows newer facts in place, keeping any message and the scroll position.
+func refresh(info: Dictionary) -> void:
+	if info == _info or _buttons.any(func(b: Button) -> bool: return b.button_pressed):
+		return
+	_info = info
+	var message := _pending.text
+	var bad := _pending.theme_type_variation == &"Bad"
+	var at := _scroll.scroll_vertical
+	for c in body.get_children():
+		body.remove_child(c)
+		c.queue_free()
+	_buttons.clear()
+	build()
+	if not message.is_empty():
+		show_message(message, bad)
+	await get_tree().process_frame
+	_scroll.scroll_vertical = at
 
 
 func _yours() -> Dictionary:

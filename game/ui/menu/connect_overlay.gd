@@ -28,6 +28,7 @@ var _backdrop: Backdrop
 var _cancel: Button
 var _spin: TextureRect
 var _timer: Timer
+var _fade: Tween
 
 
 func _ready() -> void:
@@ -66,7 +67,8 @@ func _ready() -> void:
 	visible = false
 
 
-func open(text: String, over_game: bool) -> void:
+## `reason` is shown first, before the tips take over.
+func open(text: String, over_game: bool, reason := "") -> void:
 	_title.text = text
 	_dim.color.a = 0.35 if over_game else 0.55
 	_cancel.text = "Leave" if over_game else "Cancel"
@@ -74,9 +76,13 @@ func open(text: String, over_game: bool) -> void:
 		return
 	visible = true
 	_next_tip()
+	if not reason.is_empty():
+		_tip.text = reason
 	_timer.start()
 	modulate.a = 0.0
-	create_tween().tween_property(self, "modulate:a", 1.0, 0.2)
+	# Most drops mend within a moment, and then nobody needs to see this.
+	_fade = create_tween()
+	_fade.tween_property(self, "modulate:a", 1.0, 0.2).set_delay(0.7 if over_game else 0.0)
 	var t := _spin.create_tween().set_loops()
 	t.tween_property(_spin, "rotation", PI, 0.3).set_delay(0.6)
 	t.tween_property(_spin, "rotation", TAU, 0.3).set_delay(0.6)
@@ -88,6 +94,7 @@ func close() -> void:
 	if not visible:
 		return
 	visible = false
+	_fade.kill()
 	_timer.stop()
 	(get_meta("tween") as Tween).kill()
 	_spin.rotation = 0.0

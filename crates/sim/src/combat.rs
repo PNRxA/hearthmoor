@@ -405,7 +405,7 @@ impl Sim {
             self.reward(h.attacker, 25.0);
             self.kill_unit(id, h.owner);
         } else if let Some(o) = owner {
-            let text = format!("Your {} are under attack.", kind.name());
+            let text = format!("Your {} under attack.", with_verb(kind, "is", "are"));
             self.nag(o, Nag::UnderAttack, 30, NoticeKind::Danger, text, Some(pos.tile()));
         }
     }
@@ -437,7 +437,7 @@ impl Sim {
             if self.tile(u.pos.tile()).owner == Some(o) {
                 self.civs[usize::from(o.0)].pop += u.def().pop / 2;
             }
-            let text = format!("Your {} have fallen.", u.kind.name());
+            let text = format!("Your {} fallen.", with_verb(u.kind, "has", "have"));
             self.nag(o, Nag::UnitLost, 15, NoticeKind::Danger, text, at);
         }
         if u.kind == UnitKind::Warlord
@@ -637,4 +637,10 @@ impl Sim {
         let text = format!("{} has fallen. Its people take to the roads.", self.civs[c].name);
         self.notice(Audience::All, NoticeKind::Epic, text, None);
     }
+}
+
+/// "Trade Caravan is" but "Archers are".
+fn with_verb(kind: UnitKind, one: &str, many: &str) -> String {
+    let single = matches!(kind, UnitKind::Caravan | UnitKind::Catapult | UnitKind::Cannon);
+    format!("{} {}", kind.name(), if single { one } else { many })
 }

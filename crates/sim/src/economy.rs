@@ -21,10 +21,13 @@ const IDLE_POOL: f32 = 0.25;
 const COIN_FALLOFF: f32 = 0.8;
 /// Ale poured per tavern per minute.
 const TAVERN_ALE: f32 = 0.8;
-const KNOWLEDGE_PER_CITIZEN: f32 = 0.03;
+const KNOWLEDGE_PER_CITIZEN: f32 = 0.045;
 /// Each further place of learning of the same kind adds this much less than the one before.
 const LEARNING_FALLOFF: f32 = 0.6;
 const MIN: f32 = 60.0;
+/// What living in a place where everyone knows everyone is worth, and the size at which that is over.
+const CLOSE_KNIT: f32 = 12.0;
+const STRANGERS: f32 = 90.0;
 
 pub(crate) fn service_bit(s: Service) -> u8 {
     1 << s.index()
@@ -99,6 +102,8 @@ impl Sim {
         self.research_step(c);
         self.train_step(&mine);
         let burnt = self.burn(&mine);
+
+        self.civs[c].settle_flows();
 
         // From here on indices are stale.
         for id in finished {
@@ -631,6 +636,10 @@ impl Sim {
                 happy.push((label.into(), v));
             }
         };
+        add(
+            "Close-knit village",
+            CLOSE_KNIT * ((STRANGERS - pop) / 60.0).clamp(0.0, 1.0),
+        );
         add("Taxes", civ.taxes.happiness());
         add("Culture and customs", sum(civ.culture_kind.def().effects, false));
         add("Discoveries", techs(false));
@@ -715,7 +724,7 @@ impl Sim {
         if unhappy && now > 600 {
             let text = "Your people are miserable. Open the realm panel to see what weighs on them.";
             self.nag(id, Nag::Unhappy, 180, NoticeKind::Warning, text.into(), None);
-        } else if pop >= housing && housing > 0 {
+        } else if pop >= housing && housing > 0 && !self.about_to_learn(c, BuildingKind::House) {
             let text = "Every bed is taken. Build more houses so your people can grow.";
             self.nag(id, Nag::Homeless, 240, NoticeKind::Info, text.into(), None);
         }
@@ -824,6 +833,18 @@ impl Sim {
                 r.name()
             );
             self.nag(id, Nag::StorageFull, 420, NoticeKind::Info, text, None);
+        }
+    }
+}
+
+impl Civ {
+    /// Eases the published rates towards the real ones. Slowly while the stores are full: then workshops stop and
+    /// start every few seconds, and only the average means anything.
+    fn settle_flows(&mut self) {
+        for r in Resource::ALL {
+            let i = r.index();
+            let full = *r != Resource::Gold && self.stock[i] >= self.storage * 0.96;
+            self.flows[i] += (self.rates[i] - self.flows[i]) * if full { 0.05 } else { 0.4 };
         }
     }
 }
