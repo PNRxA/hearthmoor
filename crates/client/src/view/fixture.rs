@@ -72,6 +72,7 @@ impl Builder<'_> {
                 state,
                 name: (kind == BuildingKind::TownCenter)
                     .then(|| ["Oakhearth", "Isgard", "Velmora", "Stonewick"][self.civ.0 as usize % 4].into()),
+                focus: (kind == BuildingKind::TownCenter).then_some((Focus::Trade, 3)),
                 detail: (Some(self.civ) == self.m.my_civ).then_some(detail),
             },
         );
@@ -232,6 +233,7 @@ impl Builder<'_> {
             target: None,
             stance: Stance::Defensive,
             rank: if self.next.is_multiple_of(5) { 2 } else { 0 },
+            cargo: Vec::new(),
         };
         self.m.units.insert(
             id,
@@ -307,6 +309,8 @@ impl WorldView {
                 opinion: 0,
                 met: true,
                 wonders: vec![],
+                laurels: 0,
+                feast: None,
             })
             .collect();
         for (i, (kind, at)) in map.pois.iter().enumerate() {

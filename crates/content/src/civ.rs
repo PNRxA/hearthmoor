@@ -1,4 +1,4 @@
-use crate::{Age, Effect, Effect as E};
+use crate::{Age, Effect, Effect as E, Season};
 
 kinds! {
     /// A people with their own banner, roof style and strengths.
@@ -251,6 +251,33 @@ kinds! {
         Fire = "fire", "Fire in the Night";
         BanditToll = "bandit_toll", "A Toll on the Road";
         OldTree = "old_tree", "The Old Tree";
+        Foundling = "foundling", "A Basket on the Steps";
+        FoundlingGrown = "foundling_grown", "The Child From the Basket";
+        TwinInventors = "twin_inventors", "Two Inventors, One Idea";
+        RightfulOwner = "rightful_owner", "The Rightful Owner";
+        DebtRepaid = "debt_repaid", "A Debt Repaid";
+        WeddingOak = "wedding_oak", "A Wedding Under the Oak";
+        SameRope = "same_rope", "The Same Rope";
+        BearInMarket = "bear_in_market", "A Bear in the Market";
+        LongTailedStar = "long_tailed_star", "The Long-Tailed Star";
+        SitDown = "sit_down", "The Quarrymen Sit Down";
+        FrostFair = "frost_fair", "The River Holds";
+        LowWells = "low_wells", "The Wells Run Low";
+        GoatBorder = "goat_border", "A Goat Crosses the Border";
+        GiftThatEats = "gift_that_eats", "A Gift That Eats";
+        Prisoner = "prisoner", "The Prisoner";
+        LongList = "long_list", "The Long List";
+        TwoChairs = "two_chairs", "Two Chairs";
+        MissingSilver = "missing_silver", "The Missing Silver";
+        MillersThumb = "millers_thumb", "The Miller's Thumb";
+        SingingWell = "singing_well", "The Singing Well";
+        Wolves = "wolves", "Wolves at the Treeline";
+        Pamphlets = "pamphlets", "Pamphlets";
+        PaintersBill = "painters_bill", "The Painter's Bill";
+        BlossomFair = "blossom_fair", "The Blossom Fair";
+        MidsummerFires = "midsummer_fires", "Midsummer Fires";
+        HarvestHome = "harvest_home", "Harvest Home";
+        WinterLights = "winter_lights", "Winter Lights";
     }
 }
 
@@ -261,6 +288,16 @@ pub struct DilemmaDef {
 }
 
 impl Dilemma {
+    /// The yearly festival of a season, which every realm is asked about once.
+    pub const fn feast(self) -> Option<Season> {
+        match self {
+            Dilemma::BlossomFair => Some(Season::Spring),
+            Dilemma::MidsummerFires => Some(Season::Summer),
+            Dilemma::HarvestHome => Some(Season::Autumn),
+            Dilemma::WinterLights => Some(Season::Winter),
+            _ => None,
+        }
+    }
     pub const fn def(self) -> &'static DilemmaDef {
         const T: &[DilemmaDef; Dilemma::COUNT] = &[
             DilemmaDef {
@@ -325,6 +362,233 @@ impl Dilemma {
                 options: &[
                     ("Build around it", "+40 culture"),
                     ("Timber is timber", "+120 wood, -3 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "Somebody has left a baby on the steps of the town hall, with a blanket, a wooden spoon and no explanation.",
+                options: &[
+                    ("Raise it at the hall", "-20 food, +2 happiness, and years of questions"),
+                    ("Find it a good family", "+2 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "The baby from the basket is now as tall as the door it was left behind, and would like to know what happens next.",
+                options: &[
+                    ("Pay for an education", "-80 gold, +120 knowledge"),
+                    ("Hand over a spear", "A squad of militia with something to prove"),
+                    ("Ask what they want", "+60 culture"),
+                ],
+            },
+            DilemmaDef {
+                text: "Two inventors have invented the same crank. Each accuses the other of theft, loudly, in the council chamber.",
+                options: &[
+                    ("Back the careful one", "-50 gold, +8% workshop output for a while"),
+                    ("Back the loud one", "Even odds: 25 tools, or a hole in a roof"),
+                    ("Make them share", "+30 knowledge, and two people sulking"),
+                ],
+            },
+            DilemmaDef {
+                text: "A smith from three valleys over has recognised the tools in your workshops. Every one of them has her initials on it.",
+                options: &[
+                    ("Give them back", "-20 tools, and your neighbours hear of it"),
+                    ("Pay her price", "-60 gold"),
+                    ("\"What initials?\"", "-4 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "The families you once took in have done well. They are at the gate again, and this time they are carrying things in.",
+                options: &[
+                    ("Accept the grain", "+140 food"),
+                    ("Ask them to build", "+100 wood, +60 stone"),
+                    ("Ask for their songs", "+60 culture"),
+                ],
+            },
+            DilemmaDef {
+                text: "The first children to climb the old oak you spared want to be married beneath it. Everyone is invited, which is the problem.",
+                options: &[
+                    ("Open the cellars", "-60 food, -30 gold, +8 happiness for a while"),
+                    ("Lend them the lanterns", "+3 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "The bandits you paid are back, with the same rope and a higher price. One of them remembers your name.",
+                options: &[
+                    ("Pay again", "-110 gold, and they will not be back"),
+                    ("Offer them honest work", "-70 gold, two squads of militia"),
+                    ("Cut the rope", "A raider band appears near your border"),
+                ],
+            },
+            DilemmaDef {
+                text: "A bear has walked into the market, sat down by the honey stall, and shows no sign of leaving.",
+                options: &[
+                    ("Buy it the honey", "-25 gold, +6 happiness for a while"),
+                    ("Call the hunters", "+90 food, -3 happiness for a while"),
+                    ("Close the market", "-8% gold income for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "A star with a tail hangs over the realm. Half the town is packing. The other half is selling them bags.",
+                options: &[
+                    ("Study it", "-70 gold, +110 knowledge"),
+                    ("Call it a blessing", "+70 culture"),
+                    ("Say nothing", "-4 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "The quarrymen have put down their picks and sat on them. They have a list. It is quite reasonable.",
+                options: &[
+                    ("Raise their pay", "-90 gold, +4 happiness for a while"),
+                    ("Shorten the day", "-8% output, +6 happiness for a while"),
+                    ("Back to work", "-7 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "The ice is a foot thick and the children have already tested it. The innkeepers would like to test it further.",
+                options: &[
+                    ("Hold a fair on the ice", "-50 gold, +8 happiness for a while"),
+                    ("Cut holes and fish", "+110 food"),
+                    ("Keep everyone off it", "Nothing happens, slowly"),
+                ],
+            },
+            DilemmaDef {
+                text: "It has not rained since anyone last complained about the rain. The buckets come up half full.",
+                options: &[
+                    ("Dig deeper", "-60 stone, +6 health for a while"),
+                    ("Ration the water", "-10% food output for a while"),
+                    ("Wait for rain", "-10 health for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "A goat from next door has walked onto your land and eaten the boundary marker. Your neighbour's envoy is calling it an incident.",
+                options: &[
+                    ("Send it home with a ribbon", "-15 gold, your neighbour is touched"),
+                    ("Keep the goat", "+40 food, your neighbour is not"),
+                    ("Let the goat decide", "Even odds"),
+                ],
+            },
+            DilemmaDef {
+                text: "A neighbouring ruler has sent you an elephant, with compliments. There is no polite way to refuse and no quiet way to feed it.",
+                options: &[
+                    ("Build it a house", "-80 wood, -60 food, +90 culture"),
+                    ("Send it on to someone else", "One neighbour is pleased, another is not"),
+                    ("Sell it by night", "+120 gold, and somebody will find out"),
+                ],
+            },
+            DilemmaDef {
+                text: "Your patrol has caught an enemy officer asleep in a hay cart. The officer has asked for breakfast.",
+                options: &[
+                    ("Demand a ransom", "+100 gold"),
+                    ("Serve breakfast, and a map", "Reveals land around the enemy capital"),
+                    ("Send them home with bread", "War weariness eases"),
+                ],
+            },
+            DilemmaDef {
+                text: "The names of those who are not coming back have been read out in the square. It took all morning.",
+                options: &[
+                    ("Raise a memorial", "-80 stone, +60 culture, war weariness eases"),
+                    ("Provide for the families", "-100 gold, +5 happiness for a while"),
+                    ("Say a few words", "-3 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "Two of your governors are no longer speaking. Both have written to you about it, at length, on the same day.",
+                options: &[
+                    ("Back the elder", "One is delighted, one is not"),
+                    ("Back the younger", "The other way round"),
+                    (
+                        "Seat them together at supper",
+                        "Even odds: friends, or soup on the ceiling",
+                    ),
+                ],
+            },
+            DilemmaDef {
+                text: "The accounts of one of your towns are short by a small and very specific amount. The governor says it was the cat.",
+                options: &[
+                    ("Send an auditor", "-30 gold, and the truth, whatever it is"),
+                    ("Blame the cat", "The governor is grateful, -2 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "The miller has the heaviest thumb in the realm, and it has been resting on the scales for years.",
+                options: &[
+                    ("Fine the miller", "+90 gold, -5% food output for a while"),
+                    ("Pay everyone back", "-40 gold, +5 happiness for a while"),
+                    ("Look at the ceiling", "-3 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "One of the wells has begun to sing at night. Not well, the neighbours say, but with feeling.",
+                options: &[
+                    ("Charge admission", "+80 gold, -2 happiness for a while"),
+                    ("Let it sing", "+50 culture"),
+                ],
+            },
+            DilemmaDef {
+                text: "Eyes at the edge of the wood, more every night. The sheep have stopped going out in groups of fewer than forty.",
+                options: &[
+                    ("Light fires along the road", "-60 wood, +3 happiness for a while"),
+                    ("Go out and meet them", "Even odds: 80 food, or two graves"),
+                    ("Bar the doors", "-4 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "Somebody has been printing opinions. They are anonymous, popular, and mostly about your hat.",
+                options: &[
+                    ("Let them print", "+12% knowledge, -3 happiness for a while"),
+                    ("Buy the press", "-150 gold, +120 culture"),
+                    ("Burn the lot", "-6 happiness for a while"),
+                ],
+            },
+            DilemmaDef {
+                text: "Your portrait is finished. The nose is accurate. So is the bill.",
+                options: &[
+                    ("Pay, and hang it", "-120 gold, +110 culture"),
+                    ("Ask for a smaller nose", "-60 gold, +40 culture, +2 happiness"),
+                    ("Send it back", "The painter keeps it, and shows people"),
+                ],
+            },
+            DilemmaDef {
+                text: "The orchards are pink and the ladders are out. The guilds would like to know whether there will be a fair this year.",
+                options: &[
+                    (
+                        "A fair for the whole realm",
+                        "-80 gold, -60 food, +8 happiness, more families settle",
+                    ),
+                    ("A picnic on the green", "-40 food, +4 happiness for a while"),
+                    ("Not this year", "Nothing happens"),
+                ],
+            },
+            DilemmaDef {
+                text: "The shortest night of the year is coming, and everyone under twenty has been stacking wood where they think you cannot see it.",
+                options: &[
+                    (
+                        "Bonfires on every hill",
+                        "-120 wood, -40 food, +8 happiness, +10% culture",
+                    ),
+                    ("One fire, well tended", "-50 wood, +4 happiness for a while"),
+                    ("Not this year", "Nothing happens"),
+                ],
+            },
+            DilemmaDef {
+                text: "The last cart is in and somebody has put a crown on the scarecrow. It would be rude not to do something about it.",
+                options: &[
+                    (
+                        "Long tables in the street",
+                        "-150 food, +8 happiness, +5 health for a while",
+                    ),
+                    ("A basket for every door", "-70 food, +4 happiness for a while"),
+                    ("Not this year", "Nothing happens"),
+                ],
+            },
+            DilemmaDef {
+                text: "It is dark by four and people have begun to sigh. A chandler has come to see you with a plan and rather a lot of candles.",
+                options: &[
+                    (
+                        "A lantern in every window",
+                        "-100 gold, -30 wood, +8 happiness, +10% culture",
+                    ),
+                    ("Carols and soup", "-50 food, +4 happiness for a while"),
+                    ("Not this year", "Nothing happens"),
                 ],
             },
         ];

@@ -35,6 +35,7 @@ struct Particle {
     once: bool,
     scale: f32,
     unlit: bool,
+    flip: bool,
 }
 
 struct Shot {
@@ -136,6 +137,7 @@ impl Effects {
                 once: true,
                 scale: 1.0,
                 unlit: false,
+                flip: false,
             });
         }
     }
@@ -165,6 +167,29 @@ impl Effects {
             let (z, vz, life) = (self.rand() * 14.0, 12.0 + self.rand() * 14.0, 0.5 + self.rand() * 0.6);
             self.emit(art.fx.sparkle, p, z, Vector2::ZERO, vz, 0.0, life, Tint::None);
             self.particles.last_mut().unwrap().unlit = true;
+        }
+    }
+
+    /// A ship goes down where it was hit.
+    pub fn sink(&mut self, art: &Art, at: Pos, kind: UnitKind, left: bool, team: u8) {
+        let at = px(at);
+        let Some(sprite) = art.get(&format!("u/{}/sink/e", kind.id())) else {
+            return self.puff(art, at);
+        };
+        let life = sprite.n as f32 / sprite.fps.max(1.0) * 1.15;
+        self.emit(sprite, at, 0.0, Vector2::ZERO, 0.0, 0.0, life, Tint::None);
+        if let Some(p) = self.particles.last_mut() {
+            (p.flip, p.team) = (left, team);
+        }
+        for _ in 0..7 {
+            let (p, v) = (at + self.spread(12.0), self.spread(9.0));
+            let (vz, wait) = (12.0 + self.rand() * 14.0, 0.7 + self.rand() * 0.9);
+            self.emit(art.fx.smoke, p, 8.0, v, vz, 0.0, wait, Tint::Soot);
+        }
+        for _ in 0..10 {
+            let (p, v) = (at + self.spread(16.0), self.spread(14.0));
+            let (vz, wait) = (20.0 + self.rand() * 24.0, 0.4 + self.rand() * 0.8);
+            self.emit(art.fx.splash, p, 1.0, v, vz, 80.0, wait, Tint::None);
         }
     }
 
@@ -365,6 +390,7 @@ impl Effects {
                 .tint(p.tint)
                 .team(p.team)
                 .scale(p.scale, p.scale)
+                .flip(p.flip)
                 .flags(if p.unlit { flag::UNLIT } else { 0 })
                 .alpha(1.0 - ramp(0.65, 1.0, t));
             sorted.push_at(p.pos.y + 2.0, q);

@@ -173,6 +173,14 @@ impl Sim {
             format!("{name} has completed {}!", kind.name())
         };
         self.notice(Audience::All, NoticeKind::Epic, text, Some(at));
+        self.chronicle(
+            Some(civ),
+            ChronicleKind::Wonder,
+            format!("{name} completed {}.", kind.name()),
+        );
+        if kind == BuildingKind::WorldTree {
+            self.end_era(civ);
+        }
         // Everyone else still building it gets their materials back.
         let losers: Vec<_> = (self.buildings.iter())
             .filter(|b| b.kind == kind && !b.done)
@@ -413,6 +421,7 @@ impl Sim {
             format!("{name} has founded {town}."),
             Some(at),
         );
+        self.chronicle(Some(civ), ChronicleKind::Town, format!("{name} founded {town}."));
         self.land_dirty = true;
         self.reassign_towns(civ);
     }
@@ -433,7 +442,7 @@ impl Sim {
     fn eject_units(&mut self, at: TilePos, size: u32) {
         for i in 0..self.units.len() {
             let u = &self.units[i];
-            if gap(u.pos, at, size) <= 0.0 && self.step_cost(u.owner, u.pos.tile()).is_none() {
+            if !u.kind.is_ship() && gap(u.pos, at, size) <= 0.0 && self.step_cost(u.owner, u.pos.tile()).is_none() {
                 let (owner, pos) = (u.owner, u.pos);
                 if let Some(p) = self.open_spot(owner, pos) {
                     self.units[i].pos = p;
@@ -443,10 +452,11 @@ impl Sim {
         }
     }
 
-    /// The nearest tile centre `owner` could stand on.
-    pub(crate) fn open_spot(&self, owner: Option<CivId>, near: Pos) -> Option<Pos> {
+    /// The nearest tile centre `who` could stand on.
+    pub(crate) fn open_spot(&self, who: impl Into<naval::Mover>, near: Pos) -> Option<Pos> {
+        let who = who.into();
         (self.land.disc(near, 9.0))
-            .filter(|t| self.step_cost(owner, *t).is_some())
+            .filter(|t| self.step_cost(who, *t).is_some())
             .map(TilePos::center)
             .min_by(|a, b| a.dist(near).total_cmp(&b.dist(near)))
     }

@@ -66,6 +66,7 @@ impl Sim {
             max_hp,
             state,
             name: b.name.clone(),
+            focus: self.sign_of(b),
             detail: own.then(|| self.building_detail(b, owner)),
         }
     }
@@ -81,7 +82,7 @@ impl Sim {
                 }
             }
         };
-        let gold = mult(owner.mods.gold);
+        let gold = mult(owner.mods.gold) * mult(owner.local_mods(b.town).gold);
         if let Some(r) = def.recipe
             && b.operating()
             && b.stall.is_none()
@@ -143,6 +144,8 @@ impl Sim {
                     UnitActivity::Fighting
                 } else if u.route.is_some() {
                     UnitActivity::Trading
+                } else if u.trip.is_some() {
+                    UnitActivity::Fishing
                 } else if u.explore {
                     UnitActivity::Exploring
                 } else if u.moving {
@@ -161,6 +164,14 @@ impl Sim {
                     target: u.shown_target,
                     stance: u.stance,
                     rank: u.rank(),
+                    cargo: (u.cargo.iter())
+                        .filter(|_| u.owner == Some(civ))
+                        .map(|c| Passenger {
+                            id: c.id,
+                            kind: c.kind,
+                            hp: c.hp.clamp(0.0, 1.0),
+                        })
+                        .collect(),
                 }
             })
             .collect()
@@ -231,6 +242,7 @@ impl Sim {
                     to: r.to,
                     label: format!("{} to {}", self.town_of(r.from), self.town_of(r.to)),
                     gold_per_minute: r.income,
+                    by_sea: (self.units.get(r.caravan.0)).is_some_and(|u| u.kind.is_ship()),
                 })
                 .collect(),
             offers: (self.offers.iter())
@@ -252,6 +264,7 @@ impl Sim {
             modifiers: (v.temps.iter())
                 .map(|t| (t.kind.label().to_string(), left(t.until)))
                 .collect(),
+            life: self.life_view(c),
         }
     }
 
@@ -301,6 +314,8 @@ impl Sim {
                     },
                     met,
                     wonders: std::mem::take(&mut wonders[usize::from(o.id.0)]),
+                    laurels: o.life.laurels,
+                    feast: o.life.feast.filter(|_| met).and_then(|f| f.0.feast()),
                 }
             })
             .collect()

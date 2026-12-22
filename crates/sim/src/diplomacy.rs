@@ -199,6 +199,7 @@ impl Sim {
                     format!("{an} and {bn} have made peace."),
                     None,
                 );
+                self.chronicle(Some(a), ChronicleKind::Peace, format!("{an} and {bn} made peace."));
             }
             Deal::NonAggression => self.pact_mut(a, b).relation = Relation::NonAggression,
             Deal::TradePact => self.pact_mut(a, b).trade = true,
@@ -211,6 +212,7 @@ impl Sim {
                     format!("{an} and {bn} are now allies."),
                     None,
                 );
+                self.chronicle(Some(a), ChronicleKind::Peace, format!("{an} and {bn} became allies."));
             }
             Deal::Exchange { give, take } => {
                 let worth = |v: &[(Resource, u32)]| v.iter().map(|(r, n)| r.base_price() * *n as f32).sum::<f32>();
@@ -281,6 +283,11 @@ impl Sim {
             self.civs[usize::from(on.0)].name.clone(),
         );
         let at = self.capital(me);
+        self.chronicle(
+            Some(me),
+            ChronicleKind::War,
+            format!("{mine} declared war on {theirs}."),
+        );
         self.notice(
             Audience::All,
             NoticeKind::Warning,

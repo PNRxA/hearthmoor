@@ -109,6 +109,11 @@ impl Sim {
             let name = civ.name.clone();
             let first = !self.civs.iter().any(|o| o.id != id && !o.fallen && o.age >= next);
             let text = format!("{name} has entered the {}.", next.name());
+            self.chronicle(
+                Some(id),
+                ChronicleKind::Age,
+                format!("{name} entered the {}.", next.name()),
+            );
             if first {
                 self.notice(Audience::All, NoticeKind::Epic, text, None);
             } else {

@@ -50,6 +50,8 @@ impl Sim {
             Command::AutoExplore { units, on } => self.auto_explore(civ, units, *on),
             Command::FoundTown { unit } => self.found_town(civ, *unit),
             Command::Disband { units } => self.disband(civ, units),
+            Command::Embark { units, ship } => self.embark(civ, units, *ship),
+            Command::Disembark { ships, at, only } => self.disembark(civ, ships, *at, *only),
 
             Command::Research { tech } => self.research(c, *tech),
             Command::QueueResearch { techs } => self.queue_research(c, techs),
@@ -71,6 +73,15 @@ impl Sim {
                 }
                 self.edit(civ, *town, |b| b.name = Some(clean))
             }
+
+            Command::HireGovernor { choice } => self.hire_governor(c, *choice),
+            Command::AssignGovernor { governor, town } => self.assign_governor(c, *governor, *town),
+            Command::DismissGovernor { governor } => self.dismiss_governor(c, *governor),
+            Command::AnswerPlea { governor, grant } => self.answer_plea(c, *governor, *grant),
+            Command::SetFocus { town, focus } => self.set_focus(c, *town, *focus),
+            Command::UpgradeHall { town } => self.start_work(c, *town, TownWork::Hall),
+            Command::StartProject { town, project } => self.start_work(c, *town, TownWork::Project(*project)),
+            Command::CancelProject { town } => self.cancel_work(c, *town),
 
             Command::MarketTrade { resource, amount } => self.market_trade(civ, *resource, *amount),
             Command::CreateRoute { caravan, from, to } => self.create_route(civ, *caravan, *from, *to),

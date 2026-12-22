@@ -4,16 +4,18 @@
 
 mod codec;
 mod command;
+mod life;
 mod message;
 mod view;
 
 pub use codec::*;
 pub use command::*;
+pub use life::*;
 pub use message::*;
 pub use view::*;
 
 /// Bump on any change to the types in this crate or the enums in `hm-content`.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Frames bigger than this from a client are a protocol violation.
 pub const MAX_CLIENT_FRAME: usize = 64 * 1024;

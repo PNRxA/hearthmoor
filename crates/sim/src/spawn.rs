@@ -100,7 +100,9 @@ impl Sim {
         let mut best: Option<(f32, TilePos)> = None;
         for _ in 0..1500 {
             let at = self.land.pos_of(self.rng.below(self.land.tiles.len()));
-            if !self.start_ok(at, 22.0) {
+            // Nobody starts out marooned.
+            let marooned = self.starts.first().is_some_and(|s| !self.land.joined(*s, at));
+            if marooned || !self.start_ok(at, 22.0) {
                 continue;
             }
             let c = at.center();
@@ -213,6 +215,10 @@ impl Sim {
                 active: human,
                 ..Default::default()
             },
+            life: life::Life {
+                next_candidates: self.tick + governors::FIRST_CANDIDATES,
+                ..Default::default()
+            },
             memory: ai::Memory::default(),
             sight: vec![Sight::Unknown; self.land.tiles.len()],
             all_seeing: false,
@@ -259,6 +265,11 @@ impl Sim {
         self.add_unit(UnitKind::Scout, Some(id), spot);
 
         self.fx(at.center(), Fx::TownFounded { at: nw });
+        self.chronicle(
+            Some(id),
+            ChronicleKind::Founded,
+            format!("{name} was founded at {town_name}."),
+        );
         if self.tick > 0 {
             let text = format!("A new realm has been founded: {name}, at {town_name}.");
             self.notice(Audience::All, NoticeKind::Info, text, None);

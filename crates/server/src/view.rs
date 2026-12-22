@@ -113,11 +113,29 @@ fn round_own(o: &mut OwnCiv) {
     for v in [&mut o.growth, &mut o.knowledge_rate, &mut o.culture_rate, &mut o.upkeep] {
         round(v, 10.0);
     }
+    for g in o.life.governors.iter_mut().chain(&mut o.life.candidates) {
+        round(&mut g.progress, 20.0);
+        if let Some((_, t)) = &mut g.plea {
+            *t = t.div_ceil(50);
+        }
+    }
+    for t in &mut o.life.towns {
+        round(&mut t.renown, 2.0);
+        round(&mut t.share, 50.0);
+        if let Some((_, done)) = &mut t.work {
+            round(done, 20.0);
+        }
+    }
     for (_, v) in o.happiness_factors.iter_mut().chain(&mut o.health_factors) {
         round(v, 5.0);
     }
     o.routes.iter_mut().for_each(|r| round(&mut r.gold_per_minute, 5.0));
-    let ticks = [&mut o.festival_ticks, &mut o.festival_cooldown, &mut o.protected_ticks];
+    let ticks = [
+        &mut o.life.candidates_ticks,
+        &mut o.festival_ticks,
+        &mut o.festival_cooldown,
+        &mut o.protected_ticks,
+    ];
     let ticks = ticks.into_iter().chain(o.modifiers.iter_mut().map(|m| &mut m.1));
     let ticks = ticks.chain(o.offers.iter_mut().map(|f| &mut f.ticks_left));
     // The client counts down by itself; a correction every five seconds is plenty.
@@ -154,6 +172,10 @@ pub struct CivView {
     own: Table<(), OwnCiv>,
     pub civs: Vec<CivPublic>,
     civs_rev: u32,
+    chronicle: ChronicleView,
+    chronicle_rev: u32,
+    /// `Sim::chronicle_revision` as of the last look.
+    sim_chronicle: Option<(u32, usize)>,
 }
 
 impl CivView {
@@ -175,6 +197,9 @@ impl CivView {
             own: Table::default(),
             civs: Vec::new(),
             civs_rev: 0,
+            chronicle: ChronicleView::default(),
+            chronicle_rev: 0,
+            sim_chronicle: None,
         };
         for &(run, tile) in memory.iter().flat_map(|m| &m.tiles) {
             v.tiles
@@ -230,6 +255,12 @@ impl CivView {
             self.pois.put(p.id, p, |_| {}, rev);
         }
         self.own.put((), sim.own(self.civ), round_own, rev);
+        let written = Some(sim.chronicle_revision(self.civ));
+        if self.sim_chronicle != written {
+            self.sim_chronicle = written;
+            self.chronicle = sim.chronicle_for(self.civ);
+            self.chronicle_rev = rev;
+        }
     }
 
     fn refresh_tiles(&mut self, tile: impl Fn(TilePos) -> Tile) {
@@ -299,6 +330,7 @@ pub struct PlayerSync {
     pois: HashMap<PoiId, u32>,
     own_rev: u32,
     civs_rev: u32,
+    chronicle_rev: u32,
 }
 
 impl PlayerSync {
@@ -322,6 +354,10 @@ impl PlayerSync {
         if let Some(own) = view.own.0.get(&()).filter(|o| o.rev != self.own_rev) {
             self.own_rev = own.rev;
             out(ServerMsg::Own(Box::new(own.view.clone())));
+        }
+        if self.chronicle_rev != view.chronicle_rev {
+            self.chronicle_rev = view.chronicle_rev;
+            out(ServerMsg::Chronicle(Box::new(view.chronicle.clone())));
         }
         if self.sight_rev != view.sight_rev {
             self.sight_rev = view.sight_rev;
@@ -421,6 +457,7 @@ mod tests {
             max_hp: 100.0,
             state: BuildingState::Passive,
             name: None,
+            focus: None,
             detail: None,
         }
     }
@@ -543,6 +580,7 @@ mod tests {
             target: None,
             stance: Stance::Defensive,
             rank: 0,
+            cargo: vec![],
         };
         let mut rev_after = |u: &UnitView, rev| {
             table.put(u.id, u.clone(), round_unit, rev);

@@ -67,8 +67,8 @@ Add new entries where they belong in the order, and then bump the versions [desc
 
 As above, with these differences: the table is in `unit.rs`, and a unit is `trainable` exactly when some building lists it
 in `trains` (a test checks this). People are drawn in `cast()` in `tools/art/units_people.py`, mounts and engines in
-`units_mounts.py`, icons in `units()` in `ui_icons_works.py`. Then build `units ui`. Computer realms choose their troops in
-`crates/sim/src/ai/army.rs`.
+`units_mounts.py`, ships in `units_ships.py`, icons in `units()` in `ui_icons_works.py` and `ui_icons_sea.py`. Then build `units ui`. Computer realms choose their troops in
+`crates/sim/src/ai/army.rs` and their ships in `ai/sea.rs`. A ship must also be listed in `UnitKind::is_ship`.
 
 ### A technology
 
@@ -78,6 +78,19 @@ in `trains` (a test checks this). People are drawn in `cast()` in `tools/art/uni
    insists.
 3. Icon: `techs()` in `tools/art/ui_icons_ideas.py`, then build `ui`.
 4. If the age now has more technologies, look at `Age::techs_needed` again.
+
+### A dilemma
+
+1. `civ.rs` in `crates/content`: add it to `Dilemma` and to the table, in the same place. The last option must cost nothing.
+2. `crates/sim/src/stories.rs`: when it fits (`story_fits`), what each option costs (`price`) and does (`story`), whom it is about
+   (`cast`) and, if an answer has a sequel, `sequel` and `is_sequel`. A mood that lasts is a `TempKind` in `mods.rs`.
+3. `crates/sim/src/ai/life.rs`: what bold and careful rulers answer, in `story_choice`.
+4. Vignette: a function in `tools/art/ui_scenes_more.py`, named after the id. Icon: `dilemma` in `ui_icons_life.py`. Build `ui`.
+
+### A governor trait, a town project or a great deed
+
+Tables in `governor.rs`, `focus.rs` and `legacy.rs` of `crates/content`, icons in `tools/art/ui_icons_life.py`. A trait also
+needs a value in `hire` in `crates/sim/src/ai/life.rs`, a deed a measure in `deed_progress` in `crates/sim/src/deeds.rs`.
 
 ## Versions
 

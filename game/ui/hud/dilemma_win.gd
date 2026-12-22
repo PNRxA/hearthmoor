@@ -4,6 +4,7 @@ extends Win
 
 var id := ""
 var _left: Meter
+var _stacked := false
 ## The most time seen for the current dilemma, so that reopening it does not refill the bar.
 static var _longest := 0.0
 static var _longest_id := ""
@@ -33,13 +34,21 @@ func build() -> void:
 	var frame := Ui.box("PageInsetPanel", pic)
 	frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var text := Ui.para(str(d.get("text", "")), "")
+	var about := str(Life.own().get("about", ""))
+	var who := Ui.label("Concerning %s" % about, "Amber")
+	who.visible = not about.is_empty()
 	text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	text.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_left = Meter.new(16, "gold")
-	var side := Ui.vbox(8, [text, _left])
+	var side := Ui.vbox(8, [who, text, _left])
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(Ui.hbox(14, [frame, side]))
 	var options := Ui.vbox(6)
+	# Hints go below the labels as soon as one pair does not fit on a line.
+	var head := ThemeBuilder.font(ThemeBuilder.FONT_HEADING)
+	var plain := ThemeBuilder.font(ThemeBuilder.FONT_BODY)
+	_stacked = (d.get("options", []) as Array).any(func(o: Dictionary) -> bool:
+		return head.get_string_size(str(o["label"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + plain.get_string_size(str(o["hint"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x > 505.0)
 	var i := 0
 	for o: Dictionary in d.get("options", []):
 		options.add_child(_option(i, str(o["label"]), str(o["hint"])))
@@ -59,10 +68,13 @@ func _option(i: int, label: String, hint: String) -> Button:
 	var l := Ui.label(label, "Head")
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.clip_text = true
-	var h := Ui.hbox(10, [l, Ui.label(hint, "Muted")])
+	var h: BoxContainer = Ui.vbox(-4, [l, Ui.label(hint, "Muted")]) if _stacked else Ui.hbox(10, [l, Ui.label(hint, "Muted")])
 	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
 	for c: Control in h.get_children():
 		c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if _stacked:
+		h.alignment = BoxContainer.ALIGNMENT_CENTER
+		h.offset_top = 2
 	b.add_child(h)
 	return b
 

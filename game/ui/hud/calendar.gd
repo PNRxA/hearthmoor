@@ -104,6 +104,10 @@ func _tip() -> String:
 	var t := "%s, year %d\nDay %d of 3, about %d:00" % [Db.label("seasons", str(w["season"])), int(w["year"]), day, hour]
 	t += "\n[i weather/%s] %s" % [w["weather"], Db.label("weathers", str(w["weather"]))]
 	t += "\n---\n%s\nNext season in %s" % [Db.entry("seasons", str(w["season"])).get("desc", ""), Ui.ticks(2700 - tick % 2700)]
+	var past: Array = (Game.chronicle() as Dictionary)["past"]
+	if not past.is_empty():
+		var last: Dictionary = past[past.size() - 1]
+		t += "\n---\n[i laurel] After the Era of %s" % Ui.plain(str(last["winner_name"]))
 	if int(w["speed"]) == 0:
 		t += "\n" + Ui.colored("Paused", Ui.AMBER)
 	return t

@@ -54,6 +54,7 @@ kinds! {
         Gate = "gate", "Gatehouse";
         Dock = "dock", "Trading Dock";
         TradingPost = "trading_post", "Trading Post";
+        Shipyard = "shipyard", "Shipyard";
         GreatLibrary = "great_library", "The Great Archive";
         Colossus = "colossus", "The Bronze Colossus";
         HangingGardens = "hanging_gardens", "The Hanging Gardens";
@@ -657,7 +658,7 @@ impl BuildingKind {
             // Infrastructure
             BuildingDef {
                 category: BuildCategory::Infrastructure,
-                desc: "Ships from over the horizon. Steady gold and better market prices.",
+                desc: "Ships from over the horizon. Steady gold, better market prices, and a berth for your own trade ships.",
                 size: 3,
                 cost: &[(Planks, 80.0), (Stone, 40.0)],
                 build_secs: 45.0,
@@ -678,6 +679,26 @@ impl BuildingKind {
                 workers: 1,
                 trains: &[UnitKind::Caravan],
                 tech: Some(Tech::Trade),
+                ..BASE
+            },
+            BuildingDef {
+                category: BuildCategory::Infrastructure,
+                desc: "Launches and mends ships. Needs a shore on the open sea.",
+                size: 3,
+                cost: &[(Wood, 120.0), (Planks, 60.0), (Stone, 40.0)],
+                build_secs: 45.0,
+                hp: 350.0,
+                site: Site::Shore,
+                upkeep: 1.0,
+                trains: &[
+                    UnitKind::FishingBoat,
+                    UnitKind::TransportCog,
+                    UnitKind::TradeShip,
+                    UnitKind::Galley,
+                    UnitKind::Frigate,
+                ],
+                tech: Some(Tech::Sailing),
+                limit: 4,
                 ..BASE
             },
             // Wonders

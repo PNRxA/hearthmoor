@@ -122,6 +122,22 @@ fn note_firsts(sim: &Sim, civ: CivId, t: u64, firsts: &mut BTreeMap<(u16, String
             note(format!("pop {p:>3}"));
         }
     }
+    for u in sim
+        .units_for(civ)
+        .iter()
+        .filter(|u| u.owner == Some(civ) && u.kind.is_ship())
+    {
+        note(format!("s {}", u.kind.id()));
+    }
+    for b in sim.buildings_for(civ).iter() {
+        let away = b.kind == BuildingKind::TownCenter && sim.capital(civ).is_some_and(|c| !sim.on_foot(c, b.at));
+        if b.owner == civ && away {
+            note("s island town".into());
+        }
+    }
+    if own.routes.iter().any(|r| r.by_sea) {
+        note("s sea route".into());
+    }
     if !own.routes.is_empty() {
         note("trade route".into());
     }
@@ -139,12 +155,18 @@ fn line(sim: &Sim, civ: CivId) {
         .iter()
         .filter(|u| u.owner == Some(civ) && u.kind.is_military())
         .count();
+    let afloat = |k: UnitKind| units.iter().filter(|u| u.owner == Some(civ) && u.kind == k).count();
+    let ships: Vec<usize> = (UnitKind::ALL.iter())
+        .filter(|k| k.is_ship())
+        .map(|k| afloat(*k))
+        .collect();
+    let by_sea = o.routes.iter().filter(|r| r.by_sea).count();
     let towns = (sim.buildings_for(civ).iter())
         .filter(|b| b.owner == civ && b.kind == BuildingKind::TownCenter)
         .count();
     let s = |r: Resource| format!("{:.0}{:+.0}", o.stock[r.index()], o.rates[r.index()]);
     println!(
-        "  {:<12} pop {:>3}/{:<3} jobs {:>3} hap {:>3.0} hea {:>3.0} tech {:>2} kn {:>5.1} cul {:>5.0} towns {towns} army {army:>2} score {:>5} | \
+        "  {:<12} pop {:>3}/{:<3} jobs {:>3} hap {:>3.0} hea {:>3.0} tech {:>2} kn {:>5.1} cul {:>5.0} towns {towns} army {army:>2} ships {ships:?} routes {}+{by_sea} score {:>5} | \
          gold {} food {} wood {} stone {} plank {} brick {} metal {} tools {} cloth {} cap {:.0}",
         me.name,
         o.population,
@@ -155,6 +177,7 @@ fn line(sim: &Sim, civ: CivId) {
         o.known.len(),
         o.knowledge_rate,
         o.culture,
+        o.routes.len() - by_sea,
         o.score.total(),
         s(Resource::Gold),
         s(Resource::Food),

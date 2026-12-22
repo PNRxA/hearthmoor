@@ -2,6 +2,7 @@
 
 use crate::land::gap;
 use crate::mods::mult;
+use crate::naval::Mover;
 use crate::*;
 use CommandError as Er;
 
@@ -19,6 +20,8 @@ const PERSONAL_SPACE: f32 = 1.35;
 const ARMS_LENGTH: f32 = 0.75;
 /// Squads at rest keep this far apart, so that each can be seen and clicked.
 const REST_SPACE: f32 = 1.7;
+/// Ships need this much more room than squads.
+const BERTH: f32 = 1.45;
 /// How far a squad looks for a place to rest.
 const REST_REACH: f32 = 10.0;
 const MAX_QUEUE: usize = 8;
@@ -78,8 +81,12 @@ impl Sim {
         self.apply_hits(hits);
     }
 
-    /// Time to cross a tile relative to open ground, or `None` if `owner` cannot enter it.
-    pub(crate) fn step_cost(&self, owner: Option<CivId>, p: TilePos) -> Option<f32> {
+    /// Time to cross a tile relative to open ground, or `None` if `who` cannot enter it.
+    pub(crate) fn step_cost(&self, who: impl Into<Mover>, p: TilePos) -> Option<f32> {
+        let Mover { owner, afloat } = who.into();
+        if afloat {
+            return self.sail_cost(p);
+        }
         let t = self.land.get(p)?;
         if let Some(id) = self.land.building_at(p) {
             let b = self.buildings.get(id.0)?;
@@ -99,10 +106,11 @@ impl Sim {
 
     /// Like [`Self::step_cost`], but people may also cut through the yards of their own realm's buildings.
     /// Walls stay walls.
-    fn squeeze_cost(&self, owner: Option<CivId>, p: TilePos, toll: f32) -> Option<f32> {
-        self.step_cost(owner, p).or_else(|| {
+    fn squeeze_cost(&self, who: Mover, p: TilePos, toll: f32) -> Option<f32> {
+        self.step_cost(who, p).or_else(|| {
             let b = self.buildings.get(self.land.building_at(p)?.0)?;
-            (Some(b.owner) == owner && !matches!(b.kind, BuildingKind::Wall | BuildingKind::Gate)).then_some(toll)
+            (!who.afloat && Some(b.owner) == who.owner && !matches!(b.kind, BuildingKind::Wall | BuildingKind::Gate))
+                .then_some(toll)
         })
     }
 
@@ -131,7 +139,7 @@ impl Sim {
         match u.order {
             Order::Move { to, .. } => to,
             Order::Return => u.post,
-            Order::Idle | Order::Attack(_) => u.pos,
+            Order::Idle | Order::Attack(_) | Order::Board(_) | Order::Land { .. } => u.pos,
         }
     }
 
@@ -143,20 +151,27 @@ impl Sim {
             && u.path.is_empty()
             && u.want.is_none()
             && u.route.is_none()
+            && u.trip.is_none()
             && !u.explore
             && self.tick > u.last_fight + 50;
         if !at_ease || !(self.tick + u64::from(u.id.0)).is_multiple_of(10) || self.tick < u.calm_until {
             return;
         }
         // The one that was there first stays.
-        let crowded = (self.units.iter())
-            .any(|o| o.id < u.id && o.route.is_none() && Self::place_of(o).dist(u.pos) < REST_SPACE - 0.05);
+        let space = Self::rest_space(u.mover()) - 0.05;
+        let crowded = (self.units.iter()).any(|o| {
+            o.id < u.id
+                && o.route.is_none()
+                && o.trip.is_none()
+                && o.kind.is_ship() == u.kind.is_ship()
+                && Self::place_of(o).dist(u.pos) < space
+        });
         let on_road = u.stance != Stance::HoldGround && self.tile(u.pos.tile()).road;
         if !crowded && !on_road {
             return;
         }
-        let (owner, pos, military) = (u.owner, u.pos, u.kind.is_military());
-        match self.resting_place(owner, pos, Some(u.id)) {
+        let (who, pos, military) = (u.mover(), u.pos, u.kind.is_military());
+        match self.resting_place(who, pos, Some(u.id)) {
             Some(to) => {
                 let u = &mut self.units[i];
                 u.order = Order::Move { to, attack: military };
@@ -167,18 +182,23 @@ impl Sim {
         }
     }
 
+    fn rest_space(who: Mover) -> f32 {
+        REST_SPACE * if who.afloat { BERTH } else { 1.0 }
+    }
+
     /// The free spot nearest to `near`: open ground off the road, clear of everyone else's.
-    fn resting_place(&self, owner: Option<CivId>, near: Pos, me: Option<UnitId>) -> Option<Pos> {
+    pub(crate) fn resting_place(&self, who: Mover, near: Pos, me: Option<UnitId>) -> Option<Pos> {
+        let space = Self::rest_space(who);
         let taken: Vec<Pos> = (self.units.iter())
-            .filter(|u| Some(u.id) != me && u.route.is_none())
+            .filter(|u| Some(u.id) != me && u.route.is_none() && u.kind.is_ship() == who.afloat)
             .map(Self::place_of)
-            .filter(|p| p.dist(near) < REST_REACH + REST_SPACE)
+            .filter(|p| p.dist(near) < REST_REACH + space)
             .collect();
         (self.land.disc(near, REST_REACH))
-            .filter(|t| !self.tile(*t).road && self.step_cost(owner, *t).is_some())
+            .filter(|t| !self.tile(*t).road && self.step_cost(who, *t).is_some())
             .map(TilePos::center)
-            .filter(|p| taken.iter().all(|o| o.dist(*p) >= REST_SPACE))
-            .filter(|p| self.clear_line(owner, near, *p))
+            .filter(|p| taken.iter().all(|o| o.dist(*p) >= space))
+            .filter(|p| self.clear_line(who, near, *p))
             .min_by(|a, b| a.dist(near).total_cmp(&b.dist(near)))
     }
 
@@ -187,6 +207,9 @@ impl Sim {
         let u = &self.units[i];
         if u.hp >= 1.0 || self.tick < u.last_fight + 100 || !(self.tick + u64::from(u.id.0)).is_multiple_of(10) {
             return;
+        }
+        if u.kind.is_ship() {
+            return self.refit(i);
         }
         let owner = u.owner;
         let friendly = match owner {
@@ -208,23 +231,31 @@ impl Sim {
             return;
         };
         let u = &self.units[i];
-        let (owner, pos) = (u.owner, u.pos);
-        let boost = owner.map_or(1.0, |o| mult(self.civs[usize::from(o.0)].mods.speed));
+        let (who, pos) = (u.mover(), u.pos);
+        let boost = who.owner.map_or(1.0, |o| {
+            let civ = &self.civs[usize::from(o.0)];
+            mult(civ.mods.speed)
+                * if who.afloat && civ.knows(Tech::Navigation) {
+                    1.2
+                } else {
+                    1.0
+                }
+        });
         let speed = u.def().speed * boost * self.weather_speed() * DT;
-        let Some(cost) = self.squeeze_cost(owner, pos.tile(), 1.6) else {
+        let Some(cost) = self.squeeze_cost(who, pos.tile(), 1.6) else {
             // Something was built on top of it.
-            if let Some(p) = self.open_spot(owner, pos) {
+            if let Some(p) = self.open_spot(who, pos) {
                 self.units[i].pos = p;
             }
             return;
         };
-        let step = speed / cost;
+        let step = speed / if who.afloat { naval::drag(cost) } else { cost };
         let d = pos.dist(next);
         // In a crowd nobody gets to stand on a corner exactly, and all would push for it for ever in a narrow pass.
         if step < d
             && d < PERSONAL_SPACE
             && let Some(&after) = self.units[i].path.get(1)
-            && self.clear_line(owner, pos, after)
+            && self.clear_line(who, pos, after)
         {
             self.units[i].path.remove(0);
             return self.follow_path(i);
@@ -234,7 +265,7 @@ impl Sim {
         } else {
             Pos::new(pos.x + (next.x - pos.x) / d * step, pos.y + (next.y - pos.y) / d * step)
         };
-        let free = |s: &Self, p: Pos| p.tile() == pos.tile() || s.squeeze_cost(owner, p.tile(), 1.6).is_some();
+        let free = |s: &Self, p: Pos| p.tile() == pos.tile() || s.squeeze_cost(who, p.tile(), 1.6).is_some();
         // Slide along obstacles rather than stopping dead.
         let slide = [to, Pos::new(to.x, pos.y), Pos::new(pos.x, to.y)]
             .into_iter()
@@ -291,9 +322,9 @@ impl Sim {
             return;
         }
         // Halted halfway through somebody's yard: step back outside.
-        let (owner, pos) = (u.owner, u.pos);
-        if self.step_cost(owner, pos.tile()).is_none()
-            && let Some(p) = self.open_spot(owner, pos)
+        let (who, pos) = (u.mover(), u.pos);
+        if self.step_cost(who, pos.tile()).is_none()
+            && let Some(p) = self.open_spot(who, pos)
         {
             self.units[i].pos = p;
         }
@@ -301,10 +332,10 @@ impl Sim {
         let goal = match self.units[i].order {
             Order::Move { to, .. } => Some(to),
             Order::Return => Some(self.units[i].post),
-            Order::Idle | Order::Attack(_) => None,
+            Order::Idle | Order::Attack(_) | Order::Board(_) | Order::Land { .. } => None,
         };
         if let Some(to) = goal
-            && self.way_left(owner, self.units[i].pos, to).is_some()
+            && self.way_left(who, self.units[i].pos, to).is_some()
         {
             self.send(i, to);
             return;
@@ -317,7 +348,7 @@ impl Sim {
                 u.target = None;
             }
             Order::Return => u.order = Order::Idle,
-            Order::Idle | Order::Attack(_) => {}
+            Order::Idle | Order::Attack(_) | Order::Board(_) | Order::Land { .. } => {}
         }
     }
 
@@ -359,15 +390,17 @@ impl Sim {
         let u = &mut self.units[i];
         let Some((to, _)) = u.want.take() else { return 0 };
         let u = &self.units[i];
-        let (owner, pos) = (u.owner, u.pos);
+        let (who, pos) = (u.mover(), u.pos);
         // Casual chases give up sooner than deliberate orders.
         let casual = u.explore || u.target.is_some() && !matches!(u.order, Order::Attack(_));
         let short = |s: &Self, p: Option<&Vec<Pos>>| {
             let end = p.and_then(|p| p.last().copied()).unwrap_or(pos);
-            s.way_left(owner, end, to)
+            s.way_left(who, end, to)
         };
-        let goal = self.foothold(owner, to);
-        let joined = goal.is_some_and(|g| self.land.joined(pos.tile(), g.tile()));
+        let goal = self.foothold(who, pos, to);
+        let joined = goal.is_some_and(|g| self.linked(who, pos.tile(), g.tile()));
+        // A harbour may have a pond at its back door.
+        let to = goal.filter(|_| who.afloat && joined).unwrap_or(to);
         let nodes = match (joined, casual) {
             // Across the water: just walk to the near shore.
             (false, _) => 1200,
@@ -380,12 +413,12 @@ impl Sim {
         let mut path = if in_legs && pos.dist(to) > ONE_GO {
             None
         } else {
-            self.path_for(owner, pos, to, nodes)
+            self.path_for(who, pos, to, nodes)
         };
         if in_legs && let Some(goal) = short(self, path.as_ref()) {
             // Too far or too winding for one search.
             searches += 1;
-            path = self.next_leg(owner, pos, goal, path);
+            path = self.next_leg(who, pos, goal, path);
             leg = path.is_some();
         }
         let end = path.as_ref().and_then(|p| p.last().copied()).unwrap_or(pos);
@@ -416,59 +449,64 @@ impl Sim {
     }
 
     /// Where to stand to be at `to`: right there, or on the nearest open ground.
-    fn foothold(&self, owner: Option<CivId>, to: Pos) -> Option<Pos> {
-        match self.step_cost(owner, to.tile()) {
+    fn foothold(&self, who: Mover, from: Pos, to: Pos) -> Option<Pos> {
+        if who.afloat {
+            return self.mooring(from, to);
+        }
+        match self.step_cost(who, to.tile()) {
             Some(_) => Some(to),
-            None => self.open_spot(owner, to),
+            None => self.open_spot(who, to),
         }
     }
 
     /// The spot still to be reached if someone at `from` is on the same landmass as `to` but not there yet.
-    fn way_left(&self, owner: Option<CivId>, from: Pos, to: Pos) -> Option<Pos> {
+    fn way_left(&self, who: Mover, from: Pos, to: Pos) -> Option<Pos> {
         if from.dist(to) <= 2.0 {
             return None;
         }
-        self.foothold(owner, to)
-            .filter(|g| from.dist(to) > g.dist(to) + 2.0 && self.land.joined(from.tile(), g.tile()))
+        self.foothold(who, from, to)
+            .filter(|g| from.dist(to) > g.dist(to) + 2.0 && self.linked(who, from.tile(), g.tile()))
     }
 
     /// The next stretch of a walk that no single search can cover. `direct` is as far as a search for `goal` itself
     /// came. Every leg ends closer to the goal as the land lies, so a walk in legs always comes to an end.
-    fn next_leg(&self, owner: Option<CivId>, from: Pos, goal: Pos, direct: Option<Vec<Pos>>) -> Option<Vec<Pos>> {
-        let steps = self.land.steps_to(goal.tile(), from.tile());
+    fn next_leg(&self, who: Mover, from: Pos, goal: Pos, direct: Option<Vec<Pos>>) -> Option<Vec<Pos>> {
+        let steps = self.land.steps_to(goal.tile(), from.tile(), who.afloat);
         let here = steps[self.land.idx(from.tile())];
         let closer =
             |p: &Vec<Pos>| (p.last()).is_some_and(|l| steps[self.land.idx(l.tile())].saturating_add(2) <= here);
         let via = self.land.downhill(&steps, from.tile(), goal.tile(), LEG);
-        (self.path_for(owner, from, via.center(), PATH_NODES).filter(closer)).or_else(|| direct.filter(closer))
+        (self.path_for(who, from, via.center(), PATH_NODES).filter(closer)).or_else(|| direct.filter(closer))
     }
 
-    pub(crate) fn path_for(&self, owner: Option<CivId>, from: Pos, to: Pos, nodes: usize) -> Option<Vec<Pos>> {
+    pub(crate) fn path_for(&self, who: impl Into<Mover>, from: Pos, to: Pos, nodes: usize) -> Option<Vec<Pos>> {
+        let who = who.into();
         let (w, h) = (self.land.w, self.land.h);
-        let cost = |p: TilePos| self.step_cost(owner, p);
+        let cost = |p: TilePos| self.step_cost(who, p);
         let path = pathfind::find_path(w, h, &cost, from, to, nodes);
         let end = path.as_ref().and_then(|p| p.last().copied()).unwrap_or(from);
         // Hemmed in by our own houses? Nobody starves behind a neighbour's fence.
-        if owner.is_none() || end.dist(to) < 3.6 || end.dist(from) > 12.0 {
+        if who.afloat || who.owner.is_none() || end.dist(to) < 3.6 || end.dist(from) > 12.0 {
             return path;
         }
-        let goal = match self.step_cost(owner, to.tile()) {
+        let goal = match self.step_cost(who, to.tile()) {
             Some(_) => to,
-            None => self.open_spot(owner, to)?,
+            None => self.open_spot(who, to)?,
         };
-        let cost = |p: TilePos| self.squeeze_cost(owner, p, 7.0);
+        let cost = |p: TilePos| self.squeeze_cost(who, p, 7.0);
         let round = pathfind::find_path(w, h, &cost, from, goal, nodes);
         let closer = |p: &Vec<Pos>| p.last().is_some_and(|l| l.dist(to) + 2.0 < end.dist(to));
         round.filter(closer).or(path)
     }
 
     /// Whether a straight walk between two nearby points stays on open ground.
-    pub(crate) fn clear_line(&self, owner: Option<CivId>, a: Pos, b: Pos) -> bool {
+    pub(crate) fn clear_line(&self, who: impl Into<Mover>, a: Pos, b: Pos) -> bool {
+        let who = who.into();
         let n = (a.dist(b) / 0.35).ceil().clamp(1.0, 60.0) as u32;
         (1..=n).all(|k| {
             let t = k as f32 / n as f32;
             let p = Pos::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-            self.step_cost(owner, p.tile()).is_some()
+            self.step_cost(who, p.tile()).is_some()
         })
     }
 
@@ -480,9 +518,10 @@ impl Sim {
                 continue;
             }
             let (mut px, mut py) = (0.0, 0.0);
-            for j in self.cells.near(a.pos, PERSONAL_SPACE) {
+            let afloat = a.kind.is_ship();
+            for j in self.cells.near(a.pos, PERSONAL_SPACE * BERTH) {
                 let b = &self.units[j];
-                if i == j || b.route.is_some() {
+                if i == j || b.route.is_some() || b.kind.is_ship() != afloat {
                     continue;
                 }
                 let d = a.pos.dist(b.pos);
@@ -490,7 +529,7 @@ impl Sim {
                     PERSONAL_SPACE
                 } else {
                     ARMS_LENGTH
-                };
+                } * if afloat { BERTH } else { 1.0 };
                 if d >= room {
                     continue;
                 }
@@ -511,7 +550,7 @@ impl Sim {
             let len = px.hypot(py).max(0.001);
             let k = len.min(0.2) / len;
             let p = Pos::new(a.pos.x + px * k, a.pos.y + py * k);
-            if p.x > 0.0 && p.y > 0.0 && self.step_cost(a.owner, p.tile()).is_some() {
+            if p.x > 0.0 && p.y > 0.0 && self.step_cost(a.mover(), p.tile()).is_some() {
                 self.units[i].pos = p;
             }
         }
@@ -538,11 +577,19 @@ impl Sim {
             .filter(|b| b.owner == civ)
             .map(|b| b.queue.len())
             .sum();
-        let army = self.units.iter().filter(|u| u.owner == Some(civ)).count();
+        let army: usize = (self.units.iter())
+            .filter(|u| u.owner == Some(civ))
+            .map(|u| 1 + u.cargo.len())
+            .sum();
         if b.queue.len() >= MAX_QUEUE || army + queued >= MAX_UNITS {
             return Err(Er::LimitReached);
         }
-        if kind == UnitKind::Caravan && self.caravans(civ) >= self.caravan_limit(civ) {
+        let few = match kind {
+            UnitKind::Caravan => self.caravan_limit(civ),
+            UnitKind::TradeShip | UnitKind::FishingBoat => self.fleet_limit(civ, kind),
+            _ => usize::MAX,
+        };
+        if few < usize::MAX && self.count_kind(civ, kind) >= few {
             return Err(Er::LimitReached);
         }
         let me = &mut self.civs[c];
@@ -557,8 +604,9 @@ impl Sim {
         Ok(())
     }
 
-    fn caravans(&self, civ: CivId) -> usize {
-        let is = |k: &UnitKind| *k == UnitKind::Caravan;
+    /// Squads of a kind, those in training included.
+    fn count_kind(&self, civ: CivId, kind: UnitKind) -> usize {
+        let is = |k: &UnitKind| *k == kind;
         self.units
             .iter()
             .filter(|u| u.owner == Some(civ) && is(&u.kind))
@@ -616,10 +664,19 @@ impl Sim {
                 Pos::new(b.center().x, f32::from(b.at.y) + b.size() as f32 + 0.5),
                 b.rally,
             );
-            let at = self.open_spot(Some(civ), door).unwrap_or(door);
+            let who = Mover {
+                owner: Some(civ),
+                afloat: kind.is_ship(),
+            };
+            let slip = (self.land.berth(b.at, b.size())).filter(|_| who.afloat);
+            let at = match slip {
+                Some(p) => p.center(),
+                None => self.open_spot(who, door).unwrap_or(door),
+            };
             let id = self.add_unit(kind, Some(civ), at);
             // Without a rally point, new squads line up around their building.
-            let to = rally.or_else(|| self.resting_place(Some(civ), at, Some(id)));
+            let rally = rally.and_then(|p| if who.afloat { self.mooring(at, p) } else { Some(p) });
+            let to = rally.or_else(|| self.resting_place(who, at, Some(id)));
             if let (Some(to), Some(n)) = (to, self.units.index(id.0)) {
                 self.units[n].order = Order::Move { to, attack: false };
                 self.send(n, to);
@@ -654,6 +711,8 @@ impl Sim {
             raider: None,
             shown_target: None,
             moving: false,
+            cargo: Vec::new(),
+            trip: None,
         });
         id
     }
@@ -661,7 +720,7 @@ impl Sim {
     // Orders
 
     /// The indices of those units in the list that belong to `civ`, without duplicates.
-    fn own_units(&self, civ: CivId, ids: &[UnitId]) -> Result<Vec<usize>, CommandError> {
+    pub(crate) fn own_units(&self, civ: CivId, ids: &[UnitId]) -> Result<Vec<usize>, CommandError> {
         let mut found: Vec<usize> = (ids.iter().take(2048))
             .filter_map(|id| self.units.index(id.0))
             .collect();
@@ -675,7 +734,7 @@ impl Sim {
     }
 
     /// Drops whatever a unit was doing. Caravans leave their route.
-    fn free_unit(&mut self, i: usize) {
+    pub(crate) fn free_unit(&mut self, i: usize) {
         let u = &mut self.units[i];
         u.target = None;
         u.path.clear();
@@ -685,6 +744,7 @@ impl Sim {
         u.balked_until = 0;
         u.order = Order::Idle;
         u.post = u.pos;
+        u.trip = None;
         if let Some(r) = u.route.take() {
             self.routes.remove(r.0);
         }
@@ -693,7 +753,20 @@ impl Sim {
     pub(crate) fn order_move(&mut self, civ: CivId, ids: &[UnitId], to: Pos, attack: bool) -> Result<(), CommandError> {
         let units = self.own_units(civ, ids)?;
         let to = self.on_map(to).ok_or(Er::Invalid)?;
-        for (i, spot) in self.formation(civ, units, to) {
+        // Ships and squads ordered to the same place each go as far as they can.
+        let (ships, squads): (Vec<usize>, Vec<usize>) = units.into_iter().partition(|i| self.units[*i].kind.is_ship());
+        let mut places = Vec::new();
+        if !squads.is_empty() {
+            places.extend(self.formation(Some(civ).into(), squads, to));
+        }
+        if let Some(first) = ships.first() {
+            match self.mooring(self.units[*first].pos, to) {
+                Some(to) => places.extend(self.formation(self.units[*first].mover(), ships, to)),
+                None if places.is_empty() => return Err(Er::NoSeaWay),
+                None => {}
+            }
+        }
+        for (i, spot) in places {
             let waiting = self.units[i].want;
             self.free_unit(i);
             self.units[i].want = waiting;
@@ -705,13 +778,13 @@ impl Sim {
 
     /// Gives every unit its own slot around the destination: fighters in front, archers behind them, engines and
     /// civilians at the back. A single unit goes exactly where it is told.
-    fn formation(&self, civ: CivId, mut units: Vec<usize>, to: Pos) -> Vec<(usize, Pos)> {
+    pub(crate) fn formation(&self, who: Mover, mut units: Vec<usize>, to: Pos) -> Vec<(usize, Pos)> {
         if units.len() == 1 {
             return vec![(units[0], to)];
         }
-        let anchor = match self.step_cost(Some(civ), to.tile()) {
+        let anchor = match self.step_cost(who, to.tile()) {
             Some(_) => to,
-            None => self.open_spot(Some(civ), to).unwrap_or(to),
+            None => self.open_spot(who, to).unwrap_or(to),
         };
         // A sunflower spiral packs evenly; slots on roads are kept for when nothing else is left.
         let (mut slots, mut roads) = (Vec::new(), Vec::new());
@@ -719,11 +792,11 @@ impl Sim {
             if slots.len() == units.len() {
                 break;
             }
-            let (r, a) = (1.7 * (k as f32).sqrt(), k as f32 * 2.399_963);
+            let (r, a) = (Self::rest_space(who) * (k as f32).sqrt(), k as f32 * 2.399_963);
             let Some(p) = self.on_map(Pos::new(anchor.x + r * a.cos(), anchor.y + r * a.sin())) else {
                 continue;
             };
-            if self.clear_line(Some(civ), anchor, p) {
+            if self.clear_line(who, anchor, p) {
                 if self.tile(p.tile()).road {
                     roads.push(p)
                 } else {
@@ -744,7 +817,7 @@ impl Sim {
         units.sort_by_key(|i| {
             let class = self.units[*i].def().class;
             let row = match class {
-                UnitClass::Infantry | UnitClass::Spear | UnitClass::Cavalry => 0,
+                UnitClass::Infantry | UnitClass::Spear | UnitClass::Cavalry | UnitClass::Ship => 0,
                 UnitClass::Ranged => 1,
                 UnitClass::Siege | UnitClass::Civilian => 2,
             };
@@ -783,7 +856,8 @@ impl Sim {
                 _ => return Err(Er::PactInForce),
             }
         }
-        units.retain(|&i| self.units[i].def().attack > 0.0);
+        let afloat = matches!(target, Target::Unit(t) if self.units.get(t.0).is_some_and(|u| u.kind.is_ship()));
+        units.retain(|&i| naval::can_strike(self.units[i].kind, afloat));
         if units.is_empty() {
             return Err(Er::Invalid);
         }
@@ -798,6 +872,10 @@ impl Sim {
     pub(crate) fn order_stop(&mut self, civ: CivId, ids: &[UnitId]) -> Result<(), CommandError> {
         for i in self.own_units(civ, ids)? {
             self.free_unit(i);
+            if self.units[i].kind == UnitKind::FishingBoat {
+                // A rest from the nets, or it would be off again at once.
+                self.units[i].calm_until = self.tick + 1200;
+            }
         }
         Ok(())
     }
@@ -811,7 +889,7 @@ impl Sim {
 
     pub(crate) fn auto_explore(&mut self, civ: CivId, ids: &[UnitId], on: bool) -> Result<(), CommandError> {
         let mut units = self.own_units(civ, ids)?;
-        units.retain(|&i| self.units[i].kind == UnitKind::Scout);
+        units.retain(|&i| naval::explores(self.units[i].kind));
         if units.is_empty() {
             return Err(Er::Invalid);
         }
@@ -834,7 +912,7 @@ impl Sim {
             if let Some(u) = self.units.remove(id.0) {
                 // At home they rejoin the townsfolk; abroad they scatter.
                 if self.land.get(u.pos.tile()).and_then(|t| t.owner) == Some(civ) {
-                    self.civs[usize::from(civ.0)].pop += u.def().pop;
+                    self.civs[usize::from(civ.0)].pop += u.crew();
                 }
             }
         }

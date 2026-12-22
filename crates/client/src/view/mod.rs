@@ -7,7 +7,7 @@
 //! | `batch` | sprite batches, one draw call each |
 //! | `ground` | per-tile textures for the terrain and fog shaders, light map, minimap |
 //! | `sky` | time of day, season, weather |
-//! | `scene`, `units`, `ambient`, `effects`, `labels` | what is drawn on top |
+//! | `scene`, `units`, `ships`, `ambient`, `effects`, `labels` | what is drawn on top |
 //! | `camera`, `input`, `placement`, `preview`, `overlay` | what the player does |
 
 mod ambient;
@@ -20,10 +20,12 @@ mod fixture;
 mod ground;
 mod input;
 mod labels;
+mod life;
 mod overlay;
 mod placement;
 mod preview;
 mod scene;
+mod ships;
 mod sky;
 mod stage;
 mod units;

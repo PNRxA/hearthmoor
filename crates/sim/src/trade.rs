@@ -1,4 +1,4 @@
-//! The world market and caravans on the road.
+//! The world market, caravans on the road and trade ships between docks.
 
 use crate::mods::mult;
 use crate::*;
@@ -22,6 +22,11 @@ const LOADING: u64 = 30;
 /// longer route always earns more per minute than a shorter one over the same ground.
 pub(crate) fn leg_worth(dist: f32) -> f32 {
     GOLD_PER_TILE * (dist - STOPS).max(0.0)
+}
+
+/// The same by sea. Holds are deep, and what comes from far away is dear.
+pub(crate) fn sea_leg_worth(dist: f32) -> f32 {
+    leg_worth(dist) * (1.0 + (dist / 240.0).min(0.75))
 }
 
 impl Market {
@@ -121,9 +126,14 @@ impl Sim {
         Ok(())
     }
 
-    fn trade_stop(b: &Building) -> bool {
+    fn trade_stop(&self, b: &Building, by_sea: bool) -> bool {
         use BuildingKind::*;
-        b.done && matches!(b.kind, TownCenter | Market | Dock | TradingPost)
+        let stop = match b.kind {
+            Dock => !by_sea || self.land.berth(b.at, b.size()).is_some(),
+            TownCenter | Market | TradingPost => !by_sea,
+            _ => false,
+        };
+        b.done && stop
     }
 
     pub(crate) fn create_route(
@@ -137,12 +147,13 @@ impl Sim {
         if u.owner != Some(civ) {
             return Err(Er::NotYours);
         }
-        if u.kind != UnitKind::Caravan || from == to {
+        let by_sea = u.kind.is_ship();
+        if !u.kind.trades() || from == to {
             return Err(Er::Invalid);
         }
         let a = self.own_building(civ, from)?;
         let b = self.buildings.get(to.0).ok_or(Er::Gone)?;
-        if !Self::trade_stop(a) || !Self::trade_stop(b) {
+        if !self.trade_stop(a, by_sea) || !self.trade_stop(b, by_sea) {
             return Err(Er::Invalid);
         }
         if b.owner != civ {
@@ -152,12 +163,22 @@ impl Sim {
             return Err(Er::TooClose);
         }
         // Searching for a way is far too much work for an order. If walls are in it, the route closes by itself.
-        let start = a.center().tile();
-        if !self.land.joined(u.pos.tile(), start) || !self.land.joined(start, b.center().tile()) {
-            return Err(Er::Blocked);
+        if by_sea {
+            let berths = (self.land.berth(a.at, a.size()), self.land.berth(b.at, b.size()));
+            let (Some(start), Some(end)) = berths else {
+                return Err(Er::NoSeaWay);
+            };
+            if !self.land.sea_joined(u.pos.tile(), start) || !self.land.sea_joined(start, end) {
+                return Err(Er::NoSeaWay);
+            }
+        } else {
+            let start = a.center().tile();
+            if !self.land.joined(u.pos.tile(), start) || !self.land.joined(start, b.center().tile()) {
+                return Err(Er::Blocked);
+            }
         }
         let old = u.route;
-        let income = self.leg_income(civ, from, to) * 60.0 / (a.center().dist(b.center()) / 2.0 + 3.0);
+        let income = self.leg_income(civ, from, to, by_sea) * 60.0 / (a.center().dist(b.center()) / 2.0 + 3.0);
         if let Some(r) = old {
             self.routes.remove(r.0);
         }
@@ -209,12 +230,13 @@ impl Sim {
     }
 
     /// Gold earned by the owner for one trip between the ends of a route.
-    fn leg_income(&self, civ: CivId, from: BuildingId, to: BuildingId) -> f32 {
+    fn leg_income(&self, civ: CivId, from: BuildingId, to: BuildingId, by_sea: bool) -> f32 {
         let (Some(a), Some(b)) = (self.buildings.get(from.0), self.buildings.get(to.0)) else {
             return 0.0;
         };
         let mods = &self.civs[usize::from(civ.0)].mods;
-        let mut gold = leg_worth(a.center().dist(b.center()));
+        let dist = a.center().dist(b.center());
+        let mut gold = if by_sea { sea_leg_worth(dist) } else { leg_worth(dist) };
         if a.owner != b.owner {
             // Foreign goods are worth more, and more still among friends.
             gold *= if self.pact(a.owner, b.owner).trade {
@@ -254,13 +276,13 @@ impl Sim {
         };
         let Some(u) = self.units.index(r.caravan.0).filter(|_| open) else {
             let at = self.units.get(r.caravan.0).map(|u| u.pos.tile());
+            let ship = (self.units.get(r.caravan.0)).is_some_and(|u| u.kind.is_ship());
             self.end_route(id);
-            self.tell(
-                r.civ,
-                NoticeKind::Warning,
-                "A trade route has closed. Its caravan is idle.",
-                at,
+            let text = format!(
+                "A trade route has closed. Its {} is idle.",
+                if ship { "ship" } else { "caravan" }
             );
+            self.tell(r.civ, NoticeKind::Warning, text, at);
             return;
         };
         if self.tick < r.wait_until {
@@ -268,7 +290,10 @@ impl Sim {
         }
         let stop = if r.outbound { r.to } else { r.from };
         let Some(b) = self.buildings.get(stop.0) else { return };
-        let (goal, there) = (b.center(), self.beside(self.units[u].pos, b));
+        let by_sea = self.units[u].kind.is_ship();
+        let berth = (self.land.berth(b.at, b.size())).filter(|_| by_sea);
+        let goal = berth.map_or(b.center(), TilePos::center);
+        let there = self.beside(self.units[u].pos, b);
         let host = b.owner;
         if !there {
             if self.units[u].path.is_empty() && self.units[u].want.is_none() {
@@ -276,7 +301,11 @@ impl Sim {
                 if failures > 4 {
                     let at = Some(self.units[u].pos.tile());
                     self.end_route(id);
-                    let text = "A caravan can no longer find the way to its destination.";
+                    let text = if by_sea {
+                        "A trade ship can no longer find the way to its destination."
+                    } else {
+                        "A caravan can no longer find the way to its destination."
+                    };
                     self.tell(r.civ, NoticeKind::Warning, text, at);
                     return;
                 }
@@ -290,7 +319,7 @@ impl Sim {
         // Arrived: unload, get paid, turn around. The first arrival is only to load up.
         let tick = self.tick;
         let pay = if r.leg_start > 0 {
-            self.leg_income(r.civ, r.from, r.to)
+            self.leg_income(r.civ, r.from, r.to, by_sea)
         } else {
             0.0
         };
@@ -309,6 +338,7 @@ impl Sim {
         if pay > 0.0 {
             self.civs[usize::from(r.civ.0)].gain(Resource::Gold, pay);
             if host != r.civ {
+                self.civs[usize::from(r.civ.0)].life.foreign_gold += pay;
                 self.civs[usize::from(host.0)].gain(Resource::Gold, pay * 0.4);
             }
             let at = self.units[u].pos;

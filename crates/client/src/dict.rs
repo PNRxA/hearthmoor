@@ -63,7 +63,7 @@ fn pairs<T: ToGodot>(items: &[(String, T)]) -> VarArray {
 fn score(s: &ScoreCard) -> VarDictionary {
     dict_of! {
         "people": s.people, "land": s.land, "knowledge": s.knowledge, "culture": s.culture,
-        "wealth": s.wealth, "might": s.might, "wonders": s.wonders, "total": s.total(),
+        "wealth": s.wealth, "might": s.might, "wonders": s.wonders, "prestige": s.prestige, "total": s.total(),
     }
 }
 
@@ -82,7 +82,7 @@ pub fn own(o: &OwnCiv) -> VarDictionary {
     let routes = o.routes.iter().map(|r| {
         dict_of! {
             "id": r.id.0, "caravan": r.caravan.0, "from": r.from.0, "to": r.to.0,
-            "label": r.label, "gold_per_minute": r.gold_per_minute,
+            "label": r.label, "gold_per_minute": r.gold_per_minute, "by_sea": r.by_sea,
         }
     });
     let offers = o.offers.iter().map(|f| {
@@ -132,6 +132,7 @@ pub fn own(o: &OwnCiv) -> VarDictionary {
         "objectives": dicts(objectives),
         "protected_ticks": o.protected_ticks,
         "modifiers": pairs(&o.modifiers),
+        "life": crate::life::life(&o.life),
     }
 }
 
@@ -167,6 +168,8 @@ pub fn civ(c: &CivPublic) -> VarDictionary {
         "opinion": c.opinion,
         "met": c.met,
         "wonders": strings(c.wonders.iter().map(|w| w.id())),
+        "laurels": c.laurels,
+        "feast": or_null(c.feast.map(Season::id)),
     }
 }
 
@@ -253,6 +256,8 @@ pub fn building(b: &BuildingView) -> VarDictionary {
         "max_hp": b.max_hp,
         "state": dict_of! { "type": state, "value": value },
         "name": or_null(b.name.as_deref()),
+        "focus": or_null(b.focus.map(|f| f.0.id())),
+        "rank": b.focus.map_or(0, |f| f.1),
         "detail": or_null(detail),
     }
 }
@@ -264,12 +269,14 @@ pub fn unit(u: &UnitView) -> VarDictionary {
         UnitActivity::Fighting => "fighting",
         UnitActivity::Trading => "trading",
         UnitActivity::Exploring => "exploring",
+        UnitActivity::Fishing => "fishing",
     };
     let stance = match u.stance {
         Stance::Aggressive => "aggressive",
         Stance::Defensive => "defensive",
         Stance::HoldGround => "hold_ground",
     };
+    let cargo = (u.cargo.iter()).map(|c| dict_of! { "id": c.id.0, "kind": c.kind.id(), "hp": c.hp });
     dict_of! {
         "id": u.id.0,
         "kind": u.kind.id(),
@@ -281,6 +288,7 @@ pub fn unit(u: &UnitView) -> VarDictionary {
         "target": or_null(u.target.map(pos)),
         "stance": stance,
         "rank": u.rank,
+        "cargo": dicts(cargo),
     }
 }
 

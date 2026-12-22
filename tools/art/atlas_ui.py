@@ -5,14 +5,18 @@ from pathlib import Path
 
 import ui_crests
 import ui_cursors
+import ui_governors
 import ui_icons_goods
 import ui_icons_ideas
+import ui_icons_life
+import ui_icons_sea
 import ui_icons_verbs
 import ui_icons_works
 import ui_logo
 import ui_panels
 import ui_portraits
 import ui_scenes
+import ui_scenes_more
 from lib import Atlas
 from ui_kit import scale2
 
@@ -23,6 +27,7 @@ CATEGORIES = {
     "Resource": "resource", "BuildingKind": "building", "UnitKind": "unit", "UnitClass": "class", "Tech": "tech", "TechBranch": "branch",
     "Policy": "policy", "Service": "service", "Culture": "culture", "Age": "age", "Season": "season", "Weather": "weather", "TaxRate": "tax",
     "Terrain": "terrain", "Feature": "feature", "PoiKind": "poi", "BuildCategory": "category", "Dilemma": "dilemma",
+    "GovernorTrait": "trait", "Plea": "plea", "Focus": "focus", "Project": "project", "Deed": "deed",
 }
 
 
@@ -38,7 +43,7 @@ def content_ids():
 def icons():
     """{sprite id: Icon}"""
     out = {}
-    for module in (ui_icons_goods, ui_icons_works, ui_icons_ideas, ui_icons_verbs):
+    for module in (ui_icons_goods, ui_icons_works, ui_icons_ideas, ui_icons_verbs, ui_icons_sea, ui_icons_life):
         for category, group in module.all_icons().items():
             for name, icon in group.items():
                 out[f"icon/{category}/{name}" if category else f"icon/{name}"] = icon
@@ -52,7 +57,7 @@ def build():
     ui_panels.add_all(atlas)
     for name, icon in icons().items():
         atlas.add(name, scale2(icon.image()))
-    for module in (ui_crests, ui_portraits, ui_scenes, ui_cursors):
+    for module in (ui_crests, ui_portraits, ui_governors, ui_scenes, ui_scenes_more, ui_cursors):
         module.add_all(atlas, scale2)
     atlas.add("logo", scale2(ui_logo.logo().img))
     atlas.save()

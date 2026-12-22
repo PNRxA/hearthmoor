@@ -136,9 +136,10 @@ func refresh() -> void:
 
 func _refresh_routes(own: Dictionary) -> void:
 	var idle: Array[int] = []
-	for u: int in Game.my_units("caravan"):
-		if str(Game.unit(u).get("activity", "")) != "trading":
-			idle.append(u)
+	for kind: String in ["caravan", "trade_ship"]:
+		for u: int in Game.my_units(kind):
+			if str(Game.unit(u).get("activity", "")) != "trading":
+				idle.append(u)
 	# Incomes drift all the time; only the figures follow them, so that buttons stay under the mouse.
 	var ids: Array = (own["routes"] as Array).map(func(r: Dictionary) -> Array: return [r["id"], r["label"]])
 	var key := "%s%s" % [ids, idle]
@@ -164,15 +165,19 @@ func _refresh_routes(own: Dictionary) -> void:
 		var gain := Tokens.new(true)
 		gain.set_flows({"gold": float(route["gold_per_minute"])})
 		_gains[id] = gain
-		_routes.add_child(Ui.box("CardPanel", Ui.hbox(6, [name, gain, stop])))
+		var by_sea := bool(route["by_sea"])
+		var how := Ui.img(Ui.icon("unit/trade_ship" if by_sea else "unit/caravan"), 32)
+		Ui.tip(how, "By sea\nA trade ship sails this route from dock to dock." if by_sea else "By land\nA caravan walks this route. Roads make it faster.")
+		_routes.add_child(Ui.box("CardPanel", Ui.hbox(6, [how, name, gain, stop])))
 	for u in idle:
 		var go := Ui.button("Send", "", func() -> void:
 			close()
 			hud.pick_route(u), "SmallButton")
-		var text := Ui.para("Caravan waiting for a route", "")
-		_routes.add_child(Ui.box("CardPanel", Ui.hbox(6, [Ui.img(Ui.icon("unit/caravan"), 32), text, go])))
+		var kind := str(Game.unit(u).get("kind", "caravan"))
+		var text := Ui.para("%s waiting for a route" % ("Trade ship" if kind == "trade_ship" else "Caravan"), "")
+		_routes.add_child(Ui.box("CardPanel", Ui.hbox(6, [Ui.img(Ui.icon("unit/" + kind), 32), text, go])))
 	if _routes.get_child_count() == 0:
-		_routes.add_child(Ui.para("No caravans yet. Train one at a Town Hall, Market Square or Trading Post, then choose where it trades."))
+		_routes.add_child(Ui.para("No trade routes yet. Train a caravan at a Town Hall, Market Square or Trading Post, or a Trade Ship at a Shipyard, then choose where it trades."))
 	elif total > 0.0:
 		_total_line = Ui.label("%s gold per minute in all" % Ui.signed(total), "Good")
 		_routes.add_child(_total_line)

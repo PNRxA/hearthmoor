@@ -6,6 +6,7 @@ mod dict;
 mod files;
 mod game_client;
 mod lan;
+mod life;
 mod mirror;
 mod net;
 mod order;

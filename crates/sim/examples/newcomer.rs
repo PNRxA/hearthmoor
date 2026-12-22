@@ -46,6 +46,8 @@ struct Newcomer {
     bad: Vec<(B, TilePos)>,
     /// Foreign places seen so far; they stay on the map.
     places: BTreeSet<BuildingId>,
+    /// Those a caravan has been sent to.
+    tried: BTreeSet<BuildingId>,
     /// Places the settlers have looked at.
     tries: u32,
 }
@@ -75,6 +77,7 @@ impl Newcomer {
             hall,
             bad: Vec::new(),
             places: BTreeSet::new(),
+            tried: BTreeSet::new(),
             tries: 0,
         }
     }
@@ -200,6 +203,20 @@ impl Newcomer {
         want(B::Weaver, n(B::Pasture) > 0 && n(B::Weaver) == 0);
         want(B::Barracks, n(B::Barracks) == 0 && pop > 35);
         want(B::Storehouse, own.stock[R::Wood.index()] > own.storage * 0.9);
+        let wood = own.stock[R::Wood.index()] < 60.0 && own.rates[R::Wood.index()] < 15.0;
+        want(B::LumberCamp, wood && n(B::LumberCamp) < 5);
+        want(B::Well, n(B::Well) < 1 + n(B::House) / 8);
+        want(B::Shrine, n(B::Shrine) < 1 + n(B::House) / 8);
+        want(B::Brewery, n(B::Brewery) == 0);
+        want(B::Windmill, n(B::Windmill) == 0 && n(B::Farm) > 1);
+        want(B::Temple, n(B::Temple) == 0);
+        want(B::Garden, n(B::Garden) < 2);
+        want(B::Monument, n(B::Monument) == 0);
+        want(B::ArcheryRange, n(B::ArcheryRange) == 0 && pop > 60);
+        want(B::Storehouse, n(B::Storehouse) < 2);
+        want(B::Bathhouse, n(B::Bathhouse) == 0);
+        want(B::Mint, n(B::Mint) == 0);
+        want(B::House, own.housing < pop + 12);
         out
     }
 
@@ -207,12 +224,14 @@ impl Newcomer {
     fn act(&mut self) -> Option<String> {
         let own = self.sim.own(self.me);
         if let Some(d) = own.dilemma {
-            let c = Command::AnswerDilemma {
-                dilemma: d.dilemma,
-                option: 0,
-            };
-            if self.sim.command(self.me, &c).is_ok() {
-                return Some(format!("answered {:?}", d.dilemma));
+            for option in 0..3 {
+                let c = Command::AnswerDilemma {
+                    dilemma: d.dilemma,
+                    option,
+                };
+                if self.sim.command(self.me, &c).is_ok() {
+                    return Some(format!("answered {:?} with {option}", d.dilemma));
+                }
             }
         }
         if own.researching.is_none() {
@@ -233,6 +252,9 @@ impl Newcomer {
                     return Some(format!("passes {policy:?}"));
                 }
             }
+        }
+        if let Some(done) = self.court(&own) {
+            return Some(done);
         }
         for u in self.sim.units_for(self.me) {
             if u.owner == Some(self.me) && u.kind == UnitKind::Scout && u.activity == UnitActivity::Idle {
@@ -262,14 +284,97 @@ impl Newcomer {
             }
             let afford = kind.def().cost.iter().all(|(r, a)| own.stock[r.index()] >= *a);
             if !afford {
-                // Saves up for the first thing on the list.
-                return None;
+                // Saves up for the first thing on the list, and does something with the rest meanwhile.
+                let cost = kind.def().cost;
+                return self.town_works(&own, cost).or_else(|| self.buy(&own, cost));
             }
             if self.build(kind) {
                 return Some(format!("builds {}", kind.name()));
             }
         }
+        self.town_works(&own, &[])
+    }
+
+    /// Governors: takes the first who offers, gives them what they ask for.
+    fn court(&mut self, own: &OwnCiv) -> Option<String> {
+        for g in &own.life.governors {
+            let grant = Command::AnswerPlea {
+                governor: g.id,
+                grant: true,
+            };
+            if g.plea.is_some() && self.sim.command(self.me, &grant).is_ok() {
+                return Some(format!("hears out {}", g.name));
+            }
+        }
+        let spare = own.stock[R::Gold.index()] > own.life.fee as f32 * 1.5;
+        if !own.life.candidates.is_empty() && spare {
+            let hired = self.sim.command(self.me, &Command::HireGovernor { choice: 0 });
+            return hired.is_ok().then(|| "takes a governor".into());
+        }
         None
+    }
+
+    /// Something for a town hall to do that needs nothing of what is being saved for.
+    fn town_works(&mut self, own: &OwnCiv, saving: &[Amount]) -> Option<String> {
+        let spare = |cost: &[Amount]| {
+            (cost.iter()).all(|(r, a)| {
+                let kept = saving.iter().find(|s| s.0 == *r).map_or(0.0, |s| s.1);
+                own.stock[r.index()] >= a + kept
+            })
+        };
+        for t in &own.life.towns {
+            if t.focus.is_none() && own.population >= 25 {
+                let focus = [Focus::Farming, Focus::Crafts][usize::from(t.town != own.life.towns[0].town)];
+                let c = Command::SetFocus { town: t.town, focus };
+                return self
+                    .sim
+                    .command(self.me, &c)
+                    .is_ok()
+                    .then(|| "settles on a focus".into());
+            }
+            if t.work.is_some() {
+                continue;
+            }
+            let up = HALLS.get(usize::from(t.hall)).filter(|h| spare(h.cost));
+            if up.is_some()
+                && self
+                    .sim
+                    .command(self.me, &Command::UpgradeHall { town: t.town })
+                    .is_ok()
+            {
+                return Some("raises a better hall".into());
+            }
+            let mut works: Vec<&Project> = Project::ALL.iter().filter(|p| spare(p.def().cost)).collect();
+            works.sort_by_key(|p| p.def().again.is_some());
+            for p in works {
+                let c = Command::StartProject {
+                    town: t.town,
+                    project: *p,
+                };
+                if self.sim.command(self.me, &c).is_ok() {
+                    return Some(format!("starts a {}", p.name()));
+                }
+            }
+        }
+        None
+    }
+
+    /// Buys a little of what is missing for the next building, if there is gold for it.
+    fn buy(&mut self, own: &OwnCiv, cost: &[Amount]) -> Option<String> {
+        let (resource, need) = (cost.iter())
+            .map(|(r, a)| (*r, a - own.stock[r.index()]))
+            .find(|(r, n)| *n > 0.0 && *r != R::Gold)?;
+        let amount = need.ceil().max(20.0);
+        let spare = own.stock[R::Gold.index()] - cost.iter().find(|c| c.0 == R::Gold).map_or(0.0, |c| c.1);
+        if spare < 150.0 + amount * resource.base_price() * 1.6 {
+            return None;
+        }
+        let c = Command::MarketTrade {
+            resource,
+            amount: amount as i32,
+        };
+        let ok = self.sim.command(self.me, &c).is_ok();
+        ok.then(|| format!("buys {amount} {}", resource.name()))
     }
 
     /// Two squads for when the truce ends.
@@ -344,6 +449,10 @@ impl Newcomer {
         };
         for to in self.places.clone() {
             let from = hall;
+            // Once is enough to learn that there is no way there.
+            if !self.tried.insert(to) {
+                continue;
+            }
             if (self.sim.command(self.me, &Command::CreateRoute { caravan, from, to })).is_ok() {
                 return Some("opens a trade route".into());
             }
@@ -363,6 +472,7 @@ fn main() {
         let mut seen: Vec<String> = Vec::new();
         let mut last_deed = 0;
         let (mut lull, mut lull_at, mut deeds, mut news) = (0, 0, 0u32, 0u32);
+        let (mut long, mut waited) = (0u32, 0);
         let mut lows = (100.0f32, 0);
         for t in 1..=minutes * MINUTE {
             p.sim.step();
@@ -396,7 +506,25 @@ fn main() {
                 if talk == seed {
                     println!("{min:>5.1}  > {deed}");
                 }
+                // Walking settlers from one unfit place to the next is waiting, not deciding.
+                if deed.contains("settlers") {
+                    continue;
+                }
                 deeds += 1;
+                if t - last_deed > 3 * MINUTE / 2 {
+                    if talk > 0 {
+                        let o = p.sim.own(me);
+                        let have =
+                            [R::Gold, R::Wood, R::Stone, R::Planks, R::Bricks].map(|r| o.stock[r.index()] as u32);
+                        let from = last_deed as f64 / MINUTE as f64;
+                        println!(
+                            "seed {seed} lull {from:.1} to {min:.1}, ended by {deed}; gold, wood, stone, planks, bricks {have:?}, wants {:?}",
+                            p.wishes(&o).first()
+                        );
+                    }
+                    long += 1;
+                    waited += t - last_deed;
+                }
                 if t - last_deed > lull {
                     (lull, lull_at) = (t - last_deed, last_deed / MINUTE);
                 }
@@ -442,8 +570,9 @@ fn main() {
             }
         }
         println!(
-            "seed {seed}: {deeds} orders, longest lull {:.1} min from {lull_at}, {:.1} messages a minute, lowest mood {:.0} at {} min\n",
+            "seed {seed}: {deeds} orders, longest lull {:.1} min from {lull_at}, {long} over 90 s ({:.1} min in all), {:.1} messages a minute, lowest mood {:.0} at {} min\n",
             lull as f64 / MINUTE as f64,
+            waited as f64 / MINUTE as f64,
             f64::from(news) / minutes as f64,
             lows.0,
             lows.1

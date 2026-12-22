@@ -107,6 +107,8 @@ static func unit(id: String, with_cost := true) -> String:
 		for c: String in strong:
 			names.append("[i class/%s] %s" % [c, Db.label("unit_classes", c)])
 		t += "\nStrong against " + "  ".join(names)
+	if int(u.get("hold", 0)) > 0:
+		t += "\n[i embark] Room for %d squads" % int(u["hold"])
 	if with_cost:
 		t += "\n---\n%s   [i population] %d   [i time] %s" % [cost_line(u["cost"] as Dictionary), int(u["pop"]), Ui.clock(float(u["train_secs"]))]
 		if float(u["upkeep"]) > 0.0:

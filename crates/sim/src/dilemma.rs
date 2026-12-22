@@ -22,11 +22,17 @@ impl Sim {
             }
             return;
         }
+        if let Some(d) = self.next_story(c) {
+            self.raise(c, d);
+            return;
+        }
         if now < self.civs[c].next_dilemma {
             return;
         }
-        self.civs[c].next_dilemma = now + (self.rng.range(4.0, 7.5) * 600.0) as u64;
-        let fitting: Vec<Dilemma> = Dilemma::ALL.iter().copied().filter(|d| self.fits(c, *d)).collect();
+        self.civs[c].next_dilemma = now + (self.rng.range(3.2, 5.8) * 600.0) as u64;
+        let fitting: Vec<Dilemma> = (Dilemma::ALL.iter().copied())
+            .filter(|d| self.its_turn(c, *d) && self.fits(c, *d))
+            .collect();
         if fitting.is_empty() {
             return;
         }
@@ -38,7 +44,17 @@ impl Sim {
         } else {
             fitting[self.rng.below(fitting.len())]
         };
+        self.raise(c, d);
+    }
+
+    /// Puts a dilemma to the ruler.
+    fn raise(&mut self, c: usize, d: Dilemma) {
+        let now = self.tick;
         let id = CivId(c as u16);
+        // Two in a row leave no time to rule.
+        let next = &mut self.civs[c].next_dilemma;
+        *next = (*next).max(now + 2400);
+        self.cast(c, d);
         if d == Dilemma::Plague {
             self.civs[c].set_temp(TempKind::Sickness, now + 2 * DAY);
         }
@@ -85,6 +101,7 @@ impl Sim {
                 let trees = [Feature::Forest, Feature::Pine, Feature::Palm];
                 self.land.count(t.center(), 9.0, &trees) >= 3
             }),
+            _ => self.story_fits(c, d),
         }
     }
 
@@ -109,6 +126,7 @@ impl Sim {
         let now = self.tick;
         let id = CivId(c as u16);
         let home = self.capital(id);
+        self.remember(c, d, option);
         let civ = &mut self.civs[c];
         let text: String = match (d, option) {
             (Dilemma::Refugees, 0) => {
@@ -218,12 +236,13 @@ impl Sim {
                 civ.set_temp(TempKind::MissedTree, now + 2 * DAY);
                 "It takes six people two days. The valley looks bare: +120 wood.".into()
             }
+            _ => self.story(c, d, option),
         };
         self.tell(id, NoticeKind::Info, text, home);
     }
 
     /// A small band appears just outside the realm and comes looking for trouble.
-    fn bandits(&mut self, c: usize) {
+    pub(crate) fn bandits(&mut self, c: usize) {
         let id = CivId(c as u16);
         let Some(home) = self.capital(id).map(TilePos::center) else {
             return;
@@ -292,6 +311,6 @@ pub(crate) fn price(d: Dilemma, option: u8) -> &'static [Amount] {
         (Dilemma::WanderingScholar, 0) => &[(Gold, 60.0)],
         (Dilemma::MerchantOffer, 0) => &[(Gold, 70.0)],
         (Dilemma::BanditToll, 0) => &[(Gold, 50.0)],
-        _ => &[],
+        _ => crate::stories::price(d, option),
     }
 }

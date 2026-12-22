@@ -3,6 +3,8 @@ use crate::*;
 use BuildingKind as B;
 use CommandError as Er;
 
+mod late;
+
 const A: CivId = CivId(0);
 const Z: CivId = CivId(1);
 
@@ -675,7 +677,7 @@ fn idle_crowds_are_unhappy_and_pay_nothing() {
 #[test]
 fn sites_reward_whoever_finds_them() {
     let mut sim = duel();
-    for kind in PoiKind::ALL.iter().filter(|k| **k != PoiKind::RaiderCamp) {
+    for kind in (PoiKind::ALL.iter()).filter(|k| !matches!(k, PoiKind::RaiderCamp | PoiKind::PirateCove)) {
         for _ in 0..8 {
             let at = sim.units.iter().find(|u| u.owner == Some(A)).unwrap().pos.tile();
             sim.drain_events();

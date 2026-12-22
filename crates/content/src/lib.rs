@@ -9,6 +9,9 @@ mod macros;
 
 mod building;
 mod civ;
+mod focus;
+mod governor;
+mod legacy;
 mod resource;
 mod tech;
 mod terrain;
@@ -16,6 +19,9 @@ mod unit;
 
 pub use building::*;
 pub use civ::*;
+pub use focus::*;
+pub use governor::*;
+pub use legacy::*;
 pub use resource::*;
 pub use tech::*;
 pub use terrain::*;

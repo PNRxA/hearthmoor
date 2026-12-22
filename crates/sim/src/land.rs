@@ -18,7 +18,19 @@ pub(crate) struct Land {
     /// Depends on the tiles alone, so it is recomputed on load.
     #[serde(skip)]
     region: Vec<u16>,
+    /// The same for connected stretches of water. Bridges are high enough to pass under.
+    #[serde(skip)]
+    sea: Vec<u16>,
+    /// Tiles in each stretch of water.
+    #[serde(skip)]
+    sea_size: Vec<u32>,
+    /// Water that touches land, corners included.
+    #[serde(skip)]
+    surf: Vec<bool>,
 }
+
+/// Water with fewer tiles than this is a lake or a pond, not the sea.
+const SEA: u32 = 900;
 
 impl Land {
     pub fn new(w: u16, h: u16, tiles: Vec<Tile>) -> Self {
@@ -30,14 +42,37 @@ impl Land {
             rev: 1,
             occ: vec![0; n],
             region: Vec::new(),
+            sea: Vec::new(),
+            sea_size: Vec::new(),
+            surf: Vec::new(),
         };
         land.refresh_regions();
         land
     }
     /// Must follow any change to what can be walked on: bridges and mountain passes.
     pub fn refresh_regions(&mut self) {
+        self.region = self.flood(|t| t.road || t.terrain.move_cost().is_some());
+        self.sea = self.flood(|t| t.terrain.is_water());
+        self.sea_size = vec![0; 1 + usize::from(self.sea.iter().copied().max().unwrap_or(0))];
+        for s in &self.sea {
+            self.sea_size[usize::from(*s)] += 1;
+        }
+        let (w, h) = (i32::from(self.w), i32::from(self.h));
+        self.surf = (0..self.tiles.len())
+            .map(|i| {
+                let p = self.pos_of(i);
+                let dry = |(dx, dy): (i32, i32)| {
+                    let (x, y) = (i32::from(p.x) + dx, i32::from(p.y) + dy);
+                    (0..w).contains(&x) && (0..h).contains(&y) && self.sea[(y * w + x) as usize] == 0
+                };
+                self.sea[i] != 0 && (-1..=1).any(|dy| (-1..=1).any(|dx| dry((dx, dy))))
+            })
+            .collect();
+    }
+    /// Numbers the connected stretches of tiles that satisfy `is`, from 1. All other tiles get 0.
+    fn flood(&self, is: impl Fn(&Tile) -> bool) -> Vec<u16> {
         let mut region = vec![0u16; self.tiles.len()];
-        let walkable = |i: usize| self.tiles[i].road || self.tiles[i].terrain.move_cost().is_some();
+        let walkable = |i: usize| is(&self.tiles[i]);
         let mut next = 0u16;
         let mut open = Vec::new();
         for start in 0..region.len() {
@@ -58,7 +93,23 @@ impl Land {
                 }
             }
         }
-        self.region = region;
+        region
+    }
+    /// Whether a ship could sail from one tile to the other.
+    pub fn sea_joined(&self, a: TilePos, b: TilePos) -> bool {
+        self.has(a) && self.has(b) && self.sea[self.idx(a)] != 0 && self.sea[self.idx(a)] == self.sea[self.idx(b)]
+    }
+    pub fn surf(&self, p: TilePos) -> bool {
+        self.has(p) && self.surf[self.idx(p)]
+    }
+    /// Water that leads out to sea.
+    pub fn open_water(&self, p: TilePos) -> bool {
+        let id = if self.has(p) { self.sea[self.idx(p)] } else { 0 };
+        id != 0 && self.sea_size[usize::from(id)] >= SEA
+    }
+    /// The first sea tile beside a building, if it stands on the coast.
+    pub fn berth(&self, at: TilePos, size: u32) -> Option<TilePos> {
+        self.edge(at, size).find(|p| self.open_water(*p))
     }
     /// Whether two tiles could be connected on foot if no building stood in the way.
     pub fn joined(&self, a: TilePos, b: TilePos) -> bool {
@@ -67,9 +118,10 @@ impl Land {
             && self.region[self.idx(a)] != 0
             && self.region[self.idx(a)] == self.region[self.idx(b)]
     }
-    /// Steps along the sides of tiles to `goal` over walkable ground, ignoring buildings. `u32::MAX` where unknown: the
-    /// search ends once it reaches `from`.
-    pub fn steps_to(&self, goal: TilePos, from: TilePos) -> Vec<u32> {
+    /// Steps along the sides of tiles to `goal` over walkable ground, ignoring buildings, or over water if `afloat`.
+    /// `u32::MAX` where unknown: the search ends once it reaches `from`.
+    pub fn steps_to(&self, goal: TilePos, from: TilePos, afloat: bool) -> Vec<u32> {
+        let region = if afloat { &self.sea } else { &self.region };
         let mut steps = vec![u32::MAX; self.tiles.len()];
         let (start, end) = (self.idx(goal), self.idx(from));
         steps[start] = 0;
@@ -80,7 +132,7 @@ impl Land {
             }
             for q in self.edge(self.pos_of(i), 1) {
                 let j = self.idx(q);
-                if steps[j] == u32::MAX && self.region[j] != 0 {
+                if steps[j] == u32::MAX && region[j] != 0 {
                     steps[j] = steps[i] + 1;
                     open.push_back(j);
                 }
@@ -194,7 +246,9 @@ impl Land {
             }
             Site::Shore => {
                 let wet = |p: TilePos| self.tiles[self.idx(p)].terrain.is_water();
-                if !self.edge(at, def.size).any(wet) {
+                if !self.edge(at, def.size).any(wet)
+                    || kind == BuildingKind::Shipyard && self.berth(at, def.size).is_none()
+                {
                     return None;
                 }
                 if kind == BuildingKind::Fishery {

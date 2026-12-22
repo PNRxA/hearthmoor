@@ -139,5 +139,6 @@ kinds! {
         AncientShrine = "ancient_shrine", "Ancient Shrine";
         HermitHut = "hermit_hut", "Hermit's Hut";
         SunkenHoard = "sunken_hoard", "Buried Hoard";
+        PirateCove = "pirate_cove", "Pirate Cove";
     }
 }

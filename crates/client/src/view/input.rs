@@ -555,6 +555,40 @@ impl Stage {
             m.outbox.push(Command::AttackUnit { units, target });
             return;
         }
+        // Onto one of our transports.
+        let hold = |u: &UnitId| {
+            m.units
+                .get(u)
+                .is_some_and(|t| t.view.kind.hold() > 0 && !units.contains(u))
+        };
+        let squads: Vec<UnitId> = (units.iter().copied())
+            .filter(|u| kind_of(m, *u).is_some_and(|k| !k.is_ship()))
+            .collect();
+        if let Some(ship) = h.unit.filter(|u| mine(m, *u) && hold(u))
+            && !squads.is_empty()
+        {
+            self.effects
+                .marker(self.squads.map.get(&ship).map_or(p, |s| s.pos), MarkerKind::Rally);
+            m.outbox.push(Command::Embark { units: squads, ship });
+            return;
+        }
+        // And off it, when a shore is pointed at.
+        let ashore = (h.tile.and_then(|t| m.tile(t))).is_some_and(|t| !t.terrain.is_water());
+        let laden = |u: &UnitId| m.units.get(u).is_some_and(|t| !t.view.cargo.is_empty());
+        let (ships, units): (Vec<UnitId>, Vec<UnitId>) = units
+            .into_iter()
+            .partition(|u| ashore && h.building.is_none() && laden(u));
+        if !ships.is_empty() {
+            self.effects.marker(p, MarkerKind::Move);
+            m.outbox.push(Command::Disembark {
+                ships,
+                at: to,
+                only: None,
+            });
+            if units.is_empty() {
+                return;
+            }
+        }
         if let Some(b) = h.building.and_then(|b| m.buildings.get(&b)) {
             let mid = tile_px(b.at) + Vector2::ONE * b.kind.def().size as f32 * T / 2.0;
             let target = b.id;
@@ -563,8 +597,12 @@ impl Stage {
                 m.outbox.push(Command::AttackBuilding { units, target });
                 return;
             }
-            // Caravans sent to a trading place start a route from the nearest other one of ours.
-            if trades(b.kind) && units.iter().all(|u| kind_of(m, *u) == Some(UnitKind::Caravan)) {
+            // Caravans sent to a trading place, and trade ships sent to a dock, start a route from the nearest other
+            // one of ours.
+            let all = |k: UnitKind| units.iter().all(|u| kind_of(m, *u) == Some(k));
+            let by_sea = all(UnitKind::TradeShip);
+            let trades = |k: BuildingKind| if by_sea { k == BuildingKind::Dock } else { trades(k) };
+            if trades(b.kind) && (by_sea || all(UnitKind::Caravan)) {
                 let here = m.units[&units[0]].view.pos;
                 let from = m
                     .buildings

@@ -54,17 +54,20 @@ impl Args<'_> {
         list.iter_shared().map(|v| kind(key, &v, from_id)).collect()
     }
     fn units(&mut self) -> Parsed<Vec<UnitId>> {
-        let list = self.raw("units")?;
+        self.ids("units")
+    }
+    fn ids(&mut self, key: &str) -> Parsed<Vec<UnitId>> {
+        let list = self.raw(key)?;
         if list.get_type() == VariantType::PACKED_INT32_ARRAY {
             let packed: PackedInt32Array = list.to();
             return packed
                 .as_slice()
                 .iter()
-                .map(|i| int("units", &i.to_variant()).map(UnitId))
+                .map(|i| int(key, &i.to_variant()).map(UnitId))
                 .collect();
         }
-        let list: AnyArray = typed("units", &list)?;
-        list.iter_shared().map(|v| int("units", &v).map(UnitId)).collect()
+        let list: AnyArray = typed(key, &list)?;
+        list.iter_shared().map(|v| int(key, &v).map(UnitId)).collect()
     }
     fn building(&mut self, key: &str) -> Parsed<BuildingId> {
         self.int(key).map(BuildingId)
@@ -234,6 +237,15 @@ pub fn parse(name: &str, dict: &VarDictionary) -> Parsed<Command> {
         },
         "found_town" => Command::FoundTown { unit: a.unit("unit")? },
         "disband" => Command::Disband { units: a.units()? },
+        "embark" => Command::Embark {
+            units: a.units()?,
+            ship: a.unit("ship")?,
+        },
+        "disembark" => Command::Disembark {
+            ships: a.ids("ships")?,
+            at: a.pos("at")?,
+            only: a.find("only").map(|v| int("only", &v).map(UnitId)).transpose()?,
+        },
         "research" => Command::Research {
             tech: a.kind("tech", Tech::from_id)?,
         },
@@ -258,6 +270,34 @@ pub fn parse(name: &str, dict: &VarDictionary) -> Parsed<Command> {
         "rename_town" => Command::RenameTown {
             town: a.building("town")?,
             name: a.get("name")?,
+        },
+        "hire_governor" => Command::HireGovernor {
+            choice: a.int("choice")?,
+        },
+        "assign_governor" => Command::AssignGovernor {
+            governor: a.int("governor")?,
+            town: a.find("town").map(|v| int("town", &v).map(BuildingId)).transpose()?,
+        },
+        "dismiss_governor" => Command::DismissGovernor {
+            governor: a.int("governor")?,
+        },
+        "answer_plea" => Command::AnswerPlea {
+            governor: a.int("governor")?,
+            grant: a.get("grant")?,
+        },
+        "set_focus" => Command::SetFocus {
+            town: a.building("town")?,
+            focus: a.kind("focus", Focus::from_id)?,
+        },
+        "upgrade_hall" => Command::UpgradeHall {
+            town: a.building("town")?,
+        },
+        "start_project" => Command::StartProject {
+            town: a.building("town")?,
+            project: a.kind("project", Project::from_id)?,
+        },
+        "cancel_project" => Command::CancelProject {
+            town: a.building("town")?,
         },
         "market_trade" => Command::MarketTrade {
             resource: a.kind("resource", Resource::from_id)?,
@@ -315,6 +355,8 @@ pub fn name(command: &Command) -> &'static str {
         Command::AutoExplore { .. } => "auto_explore",
         Command::FoundTown { .. } => "found_town",
         Command::Disband { .. } => "disband",
+        Command::Embark { .. } => "embark",
+        Command::Disembark { .. } => "disembark",
         Command::Research { .. } => "research",
         Command::QueueResearch { .. } => "queue_research",
         Command::SetPolicy { .. } => "set_policy",
@@ -322,6 +364,14 @@ pub fn name(command: &Command) -> &'static str {
         Command::HoldFestival => "hold_festival",
         Command::AnswerDilemma { .. } => "answer_dilemma",
         Command::RenameTown { .. } => "rename_town",
+        Command::HireGovernor { .. } => "hire_governor",
+        Command::AssignGovernor { .. } => "assign_governor",
+        Command::DismissGovernor { .. } => "dismiss_governor",
+        Command::AnswerPlea { .. } => "answer_plea",
+        Command::SetFocus { .. } => "set_focus",
+        Command::UpgradeHall { .. } => "upgrade_hall",
+        Command::StartProject { .. } => "start_project",
+        Command::CancelProject { .. } => "cancel_project",
         Command::MarketTrade { .. } => "market_trade",
         Command::CreateRoute { .. } => "create_route",
         Command::CancelRoute { .. } => "cancel_route",

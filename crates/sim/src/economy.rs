@@ -87,7 +87,7 @@ impl Sim {
         m.rates = Stock::default();
         m.storage = (mine.iter().map(|&i| &self.buildings[i]))
             .filter(|b| b.done)
-            .map(|b| b.def().storage)
+            .map(|b| b.def().storage + b.grandeur() * HALL_STORAGE)
             .sum::<f32>()
             * mult(m.mods.storage);
 
@@ -117,6 +117,7 @@ impl Sim {
         }
         self.dilemma_step(c);
         self.goals_step(c);
+        self.life_step(c);
         if (self.tick / ECON_TICKS + c as u64).is_multiple_of(5) {
             self.update_score(c);
         }
@@ -158,6 +159,8 @@ impl Sim {
                 civ.all_seeing |= b.kind == BuildingKind::SkyObservatory;
             }
         }
+        self.life_mods(c, &mut m);
+        let civ = &mut self.civs[c];
         civ.mods = m;
         civ.mods_dirty = false;
     }
@@ -312,7 +315,9 @@ impl Sim {
                 && mills
                     .iter()
                     .any(|m| m.dist(b.center()) <= BuildingKind::Windmill.def().radius);
-            let mut eff = b.site * sky * civ.mods.output_for(b.kind) * spirit;
+            let town = civ.local_mods(b.town);
+            let gold_mult = gold_mult * mult(town.gold);
+            let mut eff = b.site * sky * civ.mods.output_for(b.kind) * town.output_for(b.kind) * spirit;
             if matches!(def.site, Site::Fertile) {
                 eff *= season.farm_mult();
             }
@@ -338,10 +343,10 @@ impl Sim {
             if def.knowledge > 0.0 {
                 let share = &mut repeats[b.kind.index()];
                 b.efficiency = *share * spirit;
-                knowledge += def.knowledge * staff * b.efficiency;
+                knowledge += def.knowledge * staff * b.efficiency * mult(town.knowledge);
                 *share *= LEARNING_FALLOFF;
             }
-            let art = def.culture * staff * mult(civ.mods.culture);
+            let art = (def.culture + b.grandeur() * HALL_CULTURE) * staff * mult(civ.mods.culture) * mult(town.culture);
             culture += art;
             town_culture.push((b.town, art));
 
@@ -431,7 +436,7 @@ impl Sim {
             let b = &mut self.buildings[i];
             let tier = &HOUSE_TIERS[usize::from(b.tier.clamp(1, 4)) - 1];
             let beds = if b.is_town() {
-                TOWN_CAPACITY
+                TOWN_CAPACITY + b.grandeur() * HALL_BEDS
             } else {
                 tier.capacity as f32
             };
@@ -448,7 +453,7 @@ impl Sim {
                     *n += b.residents;
                 }
             }
-            tax += b.residents as f32 * tier.tax;
+            tax += b.residents as f32 * tier.tax * mult(civ.local_mods(b.town).gold);
             if b.is_town() {
                 continue;
             }
@@ -514,8 +519,11 @@ impl Sim {
         let towns = self.town_count(mine);
         let army: f32 = (self.units.iter())
             .filter(|u| u.owner == Some(id))
+            .flat_map(|u| std::iter::once(u).chain(&u.cargo))
             .map(|u| u.def().upkeep)
             .sum();
+        let wages = self.wages(c);
+        let nets = self.fishing_income(id);
         let civ = &mut self.civs[c];
         // Clerks, sheriffs and road wardens: governing many costs more per head than governing few.
         let towns = towns.max(1) as f32 - 1.0;
@@ -524,8 +532,9 @@ impl Sim {
         // A great hoard needs guards, clerks and vaults, and never quite adds up.
         let hoard = civ.has(Resource::Gold) - 1500.0 - 8.0 * civ.pop as f32;
         let vaults = hoard.max(0.0) * 0.04;
-        civ.upkeep = (buildings + army + administration + vaults) * mult(civ.mods.upkeep);
+        civ.upkeep = (buildings + army + administration + vaults + wages) * mult(civ.mods.upkeep);
         civ.rates[Resource::Gold.index()] -= civ.upkeep;
+        civ.rates[Resource::Food.index()] += nets;
         civ.rates[Resource::Gold.index()] += (self.routes.iter())
             .filter(|r| r.civ == id)
             .map(|r| r.income)
@@ -544,7 +553,7 @@ impl Sim {
         self.nag(id, Nag::Broke, 120, NoticeKind::Danger, text.into(), None);
         if deserts {
             let costliest = (self.units.iter())
-                .filter(|u| u.owner == Some(id) && u.kind.is_military())
+                .filter(|u| u.owner == Some(id) && u.kind.is_military() && u.cargo.is_empty())
                 .max_by(|a, b| a.def().upkeep.total_cmp(&b.def().upkeep))
                 .map(|u| (u.id, u.kind, u.pos));
             if let Some((unit, kind, pos)) = costliest {
@@ -647,6 +656,8 @@ impl Sim {
         add("Discoveries", techs(false));
         add("Policies", laws(false));
         add("Wonders", wonders(false));
+        add("Governors", civ.life.moods[0][0]);
+        add("Town life", civ.life.moods[1][0]);
         for (s, weight) in [
             (Service::Water, 3.0),
             (Service::Faith, 5.0),
@@ -690,6 +701,8 @@ impl Sim {
         add("Discoveries", techs(true));
         add("Policies", laws(true));
         add("Wonders", wonders(true));
+        add("Governors", civ.life.moods[0][1]);
+        add("Town life", civ.life.moods[1][1]);
         add("Clean water", 14.0 * cover(Service::Water));
         add("Healers", 16.0 * cover(Service::Health));
         add("Green spaces", 3.0 * cover(Service::Beauty));
@@ -802,10 +815,11 @@ impl Sim {
         burnt
     }
 
-    fn update_score(&mut self, c: usize) {
+    pub(crate) fn update_score(&mut self, c: usize) {
         let id = CivId(c as u16);
         let mut might = 0.0;
-        for u in self.units.iter().filter(|u| u.owner == Some(id)) {
+        let afoot = self.units.iter().filter(|u| u.owner == Some(id));
+        for u in afoot.flat_map(|u| std::iter::once(u).chain(&u.cargo)) {
             let worth: f32 = u.def().cost.iter().map(|(r, a)| a * r.base_price()).sum();
             might += worth * (1.0 + 0.25 * f32::from(u.rank())) / 18.0;
         }
@@ -822,6 +836,7 @@ impl Sim {
             wealth: (civ.stock_value() / 60.0) as u32,
             might: might as u32,
             wonders,
+            prestige: civ.life.prestige,
         };
         let full = Resource::ALL.iter().find(|r| {
             matches!(r, Resource::Food | Resource::Wood | Resource::Stone) && civ.has(**r) >= civ.storage * 0.998

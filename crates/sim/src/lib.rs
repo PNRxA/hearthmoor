@@ -7,15 +7,20 @@ pub mod ai;
 pub mod pathfind;
 pub mod worldgen;
 
+mod chronicle;
 mod combat;
 mod command;
 mod construction;
+mod deeds;
 mod dilemma;
 mod diplomacy;
 mod economy;
 mod explore;
+mod governors;
 mod land;
+mod life;
 mod mods;
+mod naval;
 mod objectives;
 mod raiders;
 mod research;
@@ -23,8 +28,10 @@ mod rng;
 mod save;
 mod spawn;
 mod state;
+mod stories;
 mod table;
 mod territory;
+mod towns;
 mod trade;
 mod units;
 mod view;
@@ -120,6 +127,7 @@ pub struct Sim {
     market: Market,
     weather: Weather,
     weather_until: u64,
+    annals: chronicle::Annals,
     next_camp: u64,
     next_id: u32,
     land_dirty: bool,
@@ -162,6 +170,7 @@ impl Sim {
             weather: Weather::Clear,
             weather_until: TICKS_PER_DAY,
             next_camp: 5 * u64::from(TICKS_PER_SECOND) * 60,
+            annals: chronicle::Annals::default(),
             next_id: 1,
             land_dirty: false,
             roads_dirty: false,
@@ -171,7 +180,7 @@ impl Sim {
             cfg,
         };
         for (kind, at) in map.pois {
-            if sim.cfg.raiders || kind != PoiKind::RaiderCamp {
+            if sim.cfg.raiders || !matches!(kind, PoiKind::RaiderCamp | PoiKind::PirateCove) {
                 sim.add_poi(kind, at);
             }
         }
@@ -198,6 +207,7 @@ impl Sim {
             }
         }
         self.units_step();
+        self.naval_step();
         self.raiders_step();
         self.trade_step();
         self.diplomacy_step();
@@ -206,6 +216,7 @@ impl Sim {
             self.territory_step();
         }
         self.vision_step();
+        self.chronicle_step();
         for c in 0..self.civs.len() {
             if !self.civs[c].fallen
                 && self.civs[c].controller != Controller::Human
@@ -298,5 +309,7 @@ impl Sim {
     }
 }
 
+#[cfg(test)]
+mod naval_tests;
 #[cfg(test)]
 mod tests;

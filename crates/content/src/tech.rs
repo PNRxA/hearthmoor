@@ -16,7 +16,7 @@ impl Age {
             Age::Bronze => 5,
             Age::Iron => 13,
             Age::Crown => 22,
-            Age::Reason => 31,
+            Age::Reason => 33,
         }
     }
 }
@@ -61,6 +61,7 @@ kinds! {
         Aqueducts = "aqueducts", "Aqueducts";
         Engineering = "engineering", "Engineering";
         CropRotation = "crop_rotation", "Crop Rotation";
+        Shipbuilding = "shipbuilding", "Shipbuilding";
         // Crown
         Drama = "drama", "Drama";
         Education = "education", "Education";
@@ -70,6 +71,7 @@ kinds! {
         Guilds = "guilds", "Guilds";
         Architecture = "architecture", "Architecture";
         Fortification = "fortification", "Fortification";
+        Navigation = "navigation", "Navigation";
         // Reason
         Banking = "banking", "Banking";
         Gunpowder = "gunpowder", "Gunpowder";
@@ -138,6 +140,51 @@ impl Effect {
             TradeIncome(v) => pct(v, "trade income"),
             Upkeep(v) => pct(v, "upkeep"),
         }
+    }
+
+    fn map(self, f: impl Fn(f32) -> f32) -> Self {
+        use Effect::*;
+        match self {
+            FoodOutput(v) => FoodOutput(f(v)),
+            GatherOutput(v) => GatherOutput(f(v)),
+            IndustryOutput(v) => IndustryOutput(f(v)),
+            GoldIncome(v) => GoldIncome(f(v)),
+            Knowledge(v) => Knowledge(f(v)),
+            Culture(v) => Culture(f(v)),
+            Happiness(v) => Happiness(f(v)),
+            Health(v) => Health(f(v)),
+            PopGrowth(v) => PopGrowth(f(v)),
+            HouseCapacity(v) => HouseCapacity(f(v)),
+            Storage(v) => Storage(f(v)),
+            BuildSpeed(v) => BuildSpeed(f(v)),
+            UnitAttack(v) => UnitAttack(f(v)),
+            UnitHp(v) => UnitHp(f(v)),
+            UnitSpeed(v) => UnitSpeed(f(v)),
+            TrainSpeed(v) => TrainSpeed(f(v)),
+            BuildingHp(v) => BuildingHp(f(v)),
+            Vision(v) => Vision(f(v)),
+            TradeIncome(v) => TradeIncome(f(v)),
+            Upkeep(v) => Upkeep(f(v)),
+        }
+    }
+    pub fn scaled(self, by: f32) -> Self {
+        self.map(|v| v * by)
+    }
+    /// Whether anyone would want this.
+    pub fn is_good(self) -> bool {
+        match self {
+            Effect::Upkeep(v) => v <= 0.0,
+            // `map` visits the one value there is.
+            e => e.map(|v| if v >= 0.0 { 1.0 } else { -1.0 }) == e.map(|_| 1.0),
+        }
+    }
+    /// Whether it changes only what is made in one place. The rest is felt by people, wherever it comes from.
+    pub fn is_local(self) -> bool {
+        use Effect::*;
+        matches!(
+            self,
+            FoodOutput(_) | GatherOutput(_) | IndustryOutput(_) | GoldIncome(_) | Knowledge(_) | Culture(_)
+        )
     }
 }
 
@@ -372,11 +419,19 @@ impl Tech {
                 &[E::FoodOutput(0.15)],
                 "Fields need holidays too.",
             ),
+            t(
+                Iron,
+                Warfare,
+                330.0,
+                &[Tech::Sailing],
+                &[],
+                "First the ribs, then the planks, then the arguing about the name.",
+            ),
             // Crown
             t(
                 Crown,
                 Society,
-                1450.0,
+                2350.0,
                 &[Tech::Philosophy, Tech::Brewing],
                 &[E::Culture(0.15)],
                 "The mask slips, and the crowd goes silent.",
@@ -384,7 +439,7 @@ impl Tech {
             t(
                 Crown,
                 Society,
-                1200.0,
+                1950.0,
                 &[Tech::Philosophy, Tech::Theology],
                 &[E::Knowledge(0.15)],
                 "Rows of desks, rows of futures.",
@@ -392,7 +447,7 @@ impl Tech {
             t(
                 Crown,
                 Industry,
-                2300.0,
+                3740.0,
                 &[Tech::Engineering, Tech::Milling],
                 &[E::IndustryOutput(0.10)],
                 "Cogs upon cogs upon cogs.",
@@ -400,7 +455,7 @@ impl Tech {
             t(
                 Crown,
                 Warfare,
-                2350.0,
+                3820.0,
                 &[Tech::IronWorking, Tech::HorsebackRiding],
                 &[E::UnitHp(0.10)],
                 "Steel, oaths and very expensive horses.",
@@ -408,7 +463,7 @@ impl Tech {
             t(
                 Crown,
                 Industry,
-                2250.0,
+                3650.0,
                 &[Tech::Currency, Tech::IronWorking],
                 &[E::GoldIncome(0.10)],
                 "The ruler's face in every pocket.",
@@ -416,7 +471,7 @@ impl Tech {
             t(
                 Crown,
                 Industry,
-                2300.0,
+                3740.0,
                 &[Tech::Currency, Tech::Weaving],
                 &[E::IndustryOutput(0.15)],
                 "Seven years of sweeping, then the secrets.",
@@ -424,7 +479,7 @@ impl Tech {
             t(
                 Crown,
                 Growth,
-                2450.0,
+                3980.0,
                 &[Tech::Engineering, Tech::Aqueducts],
                 &[E::HouseCapacity(0.15), E::BuildSpeed(0.10)],
                 "Arches holding up the sky.",
@@ -432,10 +487,18 @@ impl Tech {
             t(
                 Crown,
                 Warfare,
-                2150.0,
+                3490.0,
                 &[Tech::Engineering, Tech::Archery],
                 &[E::BuildingHp(0.35)],
                 "Think like the enemy, then build in the way.",
+            ),
+            t(
+                Crown,
+                Industry,
+                3090.0,
+                &[Tech::Shipbuilding, Tech::Philosophy],
+                &[E::Vision(1.0), E::TradeIncome(0.20)],
+                "Ships sail a fifth faster once they know where they are going.",
             ),
             // Reason
             t(

@@ -26,7 +26,8 @@ func _ready() -> void:
 
 
 func refresh() -> void:
-	var goals: Array = Db.own().get("objectives", [])
+	var goals: Array = (Db.own().get("objectives", []) as Array).duplicate()
+	_add_saga(goals)
 	visible = not goals.is_empty() and not crowded
 	while _rows.size() < goals.size():
 		_rows.append(_make_row())
@@ -51,7 +52,7 @@ func refresh() -> void:
 		var reward: Label = b.get_meta("reward")
 		reward.text = str(g["reward"])
 		(b.get_meta("more") as Control).visible = open
-		(b.get_meta("icon") as TextureRect).texture = Ui.icon("check" if done else "objectives")
+		(b.get_meta("icon") as TextureRect).texture = Ui.icon("check" if done else ("laurel" if g.has("saga") else "objectives"))
 	if not _first:
 		for id: String in _known:
 			if not now.has(id):
@@ -59,6 +60,18 @@ func refresh() -> void:
 	_first = false
 	_known = now
 	_resize.call_deferred()
+
+
+## The chapter of the saga that is being written goes last: it is the longest road.
+func _add_saga(goals: Array) -> void:
+	var l := Life.own()
+	var chapters := Db.list("saga")
+	var at := int(l.get("saga", chapters.size()))
+	if goals.is_empty() or at >= chapters.size():
+		return
+	var c: Dictionary = chapters[at]
+	goals.append({"id": c["id"], "title": c["name"], "hint": c["desc"], "progress": int(l["saga_progress"]), "goal": int(c["goal"]),
+		"reward": "+%d prestige, +%d gold" % [int(c["prestige"]), int(c["prestige"]) * 6], "saga": true})
 
 
 func _resize() -> void:

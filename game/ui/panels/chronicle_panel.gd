@@ -1,26 +1,68 @@
 class_name ChroniclePanel
 extends HudWin
-## Who leads the world, where our score comes from, and the wonders.
+## Who leads the world, where our score comes from, the wonders, our saga and the story of it all.
 
 const PARTS := {
 	"people": ["people", "population"], "land": ["Land", "land"], "knowledge": ["Knowledge", "knowledge"], "culture": ["Culture", "culture"],
-	"wealth": ["Wealth", "wealth"], "might": ["Might", "might"], "wonders": ["Wonders", "wonders"],
+	"wealth": ["Wealth", "wealth"], "might": ["Might", "might"], "wonders": ["Wonders", "wonders"], "prestige": ["Prestige", "prestige"],
 }
 
 var _ranks: VBoxContainer
 var _score: VBoxContainer
 var _wonders: VBoxContainer
 var _key := ""
+var _page: VBoxContainer
+var _tabs: Segments
+var _update := Callable()
 
 
 func _init(owner_hud: Hud) -> void:
-	super(owner_hud, "Chronicle", Vector2(976, 580))
+	super(owner_hud, "Chronicle", Vector2(976, 640))
 
 
 func build() -> void:
+	_tabs = tabs([PackedStringArray(["realms", "Realms", "score"]), PackedStringArray(["legacy", "Legacy", "laurel"]),
+		PackedStringArray(["story", "The story so far", "chronicle"])], open_page)
+	body.add_child(_tabs)
+	_page = Ui.vbox(8)
+	_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(_page)
+	Game.civs_updated.connect(refresh)
+	Game.own_updated.connect(refresh)
+	open_page("realms")
+
+
+func open_page(id: String) -> void:
+	clear(_page)
+	_tabs.select(id)
+	_key = ""
+	match id:
+		"realms":
+			_realms()
+			_update = _refresh_realms
+		"legacy":
+			var page := LegacyPage.new(hud)
+			_page.add_child(page)
+			_update = page.refresh
+		"story":
+			_page.add_child(StoryPage.new(hud))
+			if not ((Game.chronicle() as Dictionary)["past"] as Array).is_empty():
+				var again := Ui.button("How the last era ended", "crown", func() -> void: hud.open_window(EndingWin.new(hud)))
+				again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+				_page.add_child(again)
+			_update = Callable()
+	refresh()
+
+
+func refresh() -> void:
+	if _update.is_valid():
+		_update.call()
+
+
+func _realms() -> void:
 	var cols := Ui.hbox(16)
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(cols)
+	_page.add_child(cols)
 	_ranks = Ui.vbox(4)
 	var left := Ui.vbox(6, [Ui.label("Realms", "Head"), Ui.scroll(_ranks)])
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -31,18 +73,15 @@ func build() -> void:
 	var right := Ui.vbox(4, [Ui.label("Our legacy", "Head"), _score, Ui.label("Wonders of the world", "Head"), _wonders])
 	var scroll := Ui.scroll(right)
 	cols.add_child(scroll)
-	Game.civs_updated.connect(refresh)
-	Game.own_updated.connect(refresh)
-	refresh()
 
 
-func refresh() -> void:
+func _refresh_realms() -> void:
 	var civs: Array[Dictionary] = []
 	for c: Dictionary in Game.civs():
 		civs.append(c)
 	civs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["score"]) > int(b["score"]))
 	var card: Dictionary = Db.own().get("score", {})
-	var key := str(card) + str(civs.map(func(c: Dictionary) -> String: return "%s%s%s%s%s" % [c["id"], c["score"], c["ruler"], c["age"], c["wonders"]]))
+	var key := str(card) + str(civs.map(func(c: Dictionary) -> String: return "%s%s%s%s%s" % [c["id"], c["score"], c["ruler"], c["age"], str(c["wonders"]) + str(c["laurels"])]))
 	if key == _key or card.is_empty():
 		return
 	_key = key
@@ -87,6 +126,10 @@ func _rank(place: int, c: Dictionary, best: float) -> Control:
 	var v := Ui.vbox(2, [name, bar])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var h := Ui.hbox(8, [n, crest, v])
+	if int(c["laurels"]) > 0:
+		var wreath := Ui.img(Ui.icon("laurel"), 32)
+		Ui.tip(wreath, "An era bears their name" if int(c["laurels"]) == 1 else "%d eras bear their name" % int(c["laurels"]))
+		h.add_child(wreath)
 	if met:
 		var kind := Ui.img(Ui.icon(str(c["ruler"])), 16)
 		Ui.tip(kind, str(LobbyWin.RULER_TEXT[str(c["ruler"])]))

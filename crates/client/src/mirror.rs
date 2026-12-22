@@ -51,6 +51,7 @@ pub struct Mirror {
     pub pois: HashMap<PoiId, PoiView>,
     pub own: OwnCiv,
     pub civs: Vec<CivPublic>,
+    pub chronicle: ChronicleView,
     pub world: WorldInfo,
     /// Drained by the renderer each frame.
     pub fx: Vec<Fx>,
@@ -152,6 +153,7 @@ impl Mirror {
         if old.my_civ == Some(civ) {
             self.own = old.own;
             self.civs = old.civs;
+            self.chronicle = old.chronicle;
             self.world = old.world;
         }
     }
@@ -211,6 +213,7 @@ impl Mirror {
             max_hp,
             state: BuildingState::Constructing(0.0),
             name: None,
+            focus: None,
             detail: None,
         };
         self.apply_buildings(vec![plan], vec![]);
@@ -345,6 +348,7 @@ mod tests {
             target: None,
             stance: Stance::Defensive,
             rank: 0,
+            cargo: vec![],
         };
         let t0 = Instant::now();
         let step = Duration::from_millis(100);
@@ -405,6 +409,7 @@ mod tests {
                     target: None,
                     stance: Stance::Defensive,
                     rank: 0,
+                    cargo: vec![],
                 };
                 m.apply_units(vec![view], vec![], t0 + ms(now));
                 sent += 1;
@@ -458,6 +463,7 @@ mod tests {
             max_hp: 9.0,
             state: BuildingState::Passive,
             name: None,
+            focus: None,
             detail: None,
         };
         let mut changed = |b: &BuildingView, gone: Vec<BuildingId>| {

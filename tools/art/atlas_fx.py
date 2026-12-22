@@ -2,6 +2,7 @@
 
 import math
 
+import fx_life
 import lib
 import palette as P
 
@@ -562,6 +563,6 @@ def sprites():
 
 def build():
     atlas = lib.Atlas("fx")
-    for sid, frames, ox, oy, fps in sprites():
+    for sid, frames, ox, oy, fps in (*sprites(), *fx_life.sprites()):
         atlas.add(sid, frames, ox, oy, fps)
     atlas.save()

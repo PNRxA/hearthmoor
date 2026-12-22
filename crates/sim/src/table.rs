@@ -20,6 +20,11 @@ impl<T: Keyed> Table<T> {
         debug_assert!(self.0.last().is_none_or(|l| l.key() < v.key()));
         self.0.push(v);
     }
+    /// Puts back an entry that was taken out before, at its old place.
+    pub fn restore(&mut self, v: T) {
+        let i = self.0.partition_point(|o| o.key() < v.key());
+        self.0.insert(i, v);
+    }
     pub fn index(&self, id: u32) -> Option<usize> {
         self.0.binary_search_by_key(&id, T::key).ok()
     }

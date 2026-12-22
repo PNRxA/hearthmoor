@@ -5,6 +5,7 @@ use super::{
     batch::{Quad, Tint, flag},
     ground::team_of,
     scene::{Ctx, Layers, T, bar, health_tint},
+    ships,
     util::{hash, hashf},
 };
 use godot::builtin::Vector2;
@@ -25,13 +26,15 @@ struct Figure {
 pub struct Squad {
     /// Interpolated centre, in art pixels.
     pub pos: Vector2,
+    pub kind: UnitKind,
+    pub owner: Option<CivId>,
     figures: [Figure; MAX_FIGURES],
     /// How many of them are drawn. The rest stand wherever they were last seen.
     shown: usize,
     hp: f32,
-    flash: f32,
+    pub flash: f32,
     /// Seconds since the last shot, so releases line up with projectiles.
-    swing: f32,
+    pub swing: f32,
     /// How closely the figures stand, 1 in the open and less in a crowd.
     tight: f32,
     seen: u32,
@@ -40,6 +43,8 @@ pub struct Squad {
 #[derive(Default)]
 pub struct Squads {
     pub map: HashMap<UnitId, Squad>,
+    /// Ships that came into sight since this was last emptied.
+    pub sails: Vec<UnitId>,
     frame: u32,
 }
 
@@ -80,6 +85,11 @@ pub fn figure_count(u: &UnitView) -> usize {
 }
 
 impl Squad {
+    /// Which way its first figure looks, whether that is mirrored, and whether it moves.
+    pub fn heading(&self) -> (Dir, bool, bool) {
+        let f = &self.figures[0];
+        (f.dir, f.left, f.moving)
+    }
     /// Figures to draw: a crowded squad shows no more than three, or neighbours would run together.
     fn room(&self, u: &UnitView) -> usize {
         figure_count(u).min(if self.tight < 0.8 { 3 } else { MAX_FIGURES })
@@ -104,8 +114,13 @@ impl Squads {
                 .fold(f32::MAX, f32::min);
             let at = track.at(now);
             let pos = Vector2::new(at.x, at.y) * T;
+            if u.kind.is_ship() && !self.map.contains_key(id) {
+                self.sails.push(*id);
+            }
             let s = self.map.entry(*id).or_insert_with(|| Squad {
                 pos,
+                kind: u.kind,
+                owner: u.owner,
                 figures: std::array::from_fn(|i| Figure {
                     pos,
                     dir: Dir::South,
@@ -133,7 +148,8 @@ impl Squads {
             s.swing += dt;
             let target = u
                 .target
-                .filter(|_| u.activity == UnitActivity::Fighting)
+                // Ships fire from their sides.
+                .filter(|_| u.activity == UnitActivity::Fighting && !u.kind.is_ship())
                 .map(|t| Vector2::new(t.x, t.y) * T);
             let marching = u.activity != UnitActivity::Idle && u.activity != UnitActivity::Fighting;
             for (i, f) in s.figures.iter_mut().enumerate().take(n) {
@@ -145,7 +161,7 @@ impl Squads {
                     continue;
                 }
                 // Everyone reacts a little differently.
-                let rate = 7.0 + hashf(id.0 as i32, i as i32, 73) * 4.0;
+                let rate = if u.kind.is_ship() { 3.5 } else { 7.0 } + hashf(id.0 as i32, i as i32, 73) * 4.0;
                 let step = off * (1.0 - (-dt * rate).exp());
                 f.pos += step;
                 let speed = step.length() / dt.max(0.001);
@@ -191,6 +207,10 @@ impl Squads {
                 continue;
             }
             let u = &track.view;
+            if u.kind.is_ship() {
+                ships::draw(c, l, *id, u, s);
+                continue;
+            }
             let def = u.kind.def();
             let n = s.shown;
             let team = team_of(c.m, u.owner);
@@ -240,12 +260,14 @@ impl Squads {
                     q.flags |= flag::FLASH;
                 }
                 l.sorted.push_at(f.pos.y, q);
+                super::life::light_up(c, l, u, q, f.pos.y, i);
                 // The same again, faintly, over everything: the chosen are never lost behind a house.
                 if chosen || hovered {
                     l.over.push(q.alpha(0.4));
                 }
             }
 
+            super::life::torch(c, l, u, s.figures[0].pos, s.pos);
             let (x, y) = (s.pos.x.round(), s.pos.y.round());
             let head = y - if big { 25.0 } else { 21.0 };
             let f = u.hp / u.max_hp.max(1.0);
@@ -271,6 +293,10 @@ impl Squads {
         self.map
             .iter()
             .filter_map(|(id, s)| {
+                if s.kind.is_ship() {
+                    let area = ships::hold(s.kind, s.heading().0);
+                    return area.contains_point(p - s.pos).then_some((*id, s.pos.y));
+                }
                 s.figures
                     .iter()
                     .take(s.shown)
@@ -301,6 +327,7 @@ mod tests {
             target: None,
             stance: Stance::Defensive,
             rank: 0,
+            cargo: vec![],
         }
     }
 

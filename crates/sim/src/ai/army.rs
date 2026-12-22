@@ -15,7 +15,7 @@ fn strength(kind: UnitKind) -> f32 {
     (hits * reach * d.hp * (1.0 + d.armor * 0.09) / 466.0).sqrt()
 }
 
-fn total<'u>(units: impl Iterator<Item = &'u UnitView>) -> f32 {
+pub(super) fn total<'u>(units: impl Iterator<Item = &'u UnitView>) -> f32 {
     units.map(power).sum()
 }
 
@@ -25,7 +25,7 @@ impl Mind<'_> {
     }
 
     /// Squads in training, everywhere.
-    fn queued(&self) -> impl Iterator<Item = UnitKind> + '_ {
+    pub(super) fn queued(&self) -> impl Iterator<Item = UnitKind> + '_ {
         self.mine
             .iter()
             .filter_map(|b| b.detail.as_ref())
@@ -39,7 +39,9 @@ impl Mind<'_> {
             let on_our_land = self.sim.tile(t).owner == Some(self.me);
             on_our_land || self.home_dist(u.pos) < 13.0
         };
-        self.foes.iter().filter(|u| u.kind.is_military() && near(u)).collect()
+        (self.foes.iter())
+            .filter(|u| u.kind.is_military() && !u.kind.is_ship() && near(u))
+            .collect()
     }
 
     /// Meets whoever crosses our borders with everything we have.
@@ -58,7 +60,9 @@ impl Mind<'_> {
         self.mem.alarm = Some((lead.tile(), self.now));
         self.mem.menace = self.mem.menace.max(threat);
         let abroad = |u: &UnitView| self.home_dist(u.pos) > 45.0;
-        let ready: Vec<&UnitView> = self.soldiers().filter(|u| !abroad(u)).collect();
+        let ready: Vec<&UnitView> = (self.soldiers())
+            .filter(|u| !abroad(u) && self.walkable(u.pos, lead))
+            .collect();
         let ours = total(ready.iter().copied());
         let march: Vec<UnitId> = ready
             .iter()
@@ -100,7 +104,7 @@ impl Mind<'_> {
         }
     }
 
-    fn train(&mut self, building: BuildingId, unit: UnitKind, urgent: bool) -> bool {
+    pub(super) fn train(&mut self, building: BuildingId, unit: UnitKind, urgent: bool) -> bool {
         let cost = unit.def().cost;
         let ok = if urgent {
             cost.iter().all(|(r, a)| self.purse[r.index()] >= *a)
@@ -180,7 +184,7 @@ impl Mind<'_> {
             self.train(hall, UnitKind::Scout, false);
         }
 
-        let coming: Vec<UnitKind> = self.queued().filter(|k| k.is_military()).collect();
+        let coming: Vec<UnitKind> = (self.queued()).filter(|k| k.is_military() && !k.is_ship()).collect();
         let squads = self.soldiers().filter(|u| u.kind != UnitKind::Scout).count() + coming.len();
         if squads as f32 + 1.0 > self.army_goal() || coming.len() >= 3 {
             return;
@@ -209,6 +213,7 @@ impl Mind<'_> {
             for &k in b.kind.def().trains {
                 let def = k.def();
                 if !k.is_military()
+                    || k.is_ship()
                     || k == UnitKind::Scout
                     || !def.tech.is_none_or(|t| self.knows(t))
                     || !self.affords(def.cost)
@@ -257,9 +262,11 @@ impl Mind<'_> {
 
     /// Plans and leads attacks on raider camps and enemy towns, and brings the army home afterwards.
     pub(super) fn campaign(&mut self) {
+        // Whoever cannot walk there is of no use.
+        let post = self.mem.mission.map_or(self.capital(), |m| m.at.center());
         let army: Vec<(UnitId, Pos, UnitActivity)> = self
             .soldiers()
-            .filter(|u| u.kind != UnitKind::Scout)
+            .filter(|u| u.kind != UnitKind::Scout && self.walkable(u.pos, post))
             .map(|u| (u.id, u.pos, u.activity))
             .collect();
         if army.is_empty() {
@@ -272,7 +279,9 @@ impl Mind<'_> {
             return;
         }
         if let Some(m) = self.mem.mission {
-            if !self.still_worth_it(&m, force) {
+            // Those who sailed are on their own.
+            let there = total((self.soldiers()).filter(|u| army.iter().any(|a| a.0 == u.id)));
+            if !self.still_worth_it(&m, if there < force { there } else { force }) {
                 self.mem.mission = None;
                 self.mem.pause(Chore::Mission, self.now + 2 * MINUTE);
                 self.go_home(&army);
@@ -281,9 +290,14 @@ impl Mind<'_> {
             self.advance(m, &army);
             return;
         }
-        if self.mem.take(Chore::Mission, self.now, 25 * SECOND)
-            && let Some((goal, at)) = self.pick_mission(force)
-        {
+        let ready = self.mem.voyage.is_none() && self.mem.take(Chore::Mission, self.now, 25 * SECOND);
+        if ready && let Some((goal, at)) = self.pick_mission(force) {
+            if let Goal::Siege(on, hall) = goal
+                && self.by_sea(at)
+            {
+                self.invade(on, hall, at);
+                return;
+            }
             let m = Mission {
                 goal,
                 at,
@@ -298,6 +312,43 @@ impl Mind<'_> {
         if self.mem.take(Chore::Muster, self.now, 15 * SECOND) {
             self.go_home(&army);
         }
+    }
+
+    /// Whether to come by ship: when there is no other way, and now and then to surprise a town on the coast.
+    fn by_sea(&self, at: TilePos) -> bool {
+        let coast = (self.sim.land.disc(at.center(), 9.0)).any(|p| self.sim.land.open_water(p));
+        !self.walkable(self.capital(), at.center()) || coast && self.has_transport() && self.roll(4) < 0.35
+    }
+
+    /// Puts the best of the army aboard whatever transports there are.
+    fn invade(&mut self, on: CivId, hall: BuildingId, at: TilePos) {
+        let home = self.capital();
+        let mut best: Vec<(f32, UnitId)> = (self.soldiers())
+            .filter(|u| u.kind != UnitKind::Scout && self.walkable(u.pos, home))
+            .map(|u| (power(u), u.id))
+            .collect();
+        best.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        // A boatload of heroes at least; a few militia would only be fed to the towers.
+        let boatload: f32 = best.iter().take(6).map(|b| b.0).sum();
+        if boatload < 5.0 || !self.has_transport() {
+            return;
+        }
+        let squads = best.into_iter().map(|b| b.1).collect();
+        self.set_sail(sea::Purpose::Siege(on, hall), at, squads);
+    }
+
+    /// The landing party goes to work.
+    pub(super) fn lay_siege(&mut self, on: CivId, hall: BuildingId, at: TilePos) {
+        let there: Vec<&UnitView> = (self.soldiers())
+            .filter(|u| self.walkable(u.pos, at.center()))
+            .collect();
+        self.mem.mission = Some(Mission {
+            goal: Goal::Siege(on, hall),
+            at,
+            since: self.now,
+            force: total(there.iter().copied()),
+            marching: true,
+        });
     }
 
     fn pick_mission(&self, force: f32) -> Option<(Goal, TilePos)> {
@@ -321,6 +372,7 @@ impl Mind<'_> {
             .into_iter()
             .filter(|p| p.kind == PoiKind::RaiderCamp && !p.spent)
             .map(|p| (p.id, p.at, self.home_dist(p.at.center())))
+            .filter(|(_, at, _)| self.walkable(hall, at.center()))
             .filter(|(_, at, d)| *d < 55.0 && force > self.guards(*at) * 1.35 + d * 0.02)
             .min_by(|a, b| a.2.total_cmp(&b.2))
             .map(|(id, at, _)| (Goal::Camp(id), at))

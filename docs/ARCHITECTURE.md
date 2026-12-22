@@ -59,7 +59,43 @@ impl Sim {
 Late joiners get a fair start: a good site away from strong neighbours, starting stock and known techs scaled to the
 median living civ (never better than it), and `protection_ticks` of truce that ends early if they attack someone.
 
+### Governors, towns, deeds and the chronicle
+
+`Civ::life` (`life.rs`) holds everything a realm is beyond bread and bricks. The rules live beside it:
+
+| module | rules |
+|---|---|
+| `governors` | three candidates now and then, one chair for each town and one in waiting, levels, pleas, retirement, gossip |
+| `towns` | focus (renown and rank), better halls (`Building::tier` of a town hall), projects |
+| `stories` | dilemmas with sequels, about neighbours or governors, and the yearly festival, which is a dilemma too |
+| `deeds` | the saga of each realm and the race for the great deeds |
+| `chronicle` | events, a measurement of every realm every few minutes, and eras (`Sim::annals`) |
+
+- Effects of governors, focus and projects go through `life_mods`. Those that are `Effect::is_local` change the output of
+  buildings that belong to that town. All others are felt by people, so they count by the share of the realm living there.
+- `Dilemma::ALL` holds ordinary dilemmas, sequels (raised only by an earlier answer) and festivals (`Dilemma::feast`). The
+  last option of each must be free: it is what silence means.
+- The first era ends when the Hearth Tree is finished, each later one when every deed that can be outdone has been.
+  `Sim::end_era` names it after the winner, who keeps a laurel, and the world plays on.
+- `chronicle_for` shows a realm its own story, that of realms it has met, and public news. When an era ends, everything up to
+  that moment becomes known to all. The server sends it as `ServerMsg::Chronicle` when `chronicle_revision` changes.
+
 `worldgen` and `pathfind` are pure modules with no knowledge of `Sim`.
+
+The sea (`naval`, and `ai/sea` for computer realms). Ships are units, `UnitKind::is_ship`, and share movement, combat and
+trade with squads: every question about where something can go takes a `Mover`, an owner plus whether it floats. `Land`
+numbers the connected stretches of water as it does those of land; *open water* is one of at least 900 tiles, and a
+*berth* is a tile of it beside a building.
+- Bridges never block ships, they only slow them down, so no road can cut the sea in two.
+- Passengers are taken out of the unit table and kept in `Unit::cargo`. They are nowhere else in the world: nothing can
+  see, hit or order them, but they are paid, counted and saved. A ship that sinks takes them along.
+- `Order::Board` and `Order::Land` are worked off by `naval_step`, and so are the rounds of fishing boats (`Trip`).
+- Swords cannot strike ships (`can_strike`). Frigates hit buildings as siege engines do, but as everywhere only troops
+  on foot take a town. Ships are mended beside a dock or shipyard only.
+- Pirates are raiders with ships: a cove is a `Camp` like any other and shares `Civ::next_raid`, so realms by the sea are
+  not raided more often than others. They only bother realms with a dock or shipyard.
+- Starts are always on the largest landmass. Islands are raised in the open sea around it, some with room for a town.
+
 AI and stewards (`ai`) act only through `Command`, exactly like humans. Stewards play conservatively: they keep people
 fed, repair and defend, and never declare war, found towns, tear things down or spend below a reserve.
 
@@ -117,19 +153,32 @@ Methods
 - `host_address() -> String` when hosting an open game, the LAN address friends type in
 - `command(name: String, args: Dictionary) -> int` returns seq. `name` is the snake_case `Command` variant; args are its fields:
   enums by string id, tiles as `Vector2i` / `Array[Vector2i]`, positions as `Vector2` in tiles, ids as int, `null` for None.
+  `embark {units, ship}` sends squads aboard a transport; `disembark {ships, at, only}` lands everyone, or just the
+  passenger `only`, on the beach nearest to `at`.
   Deal: `{type:"peace"|"non_aggression"|"trade_pact"|"alliance"|"exchange", give:{res:amt}, take:{res:amt}}`
 - `chat(channel: String, text: String)` "world" | "allies" | "civ"; `ping_map(at: Vector2)`; `set_speed(n: int)`; `answer_co_rule(player: int, accept: bool)`
 - `own() -> Dictionary` the `OwnCiv` struct field for field; `stock`/`rates` keyed by resource id; factors as `[[label, value], ...]`;
-  techs, policies, taxes as string ids; `score` a Dictionary plus `total`
-- `civs() -> Array[Dictionary]` the `CivPublic` list (relation "war|neutral|non_aggression|allied", ruler "human|steward|ai|fallen", `wonders` building ids of finished wonders, known even for unmet civs); `my_civ() -> int`
+  techs, policies, taxes as string ids; `score` a Dictionary plus `total`; `life` is
+  `{governors, candidates, candidates_ticks, seats, fee, towns, saga, saga_progress, deeds, about}` where
+  - a governor or candidate is `{id, name, face, trait, quirk, level, progress, town, loyalty, plea:{plea, ticks_left}|null,
+    days_served, local, realm}`; `local` and `realm` are effects as text, in the town and for those who live there.
+    A candidate's `id` is the `choice` of `hire_governor`
+  - a town is `{town, focus, rank, renown, weight, needed, progress, change_fee, hall, done, work:{id, progress}|null, share}`;
+    `work.id` is a project or "hall"
+  - a deed is `{deed, holder, progress, goal}`; `saga` counts finished chapters; `about` names whom the open dilemma concerns
+- `chronicle() -> Dictionary` `{era, past:[{era, winner, winner_name, ended}], every, lines:[{civ, skip, score, population}],
+  events:[{tick, civ, kind, text}]}`: measurements every `every` ticks, the first `skip` of them from before the realm existed
+- `civs() -> Array[Dictionary]` the `CivPublic` list (relation "war|neutral|non_aggression|allied", ruler "human|steward|ai|fallen", `wonders` building ids of finished wonders, known even for unmet civs; `laurels` eras named after them; `feast` the season whose festival decorates their streets, or null); `my_civ() -> int`
 - `world() -> Dictionary` `WorldInfo`; `market() -> Dictionary` `{prices:{id:float}, history:{id:PackedFloat32Array}}`
 - `players() -> Array[Dictionary]`; `is_host() -> bool`; `lobby() -> Dictionary`
 - `building(id: int) -> Dictionary`, `unit(id: int) -> Dictionary` view structs field for field, empty if unknown.
+  A unit's `cargo` is `[{id, kind, hp: 0..1}]` for our own ships and empty for everyone else's. Routes in `own()` have
+  `by_sea`. Units in the catalogue have `ship`, `trades` and `hold`, the number of squads it carries.
   `state` is `{type:"working"|"constructing"|"no_workers"|..., value: float|String}`
 - a `build` order shows on the map at once and vanishes if the server refuses; `my_buildings` only lists what the server knows
 - `my_buildings(kind_id: String) -> PackedInt32Array` ("" = all); `my_units(kind_id: String) -> PackedInt32Array`
 - `catalog() -> Dictionary` everything from `hm-content`, once, for tooltips:
-  `resources, buildings, units, techs, policies, cultures, ages, dilemmas, house_tiers, taxes, services, terrain, features` each
+  `resources, buildings, units, techs, policies, cultures, ages, dilemmas, house_tiers, taxes, services, governor_traits, pleas, focuses, halls, projects, deeds, saga, terrain, features` each
   `Array[Dictionary]` with `id, name, desc` and the def fields (costs as `{res: amt}`, effects as `Array[String]` descriptions, tech requirements as ids)
 - `can_afford(cost: Dictionary) -> bool`; `building_locked_reason(kind_id) -> String` ("" if buildable now)
 
@@ -139,7 +188,7 @@ Signals
 `notice(kind: String, text: String, tile: Vector2i)` (tile (-1,-1) = none), `command_failed(seq: int, name: String, reason: String)`,
 `chat_received(from: String, color: int, channel: String, text: String)`, `co_rule_request(player: int, name: String)`,
 `map_ping(from: String, color: int, at: Vector2)`, `fx(name: String, at: Vector2, data: Dictionary)` ("built", "destroyed", "unit_died", "shot", "house_upgraded", "town_founded", "coins"),
-`dilemma_received(id: String)`, `age_reached(age_id: String)`, `tech_completed(tech_id: String)`: always after the
+`chronicle_updated()`, `era_began(era: int)` when an era has just closed, `dilemma_received(id: String)`, `age_reached(age_id: String)`, `tech_completed(tech_id: String)`: always after the
 `own_updated` or `civs_updated` that shows them.
 After a drop, orders without an answer get `command_failed` too, although the server may have carried them out.
 
@@ -157,14 +206,15 @@ Methods
 - `set_zoom_level(level: int)` 1..5; `zoom_level() -> int`; `show_ping(from: String, color: int, at: Vector2)` (already connected to `Game.map_ping`)
 
 Mouse: Alt-click pings the map, Ctrl+right-click attack-moves, right-clicking a trade stop with caravans selected starts a route,
-right-clicking with a training building selected sets its rally point.
+right-clicking with a training building selected sets its rally point. Squads right-clicked onto one of our transports go
+aboard, and a laden transport right-clicked onto land puts them ashore.
 `mode_changed` sends "", "place:<kind>", "road", "remove_road", "wall", "demolish" or "target:<purpose>".
 `hover_changed` keys: `tile, sight, terrain, feature, road, owner, building, unit`.
 
 Signals
 `selection_changed(sel: Dictionary)` `{type:"none"|"building"|"units"|"tile", ids: PackedInt32Array, tile: Vector2i}`,
 `mode_changed(mode: String)`, `placement_info(valid: bool, reason: String, detail: String)`, `hover_changed(info: Dictionary)`,
-`target_picked(tile: Vector2i, unit: int, building: int)`, `sound(id: String, at: Vector2)` a sound effect id heard at a place in tiles: shots, blades, hammers, thunder
+`target_picked(tile: Vector2i, unit: int, building: int)`, `sound(id: String, at: Vector2)` a sound effect id heard at a place in tiles: shots, blades, hammers, thunder, gulls, harbour bells, ships launched and sunk
 
 ## Art
 
@@ -190,8 +240,8 @@ Team colour: pixels in the four `TEAM` key colours are recoloured by shader to t
 | `terrain` | `t/<terrain>`: dual-grid sheet of 16 cells laid out 4x4, cell index = bitmask NW=1 NE=2 SW=4 SE=8 of corners that are this terrain (0 empty, 15 full); full cell variants `t/<terrain>/v0..v3`; water sheets have `n`=4 animation frames side by side (each a 4x4 sheet). `road/0..15` and `bridge/0..15` by N=1 E=2 S=4 W=8 neighbours; `border/0..15` territory edge dashes using TEAM colours, same mask of sides |
 | `features` | `f/<feature>/<season>/v0..v3` for trees and plants, `f/<feature>/v0..v3` for deposits and fish (animated); decorations `d/<name>` (flowers, pebbles, tufts, reeds, logs, mushrooms, driftwood, snow lumps); `poi/<kind>`, `poi/<kind>/spent` |
 | `buildings` | `b/<building>` plus `b/house/t1..t4/v0..v2`, `b/wall/0..15`, `b/gate/h`, `b/gate/v`, `b/farm/<season>`, `b/<building>/night` lit-window overlay (same frame size), `b/scaffold/1..4` by size, `b/rubble/1..4`. Extra key `"smoke": [x,y]` where smoke rises |
-| `units` | `u/<unit>/<idle or walk or attack>/<s or e or n>` (west is mirrored), one figure each; `u/villager/<v0..v5>/walk/<dir>`, `u/villager/.../work/<dir>`; `u/<animal>` for sheep, deer, chicken, dog, gull |
-| `fx` | `fx/smoke, fx/fire, fx/dust, fx/arrow, fx/boulder, fx/sparkle, fx/coin, fx/splash, fx/blood_puff, fx/heal, fx/ping, fx/select_ring, fx/flag, fx/rain, fx/snow, fx/leaf, fx/cloud_shadow, fx/bird` |
+| `units` | `u/<unit>/<idle or walk or attack>/<s or e or n>` (west is mirrored), one figure each; ships (centre of the hull at the waterline) also have `u/<ship>/sink/e`, and only those with guns an `attack`; `u/villager/<v0..v5>/walk/<dir>`, `u/villager/.../work/<dir>`; `u/<animal>` for sheep, deer, chicken, dog, gull |
+| `fx` | `fx/smoke, fx/fire, fx/dust, fx/arrow, fx/boulder, fx/sparkle, fx/coin, fx/splash, fx/blood_puff, fx/heal, fx/ping, fx/select_ring, fx/flag, fx/rain, fx/snow, fx/leaf, fx/cloud_shadow, fx/bird`; `fx/sign/<focus>` (a frame for each rank from 0), `fx/hall/2..4` worn over `b/town_center`, `fx/garland/<season>/house` and `/hall`, `fx/laurel`, `fx/torch`, `fx/glow` |
 | `ui` | exported at 2x, details in [ART.md](ART.md): `icon/<category>/<id>` for content, `icon/<verb>` for actions and status; `crest/<culture>`; nine-patches `panel/<name>` with extra keys `"l","t","r","b"`; `cursor/<name>`; `portrait/<culture>`; `dilemma/<id>`; `logo` |
 | `title` | menu backdrop: 480x270 layers at 1x, tiling horizontally, plus `title/campfire` |
 

@@ -64,6 +64,7 @@ enum Out {
     Dilemma(Dilemma),
     Age(Age),
     Tech(Tech),
+    Era(u32),
 }
 
 #[derive(Clone, Copy)]
@@ -73,6 +74,7 @@ enum Topic {
     World,
     Market,
     Players,
+    Chronicle,
 }
 
 impl Out {
@@ -81,6 +83,7 @@ impl Out {
         match self {
             Out::Dilemma(_) | Out::Tech(_) => Some(Topic::Own),
             Out::Age(_) => Some(Topic::Civs),
+            Out::Era(_) => Some(Topic::Chronicle),
             _ => None,
         }
     }
@@ -100,6 +103,7 @@ struct Known {
     age: Option<Age>,
     /// Outer `None`: not heard yet. Inner: no dilemma is open.
     dilemma: Option<Option<Dilemma>>,
+    era: Option<u32>,
 }
 
 #[derive(GodotClass)]
@@ -130,7 +134,7 @@ pub struct GameClient {
     /// Commands without an answer yet.
     in_flight: HashMap<u32, &'static str>,
     signals_out: VecDeque<Out>,
-    updates: [Update; 5],
+    updates: [Update; 6],
     cursor_sent: Option<Instant>,
     catalog: Option<VarDictionary>,
 }
@@ -195,6 +199,11 @@ impl GameClient {
     fn age_reached(age_id: GString);
     #[signal]
     fn tech_completed(tech_id: GString);
+    #[signal]
+    fn chronicle_updated();
+    /// An era has closed, and this one, counted from 1, has begun.
+    #[signal]
+    fn era_began(era: i64);
 
     // Coming and going
 
@@ -401,6 +410,12 @@ impl GameClient {
     #[func]
     fn civs(&self) -> Array<VarDictionary> {
         dict::dicts(self.mirror.borrow().civs.iter().map(dict::civ))
+    }
+
+    /// The story of the world as our realm knows it.
+    #[func]
+    fn chronicle(&self) -> VarDictionary {
+        crate::life::chronicle(&self.mirror.borrow().chronicle)
     }
 
     #[func]
@@ -810,6 +825,14 @@ impl GameClient {
                 self.mirror.borrow_mut().civs = civs;
                 self.updated(Topic::Civs);
             }
+            ServerMsg::Chronicle(chronicle) => {
+                let old = self.known.era.replace(chronicle.era);
+                if old.is_some_and(|old| chronicle.era > old) {
+                    self.signals_out.push_back(Out::Era(chronicle.era));
+                }
+                self.mirror.borrow_mut().chronicle = *chronicle;
+                self.updated(Topic::Chronicle);
+            }
             ServerMsg::World(world) => {
                 self.mirror.borrow_mut().world = world;
                 self.updated(Topic::World);
@@ -882,7 +905,14 @@ impl GameClient {
                 self.emit(out);
             }
         }
-        for topic in [Topic::Own, Topic::Civs, Topic::World, Topic::Market, Topic::Players] {
+        for topic in [
+            Topic::Own,
+            Topic::Civs,
+            Topic::World,
+            Topic::Market,
+            Topic::Players,
+            Topic::Chronicle,
+        ] {
             self.emit_update(topic, UPDATE_PERIOD);
         }
     }
@@ -904,6 +934,7 @@ impl GameClient {
             Topic::World => self.signals().world_updated().emit(),
             Topic::Market => self.signals().market_updated().emit(),
             Topic::Players => self.signals().players_updated().emit(),
+            Topic::Chronicle => self.signals().chronicle_updated().emit(),
         }
     }
 
@@ -953,6 +984,7 @@ impl GameClient {
             Out::Dilemma(d) => self.signals().dilemma_received().emit(d.id()),
             Out::Age(a) => self.signals().age_reached().emit(a.id()),
             Out::Tech(t) => self.signals().tech_completed().emit(t.id()),
+            Out::Era(era) => self.signals().era_began().emit(i64::from(era)),
         }
     }
 }
@@ -980,6 +1012,8 @@ mod tests {
             opinion: 0,
             met: false,
             wonders,
+            laurels: 0,
+            feast: None,
         };
         let mut mirror = Mirror::default();
         mirror.begin(CivId(0), 1, 1, TilePos::default());

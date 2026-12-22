@@ -9,6 +9,7 @@ const MAX_REQUESTS := 3
 
 var _hud: Hud
 var _dilemma: Button
+var _court: Button
 ## Open requests: the panel of each player who wants to rule with us.
 var _requests: Dictionary = {}
 
@@ -25,15 +26,44 @@ func _ready() -> void:
 	_dilemma.visible = false
 	Ui.tip(_dilemma, "A decision is waiting\nIf you do not choose in time, your council will.")
 	add_child(_dilemma)
+	_court = Ui.button("", "governor", _open_court)
+	_court.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_court.visible = false
+	_court.add_theme_constant_override("icon_max_width", 32)
+	add_child(_court)
 	Game.co_rule_request.connect(_on_request)
 	Game.own_updated.connect(refresh)
 
 
 func refresh() -> void:
 	var d: Variant = Db.own().get("dilemma")
+	_refresh_court()
 	_dilemma.visible = d is Dictionary and not _hud.dilemma_open()
 	if _dilemma.visible:
 		Ui.set_text(_dilemma, "%s  %s" % [Db.label("dilemmas", str((d as Dictionary)["dilemma"])), Ui.ticks(float((d as Dictionary)["ticks_left"]))])
+
+
+## Would-be governors at the gate come first, then whatever those in office ask for.
+func _refresh_court() -> void:
+	var l := Life.own()
+	var text := ""
+	if not (l.get("candidates", []) as Array).is_empty():
+		text = "Three would like to govern a town  %s" % Ui.ticks(float(l["candidates_ticks"]))
+	else:
+		for g: Dictionary in l.get("governors", []):
+			if g["plea"] != null and text.is_empty():
+				var p: Dictionary = g["plea"]
+				text = "%s asks for %s  %s" % [g["name"], Db.label("pleas", str(p["plea"])).to_lower(), Ui.ticks(float(p["ticks_left"]))]
+	_court.visible = not text.is_empty()
+	if _court.visible:
+		Ui.set_text(_court, text)
+
+
+func _open_court() -> void:
+	if (Life.own().get("candidates", []) as Array).is_empty():
+		_hud.open_realm("court")
+	else:
+		_hud.open_window(GovernorWin.new())
 
 
 func _on_request(player: int, name: String) -> void:

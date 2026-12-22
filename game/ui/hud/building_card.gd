@@ -51,6 +51,7 @@ var _pause: Button
 var _repair: Button
 var _raze: Button
 var _raze_armed := false
+var _hall: HallStrip
 
 
 func _init(hud: Hud) -> void:
@@ -92,6 +93,8 @@ func _ready() -> void:
 	add_child(_owner)
 	_detail = Ui.vbox(6)
 	add_child(_detail)
+	_hall = HallStrip.new(_hud)
+	_detail.add_child(_hall)
 	_build_staff()
 	_build_output()
 	_build_home()
@@ -254,6 +257,9 @@ func _refresh_detail(b: Dictionary, d: Dictionary, def: Dictionary) -> void:
 	var type := str((b["state"] as Dictionary)["type"])
 	var built := type != "constructing"
 	var jobs := int(def["workers"])
+	_hall.visible = built and _kind == "town_center"
+	if _hall.visible:
+		_hall.show_town(_id)
 	_staff.visible = built and jobs > 0
 	if _staff.visible:
 		var wanted: Variant = d["workers_wanted"]

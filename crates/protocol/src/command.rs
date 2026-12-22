@@ -86,6 +86,17 @@ pub enum Command {
     Disband {
         units: Vec<UnitId>,
     },
+    /// Go aboard a transport, which comes to the nearest shore if it is at rest.
+    Embark {
+        units: Vec<UnitId>,
+        ship: UnitId,
+    },
+    /// Sail to the shore nearest to `at` and land there: everyone, or `only` one squad. They then walk on to `at`.
+    Disembark {
+        ships: Vec<UnitId>,
+        at: Pos,
+        only: Option<UnitId>,
+    },
 
     Research {
         tech: Tech,
@@ -111,13 +122,45 @@ pub enum Command {
         town: BuildingId,
         name: String,
     },
+    /// Takes one of those offering their service, by their place in the list.
+    HireGovernor {
+        choice: u8,
+    },
+    /// Sends a governor to run a town, or back to the capital to wait. Whoever was there makes room.
+    AssignGovernor {
+        governor: u32,
+        town: Option<BuildingId>,
+    },
+    DismissGovernor {
+        governor: u32,
+    },
+    AnswerPlea {
+        governor: u32,
+        grant: bool,
+    },
+    /// Settles what a town is to be known for. The first choice is free.
+    SetFocus {
+        town: BuildingId,
+        focus: Focus,
+    },
+    UpgradeHall {
+        town: BuildingId,
+    },
+    StartProject {
+        town: BuildingId,
+        project: Project,
+    },
+    /// Gives up what the hall is busy with, for a full refund.
+    CancelProject {
+        town: BuildingId,
+    },
 
     /// World market. Positive `amount` buys, negative sells.
     MarketTrade {
         resource: Resource,
         amount: i32,
     },
-    /// Assign an idle caravan to run between two towns, markets, docks or trading posts.
+    /// Assign a caravan to run between two towns, markets, docks or trading posts, or a trade ship between two docks.
     CreateRoute {
         caravan: UnitId,
         from: BuildingId,
@@ -214,4 +257,16 @@ pub enum CommandError {
     NoRoom,
     #[error("Those places are too close together to trade between")]
     TooClose,
+    #[error("The town hall is busy with something else")]
+    HallBusy,
+    #[error("Needs a {}", HALLS[usize::from(*.0).clamp(1, HALLS.len()) - 1].name)]
+    NeedsHall(u8),
+    #[error("Not before the {}", .0.name())]
+    NeedsAge(Age),
+    #[error("Every governor's chair is taken. Another town would mean another chair")]
+    NoChair,
+    #[error("No ship can get there")]
+    NoSeaWay,
+    #[error("There is no room left aboard")]
+    ShipFull,
 }

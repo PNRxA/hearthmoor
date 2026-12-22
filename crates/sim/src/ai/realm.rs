@@ -33,10 +33,12 @@ const STUDIES: [Tech; Tech::COUNT] = [
     Tech::Sailing,
     Tech::Coinage,
     Tech::HorsebackRiding,
+    Tech::Shipbuilding,
     Tech::Architecture,
     Tech::Guilds,
     Tech::Drama,
     Tech::Machinery,
+    Tech::Navigation,
     Tech::Fortification,
     Tech::Medicine,
     Tech::Banking,
@@ -53,6 +55,7 @@ impl Mind<'_> {
             return;
         }
         let p = self.persona;
+        let coastal = self.coastal();
         let wish = |t: Tech, place: usize| {
             let lean = match t.def().branch {
                 TechBranch::Growth => 0.0,
@@ -66,7 +69,13 @@ impl Mind<'_> {
             } else {
                 lean + chance(self.me, 100 + t.index() as u64) * 3.0
             };
-            lean - place as f32
+            // Whoever lives by the sea wants to know what is on the other side.
+            let salt = match t {
+                Tech::Sailing if coastal => 9.0,
+                Tech::Shipbuilding if self.mem.pirates_seen > 0 => 5.0,
+                _ => 0.0,
+            };
+            lean + salt - place as f32
         };
         let open = |t: &Tech| t.def().age <= self.age && !self.knows(*t);
         let best = (STUDIES.iter().copied().enumerate())
@@ -188,6 +197,7 @@ impl Mind<'_> {
             Dilemma::BanditToll => 2,
             Dilemma::OldTree if mood < 45.0 || self.persona.build >= 1.0 || self.steward => 0,
             Dilemma::OldTree => 1,
+            _ => self.story_choice(d),
         };
         self.out.push(Command::AnswerDilemma { dilemma: d, option });
     }
@@ -515,7 +525,10 @@ impl Mind<'_> {
         let mut best: Option<(f32, BuildingId, BuildingId)> = None;
         let mut consider = |a: (BuildingId, Pos), b: (BuildingId, Pos), favour: f32| {
             let d = a.1.dist(b.1);
-            if !(crate::trade::MIN_ROUTE..=95.0).contains(&d) || !self.mem.due(Chore::Route(a.0, b.0), self.now) {
+            if !(crate::trade::MIN_ROUTE..=95.0).contains(&d)
+                || !self.mem.due(Chore::Route(a.0, b.0), self.now)
+                || !self.walkable(a.1, b.1)
+            {
                 return;
             }
             // Gold per second, with some respect for the dangers of long roads.
@@ -584,6 +597,9 @@ impl Mind<'_> {
             .iter()
             .find(|u| u.kind == UnitKind::Settler)
             .map(|u| (u.id, u.pos, u.activity));
+        if (self.mem.voyage.as_ref()).is_some_and(|v| v.purpose == sea::Purpose::Settle) {
+            return;
+        }
         let Some((id, pos, activity)) = settler else {
             self.mem.settling = None;
             self.call_settlers();
@@ -620,7 +636,17 @@ impl Mind<'_> {
                 if !self.mem.take(Chore::Settle, self.now, 10 * SECOND) {
                     return;
                 }
-                if let Some(at) = self.town_site(pos) {
+                // An island is worth the trouble if it beats what is left on the mainland.
+                let full = self.towns.len() as f32 >= self.mainland_towns();
+                let near = self.town_site(pos, false).filter(|_| !full);
+                let isle = self.town_site(pos, true).filter(|_| self.has_transport());
+                if let Some((s, at)) = isle
+                    && near.is_none_or(|n| s + 4.0 > n.0)
+                    && self.set_sail(sea::Purpose::Settle, at, vec![id])
+                {
+                    return;
+                }
+                if let Some((_, at)) = near {
                     self.mem.settling = Some((id, at, self.now));
                     self.out.push(Command::Move {
                         units: vec![id],
@@ -646,6 +672,11 @@ impl Mind<'_> {
         }
     }
 
+    /// Towns this ruler is content with, islands aside.
+    fn mainland_towns(&self) -> f32 {
+        (3.4 * self.persona.spread).clamp(3.0, 5.0).round()
+    }
+
     fn call_settlers(&mut self) {
         let pop = self.own.population as f32;
         let towns = self.towns.len() as f32;
@@ -654,9 +685,12 @@ impl Mind<'_> {
             .iter()
             .find(|b| b.kind == BuildingKind::TownCenter && done(b))
             .map(|b| b.id);
+        // Leave room in the world for those who come later. Islands are for whoever has the ships.
+        let ready = self.mem.due(Chore::Settle, self.now) && self.has_transport();
+        let isle = ready.then(|| self.town_site(self.capital(), true)).flatten();
+        let most = self.mainland_towns() + if isle.is_some() { 1.0 } else { 0.0 };
         let wanted = self.knows(Tech::Wayfinding)
-            // Leave room in the world for those who come later.
-            && towns < (3.4 * self.persona.spread).clamp(3.0, 5.0).round()
+            && towns < most
             && self.towns.iter().all(|t| t.done)
             && pop * self.persona.spread > 34.0 * towns
             && !self.alarmed()
@@ -673,7 +707,7 @@ impl Mind<'_> {
             return;
         }
         if let Some(hall) = hall
-            && self.town_site(self.capital()).is_some()
+            && (isle.is_some() || self.town_site(self.capital(), false).is_some())
         {
             self.set_aside(UnitKind::Settler.def().cost);
             self.out.push(Command::Train {
@@ -683,8 +717,9 @@ impl Mind<'_> {
         }
     }
 
-    /// The most promising unclaimed place for a town hall that settlers at `from` could reach.
-    fn town_site(&self, from: Pos) -> Option<TilePos> {
+    /// The most promising unclaimed place for a town hall that settlers at `from` could reach, on foot or `overseas`,
+    /// with its score.
+    fn town_site(&self, from: Pos, overseas: bool) -> Option<(f32, TilePos)> {
         let wanted = [Feature::StoneDeposit, Feature::OreDeposit, Feature::ClayDeposit];
         // What the realm still lacks is worth moving for.
         let missing: Vec<Feature> = wanted
@@ -704,7 +739,12 @@ impl Mind<'_> {
             for x in (4..self.w - 4).step_by(2) {
                 let c = Pos::new(x as f32 + 0.5, y as f32 + 0.5);
                 let home = self.home_dist(c);
-                if !(28.0..=54.0).contains(&home) {
+                let reach = if overseas { 28.0..=120.0 } else { 28.0..=54.0 };
+                if !reach.contains(&home) {
+                    continue;
+                }
+                let there = TilePos::new(x as u16, y as u16);
+                if self.sim.land.joined(from.tile(), there) == overseas {
                     continue;
                 }
                 let closest = |list: &[Pos]| list.iter().map(|p| p.dist(c)).fold(f32::MAX, f32::min);
@@ -749,17 +789,22 @@ impl Mind<'_> {
                         }
                     }
                 }
-                let mut s = land / 12.0 + trees.min(40.0) / 8.0 - (home - 32.0).abs() * 0.35 - from.dist(c) * 0.08;
+                let far = if overseas {
+                    home * 0.05
+                } else {
+                    (home - 32.0).abs() * 0.35 + from.dist(c) * 0.08
+                };
+                let mut s = land / 12.0 + trees.min(40.0) / 8.0 - far;
                 for (n, f) in found.iter().zip(wanted) {
                     let need = if missing.contains(&f) { 5.0 } else { 1.0 };
                     s += (n.min(4.0) / 4.0) * need;
                 }
                 s -= (38.0 - rival).max(0.0) * 0.4;
-                if land > 110.0 && best.is_none_or(|b| s > b.0) {
+                if land > if overseas { 80.0 } else { 110.0 } && best.is_none_or(|b| s > b.0) {
                     best = Some((s, at));
                 }
             }
         }
-        best.map(|b| b.1)
+        best
     }
 }

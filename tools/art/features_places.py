@@ -652,6 +652,58 @@ def sunken_hoard(frame):
     return b
 
 
+def pirate_cove(frame):
+    """A wreck turned over for a roof, a black flag and a fire on the beach. None is the cove after it burnt."""
+    spent = frame is None
+    b = trodden("cove", tones=(P.SAND[3], P.SAND[4], P.SAND[2]))
+    hull = Brush(W, H)
+    for x in range(4, 35):  # the keel runs along the top
+        u = (x - 4) / 30
+        arch = math.sin(min(1.0, u * 1.25) * math.pi / 2) * (1 if u < 0.8 else math.cos((u - 0.8) / 0.2 * 1.2))
+        top = round(27 - 13 * arch)
+        for y in range(top, 29):
+            k = y - top
+            tone = 4 if k < 2 else 3 if (k + round(u * 4)) % 4 else 1
+            c = P.WOOD[max(0, tone - (x > 26))]
+            if spent and (x * 7 + y * 5) % 11 < 4 + (x > 18) * 3:
+                c = P.INK_SOFT if (x + y) % 3 else P.WOOD[0]
+            if spent and x > 20 and k < 5 + (x * 3) % 4:
+                continue
+            hull.dot(x, y, c)
+    if not spent:
+        for y in range(20, 29):  # a door sawn into the planks
+            for x in range(15, 21):
+                if not (y == 20 and x in (15, 20)):
+                    hull.dot(x, y, P.WOOD[0] if x > 15 else P.WOOD[1])
+        hull.dot(18, 24, P.GOLD[4])
+        hull.rect(24, 21, 3, 3, P.WOOD[0])
+        hull.dot(25, 22, P.GOLD[4]), hull.dot(24, 22, P.GOLD[3])
+    cast(b, hull, P.INK, shadow=(20, 29, 17, 2.4))
+    if spent:
+        for x, y in ((12, 24), (24, 27), (30, 35), (17, 37)):
+            b.dot(x, y, P.STONE[3]), b.dot(x + 1, y, P.STONE[2])
+    else:
+        pole = Brush(W, H)
+        for y in range(3, 30):
+            pole.dot(36, y, P.WOOD[3 if y % 5 else 2])
+        sway = (0, 1, 1, 0)[frame]
+        for r, row in enumerate(("1111111110", "1155555100", "1150505100", "115555510.", "111555110.", "115111510.", "11111110..")):
+            pole.draw([row], 25, 4 + r + (sway if r > 3 else 0), KEY)
+        cast(b, pole, P.INK, shadow=(38, 30, 3, 1))
+    pit = Brush(W, H)
+    pit.rect(13, 37, 7, 2, P.EARTH[0])
+    pit.line(13, 39, 19, 37, P.WOOD[2]), pit.line(13, 37, 19, 39, P.WOOD[1])
+    cast(b, pit, P.STONE[0])
+    loot = Brush(W, H)
+    loot.draw(["FEEEF", "EDDDC", "DCDCB", "CBBBB"], 30, 33, KEY)
+    loot.draw(["BDDB", "DEED", "0110", "DEDC", "BCCB"], 26, 33, KEY)
+    if not spent:
+        b.draw(FLAMES[frame], 12, 32, KEY)
+        loot.draw([".yoy.", "yoyoO", "OoOoO"], 31, 37, KEY)
+    cast(b, loot, P.WOOD[0], shadow=(33, 38, 7, 1.6))
+    return b
+
+
 def places():
     """Kind -> (animation frames, spent picture)."""
     return {
@@ -659,5 +711,6 @@ def places():
         "raider_camp": ([raider_camp(f).image() for f in range(4)], raider_camp(None).image()),
         "ancient_shrine": ([ancient_shrine(f).image() for f in range(4)], ancient_shrine(None).image()),
         "hermit_hut": ([hermit_hut(False).image()], hermit_hut(True).image()),
+        "pirate_cove": ([pirate_cove(f).image() for f in range(4)], pirate_cove(None).image()),
         "sunken_hoard": ([sunken_hoard(f).image() for f in range(6)], sunken_hoard(None).image()),
     }

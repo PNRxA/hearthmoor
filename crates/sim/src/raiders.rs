@@ -68,17 +68,23 @@ impl Sim {
         }
         for p in 0..self.pois.len() {
             let poi = &self.pois[p];
+            let (id, cove) = (poi.id, poi.kind == PoiKind::PirateCove);
             if let Some(camp) = poi.camp.filter(|_| poi.spent.is_none()) {
-                self.camp_step(poi.id, camp);
+                if cove {
+                    self.cove_step(id, camp);
+                } else {
+                    self.camp_step(id, camp);
+                }
             }
         }
         if self.tick >= self.next_camp {
             self.next_camp = self.tick + 4 * MINUTE;
             self.settle_camp();
+            self.settle_cove();
         }
     }
 
-    fn camp_alive(&self, id: PoiId) -> bool {
+    pub(crate) fn camp_alive(&self, id: PoiId) -> bool {
         self.pois.get(id.0).is_some_and(|p| p.spent.is_none())
     }
 
@@ -105,7 +111,7 @@ impl Sim {
     }
 
     /// How far along the leading realms are, as an age index.
-    fn world_age(&self) -> usize {
+    pub(crate) fn world_age(&self) -> usize {
         (self.civs.iter().filter(|c| !c.fallen))
             .map(|c| c.age.index())
             .max()
@@ -113,7 +119,7 @@ impl Sim {
     }
 
     /// What a realm looks like to a hungry outlaw, in raiders.
-    fn temptation(&self, c: usize) -> f32 {
+    pub(crate) fn temptation(&self, c: usize) -> f32 {
         let civ = &self.civs[c];
         civ.pop as f32 / 22.0 + civ.stock_value() / 1100.0 + civ.age.index() as f32 * 0.8
     }
@@ -193,6 +199,9 @@ impl Sim {
     fn raider_orders(&mut self, i: usize) {
         let u = &self.units[i];
         let Some(r) = u.raider else { return };
+        if u.kind.is_ship() {
+            return self.pirate_orders(i, r);
+        }
         let idle = matches!(u.order, Order::Idle) && u.target.is_none() && u.want.is_none();
         let pos = u.pos;
         let home = self.pois.get(r.camp.0).map(|p| p.at.center());
@@ -253,14 +262,14 @@ impl Sim {
         }
     }
 
-    fn set_phase(&mut self, i: usize, phase: RaidPhase) {
+    pub(crate) fn set_phase(&mut self, i: usize, phase: RaidPhase) {
         if let Some(r) = &mut self.units[i].raider {
             r.phase = phase;
         }
     }
 
     /// Marks a raider so that the next sweep removes it.
-    fn retire(&mut self, id: UnitId) {
+    pub(crate) fn retire(&mut self, id: UnitId) {
         if let Some(u) = self.units.get_mut(id.0) {
             u.raider = Some(Raider {
                 camp: PoiId(u32::MAX),
@@ -276,12 +285,19 @@ impl Sim {
         self.pois[p].spent = Some(self.tick);
         let c = usize::from(civ.0);
         let years = camp.map_or(0, |k| (self.tick - k.born) / TICKS_PER_YEAR) as f32;
-        let gold = (70.0 + 25.0 * years.min(8.0) + 20.0 * self.world_age() as f32).round();
+        let cove = self.pois[p].kind == PoiKind::PirateCove;
+        let share = if cove { 1.6 } else { 1.0 };
+        let gold = ((70.0 + 25.0 * years.min(8.0) + 20.0 * self.world_age() as f32) * share).round();
         self.civs[c].camps_cleared += 1;
         self.civs[c].gain(Resource::Gold, gold);
         self.add_culture(c, 15.0);
         self.coins(at, gold);
-        let text = format!("Raider camp destroyed! You recovered {gold} gold of stolen goods.");
+        let what = if cove {
+            "Pirate cove burnt out"
+        } else {
+            "Raider camp destroyed"
+        };
+        let text = format!("{what}! You recovered {gold} gold of stolen goods.");
         self.tell(civ, NoticeKind::Good, text, Some(at));
         // The neighbours sleep better too.
         for o in 0..self.civs.len() {
@@ -296,7 +312,7 @@ impl Sim {
     /// New outlaws gather far from any town as old camps are cleared.
     fn settle_camp(&mut self) {
         let camps = (self.pois.iter())
-            .filter(|p| p.camp.is_some() && p.spent.is_none())
+            .filter(|p| p.kind == PoiKind::RaiderCamp && p.spent.is_none())
             .count();
         let area = self.land.tiles.len();
         if camps >= (area / 8000).max(2) {

@@ -1,11 +1,12 @@
 class_name RealmPanel
 extends HudWin
-## People, economy and laws of this realm.
+## People, economy, laws, towns and governors of this realm.
 
 var _tabs: Segments
 var _page: VBoxContainer
 var _update := Callable()
 var _tick := 0
+var _first := "people"
 
 
 func _init(owner_hud: Hud) -> void:
@@ -17,14 +18,23 @@ func build() -> void:
 	if not me.is_empty():
 		set_title(str(me["name"]))
 	_tabs = tabs([PackedStringArray(["people", "People", "population"]), PackedStringArray(["economy", "Economy", "wealth"]),
-		PackedStringArray(["laws", "Laws", "policy"])], _open)
+		PackedStringArray(["laws", "Laws", "policy"]), PackedStringArray(["towns", "Towns", "town"]),
+		PackedStringArray(["court", "Court", "governor"])], show_tab)
 	body.add_child(_tabs)
 	_page = Ui.vbox(8)
 	_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(_page)
 	Game.own_updated.connect(refresh)
-	_tabs.select("people")
-	_open("people")
+	show_tab(_first)
+
+
+## Opens at one of the tabs, or turns to it when already open.
+func show_tab(id: String) -> void:
+	_first = id
+	if _tabs == null:
+		return
+	_tabs.select(id)
+	_open(id)
 
 
 func _open(id: String) -> void:
@@ -36,6 +46,10 @@ func _open(id: String) -> void:
 			_economy()
 		"laws":
 			_laws()
+		"towns", "court":
+			var page: Control = TownsPage.new(hud) if id == "towns" else CourtPage.new(hud)
+			_page.add_child(page)
+			_update = page.refresh
 	refresh()
 
 

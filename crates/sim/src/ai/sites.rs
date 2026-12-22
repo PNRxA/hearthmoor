@@ -92,7 +92,12 @@ impl Mind<'_> {
                 } else if kind == BuildingKind::Fishery {
                     (0.5 + 0.2 * self.features(center(kind, at), def.radius, &[Feature::Fish]) as f32).min(1.3)
                 } else {
-                    1.0
+                    // Ships cannot sail on a pond.
+                    match (self.sim.land.berth(at, def.size), kind) {
+                        (Some(_), _) => 1.0,
+                        (None, BuildingKind::Shipyard) => 0.0,
+                        _ => 0.6,
+                    }
                 }
             }
         }
@@ -333,7 +338,10 @@ impl Mind<'_> {
         }
         let first = self.capital();
         let hall = |t: &Town| TilePos::new(t.x as u16 - 1, t.y as u16 - 1);
-        let mut lonely: Vec<&Town> = self.towns.iter().filter(|t| t.done && t.center != first).collect();
+        // Islands stay islands: a mile of bridges is no substitute for a ship.
+        let mut lonely: Vec<&Town> = (self.towns.iter())
+            .filter(|t| t.done && t.center != first && self.walkable(t.center, first))
+            .collect();
         lonely.sort_by(|a, b| a.center.dist(first).total_cmp(&b.center.dist(first)));
         let Some(home) = self.towns.iter().find(|t| t.center == first) else {
             return;

@@ -170,7 +170,7 @@ impl Mind<'_> {
             .population
             .saturating_sub(self.own.employed + self.own.builders)
             .min(10) as f32;
-        let have = self.capacity(R::Food) + idle * FORAGED * 0.6;
+        let have = self.capacity(R::Food) + self.netted() + idle * FORAGED * 0.6;
         let short = self.stock(R::Food) < pop * 3.0 && self.rate(R::Food) < 0.0;
         if have >= need && !(short && have < need * 1.35) {
             return;
@@ -338,6 +338,9 @@ impl Mind<'_> {
         }
         if staffed(B::Dock) && (n(B::Dock) as f32) < pop / 40.0 * p.trade {
             out.push((52.0, B::Dock));
+        }
+        if n(B::Shipyard) == 0 && pop > 38.0 && solvent {
+            out.push((49.0 + 3.0 * p.trade, B::Shipyard));
         }
         if self.own.routes.len() >= 2 && (n(B::TradingPost) as f32) < self.towns.len() as f32 * p.trade - 0.4 {
             out.push((34.0, B::TradingPost));

@@ -283,7 +283,7 @@ pub fn draw_nature(c: &Ctx, l: &mut Layers) {
                 let from = at + Vector2::new((mx - s.ox) as f32, (my - s.oy) as f32);
                 smoke(c, l, from, at.y + 13.0, 3, 0.3, Tint::None, 0.6);
             }
-            if !p.spent && p.kind != PoiKind::RaiderCamp {
+            if !p.spent && !matches!(p.kind, PoiKind::RaiderCamp | PoiKind::PirateCove) {
                 let tw = (c.t * 0.7 + hashf(p.at.x as i32, p.at.y as i32, 9)).fract();
                 if tw < 0.4 {
                     let q = Quad::new(
@@ -412,6 +412,7 @@ fn draw_building(c: &Ctx, l: &mut Layers, b: &BuildingView, at: Vector2) {
 
     shadow(sprite.at(anim), 1.0);
     quad(l, sprite.at(anim), false, body);
+    super::life::adorn(c, l, b, at, team, depth, body);
     let lit = show_windows(c, b);
     if let (Some(n), true) = (night, lit > 0.0) {
         quad(l, n.at(anim), true, lit * body);

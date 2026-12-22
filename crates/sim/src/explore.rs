@@ -11,7 +11,7 @@ const FADE_CAMP: u64 = 6 * TICKS_PER_DAY;
 impl Sim {
     pub(crate) fn add_poi(&mut self, kind: PoiKind, at: TilePos) -> PoiId {
         let id = PoiId(self.new_id());
-        let camp = (kind == PoiKind::RaiderCamp).then(|| self.new_camp());
+        let camp = matches!(kind, PoiKind::RaiderCamp | PoiKind::PirateCove).then(|| self.new_camp());
         self.pois.push(Poi {
             id,
             kind,
@@ -19,7 +19,9 @@ impl Sim {
             spent: None,
             camp,
         });
-        if camp.is_some() {
+        if kind == PoiKind::PirateCove {
+            self.man_cove(id);
+        } else if camp.is_some() {
             self.garrison(id, 2);
         }
         id
@@ -41,8 +43,17 @@ impl Sim {
                 continue;
             }
             let at = poi.at.center();
+            let cove = poi.kind == PoiKind::PirateCove;
+            let reach = |u: &Unit| {
+                if cove && u.kind.is_ship() {
+                    naval::BROADSIDE
+                } else {
+                    REACH
+                }
+            };
             let visitor = (self.units.iter())
-                .filter(|u| u.route.is_none() && u.pos.dist(at) <= REACH)
+                .filter(|u| u.route.is_none() && u.pos.dist(at) <= reach(u))
+                .filter(|u| if cove { u.kind.is_military() } else { !u.kind.is_ship() })
                 .find_map(|u| u.owner.map(|o| (o, u.id, u.kind)));
             let Some((civ, unit, kind)) = visitor else { continue };
             if poi.camp.is_some() {
@@ -65,6 +76,7 @@ impl Sim {
     /// Sends a scout to the most promising place it knows of, or to the edge of the known world.
     fn wander(&mut self, i: usize) {
         let u = &self.units[i];
+        let who = u.mover();
         let (pos, Some(civ)) = (u.pos, u.owner) else { return };
         let c = usize::from(civ.0);
         // Sites with a camp nearby are best left alone.
@@ -73,7 +85,7 @@ impl Sim {
         let site = (self.pois.iter())
             .filter(|p| p.spent.is_none() && p.camp.is_none() && self.explored(c, p.at) && !danger(p.at.center()))
             .map(|p| p.at.center())
-            .filter(|p| p.dist(pos) < 45.0 && p.dist(pos) > REACH && self.land.joined(pos.tile(), p.tile()))
+            .filter(|p| p.dist(pos) < 45.0 && p.dist(pos) > REACH && self.linked(who, pos.tile(), p.tile()))
             .min_by(|a, b| a.dist(pos).total_cmp(&b.dist(pos)));
         // A stuck scout sometimes ignores the obvious target and tries elsewhere.
         if let Some(p) = site
@@ -91,7 +103,7 @@ impl Sim {
             };
             let t = p.tile();
             let new = !self.explored(c, t);
-            if !self.land.joined(pos.tile(), t) || dx.hypot(dy) < 5.0 {
+            if !self.linked(who, pos.tile(), t) || dx.hypot(dy) < 5.0 {
                 continue;
             }
             let score = dx.hypot(dy) + if new { 0.0 } else { 150.0 };
@@ -148,7 +160,7 @@ impl Sim {
                     format!("A hermit feeds your party and teaches them the wild: +{food} food and a promotion.")
                 }
             },
-            PoiKind::Ruins | PoiKind::RaiderCamp => match self.rng.below(6) {
+            PoiKind::Ruins | PoiKind::RaiderCamp | PoiKind::PirateCove => match self.rng.below(6) {
                 0 => {
                     let until = self.tick + 2 * TICKS_PER_DAY;
                     self.civs[c].set_temp(TempKind::Tales, until);

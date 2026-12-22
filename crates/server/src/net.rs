@@ -504,12 +504,15 @@ fn vet(cmd: &Command) -> Option<usize> {
         Command::BuildRoad { tiles } | Command::RemoveRoad { tiles } | Command::BuildWall { tiles } => tiles.len(),
         Command::Move { units, to, .. } if finite(to) => units.len(),
         Command::Move { .. } => return None,
+        Command::Disembark { ships, at, .. } if finite(at) => ships.len(),
+        Command::Disembark { .. } => return None,
         Command::SetRally { at: Some(p), .. } if !finite(p) => return None,
         Command::AttackUnit { units, .. }
         | Command::AttackBuilding { units, .. }
         | Command::Stop { units }
         | Command::SetStance { units, .. }
         | Command::AutoExplore { units, .. }
+        | Command::Embark { units, .. }
         | Command::Disband { units } => units.len(),
         Command::QueueResearch { techs } => techs.len(),
         Command::Propose {

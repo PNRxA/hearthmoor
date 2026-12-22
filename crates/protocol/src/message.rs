@@ -143,6 +143,7 @@ pub enum ServerMsg {
     },
     Own(Box<OwnCiv>),
     Civs(Vec<CivPublic>),
+    Chronicle(Box<ChronicleView>),
     World(WorldInfo),
     /// Gold per unit, indexed by `Resource::index()`, and the last day's prices for sparklines.
     Market {

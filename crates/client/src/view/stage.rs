@@ -7,12 +7,14 @@ use super::{
     camera::Camera,
     effects::{Effects, Noise},
     ground::Ground,
+    ground::team_of,
     input::{Controls, Event, Mode, Selection},
     labels::Labels,
     overlay::Overlay,
     placement,
     preview::{Preview, draw_selected},
     scene::{self, Ctx, Layers, T, tile_px},
+    ships,
     sky::Sky,
     units::Squads,
     util::hashf,
@@ -77,6 +79,8 @@ pub struct Stage {
     /// Where roads were when last looked at, one entry per tile.
     roads: Vec<bool>,
     pub wall_clock: f32,
+    /// When this session came on screen.
+    since: f32,
     pub frame_time: f32,
     /// Counts down after an impossible click, while the preview shakes its head.
     pub refused: f32,
@@ -88,6 +92,11 @@ pub struct Stage {
     /// Until the next sound of people at work, and of blades.
     work_wait: f32,
     clash_wait: f32,
+    torches: super::life::Torches,
+    /// Until gulls, a harbour bell and a pirate horn may be heard again.
+    gull_wait: f32,
+    bell_wait: f32,
+    horn_wait: f32,
 }
 
 impl Stage {
@@ -128,6 +137,7 @@ impl Stage {
             colors: Vec::new(),
             roads: Vec::new(),
             wall_clock: 0.0,
+            since: 0.0,
             frame_time: 0.016,
             refused: 0.0,
             cursor_wait: 0.0,
@@ -136,6 +146,10 @@ impl Stage {
             sounds: Vec::new(),
             work_wait: 0.0,
             clash_wait: 0.0,
+            torches: Default::default(),
+            gull_wait: 6.0,
+            bell_wait: 0.0,
+            horn_wait: 0.0,
         }
     }
 
@@ -148,6 +162,7 @@ impl Stage {
 
     fn restart(&mut self, m: &Mirror) {
         self.session = Some(m.session);
+        self.since = self.wall_clock;
         self.ground.reset(m);
         self.effects.clear();
         self.squads.clear();
@@ -179,11 +194,21 @@ impl Stage {
                 let kind = self.squads.strike(m, from);
                 let id = match (siege, kind) {
                     (true, Some(UnitKind::Cannon)) => "cannon",
+                    (true, Some(UnitKind::Frigate)) => "ship_cannon",
                     (true, _) => "catapult",
                     _ => "arrow_shot",
                 };
                 self.sounds.push((id, Vector2::new(from.x, from.y) * T));
             }
+            if let Fx::UnitDied { at, kind } = fx
+                && kind.is_ship()
+            {
+                let (left, owner) = ships::wreck(&self.squads, at, kind).unwrap_or_default();
+                self.effects.sink(&self.art, at, kind, left, team_of(m, owner));
+                self.sounds.push(("ship_sink", Vector2::new(at.x, at.y) * T));
+                continue;
+            }
+            self.ring_bell(m, fx);
             if let Some(hit) = self.effects.handle(&self.art, fx) {
                 self.shake(hit);
             }
@@ -212,6 +237,7 @@ impl Stage {
         let built = self.ground.sync(m, &dirty, recolor, dt);
         self.overlay_stale |= built || !dirty.is_empty();
         self.squads.update(m, dt);
+        self.greet_ships(m, dt);
         self.controls.prune(m);
         self.update_hover(m);
         self.refresh_overlay(m, dt);
@@ -241,6 +267,57 @@ impl Stage {
         }
     }
 
+    /// A new harbour, or a trader putting in at one.
+    fn ring_bell(&mut self, m: &Mirror, fx: Fx) {
+        let at = match fx {
+            Fx::Built {
+                at,
+                kind: BuildingKind::Dock | BuildingKind::Shipyard,
+            } => tile_px(at),
+            Fx::Coins { at, .. } if self.bell_wait <= 0.0 => {
+                let trader = |t: &crate::mirror::UnitTrack| {
+                    t.view.kind == UnitKind::TradeShip && t.view.owner == m.my_civ && t.view.pos.dist(at) < 1.0
+                };
+                if !m.units.values().any(trader) {
+                    return;
+                }
+                Vector2::new(at.x, at.y) * T
+            }
+            _ => return,
+        };
+        self.bell_wait = 25.0;
+        self.sounds.push(("harbour_bell", at));
+    }
+
+    /// Launches, pirates on the horizon, and gulls wherever there is a coast to look at.
+    fn greet_ships(&mut self, m: &Mirror, dt: f32) {
+        self.bell_wait -= dt;
+        self.horn_wait -= dt;
+        self.gull_wait -= dt;
+        let settled = self.wall_clock - self.since > 3.0;
+        for id in std::mem::take(&mut self.squads.sails) {
+            let Some(u) = m.units.get(&id).map(|t| &t.view).filter(|_| settled) else {
+                continue;
+            };
+            match ships::hail(m, u) {
+                Some("pirate_horn") if self.horn_wait > 0.0 => {}
+                Some(noise) => {
+                    if noise == "pirate_horn" {
+                        self.horn_wait = 45.0;
+                    }
+                    self.sounds.push((noise, Vector2::new(u.pos.x, u.pos.y) * T));
+                }
+                None => {}
+            }
+        }
+        if self.gull_wait <= 0.0 && m.world.speed > 0 {
+            self.gull_wait = 14.0 + hashf(self.wall_clock as i32, 8, 94) * 18.0;
+            if self.sky.night < 0.4 && ships::coast(m, self.camera.view()) > 0.08 {
+                self.sounds.push(("seagulls", self.camera.pos));
+            }
+        }
+    }
+
     /// Hammers, axes, flames and blades: now and then something going on in view is heard.
     fn listen(&mut self, m: &Mirror, dt: f32) {
         // Not while paused, and not from high above.
@@ -262,6 +339,9 @@ impl Stage {
                 self.sounds
                     .push(("sword_hit", Vector2::new(t.view.pos.x, t.view.pos.y) * T));
             }
+        }
+        if let Some(at) = self.torches.lit(m, self.sky.lamps, view) {
+            self.sounds.push(("torch", at));
         }
         self.work_wait -= dt;
         if self.work_wait > 0.0 {

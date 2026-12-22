@@ -4,7 +4,7 @@ const MAGIC: &[u8; 4] = b"HMSV";
 /// The save format is the exact shape of [`Sim`] and everything in it, including the enums in `hm-content` and
 /// `hm-protocol`. **Every change to that shape must bump this**: a field added, removed, reordered or retyped, or an
 /// enum variant inserted. Otherwise older saves are reported as damaged instead of as belonging to another version.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
@@ -74,6 +74,7 @@ impl Sim {
         let on_map = |p: TilePos| p.x < w && p.y < h;
         if (self.buildings.iter()).any(|b| !known(b.owner) || !on_map(b.at) || !(1..=4).contains(&b.tier))
             || (self.units.iter()).any(|u| u.owner.is_some_and(|o| !known(o)) || !on_map(u.pos.tile()))
+            || (self.units.iter()).any(|u| u.cargo.iter().any(|c| c.owner != u.owner || !c.cargo.is_empty()))
             || self.pois.iter().any(|p| !on_map(p.at))
         {
             return Err("something stands outside the world");

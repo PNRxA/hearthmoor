@@ -13,6 +13,8 @@ use std::collections::{BinaryHeap, VecDeque};
 pub const MIN_SIZE: u16 = 128;
 /// Minimum distance between two starting sites, in tiles.
 pub const START_SPACING: f32 = 28.0;
+/// Fewest steps of open sea between an island made on purpose and any other land.
+const CHANNEL: u16 = 8;
 /// Starting sites have every basic resource within this many tiles.
 pub const START_REACH: i32 = 11;
 
@@ -137,6 +139,9 @@ struct Gen {
     sea_dist: Vec<u16>,
     /// Water that is a river or lake.
     fresh: Vec<bool>,
+    /// Middle tiles of the islands raised by `islands`: those big enough for a town, and the islets.
+    isles: Vec<usize>,
+    islets: Vec<usize>,
 }
 
 impl Gen {
@@ -154,6 +159,8 @@ impl Gen {
             moist: vec![0.0; n],
             sea_dist: vec![0; n],
             fresh: vec![false; n],
+            isles: Vec::new(),
+            islets: Vec::new(),
         }
     }
 
@@ -173,6 +180,7 @@ impl Gen {
         self.forests();
         self.undergrowth();
         self.deposits();
+        self.island_riches();
         self.fish();
         let starts = self.starts();
         let pois = self.pois(&starts);
@@ -329,6 +337,7 @@ impl Gen {
             land += 0.03;
         }
         self.drop_specks(18, 40);
+        self.islands();
         // Water that the ocean cannot reach is a lake; everything else is sea.
         let mut sea = vec![false; self.len()];
         let mut q = vec![0usize];
@@ -345,6 +354,161 @@ impl Gen {
             self.fresh[i] = self.terrain[i].is_water() && !s;
         }
         self.sea_dist = self.distance(|i| sea[i]);
+    }
+
+    /// Raises islands in the widest stretches of open sea: some big enough for a town, and islets for whoever likes
+    /// to be left alone. Has dice of its own, so the shape of the continent does not depend on it.
+    fn islands(&mut self) {
+        let mut dice = Rng(mix(self.seed ^ 0x6973_6c65));
+        let scale = self.len() as f32 / 65536.0;
+        for (town, count, size, least) in [(true, 5.0, (200, 390), 160), (false, 4.0, (26, 46), 20)] {
+            for _ in 0..(count * scale).round().max(1.0) as usize {
+                let land = self.distance(|i| !self.terrain[i].is_water());
+                let free: Vec<bool> = (0..self.len())
+                    .map(|i| {
+                        let (x, y) = self.xy(i);
+                        land[i] >= CHANNEL && x.min(y).min(self.w - 1 - x).min(self.h - 1 - y) >= 5
+                    })
+                    .collect();
+                let room = self.distance(|i| !free[i]);
+                let salt = dice.next();
+                // Wide water first, and well apart, so that every coast has something on its horizon.
+                let apart = |i: usize| {
+                    let others = self.isles.iter().chain(&self.islets);
+                    others.map(|&o| self.dist(o, i)).fold(90.0, f32::min) as u64
+                };
+                let heart = (0..self.len()).filter(|&i| free[i]).max_by_key(|&i| {
+                    let luck = mix(i as u64 ^ salt) % 50;
+                    (u64::from(room[i].min(9)) * 30 + apart(i) * 2 + luck, i)
+                });
+                let Some(heart) = heart else { break };
+                let want = dice.range(size.0, size.1) as usize;
+                // Grows outwards over free sea, further in some directions than in others.
+                let mut heap = BinaryHeap::from([Reverse((0i64, heart))]);
+                let mut seen = vec![false; self.len()];
+                seen[heart] = true;
+                let mut isle = Vec::new();
+                while let Some(Reverse((_, i))) = heap.pop() {
+                    isle.push(i);
+                    if isle.len() >= want {
+                        break;
+                    }
+                    for j in self.n4(i) {
+                        if !seen[j] && free[j] {
+                            seen[j] = true;
+                            let ragged = 1.0 + self.field(15, j, 11.0, 2) * 1.3;
+                            heap.push(Reverse((key(self.dist(heart, j) * ragged.max(0.3)), j)));
+                        }
+                    }
+                }
+                if isle.len() < least {
+                    break;
+                }
+                let mut dry = vec![false; self.len()];
+                for i in isle {
+                    dry[i] = true;
+                }
+                // Neither pinholes nor hairs along the shore.
+                for _ in 0..2 {
+                    let old = dry.clone();
+                    for i in (0..self.len()).filter(|&i| free[i]) {
+                        let n = self.n8(i).filter(|&j| old[j]).count();
+                        dry[i] = if old[i] { n >= 3 } else { n >= 6 };
+                    }
+                }
+                for i in (0..self.len()).filter(|&i| dry[i]) {
+                    self.terrain[i] = Terrain::Grass;
+                }
+                if town {
+                    self.isles.push(heart);
+                } else {
+                    self.islets.push(heart);
+                }
+            }
+        }
+    }
+
+    /// The walkable tiles around `heart`.
+    fn island(&self, heart: usize) -> Vec<usize> {
+        let mut seen = vec![false; self.len()];
+        let mut out = vec![heart];
+        seen[heart] = true;
+        let mut k = 0;
+        while k < out.len() {
+            for j in self.n4(out[k]) {
+                if !seen[j] && !self.terrain[j].is_water() {
+                    seen[j] = true;
+                    out.push(j);
+                }
+            }
+            k += 1;
+        }
+        out
+    }
+
+    /// Makes the larger islands worth the voyage: soil, timber, stone, clay, ore and often gold, around a clear
+    /// place for a town hall.
+    fn island_riches(&mut self) {
+        for (n, heart) in self.isles.clone().into_iter().enumerate() {
+            let isle = self.island(heart);
+            let climate = if self.temp[heart] > 0.72 {
+                Terrain::Savanna
+            } else {
+                Terrain::Grass
+            };
+            for &i in &isle {
+                let near = self.dist(heart, i);
+                let inland = self.disc(i, 2.3).all(|j| !self.terrain[j].is_water());
+                if inland && self.terrain[i].fertility() < 0.7 && near < 9.0 {
+                    self.terrain[i] = climate;
+                }
+                if near < 4.0 {
+                    self.feature[i] = Feature::None;
+                }
+            }
+            let mut goods = vec![
+                (Feature::StoneDeposit, 6),
+                (Feature::OreDeposit, 6),
+                (Feature::ClayDeposit, 5),
+                (Feature::Berries, 6),
+            ];
+            if n.is_multiple_of(2) {
+                goods.insert(0, (Feature::GoldDeposit, 5));
+            }
+            for (f, size) in goods {
+                self.place_on_island(heart, &isle, f, size);
+            }
+            let kind = match self.temp[heart] {
+                t if t < 0.36 => Feature::Pine,
+                t if t > 0.86 => Feature::Palm,
+                _ => Feature::Forest,
+            };
+            for _ in 0..3 {
+                if isle.iter().filter(|&&i| self.feature[i].is_tree()).count() < 40 {
+                    self.place_on_island(heart, &isle, kind, 18);
+                }
+            }
+        }
+    }
+
+    /// Puts a clump on the island, clear of its middle and of other deposits.
+    fn place_on_island(&mut self, heart: usize, isle: &[usize], f: Feature, n: i32) {
+        let free = |g: &Self, i: usize| {
+            g.terrain[i].buildable() && g.feature[i].clearable() && g.feature[i] != f && g.dist(heart, i) > 4.0
+        };
+        let salt = self.rng.next();
+        let best = (isle.iter().copied().filter(|&i| free(self, i))).max_by_key(|&i| {
+            let room = self.disc(i, 2.0).filter(|&j| free(self, j)).count() as u64;
+            let crowd = self.disc(i, 3.5).filter(|&j| !self.feature[j].clearable()).count() as u64;
+            let far = self.dist(heart, i).min(9.0) as u64;
+            (
+                100 + room * 5 + mix(i as u64 ^ salt) % 24 - crowd.min(9) * 8 - far * 2,
+                i,
+            )
+        });
+        if let Some(i) = best {
+            self.clump(i, n, f, |g, j| free(g, j) && g.dist(heart, j) < 13.0);
+        }
     }
 
     /// Fills tiny islands with water and tiny ponds with grass.
@@ -1184,6 +1348,8 @@ impl Gen {
                 PoiKind::AncientShrine => t == Terrain::Hills || f.is_tree(),
                 PoiKind::HermitHut => t == Terrain::Marsh || f.is_tree() || t == Terrain::Snow,
                 PoiKind::SunkenHoard => coast <= 2,
+                // Only by the sea: `island_pois` sees to them.
+                PoiKind::PirateCove => false,
             };
             let mut left = n;
             // Relax taste first, then the spacing; never put anything beside a start.
@@ -1206,6 +1372,7 @@ impl Gen {
                 }
             }
         }
+        self.island_pois(starts, &mut out);
         for &(_, i) in &out {
             for j in self.disc(i, 1.5).collect::<Vec<_>>() {
                 if self.feature[j].clearable() {
@@ -1215,6 +1382,55 @@ impl Gen {
         }
         out.into_iter().map(|(k, i)| (k, self.pos(i))).collect()
     }
+
+    /// Something to find on every island, and pirates where nobody lives.
+    fn island_pois(&mut self, starts: &[usize], out: &mut Vec<(PoiKind, usize)>) {
+        let finds = [PoiKind::AncientShrine, PoiKind::Ruins, PoiKind::SunkenHoard];
+        for (n, heart) in self.isles.clone().into_iter().enumerate() {
+            let spots: Vec<usize> = (self.island(heart).into_iter())
+                .filter(|&i| self.dist(heart, i) >= 5.5 && self.feature[i].clearable() && self.terrain[i].buildable())
+                .filter(|&i| self.n8(i).all(|j| self.walkable(j)))
+                .collect();
+            if !spots.is_empty() {
+                out.push((finds[n % finds.len()], spots[self.rng.below(spots.len())]));
+            }
+        }
+        // Coves lie on the open sea, on islets first and then on lonely stretches of coast.
+        let beach = |g: &Self, i: usize| {
+            g.terrain[i].buildable()
+                && g.feature[i].clearable()
+                && g.n4(i).any(|j| g.terrain[j].is_water() && !g.fresh[j])
+                && g.n4(i).any(|j| g.walkable(j))
+        };
+        let mut coves = (3.0 * self.len() as f32 / 65536.0).round().max(1.0) as usize;
+        for heart in self.islets.clone() {
+            let spots: Vec<usize> = self.island(heart).into_iter().filter(|&i| beach(self, i)).collect();
+            if spots.is_empty() {
+                continue;
+            }
+            let i = spots[self.rng.below(spots.len())];
+            if coves > 0 {
+                coves -= 1;
+                out.push((PoiKind::PirateCove, i));
+            } else {
+                out.push((PoiKind::SunkenHoard, heart));
+            }
+        }
+        for _ in 0..3000 {
+            if coves == 0 {
+                break;
+            }
+            let i = self.rng.below(self.len());
+            if beach(self, i)
+                && starts.iter().all(|&s| self.dist(s, i) >= 24.0)
+                && self.isles.iter().all(|&s| self.dist(s, i) >= 14.0)
+                && out.iter().all(|&(_, o)| self.dist(o, i) >= 12.0)
+            {
+                coves -= 1;
+                out.push((PoiKind::PirateCove, i));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1223,6 +1439,38 @@ mod tests {
 
     fn dist(a: TilePos, b: TilePos) -> f32 {
         a.center().dist(b.center())
+    }
+
+    /// Islands off the main landmass with room for a town and the stone, ore, clay and timber to run it.
+    fn isles(m: &Map, main: &[bool]) -> usize {
+        let (w, h) = (m.w as i32, m.h as i32);
+        let at = |x: i32, y: i32| (y * w + x) as usize;
+        let mut seen = main.to_vec();
+        let mut n = 0;
+        for s in 0..seen.len() {
+            if seen[s] || m.terrain[s].move_cost().is_none() {
+                continue;
+            }
+            seen[s] = true;
+            let mut isle = vec![s];
+            let mut k = 0;
+            while k < isle.len() {
+                let (x, y) = (isle[k] as i32 % w, isle[k] as i32 / w);
+                for (dx, dy) in N4 {
+                    let j = at((x + dx).clamp(0, w - 1), (y + dy).clamp(0, h - 1));
+                    if !seen[j] && m.terrain[j].move_cost().is_some() {
+                        seen[j] = true;
+                        isle.push(j);
+                    }
+                }
+                k += 1;
+            }
+            let has = |f: Feature| isle.iter().filter(|i| m.feature[**i] == f).count();
+            let trees = isle.iter().filter(|i| m.feature[**i].is_tree()).count();
+            let good = [Feature::StoneDeposit, Feature::OreDeposit, Feature::ClayDeposit];
+            n += usize::from(isle.len() >= 150 && trees >= 14 && good.iter().all(|f| has(*f) >= 3));
+        }
+        n
     }
 
     fn check(seed: u64, w: u16, h: u16, min_starts: usize) {
@@ -1303,12 +1551,27 @@ mod tests {
             );
         }
         for (kind, p) in &m.pois {
-            assert!(seen[at(p.x as i32, p.y as i32)], "{kind:?} unreachable");
+            // Islands have places of their own, but camps need to walk to their victims.
+            let (x, y) = (p.x as i32, p.y as i32);
+            assert!(m.terrain[at(x, y)].move_cost().is_some(), "{kind:?} unreachable");
+            assert!(*kind != PoiKind::RaiderCamp || seen[at(x, y)], "{kind:?} on an island");
+            if *kind == PoiKind::PirateCove {
+                assert!(N4.iter().any(|(dx, dy)| m.terrain[at(x + dx, y + dy)].is_water()));
+            }
             assert!(m.starts.iter().all(|s| dist(*s, *p) >= 7.0));
         }
         let camps = m.pois.iter().filter(|p| p.0 == PoiKind::RaiderCamp).count();
         assert!(camps >= 2);
         if w == 256 {
+            assert!(
+                isles(&m, &seen) >= 3,
+                "seed {seed}: {} islands to settle",
+                isles(&m, &seen)
+            );
+            assert!(
+                m.pois.iter().any(|p| p.0 == PoiKind::PirateCove),
+                "seed {seed}: no pirates"
+            );
             assert!(m.pois.len() >= 32, "seed {seed}: {} pois", m.pois.len());
         }
     }
@@ -1400,6 +1663,8 @@ mod tests {
                     *p,
                     if *k == PoiKind::RaiderCamp {
                         [220, 20, 20]
+                    } else if *k == PoiKind::PirateCove {
+                        [0, 0, 0]
                     } else {
                         [150, 40, 200]
                     },

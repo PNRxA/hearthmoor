@@ -10,10 +10,10 @@ signal afresh_requested
 const MIN_ROUTE := 12.0
 const PANELS := {
 	"tech": ["research", "panel_tech", "Technologies ({panel_tech})\nPlan what your scholars study."],
-	"realm": ["crown", "panel_realm", "Realm ({panel_realm})\nEconomy, laws, taxes and festivals."],
+	"realm": ["crown", "panel_realm", "Realm ({panel_realm})\nEconomy, laws, towns and governors."],
 	"market": ["market", "panel_market", "Market ({panel_market})\nBuy, sell and run trade routes."],
 	"diplomacy": ["diplomacy", "panel_diplomacy", "Diplomacy ({panel_diplomacy})\nNeighbours, deals and wars."],
-	"chronicle": ["score", "panel_chronicle", "Chronicle ({panel_chronicle})\nWho leads, and the wonders of the world."],
+	"chronicle": ["score", "panel_chronicle", "Chronicle ({panel_chronicle})\nWho leads, our saga, and the story of the world."],
 	"help": ["help", "panel_help", "Help (F1)\nHow everything works."],
 }
 const FX_SOUNDS := {
@@ -28,6 +28,7 @@ var view: Node2D
 var notices: Notices
 var banner: EventBanner
 
+var _sea := SeaWatch.new()
 var _root: Control
 var _win_root: Control
 ## Above the windows: short messages.
@@ -62,6 +63,7 @@ var _player_count := 0
 var _dancing := true
 var _fallen := false
 var _units_known := -1
+var _court_known := -1
 var _hover: Dictionary = {}
 ## What `Game.civs()` last said, by id.
 var _civs: Dictionary = {}
@@ -96,6 +98,7 @@ func _ready() -> void:
 	Game.command_failed.connect(func(_seq: int, _name: String, reason: String) -> void: toast(reason))
 	Game.dilemma_received.connect(_on_dilemma)
 	Game.own_updated.connect(_refresh_badges)
+	Game.era_began.connect(_on_era)
 	Game.tech_completed.connect(func(_id: String) -> void:
 		Sound.play("research_complete"))
 	Game.fx.connect(_on_fx)
@@ -314,6 +317,26 @@ func close_panels() -> void:
 			w.close()
 
 
+## The realm window, at one of its tabs.
+func open_realm(tab: String) -> void:
+	if _panel_id != "realm":
+		toggle_panel("realm")
+	if _panel_id == "realm":
+		(_windows[0] as RealmPanel).show_tab(tab)
+
+
+## An era has closed. Everyone stops for a moment to read how it went.
+func _on_era(_era: int) -> void:
+	# After the banner of the last wonder, and never on top of a question.
+	await get_tree().create_timer(5.0).timeout
+	while _must_answer():
+		await get_tree().create_timer(1.0).timeout
+	_close_all()
+	_build.open("")
+	view.cancel_mode()
+	open_window(EndingWin.new(self))
+
+
 func open_menu() -> void:
 	if _must_answer():
 		return
@@ -354,7 +377,7 @@ func _refresh_badges() -> void:
 	var own := Db.own()
 	_set_badge("tech", own.get("researching") == null)
 	_set_badge("diplomacy", (own.get("offers", []) as Array).any(func(o: Dictionary) -> bool: return int(o["to"]) == Game.my_civ()))
-	_set_badge("realm", (own.get("policies", []) as Array).has(null))
+	_set_badge("realm", (own.get("policies", []) as Array).has(null) or Life.waiting())
 	if _dilemma != null and not own.get("dilemma") is Dictionary:
 		_dilemma.close()
 
@@ -424,14 +447,17 @@ func _ping() -> void:
 
 ## Starts choosing where `caravan` should trade. It leaves from the nearest town of ours.
 func pick_route(caravan: int) -> void:
-	pick_target("route", "[i route] Click a town, market, dock or trading post to trade with.",
+	var by_sea := str(Game.unit(caravan).get("kind", "")) == "trade_ship"
+	var where := "a Trading Dock" if by_sea else "a town, market, dock or trading post"
+	pick_target("route", "[i route] Click %s to trade with." % where,
 		func(_tile: Vector2i, _u: int, building: int) -> void:
-			if building < 0 or Game.building(building).is_empty():
-				toast("Pick a town, market, dock or trading post")
+			var goal := Game.building(building) as Dictionary
+			if building < 0 or goal.is_empty() or by_sea and str(goal["kind"]) != "dock":
+				toast("Pick %s" % where)
 				return
 			var start := _nearest_trade_place(caravan, building)
 			if start < 0:
-				toast("You need a town to trade from")
+				toast("You need a dock of your own to sail from" if by_sea else "You need a town to trade from")
 				return
 			Game.command("create_route", {"caravan": caravan, "from": start, "to": building}))
 
@@ -442,7 +468,10 @@ func _nearest_trade_place(caravan: int, goal: int) -> int:
 	var goal_at := Vector2(Game.building(goal)["at"] as Vector2i)
 	var best := -1
 	var best_d := INF
-	for kind: String in ["town_center", "market", "dock", "trading_post"]:
+	var stops: Array[String] = ["town_center", "market", "dock", "trading_post"]
+	if str(Game.unit(caravan).get("kind", "")) == "trade_ship":
+		stops = ["dock"]
+	for kind in stops:
 		for id: int in Game.my_buildings(kind):
 			if id == goal:
 				continue
@@ -558,6 +587,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if b.button_index == MOUSE_BUTTON_RIGHT and _mode.is_empty() and _selection.has_units():
 		Sound.play("order_attack" if b.ctrl_pressed else "order_move")
+		_hear_ship()
 	elif b.button_index == MOUSE_BUTTON_LEFT and _spot_ok:
 		if _mode.begins_with("place"):
 			Sound.play("build_place")
@@ -627,7 +657,20 @@ func _apply_option(key: String) -> void:
 		view.set_option(key, Settings.on(key))
 
 
-func _on_fx(name: String, at: Vector2, _data: Dictionary) -> void:
+## Canvas, ropes or oars, when the order went to somebody afloat.
+func _hear_ship() -> void:
+	var ids := _selection.selected()
+	var kind := "" if ids.is_empty() else str(Game.unit(ids[0]).get("kind", ""))
+	if kind in ["fishing_boat", "galley"]:
+		Sound.play("oars")
+	elif bool(Db.unit(kind).get("ship", false)):
+		Sound.play("ship_move")
+
+
+func _on_fx(name: String, at: Vector2, data: Dictionary) -> void:
+	# Sinking ships are heard through the WorldView.
+	if name == "unit_died" and bool(Db.unit(str(data.get("kind", ""))).get("ship", false)):
+		return
 	if FX_SOUNDS.has(name):
 		_hear(str(FX_SOUNDS[name]), at)
 
@@ -644,20 +687,33 @@ func _listen_for_news() -> void:
 	if dancing and not _dancing:
 		Sound.play("festival")
 	_dancing = dancing
+	var court: int = (Life.own().get("governors", []) as Array).size()
+	if _court_known >= 0 and court > _court_known:
+		Sound.play("governor_arrives")
+	_court_known = court
 	var units: int = Game.my_units("").size()
+	# Going ashore is not the same as being trained.
+	for id: int in Game.my_units("transport_cog"):
+		units += (Game.unit(id).get("cargo", []) as Array).size()
 	if _units_known >= 0 and units > _units_known:
 		Sound.play("train_complete")
 	_units_known = units
 
 
 func _on_notice(kind: String, text: String, _tile: Vector2i) -> void:
+	var me := str(civ(Game.my_civ()).get("name", ""))
+	if text.contains("sighted") and text.contains("heading for your lands"):
+		Sound.sting("raiders")
+	elif not me.is_empty() and text.contains(me) and (text.ends_with(" have made peace.") or text.ends_with(" are now allies.")):
+		Sound.sting("peace")
 	if kind != "epic":
 		return
-	var me := str(civ(Game.my_civ()).get("name", ""))
 	if text.contains("won the age"):
 		if not me.is_empty() and text.contains(me):
 			Sound.play("victory")
 		Sound.sting("wonder")
+	elif text.begins_with("Great deed:"):
+		Sound.play("deed")
 	elif text.contains(" has completed "):
 		Sound.sting("wonder")
 
@@ -684,6 +740,8 @@ func _check_fallen() -> void:
 
 func _update_mood() -> void:
 	var moods: Array[String] = []
+	if _sea.in_battle():
+		moods.append("naval")
 	if Game.civs().any(func(c: Dictionary) -> bool: return str(c["relation"]) == "war" and int(c["id"]) != Game.my_civ()):
 		moods.append("war")
 	var t := float(Game.world().get("time_of_day", 0.5))

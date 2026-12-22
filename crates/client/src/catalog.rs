@@ -128,6 +128,9 @@ fn unit(u: UnitKind) -> VarDictionary {
         "figures": d.figures,
         "trainable": d.trainable,
         "military": u.is_military(),
+        "ship": u.is_ship(),
+        "hold": u.hold() as i64,
+        "trades": u.trades(),
         "trained_at": strings(trained_at),
         "strong_against": versus(|m| m > 1.0),
         "weak_against": versus(|m| m < 1.0),
@@ -170,6 +173,7 @@ fn dilemma(d: Dilemma) -> VarDictionary {
         .map(|(label, hint)| dict_of! { "label": *label, "hint": *hint });
     dict_of! {
         "id": d.id(), "name": d.name(), "desc": d.def().text, "text": d.def().text, "options": dicts(options),
+        "feast": or_null(d.feast().map(Season::id)),
     }
 }
 
@@ -267,5 +271,12 @@ pub fn build() -> VarDictionary {
         }),
         "weathers": list!(Weather, |w| { "desc": "" }),
         "pois": list!(PoiKind, |p| { "desc": "" }),
+        "governor_traits": crate::life::traits(),
+        "pleas": list!(Plea, |p| { "desc": p.def().text, "cost": amounts(p.def().cost) }),
+        "focuses": crate::life::focuses(),
+        "halls": crate::life::halls(),
+        "projects": crate::life::projects(),
+        "deeds": list!(Deed, |d| { "desc": d.def().desc, "prestige": DEED_PRESTIGE, "once": d.def().again == 0 }),
+        "saga": crate::life::saga(),
     }
 }

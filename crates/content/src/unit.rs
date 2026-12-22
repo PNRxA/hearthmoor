@@ -18,6 +18,13 @@ kinds! {
         Raider = "raider", "Raiders";
         RaiderArcher = "raider_archer", "Raider Archers";
         Warlord = "warlord", "Raider Warlord";
+        // Ships
+        FishingBoat = "fishing_boat", "Fishing Boat";
+        TransportCog = "transport_cog", "Transport Cog";
+        TradeShip = "trade_ship", "Trade Ship";
+        Galley = "galley", "Galley";
+        Frigate = "frigate", "Frigate";
+        PirateShip = "pirate_ship", "Pirate Ship";
     }
 }
 
@@ -29,6 +36,7 @@ kinds! {
         Ranged = "ranged", "Ranged";
         Cavalry = "cavalry", "Cavalry";
         Siege = "siege", "Siege";
+        Ship = "ship", "Warship";
     }
 }
 
@@ -71,6 +79,9 @@ impl UnitClass {
             (Ranged, Spear) | (Ranged, Infantry) => 1.2,
             (Ranged, Cavalry) => 0.8,
             (Siege, Civilian) | (Siege, Infantry) | (Siege, Cavalry) => 0.5,
+            // Arrows stick in planks; from a rolling deck it is hard to hit people ashore.
+            (Ranged, Ship) => 0.7,
+            (Ship, Infantry) | (Ship, Spear) | (Ship, Ranged) | (Ship, Cavalry) | (Ship, Siege) => 0.7,
             _ => 1.0,
         }
     }
@@ -80,6 +91,7 @@ impl UnitClass {
             UnitClass::Siege => 5.0,
             UnitClass::Ranged => 0.25,
             UnitClass::Civilian => 0.0,
+            UnitClass::Ship => 0.5,
             _ => 0.6,
         }
     }
@@ -143,10 +155,38 @@ impl UnitKind {
                 cost &[], pop 0, train 0.0, hp 60.0, atk 7.0, armor 0.0, range 4.5, every 1.7, speed 1.9, vision 7.0, upkeep 0.0, tech None, figures 4, trainable false),
             unit!(Infantry, "Leads the raids. Bring an army.",
                 cost &[], pop 0, train 0.0, hp 420.0, atk 26.0, armor 4.0, range 1.4, every 1.4, speed 1.6, vision 7.0, upkeep 0.0, tech None, figures 3, trainable false),
+            unit!(Civilian, "Works the nearest fish shoal by itself and brings the catch home to your harbour.",
+                cost &[(Wood, 60.0), (Gold, 15.0)], pop 1, train 20.0, hp 90.0, atk 0.0, armor 0.0, range 0.0, every 1.0, speed 1.8, vision 6.0, upkeep 0.0, tech Some(Tech::Sailing), figures 1, trainable true),
+            unit!(Civilian, "Carries up to six squads across the sea. Right-click it to go aboard, then right-click a shore to land.",
+                cost &[(Planks, 70.0), (Cloth, 10.0), (Gold, 20.0)], pop 1, train 30.0, hp 220.0, atk 0.0, armor 1.0, range 0.0, every 1.0, speed 2.4, vision 8.0, upkeep 1.0, tech Some(Tech::Sailing), figures 1, trainable true),
+            unit!(Civilian, "Trades between docks. The further it sails, the better it pays, far beyond what a caravan earns.",
+                cost &[(Planks, 80.0), (Cloth, 10.0), (Gold, 60.0)], pop 1, train 35.0, hp 170.0, atk 0.0, armor 0.0, range 0.0, every 1.0, speed 2.5, vision 7.0, upkeep 0.0, tech Some(Tech::Sailing), figures 1, trainable true),
+            unit!(Ship, "Oars, archers and a bronze ram. Hunts pirates and guards your traders.",
+                cost &[(Planks, 80.0), (Metal, 15.0), (Gold, 40.0)], pop 2, train 35.0, hp 280.0, atk 16.0, armor 1.0, range 5.0, every 1.6, speed 2.9, vision 9.0, upkeep 4.0, tech Some(Tech::Shipbuilding), figures 1, trainable true),
+            unit!(Ship, "Two decks of cannon. Rules the waves and breaks the walls of any town within reach of the sea.",
+                cost &[(Planks, 160.0), (Metal, 90.0), (Cloth, 40.0), (Gold, 180.0)], pop 3, train 70.0, hp 560.0, atk 44.0, armor 4.0, range 8.0, every 3.2, speed 2.7, vision 10.0, upkeep 11.0, tech Some(Tech::Gunpowder), figures 1, trainable true),
+            unit!(Ship, "Black sails and bad manners. Preys on traders and quiet harbours.",
+                cost &[], pop 0, train 0.0, hp 190.0, atk 11.0, armor 0.0, range 4.5, every 1.8, speed 2.6, vision 9.0, upkeep 0.0, tech None, figures 1, trainable false),
         ];
         &T[self as usize]
     }
     pub const fn is_military(self) -> bool {
         !matches!(self.def().class, UnitClass::Civilian)
+    }
+    /// Moves on water and never on land.
+    pub const fn is_ship(self) -> bool {
+        use UnitKind::*;
+        matches!(
+            self,
+            FishingBoat | TransportCog | TradeShip | Galley | Frigate | PirateShip
+        )
+    }
+    /// Squads it can carry.
+    pub const fn hold(self) -> usize {
+        if matches!(self, UnitKind::TransportCog) { 6 } else { 0 }
+    }
+    /// Runs trade routes.
+    pub const fn trades(self) -> bool {
+        matches!(self, UnitKind::Caravan | UnitKind::TradeShip)
     }
 }

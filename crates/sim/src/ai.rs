@@ -6,8 +6,10 @@
 //! whatever did not work alone for a while.
 
 mod army;
+mod life;
 mod plan;
 mod realm;
+mod sea;
 mod sites;
 
 use crate::Sim;
@@ -45,6 +47,10 @@ pub struct Memory {
     mission: Option<Mission>,
     /// Settlers on their way: who, where to, since when.
     settling: Option<(UnitId, TilePos, u64)>,
+    /// Squads going overseas.
+    voyage: Option<sea::Voyage>,
+    /// When hostile ships were last seen near ours.
+    pirates_seen: u64,
     /// The war being fought: against whom, since when, and the army's strength at the start.
     war: Option<(CivId, u64, f32)>,
 }
@@ -92,6 +98,7 @@ enum Chore {
     Defend,
     Scout,
     Policy,
+    Life,
     Repair(BuildingId),
     /// Joining this building to the road network.
     Road(BuildingId),
@@ -101,6 +108,14 @@ enum Chore {
     Route(BuildingId, BuildingId),
     /// Making proposals to this realm.
     Court(CivId),
+    // At sea
+    Waters,
+    SeaRaid,
+    SeaTrade,
+    Launch,
+    Charts,
+    Boarding,
+    Ashore,
 }
 
 impl Memory {
@@ -232,6 +247,7 @@ pub fn think(sim: &Sim, civ: CivId, steward: bool, memory: &mut Memory) -> Vec<C
     mind.review();
     mind.save_for_town();
     mind.defend();
+    mind.guard_waters();
     mind.repair();
     mind.dilemma();
     mind.offers();
@@ -239,12 +255,17 @@ pub fn think(sim: &Sim, civ: CivId, steward: bool, memory: &mut Memory) -> Vec<C
         0 => {
             mind.research();
             mind.taxes();
+            if steward {
+                mind.life();
+            }
             mind.sue_for_peace();
         }
         2 if !steward => {
             mind.policies();
+            mind.life();
             mind.festival();
             mind.scouting();
+            mind.sea();
             mind.settle();
             mind.caravans();
             mind.diplomacy();
@@ -424,8 +445,9 @@ impl<'a> Mind<'a> {
     fn count_done(&self, kind: BuildingKind) -> usize {
         self.mine.iter().filter(|b| b.kind == kind && done(b)).count()
     }
+    /// On foot and on horseback. Warships are another matter.
     fn soldiers(&self) -> impl Iterator<Item = &UnitView> {
-        self.units.iter().filter(|u| u.kind.is_military())
+        (self.units.iter()).filter(|u| u.kind.is_military() && !u.kind.is_ship())
     }
     fn civ(&self, id: CivId) -> Option<&CivPublic> {
         self.civs.iter().find(|c| c.id == id)

@@ -22,6 +22,8 @@ pub(crate) enum Goal {
     Culture,
     Soldiers,
     Allies,
+    Ships,
+    Islands,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -258,6 +260,10 @@ impl Sim {
             Goal::Towns => count(&|b| b.is_town()),
             Goal::Stock(r) => civ.has(r) as u32,
             Goal::Culture => civ.culture as u32,
+            Goal::Ships => (self.units.iter())
+                .filter(|u| u.owner == Some(id) && u.kind.is_ship())
+                .count() as u32,
+            Goal::Islands => self.island_towns(id),
             Goal::Soldiers => (self.units.iter())
                 .filter(|u| u.owner == Some(id) && u.kind.is_military())
                 .count() as u32,
@@ -278,7 +284,8 @@ impl Sim {
             Goal::Build(k) => {
                 let taken = k.is_wonder()
                     && (self.buildings.iter()).any(|b| b.kind == k && b.done && usize::from(b.owner.0) != c);
-                !taken && k.def().tech.is_none_or(|t| t.def().age <= self.civs[c].age)
+                let ashore = !matches!(k, B::Dock | B::Shipyard) || self.has_coast(CivId(c as u16));
+                !taken && ashore && k.def().tech.is_none_or(|t| t.def().age <= self.civs[c].age)
             }
             Goal::Sites => self.goal_progress(c, goal) + open(false) >= amount,
             Goal::Camps => self.cfg.raiders || self.goal_progress(c, goal) + open(true) >= amount,
@@ -374,6 +381,12 @@ impl Sim {
         }
         if self.civs[c].knows(Tech::Trade) {
             pool.push((Goal::Routes, now(Goal::Routes) + 2));
+        }
+        if self.civs[c].knows(Tech::Sailing) && self.has_coast(CivId(c as u16)) {
+            pool.push((Goal::Ships, now(Goal::Ships) + 3));
+            if now(Goal::Islands) == 0 {
+                pool.push((Goal::Islands, 1));
+            }
         }
         if age >= 2 && self.civs[c].met.len() > 1 && now(Goal::Allies) == 0 {
             pool.push((Goal::Allies, 1));
@@ -476,6 +489,8 @@ fn goal_id(g: Goal) -> String {
         Goal::Culture => "culture".into(),
         Goal::Soldiers => "soldiers".into(),
         Goal::Allies => "allies".into(),
+        Goal::Ships => "ships".into(),
+        Goal::Islands => "islands".into(),
     }
 }
 
@@ -497,6 +512,8 @@ fn title(a: &Ambition) -> String {
         Goal::Culture => "Gather culture".into(),
         Goal::Soldiers => "Squads in the army".into(),
         Goal::Allies => "Win an ally".into(),
+        Goal::Ships => "Ships under your flag".into(),
+        Goal::Islands => "Found a town on an island".into(),
     }
 }
 
@@ -520,5 +537,9 @@ fn hint(g: Goal) -> String {
         Goal::Culture => "Shrines, monuments and theatres make culture, which pushes out your borders.".into(),
         Goal::Soldiers => "Barracks, ranges and stables train soldiers. Mind the upkeep.".into(),
         Goal::Allies => "Gifts, trade pacts and common enemies win friends.".into(),
+        Goal::Ships => "A Shipyard on the coast launches fishing boats, traders and warships.".into(),
+        Goal::Islands => {
+            "Send Settlers aboard a Transport Cog. Islands are rich in stone, ore and gold, and nobody walks in.".into()
+        }
     }
 }

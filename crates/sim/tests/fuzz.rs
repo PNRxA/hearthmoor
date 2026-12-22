@@ -61,6 +61,35 @@ struct Known {
     routes: Vec<u32>,
 }
 
+/// Orders about governors and towns.
+fn court(d: &mut Dice, town: BuildingId) -> Command {
+    let governor = if d.below(9) == 0 { u32::MAX } else { d.below(400) as u32 };
+    match d.below(9) {
+        0 | 1 => Command::HireGovernor {
+            choice: d.pick(&[0, 1, 2, 3, 255]),
+        },
+        2 => Command::AssignGovernor {
+            governor,
+            town: if d.flip() { Some(town) } else { None },
+        },
+        3 => Command::DismissGovernor { governor },
+        4 => Command::AnswerPlea {
+            governor,
+            grant: d.flip(),
+        },
+        5 => Command::SetFocus {
+            town,
+            focus: d.pick(Focus::ALL),
+        },
+        6 => Command::UpgradeHall { town },
+        7 => Command::StartProject {
+            town,
+            project: d.pick(Project::ALL),
+        },
+        _ => Command::CancelProject { town },
+    }
+}
+
 fn random_command(d: &mut Dice, k: &Known, civs: usize) -> Command {
     let building = BuildingId(d.id(&k.buildings));
     let other = BuildingId(d.id(&k.buildings));
@@ -126,7 +155,15 @@ fn random_command(d: &mut Dice, k: &Known, civs: usize) -> Command {
             stance: d.pick(&[Stance::Aggressive, Stance::Defensive, Stance::HoldGround]),
         },
         22 => Command::AutoExplore { units, on: d.flip() },
-        23 => Command::FoundTown { unit },
+        23 => match d.below(3) {
+            0 => Command::FoundTown { unit },
+            1 => Command::Embark { units, ship: unit },
+            _ => Command::Disembark {
+                ships: units,
+                at,
+                only: if d.flip() { Some(unit) } else { None },
+            },
+        },
         24 if d.below(6) == 0 => Command::Disband { units },
         24 => Command::Research {
             tech: d.pick(Tech::ALL),
@@ -138,7 +175,11 @@ fn random_command(d: &mut Dice, k: &Known, civs: usize) -> Command {
             slot: d.next() as u8 % 7,
             policy: if d.flip() { Some(d.pick(Policy::ALL)) } else { None },
         },
-        27 => match d.below(4) {
+        27 => match d.below(5) {
+            4 => Command::AnswerDilemma {
+                dilemma: d.pick(Dilemma::ALL),
+                option: d.next() as u8 % 5,
+            },
             0 => Command::HoldFestival,
             1 => Command::SetTaxes {
                 rate: d.pick(TaxRate::ALL),
@@ -147,10 +188,7 @@ fn random_command(d: &mut Dice, k: &Known, civs: usize) -> Command {
                 town: building,
                 name: "\u{0}x\u{1F600}".repeat(3000),
             },
-            _ => Command::AnswerDilemma {
-                dilemma: d.pick(Dilemma::ALL),
-                option: d.next() as u8 % 5,
-            },
+            _ => court(d, building),
         },
         28 => Command::MarketTrade {
             resource: d.pick(Resource::ALL),

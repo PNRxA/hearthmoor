@@ -29,6 +29,7 @@ pub struct Client {
     pub units: HashMap<UnitId, UnitView>,
     pub own: Option<OwnCiv>,
     pub civs: Vec<CivPublic>,
+    pub chronicle: Option<ChronicleView>,
     pub world: WorldInfo,
     pub players: Vec<PlayerInfo>,
     pub lobby: Option<Lobby>,
@@ -105,6 +106,7 @@ impl Client {
             units: HashMap::new(),
             own: None,
             civs: vec![],
+            chronicle: None,
             world: WorldInfo::default(),
             players: vec![],
             lobby: None,
@@ -273,6 +275,7 @@ impl Client {
             }
             ServerMsg::Own(o) => self.own = Some(*o),
             ServerMsg::Civs(c) => self.civs = c,
+            ServerMsg::Chronicle(c) => self.chronicle = Some(*c),
             ServerMsg::World(w) => self.world = w,
             ServerMsg::PlayerList(p) => self.players = p,
             ServerMsg::Notices(n) => self.notices.extend(n.into_iter().map(|n| n.text)),

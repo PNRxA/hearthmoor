@@ -3,7 +3,7 @@
 use crate::mods::{Mods, TempKind};
 use crate::objectives::Goals;
 use crate::table::Keyed;
-use crate::{Controller, ai};
+use crate::{Controller, ai, naval};
 use hm_content::*;
 use hm_protocol::*;
 use serde::{Deserialize, Serialize};
@@ -120,6 +120,7 @@ pub(crate) struct Civ {
     pub land: u32,
     pub score: ScoreCard,
     pub goals: Goals,
+    pub life: crate::life::Life,
     pub memory: ai::Memory,
     #[serde(with = "crate::save::packed_sight")]
     pub sight: Vec<Sight>,
@@ -351,6 +352,13 @@ pub(crate) enum Order {
         attack: bool,
     },
     Attack(Target),
+    /// Going aboard this ship.
+    Board(UnitId),
+    /// Putting passengers ashore as close to `at` as the coast allows: all of them, or one.
+    Land {
+        at: Pos,
+        only: Option<UnitId>,
+    },
     /// Walking back to the guarded spot after a chase.
     Return,
 }
@@ -400,6 +408,10 @@ pub(crate) struct Unit {
     pub raider: Option<Raider>,
     pub shown_target: Option<Pos>,
     pub moving: bool,
+    /// Squads below deck. They are nowhere else in the world.
+    pub cargo: Vec<Unit>,
+    /// What a fishing boat is up to.
+    pub trip: Option<naval::Trip>,
 }
 
 impl Keyed for Unit {
@@ -454,6 +466,7 @@ impl Keyed for Poi {
 pub(crate) struct Route {
     pub id: RouteId,
     pub civ: CivId,
+    /// A caravan or a trade ship.
     pub caravan: UnitId,
     pub from: BuildingId,
     pub to: BuildingId,

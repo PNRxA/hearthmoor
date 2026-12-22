@@ -103,6 +103,7 @@ func _world() -> void:
 	await _habits(hud)
 	await _research(hud)
 	await _laws(hud)
+	await _late(hud)
 	hud._players.open()
 	hud._overlays.visible = true
 	await _frames(3)
@@ -174,6 +175,8 @@ func _habits(hud: Node) -> void:
 	bar.queue_free()
 	settings._values["ui_scale"] = scale
 
+	await _ships(hud)
+
 	var panel: Control = load("res://ui/panels/diplomacy_panel.gd").new(hud)
 	var partner := {"id": 1, "trade_pact": true}
 	var flow: Control = panel._actions(partner, "neutral")
@@ -181,6 +184,35 @@ func _habits(hud: Node) -> void:
 	_check(texts.has("End trade pact") and texts.has("Declare war"), "a trade pact alone can be ended")
 	flow.free()
 	panel.free()
+
+
+## Nobody owns a ship this early, so the parts that show them are given some.
+func _ships(hud: Node) -> void:
+	var orders: Control = load("res://ui/hud/ship_orders.gd").new(hud)
+	hud._root.add_child(orders)
+	var units: Array[Dictionary] = [
+		{"id": 1, "kind": "transport_cog", "cargo": [{"id": 2, "kind": "spearman", "hp": 0.5}]},
+		{"id": 3, "kind": "frigate", "cargo": []},
+	]
+	orders.show_units(units)
+	_check(orders.visible and orders._land.visible and orders._list.get_child_count() == 1, "passengers are listed")
+	_check(orders._aboard.text == "Aboard: 1 of 6 squads", "room aboard is counted: %s" % orders._aboard.text)
+	orders._land.pressed.emit()
+	_check(hud._mode == "target:disembark", "landing asks where")
+	hud.view.cancel_mode()
+	units = [{"id": 4, "kind": "militia", "cargo": []}]
+	orders.show_units(units)
+	_check(not orders._land.visible and orders._list.get_child_count() == 0, "squads ashore have nobody to land")
+	orders.queue_free()
+
+	hud.toggle_panel("market")
+	await _frames(2)
+	var own: Dictionary = root.get_node("Db").own().duplicate()
+	own["routes"] = [{"id": 1, "caravan": 9, "from": 1, "to": 2, "label": "Here to There", "gold_per_minute": 7.0, "by_sea": true}]
+	hud._windows[0]._refresh_routes(own)
+	_check(hud._windows[0]._gains.has(1), "the market lists sea routes")
+	hud.toggle_panel("market")
+	await _frames(2)
 
 
 func _research(hud: Node) -> void:
@@ -218,6 +250,71 @@ func _laws(hud: Node) -> void:
 	await _frames(2)
 	_check(cards.filter(passed).size() == 1, "a refused law is not marked")
 	hud.toggle_panel("realm")
+
+
+## Towns, governors, the saga and the chronicle.
+func _late(hud: Node) -> void:
+	var own := func() -> Dictionary: return root.get_node("Db").own().life
+	_check(await _until(func() -> bool: return not own.call().towns.is_empty()), "the town hall has a page of its own")
+	var town: int = own.call().towns[0].town
+	for tab: String in ["towns", "court"]:
+		hud.open_realm(tab)
+		await _frames(4)
+		_check(hud._panel_id == "realm" and hud._windows[0]._first == tab, "the realm opens at its %s" % tab)
+	game.command("set_focus", {"town": town, "focus": "arts"})
+	_check(await _until(func() -> bool: return own.call().towns[0].focus == "arts"), "a town gets a focus")
+	game.command("start_project", {"town": town, "project": "village_green"})
+	_check(await _until(func() -> bool: return own.call().towns[0].work != null), "the hall gets to work")
+	hud.open_realm("towns")
+	await _frames(4)
+	hud.toggle_panel("realm")
+	hud.view.select_building(town)
+	await _frames(4)
+	_check(hud._selection._building._hall.visible, "the card of a town hall shows its focus")
+	hud.view.clear_selection()
+	hud.toggle_panel("chronicle")
+	for page: String in ["realms", "legacy", "story"]:
+		hud._windows[0].open_page(page)
+		await _frames(4)
+		_check(hud._windows[0]._tabs.selected == page, "the chronicle opens at its %s" % page)
+	hud.toggle_panel("chronicle")
+
+	# What takes hours to come about is shown with made-up news.
+	var db: Node = root.get_node("Db")
+	var face := {"id": 0, "name": "Nan Copperpot", "face": 3, "trait": "dandy", "quirk": "Bows to cats.", "level": 2, "progress": 0.5, "town": town,
+		"loyalty": 60, "plea": {"plea": "roof", "ticks_left": 900}, "days_served": 4, "local": ["+8% culture"], "realm": ["+4 happiness"]}
+	var life: Dictionary = own.call()
+	life.governors = [face]
+	life.candidates = [face, face, face]
+	life.candidates_ticks = 1200
+	var windows: Array[Control] = [load("res://ui/life/governor_win.gd").new()]
+	for d: Dictionary in db.list("dilemmas"):
+		windows.append(load("res://ui/hud/dilemma_win.gd").new(d.id))
+		_check(root.get_node("Ui").sprite("ui", "dilemma/" + d.id) != null, "%s has a picture" % d.id)
+	for w in windows:
+		hud.open_window(w)
+		_check(w.body.get_child_count() > 0, "%s has something to show" % w.title)
+		w.close()
+	hud._popups.refresh()
+	hud.open_realm("court")
+	hud._close_all()
+	for i in 24:
+		_check(root.get_node("Ui").sprite("ui", "portrait/governor_%d" % i) != null, "governor %d has a face" % i)
+	await _frames(2)
+
+	var me: int = game.my_civ()
+	var curve := PackedFloat32Array([10, 40, 90, 200])
+	var book := {"era": 2, "past": [{"era": 1, "winner": me, "winner_name": "Us", "ended": 4800}], "every": 1200,
+		"lines": [{"civ": me, "skip": 0, "score": curve, "population": curve}],
+		"events": [{"tick": 100, "civ": me, "kind": "founded", "text": "We began."}, {"tick": 3000, "civ": me, "kind": "age", "text": "Us entered the Bronze Age."},
+			{"tick": 4800, "civ": me, "kind": "era", "text": "The first era closes."}]}
+	var ending: Control = load("res://ui/life/ending_win.gd").new(hud)
+	ending.book = book
+	hud.open_window(ending)
+	await _frames(4)
+	_check(ending._graph != null and ending.body.get_child_count() == 3, "the end of an era is told")
+	ending.close()
+	await _frames(2)
 
 
 func _forget() -> void:

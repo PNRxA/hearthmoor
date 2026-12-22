@@ -2,6 +2,7 @@
 
 use crate::land::gap;
 use crate::mods::{TempKind, mult};
+use crate::naval::can_strike;
 use crate::*;
 
 pub(crate) struct Hit {
@@ -95,7 +96,8 @@ impl Sim {
             return;
         }
         let marching = matches!(u.order, Order::Move { attack: true, .. });
-        let may_fight = u.kind.is_military() && (marching || !matches!(u.order, Order::Move { .. }));
+        let resolved = matches!(u.order, Order::Move { .. } | Order::Board(_) | Order::Land { .. });
+        let may_fight = u.kind.is_military() && (marching || !resolved);
         if !may_fight {
             self.units[i].target = None;
             return;
@@ -127,7 +129,11 @@ impl Sim {
         for j in self.cells.near(pos, radius) {
             let e = &self.units[j];
             let d = e.pos.dist(pos);
-            if d > radius || !in_reach(e.pos, d) || !self.hostile(owner, e.owner) {
+            if d > radius
+                || !in_reach(e.pos, d)
+                || !self.hostile(owner, e.owner)
+                || !can_strike(u.kind, e.kind.is_ship())
+            {
                 continue;
             }
             if owner.is_some_and(|o| !self.can_see(o, e.pos.tile())) {
@@ -184,7 +190,7 @@ impl Sim {
     pub(crate) fn fight(&mut self, i: usize, hits: &mut Vec<Hit>) -> bool {
         let u = &self.units[i];
         let Some(target) = u.target else { return false };
-        let (owner, pos, def) = (u.owner, u.pos, u.def());
+        let (who, owner, pos, def) = (u.mover(), u.owner, u.pos, u.def());
         let Some((at, dist)) = self.sight_target(owner, pos, target) else {
             self.pick_target(i);
             return self.units[i].want.is_some();
@@ -217,18 +223,23 @@ impl Sim {
             u.last_fight = tick;
             u.shown_target = Some(at);
             let melee = def.range < 2.0;
+            // Broadsides break walls as well as any siege engine.
+            let siege = def.class == UnitClass::Siege || u.kind == UnitKind::Frigate;
+            let class = match target {
+                Target::Building(_) if siege => UnitClass::Siege,
+                _ => def.class,
+            };
             let hit = Hit {
                 attacker: Some(u.id),
                 owner,
                 target,
                 damage,
-                class: def.class,
+                class,
                 pierce: u.kind == UnitKind::Crossbowman,
                 melee,
             };
             hits.push(hit);
             if !melee {
-                let siege = def.class == UnitClass::Siege;
                 self.fx(
                     pos,
                     Fx::Shot {
@@ -247,7 +258,7 @@ impl Sim {
         if u.stance == Stance::HoldGround && !matches!(u.order, Order::Attack(_) | Order::Move { .. }) {
             return false;
         }
-        if dist < 4.0 && matches!(target, Target::Unit(_)) && self.clear_line(owner, pos, at) {
+        if dist < 4.0 && matches!(target, Target::Unit(_)) && self.clear_line(who, pos, at) {
             let u = &mut self.units[i];
             u.want = None;
             u.path.clear();
@@ -384,12 +395,16 @@ impl Sim {
         let hp_mod = v.owner.map_or(0.0, |o| self.civs[usize::from(o.0)].mods.hp);
         let full = v.full_hp(hp_mod);
         let tick = self.tick;
+        // Can it answer whoever did this?
+        let armed = (h.attacker.and_then(|a| self.units.get(a.0)))
+            .is_some_and(|a| can_strike(self.units[i].kind, a.kind.is_ship()));
         let v = &mut self.units[i];
         v.hp -= damage / full;
         v.last_fight = tick;
         let (owner, pos, kind, dead) = (v.owner, v.pos, v.kind, v.hp <= 0.0);
         // Idle soldiers answer whoever hurt them.
         if v.target.is_none()
+            && armed
             && v.kind.is_military()
             && matches!(v.order, Order::Idle | Order::Return)
             && v.stance != Stance::HoldGround
@@ -434,22 +449,55 @@ impl Sim {
         if let Some(r) = u.route {
             self.routes.remove(r.0);
         }
-        if u.kind == UnitKind::Caravan {
+        if u.kind.trades() {
+            let ship = u.kind.is_ship();
             if let Some(b) = by {
-                self.civs[usize::from(b.0)].gain(Resource::Gold, 30.0);
-                self.tell(b, NoticeKind::Good, "You plundered a caravan for 30 gold.", at);
+                let (prize, gold) = if ship { ("trade ship", 60.0) } else { ("caravan", 30.0) };
+                self.civs[usize::from(b.0)].gain(Resource::Gold, gold);
+                self.tell(
+                    b,
+                    NoticeKind::Good,
+                    format!("You plundered a {prize} for {gold} gold."),
+                    at,
+                );
             }
             if let Some(o) = u.owner {
-                let text = "One of your caravans was lost on the road.".into();
+                let text = if ship {
+                    "One of your trade ships was lost at sea."
+                } else {
+                    "One of your caravans was lost on the road."
+                }
+                .into();
                 self.nag(o, Nag::CaravanLost, 20, NoticeKind::Danger, text, at);
             }
         } else if let Some(o) = u.owner {
             // Close to home, half of a beaten squad limps back to its families.
             if self.tile(u.pos.tile()).owner == Some(o) {
-                self.civs[usize::from(o.0)].pop += u.def().pop / 2;
+                self.civs[usize::from(o.0)].pop += u.crew() / 2;
             }
-            let text = format!("Your {} fallen.", with_verb(u.kind, "has", "have"));
-            self.nag(o, Nag::UnitLost, 15, NoticeKind::Danger, text, at);
+            if u.cargo.is_empty() {
+                let fate = if u.kind.is_ship() { "gone down" } else { "fallen" };
+                let text = format!("Your {} {fate}.", with_verb(u.kind, "has", "have"));
+                self.nag(o, Nag::UnitLost, 15, NoticeKind::Danger, text, at);
+            } else {
+                // Too grave to be swallowed by an earlier, smaller loss.
+                let text = match u.cargo.len() {
+                    1 => format!("Your {} has gone down with a squad aboard.", u.kind.name()),
+                    n => format!("Your {} has gone down with {n} squads aboard.", u.kind.name()),
+                };
+                self.tell(o, NoticeKind::Danger, text, at);
+            }
+        }
+        if u.kind == UnitKind::PirateShip
+            && let Some(b) = by
+        {
+            self.civs[usize::from(b.0)].gain(Resource::Gold, 40.0);
+            self.tell(
+                b,
+                NoticeKind::Good,
+                "Pirate ship sunk! You fished 40 gold out of the wreck.",
+                at,
+            );
         }
         if u.kind == UnitKind::Warlord
             && let Some(b) = by
@@ -616,6 +664,11 @@ impl Sim {
         let (victor, victim) = (self.civs[w].name.clone(), self.civs[l].name.clone());
         let text = format!("{victor} has captured {town} from {victim}!");
         self.notice(Audience::All, NoticeKind::Epic, text, Some(at));
+        self.chronicle(
+            Some(winner),
+            ChronicleKind::Conquest,
+            format!("{victor} captured {town} from {victim}."),
+        );
         self.shift_opinion(loser, winner, -30.0);
         self.fall_if_homeless(loser);
     }
@@ -655,12 +708,13 @@ impl Sim {
         self.pacts.retain(|(a, b), _| *a != civ.0 && *b != civ.0);
         self.land_dirty = true;
         let text = format!("{} has fallen. Its people take to the roads.", self.civs[c].name);
+        self.chronicle(Some(civ), ChronicleKind::Fallen, format!("{} fell.", self.civs[c].name));
         self.notice(Audience::All, NoticeKind::Epic, text, None);
     }
 }
 
 /// "Trade Caravan is" but "Archers are".
 fn with_verb(kind: UnitKind, one: &str, many: &str) -> String {
-    let single = matches!(kind, UnitKind::Caravan | UnitKind::Catapult | UnitKind::Cannon);
+    let single = kind.is_ship() || matches!(kind, UnitKind::Caravan | UnitKind::Catapult | UnitKind::Cannon);
     format!("{} {}", kind.name(), if single { one } else { many })
 }

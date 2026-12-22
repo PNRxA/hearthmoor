@@ -153,6 +153,9 @@ fn site(m: &Mirror, kind: BuildingKind, at: TilePos) -> Result<String, String> {
             if !shore {
                 return Err("Must stand at the water's edge".into());
             }
+            if kind == BuildingKind::Shipyard && !leads_to_sea(m, at, def.size) {
+                return Err("Ships cannot reach the sea from here".into());
+            }
             if kind == BuildingKind::Fishery {
                 let fish = count(m, at, def.size, def.radius, &[Feature::Fish]);
                 Ok(percent("Fishing", (0.5 + 0.2 * fish as f32).min(1.3)))
@@ -161,6 +164,33 @@ fn site(m: &Mirror, kind: BuildingKind, at: TilePos) -> Result<String, String> {
             }
         }
     }
+}
+
+/// Whether the water beside a site is more than a pond, as far as we know. The server has the last word.
+fn leads_to_sea(m: &Mirror, at: TilePos, size: u32) -> bool {
+    const SEA: usize = 900;
+    let (w, h) = (m.map_w as i32, m.map_h as i32);
+    let (x, y, s) = (at.x as i32, at.y as i32, size as i32);
+    let mut open: Vec<(i32, i32)> = (0..s)
+        .flat_map(|i| [(x + i, y - 1), (x + i, y + s), (x - 1, y + i), (x + s, y + i)])
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some((x, y)) = open.pop() {
+        let Some(t) = tile(m, x, y).filter(|_| x < w && y < h) else {
+            // Unknown waters beyond known ones may well be the sea.
+            if !seen.is_empty() && x >= 0 && y >= 0 && x < w && y < h {
+                return true;
+            }
+            continue;
+        };
+        if t.terrain.is_water() && seen.insert((x, y)) {
+            if seen.len() >= SEA {
+                return true;
+            }
+            open.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+        }
+    }
+    false
 }
 
 /// Who a service building would reach, or what a house would enjoy here.

@@ -5,8 +5,10 @@ from units_animals import animals
 from units_mounts import mounts
 from units_people import cast, unit_sheets, villagers
 from units_rig import render
+from units_ships import ships
 
 FPS = {"idle": 4, "walk": 9, "attack": 8, "work": 6, "fly": 8}
+SHIP_FPS = {"idle": 3, "walk": 6, "attack": 8, "sink": 5}
 
 
 def sprites():
@@ -24,6 +26,11 @@ def sprites():
             if anim == "idle" and name in ("sheep", "deer", "chicken"):
                 fps = 2
             yield f"u/{name}/{anim}", images, ox, oy, fps
+    # Ships are large and their foam reaches far, so every animation is cropped by itself.
+    for name, sheets in ships().items():
+        for anim, figs in sheets.items():
+            frames, ox, oy = render({anim: figs})
+            yield f"u/{name}/{anim}", frames[anim], ox, oy, SHIP_FPS[anim.split("/")[0]]
 
 
 def build():

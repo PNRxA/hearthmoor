@@ -917,3 +917,37 @@ async fn returning_rulers_hear_what_happened() {
     bob.watch(Duration::from_millis(400)).await;
     assert_eq!((told(&ana), told(&bob)), (0, 0));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn co_rulers_run_the_same_towns_and_read_the_same_book() {
+    let s = server();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    ana.agreeable = true;
+    ana.until(|c, _| c.chronicle.is_some()).await;
+    let founded = |c: &Client| {
+        let told = c.chronicle.as_ref().unwrap();
+        told.events
+            .iter()
+            .any(|e| e.civ == Some(c.civ) && e.kind == ChronicleKind::Founded)
+    };
+    assert!(founded(&ana));
+
+    let realm = ana.civ;
+    let (_, mut bob) = tokio::join!(
+        ana.watch(Duration::from_secs(2)),
+        Client::play(s.addr, 2, "Bob", JoinMode::CoRule(realm))
+    );
+    assert_eq!(bob.civ, ana.civ);
+    // Towns get their page with the first second of the world.
+    let settled = |c: &Client| c.own.as_ref().is_some_and(|o| !o.life.towns.is_empty());
+    ana.until(|c, _| settled(c)).await;
+    bob.until(|c, _| settled(c)).await;
+    let town = bob.own.as_ref().unwrap().life.towns[0].town;
+    let focus = Focus::Arts;
+    bob.order(Command::SetFocus { town, focus }).await.unwrap();
+    let known = |c: &Client| c.own.as_ref().unwrap().life.towns[0].focus == Some(focus);
+    ana.until(|c, _| known(c)).await;
+    ana.until(|c, _| c.buildings[&town].focus == Some((focus, 0))).await;
+    bob.until(|c, _| known(c) && c.chronicle.is_some()).await;
+    assert!(founded(&bob));
+}

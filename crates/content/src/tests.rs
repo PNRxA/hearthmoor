@@ -17,6 +17,15 @@ fn defs_line_up() {
     assert_eq!(B::WorldTree.def().tech, Some(Tech::Enlightenment));
     assert_eq!(UnitKind::Knight.def().tech, Some(Tech::Chivalry));
     assert!(!UnitKind::Raider.def().trainable);
+    assert_eq!(B::Shipyard.def().tech, Some(Tech::Sailing));
+    assert_eq!(Tech::Shipbuilding.def().requires, [Tech::Sailing]);
+    assert_eq!(Tech::Navigation.def().age, Age::Crown);
+    assert_eq!(UnitKind::Frigate.def().tech, Some(Tech::Gunpowder));
+    assert!(!UnitKind::PirateShip.def().trainable);
+    // Everything a shipyard trains floats, and nothing else does.
+    for u in UnitKind::ALL.iter().filter(|u| u.def().trainable) {
+        assert_eq!(u.is_ship(), B::Shipyard.def().trains.contains(u), "{u:?}");
+    }
 }
 
 #[test]

@@ -7,7 +7,10 @@ const STANCES := {
 	"defensive": ["defend", "Defensive\nFight what comes close, then return."],
 	"hold_ground": ["hold", "Hold ground\nNever leave this position."],
 }
-const ACTIVITY := {"idle": "Standing by", "moving": "On the move", "fighting": "Fighting", "trading": "Trading", "exploring": "Exploring"}
+## Whoever can be sent to look around alone.
+const EXPLORERS: Array[String] = ["scout", "transport_cog", "galley", "frigate"]
+const ACTIVITY := {"idle": "Standing by", "moving": "On the move", "fighting": "Fighting", "trading": "Trading", "exploring": "Exploring",
+	"fishing": "Fishing"}
 
 var _hud: Hud
 var _ids := PackedInt32Array()
@@ -27,6 +30,7 @@ var _found: Button
 var _route: Button
 var _attack: Button
 var _disband: Button
+var _ship: ShipOrders
 var _armed := false
 
 
@@ -72,12 +76,14 @@ func _ready() -> void:
 	_orders.add_child(Ui.hbox(4, [_attack, stop, _stances, Ui.spacer(), _disband]))
 	_explore = Ui.button("Explore", "explore", func() -> void:
 		Game.command("auto_explore", {"units": _ids, "on": not _exploring()}), "SmallButton")
-	Ui.tip(_explore, "Explore on their own\nThey look for ruins and unknown land until told otherwise.")
+	Ui.tip(_explore, "Explore on their own\nThey look for ruins and unknown lands or waters until told otherwise.")
 	_found = Ui.button("Found town here", "found_town", func() -> void: Game.command("found_town", {"unit": _ids[0]}), "SmallButton")
 	Ui.tip(_found, "Found a town\nThe settlers build a new Town Hall where they stand. Keep some distance from other towns.")
 	_route = Ui.button("Trade route", "route", _pick_route, "SmallButton")
-	Ui.tip(_route, "Create a trade route\nPick a town, market, dock or trading post. Longer trips earn more.")
+	Ui.tip(_route, "Create a trade route\nCaravans go to towns, markets, docks and trading posts. Trade ships sail from dock to dock. Longer trips earn more.")
 	_orders.add_child(Ui.hbox(4, [_explore, _found, _route]))
+	_ship = ShipOrders.new(_hud)
+	_orders.add_child(_ship)
 
 
 func mine() -> bool:
@@ -131,7 +137,7 @@ func refresh() -> void:
 	_hp.caption = "%d / %d" % [int(hp), int(max_hp)]
 	_hp.fill = "green" if hp > max_hp * 0.6 else ("gold" if hp > max_hp * 0.3 else "red")
 	if owner_id == null:
-		_sub.text = "Raiders"
+		_sub.text = "Pirates" if bool(def.get("ship", false)) else "Raiders"
 	elif not _mine:
 		_sub.text = str(_hud.civ(int(owner_id)).get("name", "Foreign"))
 	elif single:
@@ -177,11 +183,12 @@ func _refresh_orders(units: Array[Dictionary], kinds: Dictionary, def: Dictionar
 	var stance := str(units[0]["stance"])
 	_stances.select(stance if units.all(func(u: Dictionary) -> bool: return str(u["stance"]) == stance) else "")
 	var kind := str(def["id"])
-	_explore.visible = kinds.size() == 1 and kind == "scout"
+	_explore.visible = kinds.size() == 1 and kind in EXPLORERS
 	_explore.text = "Stop exploring" if _exploring() else "Explore"
 	_found.visible = units.size() == 1 and kind == "settler"
-	_route.visible = units.size() == 1 and kind == "caravan"
-	_route.text = "Change route" if str(units[0]["activity"]) == "trading" else "Trade route"
+	_route.visible = units.size() == 1 and bool(def.get("trades", false))
+	_route.text = "Change route" if str(units[0]["activity"]) == "trading" else ("Sea route" if kind == "trade_ship" else "Trade route")
+	_ship.show_units(units)
 
 
 func _exploring() -> bool:

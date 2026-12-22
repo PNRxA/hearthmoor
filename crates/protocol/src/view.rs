@@ -44,13 +44,15 @@ pub struct BuildingView {
     pub owner: CivId,
     /// North-west tile of the footprint.
     pub at: TilePos,
-    /// House tier 1..=4; 1 for everything else.
+    /// Of houses and town halls, 1..=4; 1 for everything else.
     pub tier: u8,
     pub hp: f32,
     pub max_hp: f32,
     pub state: BuildingState,
     /// Town name, for town halls.
     pub name: Option<String>,
+    /// What the town is known for, and its rank in that, for town halls.
+    pub focus: Option<(Focus, u8)>,
     /// Only sent to the owner.
     pub detail: Option<BuildingDetail>,
 }
@@ -86,6 +88,16 @@ pub enum UnitActivity {
     Fighting,
     Trading,
     Exploring,
+    Fishing,
+}
+
+/// A squad below deck.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Passenger {
+    pub id: UnitId,
+    pub kind: UnitKind,
+    /// 0..1
+    pub hp: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -103,6 +115,8 @@ pub struct UnitView {
     pub stance: Stance,
     /// 0..=3, from combat experience.
     pub rank: u8,
+    /// Who is aboard. Only sent to the owner.
+    pub cargo: Vec<Passenger>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -163,6 +177,7 @@ pub struct OwnCiv {
     pub protected_ticks: u32,
     /// Active temporary effects: (label, ticks left).
     pub modifiers: Vec<(String, u32)>,
+    pub life: LifeView,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
@@ -174,11 +189,20 @@ pub struct ScoreCard {
     pub wealth: u32,
     pub might: u32,
     pub wonders: u32,
+    /// From deeds, festivals and the saga of the realm.
+    pub prestige: u32,
 }
 
 impl ScoreCard {
     pub fn total(&self) -> u32 {
-        self.people + self.land + self.knowledge + self.culture + self.wealth + self.might + self.wonders
+        self.people
+            + self.land
+            + self.knowledge
+            + self.culture
+            + self.wealth
+            + self.might
+            + self.wonders
+            + self.prestige
     }
 }
 
@@ -191,6 +215,8 @@ pub struct RouteView {
     /// "Oakhearth to Isgard"
     pub label: String,
     pub gold_per_minute: f32,
+    /// Sailed by a trade ship.
+    pub by_sea: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -262,6 +288,10 @@ pub struct CivPublic {
     pub met: bool,
     /// Finished wonders they hold. Known to all, met or not: word of a wonder travels.
     pub wonders: Vec<BuildingKind>,
+    /// Eras named after them. Known to all.
+    pub laurels: u8,
+    /// The festival their streets are decorated for.
+    pub feast: Option<Season>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

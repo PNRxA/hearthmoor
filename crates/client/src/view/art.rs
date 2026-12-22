@@ -99,6 +99,7 @@ pub struct FxArt {
     pub badge_fire: Sprite,
     pub badge_settle: Sprite,
     pub rank: [Sprite; 3],
+    pub life: super::life::LifeArt,
 }
 
 /// Sprites drawn here rather than by the art pipeline.
@@ -559,6 +560,7 @@ impl Art {
             badge_fire: fx("badge/burning", 12, 12, 0xdd5633),
             badge_settle: fx("badge/settle", 12, 12, 0x2f5140),
             rank: ["1", "2", "3"].map(|n| fx(&format!("badge/rank{n}"), 5, 5, 0xf0b93f)),
+            life: super::life::LifeArt::load(&get),
             bird: fx("bird", 7, 4, 0x3a3150),
         };
 
