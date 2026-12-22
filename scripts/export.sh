@@ -33,16 +33,7 @@ if $build; then
         exit 1
     fi
     if [ "$platform" = macos ]; then
-        # The preset is universal, so both halves are needed.
-        targets=(aarch64-apple-darwin x86_64-apple-darwin)
-        rustup target add "${targets[@]}"
-        halves=()
-        for target in "${targets[@]}"; do
-            cargo build -p hm-client --release --target "$target"
-            halves+=("${CARGO_TARGET_DIR:-target}/$target/release/$lib")
-        done
-        mkdir -p game/bin
-        lipo -create -output "game/bin/$lib" "${halves[@]}"
+        scripts/build.sh --release --universal
     else
         scripts/build.sh --release
     fi
@@ -52,24 +43,29 @@ elif [ ! -f "game/bin/$lib" ]; then
 fi
 
 godot=${GODOT:-godot}
+# Git Bash has its own names for drives, which Godot does not know.
+root=$PWD
+[ "$host" != windows ] || root=$(pwd -W)
 rm -rf "dist/$platform"
 mkdir -p "dist/$platform"
 "$godot" --headless --path game --import
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-"$godot" --headless --path game --export-release "$preset" "../dist/$platform/$out" >"$log" 2>&1 || true
+"$godot" --headless --path game --export-release "$preset" "../dist/$platform/$out" 2>&1 |
+    sed $'s/\x1b\\[[0-9;]*m//g' >"$log" || true # on macOS it colours files, too
 grep -v 'savepack' "$log" || true
 
 # Godot can report success although something was left out. Its complaint about resources at exit is harmless.
-if [ ! -s "dist/$platform/$out" ] || grep -E '^(SCRIPT )?ERROR' "$log" | grep -qv 'resources still in use at exit'; then
+errors=$(grep -E '^(SCRIPT )?ERROR' "$log" | grep -v 'resources still in use at exit' || true)
+if [ ! -s "dist/$platform/$out" ] || [ -n "$errors" ]; then
     echo "The export failed, see above." >&2
     exit 1
 fi
 cp LICENSE "dist/$platform/"
 # Whoever gets the game must get the notices of everything inside it too.
-notices="$PWD/dist/$platform/LICENSE-THIRD-PARTY.txt"
+notices="$root/dist/$platform/LICENSE-THIRD-PARTY.txt"
 cp tools/licences/client.txt "$notices"
-"$godot" --headless --path tools/licences --script "$PWD/tools/licences/godot.gd" -- "$notices"
+"$godot" --headless --path tools/licences --script "$root/tools/licences/godot.gd" -- "$notices"
 rule=$(printf '=%.0s' {1..80})
 for font in game/assets/fonts/*-OFL.txt; do
     printf '\n\n%s\n\nFont: %s\n\n' "$rule" "$(basename "$font" -OFL.txt)" >>"$notices"

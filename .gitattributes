@@ -1,0 +1,4 @@
+# Git for Windows turns line ends into CRLF by default, which bash and the checks of generated files do not survive.
+* text=auto eol=lf
+# Shipped with these line ends by its authors.
+game/assets/fonts/PixelifySans-OFL.txt -text

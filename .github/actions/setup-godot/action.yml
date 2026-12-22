@@ -1,21 +1,48 @@
 name: Set up Godot
-description: Installs the Godot editor on a Linux x86_64 runner, and the export templates if asked. Both are cached.
+description: >-
+  Installs the Godot editor on a Linux x86_64, Windows x86_64 or macOS runner, and the export templates if asked. Both
+  are cached. Sets GODOT to the program, on Windows to the one that writes to the console. On Linux it is also `godot`.
 
 inputs:
   templates:
-    description: Also install the desktop export templates
+    description: Also install the desktop export templates. Linux gets those of all platforms, others only their own
     default: "false"
 
 runs:
   using: composite
   steps:
-    # To update Godot, change the version and both checksums (SHA512-SUMS.txt on its release page).
+    # To update Godot, change the version and the checksums (SHA512-SUMS.txt on its release page).
     - id: godot
       shell: bash
       run: |
+        case $RUNNER_OS in
+          Linux)
+            editor=linux.x86_64
+            editor_sha=9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65
+            platform=linux-x86_64 kinds=desktop
+            templates='~/.local/share/godot/export_templates'
+            files='linux_release.x86_64 windows_release_x86_64.exe macos.zip' ;;
+          Windows)
+            editor=win64.exe
+            editor_sha=83decd58fdf67b9d657958a1ae6bf1929c20785315a81effe245874cdc57acb709bf868e00778a96984338c1b29dafdb453c6847747694621c6ecf5da2259993
+            platform=windows-x86_64 kinds=windows
+            templates='~/AppData/Roaming/Godot/export_templates'
+            files=windows_release_x86_64.exe ;;
+          macOS)
+            editor=macos.universal
+            editor_sha=38aa16e5bba2083941fc5b3e54be0089bd4cc35e32415f5b9fd9a8a6a7b9818255d44532ea8ef94b5aef56c4b407c2d634fa4f657e4ebe681ebbf59b7bac69ca
+            platform=macos-universal kinds=macos
+            templates='~/Library/Application Support/Godot/export_templates'
+            files=macos.zip ;;
+        esac
         {
           echo "version=4.7.2"
-          echo "editor_sha=9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65"
+          echo "editor=$editor"
+          echo "editor_sha=$editor_sha"
+          echo "platform=$platform"
+          echo "kinds=$kinds"
+          echo "templates=$templates"
+          echo "files=$files"
           echo "templates_sha=ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079"
         } >> "$GITHUB_OUTPUT"
 
@@ -23,47 +50,43 @@ runs:
       id: editor
       with:
         path: ~/godot
-        key: godot-${{ steps.godot.outputs.version }}-linux-x86_64
+        key: godot-${{ steps.godot.outputs.version }}-${{ steps.godot.outputs.platform }}
 
     - if: steps.editor.outputs.cache-hit != 'true'
       shell: bash
       env:
         VERSION: ${{ steps.godot.outputs.version }}
+        EDITOR_NAME: ${{ steps.godot.outputs.editor }}
         SHA: ${{ steps.godot.outputs.editor_sha }}
-      run: |
-        zip="$RUNNER_TEMP/godot.zip"
-        curl -fsSL --retry 3 -o "$zip" \
-          "https://github.com/godotengine/godot/releases/download/$VERSION-stable/Godot_v$VERSION-stable_linux.x86_64.zip"
-        echo "$SHA  $zip" | sha512sum --check
-        mkdir -p ~/godot
-        unzip -q "$zip" -d ~/godot
-        mv ~/godot/Godot_v"$VERSION"-stable_linux.x86_64 ~/godot/godot
-        rm "$zip"
+      run: bash .github/scripts/run.sh "Install Godot" bash .github/scripts/fetch-godot.sh editor
 
     - if: inputs.templates == 'true'
       uses: actions/cache@v6
       id: templates
       with:
-        path: ~/.local/share/godot/export_templates
-        key: godot-templates-${{ steps.godot.outputs.version }}-desktop
+        path: ${{ steps.godot.outputs.templates }}
+        key: godot-templates-${{ steps.godot.outputs.version }}-${{ steps.godot.outputs.kinds }}
 
     - if: inputs.templates == 'true' && steps.templates.outputs.cache-hit != 'true'
       shell: bash
       env:
         VERSION: ${{ steps.godot.outputs.version }}
         SHA: ${{ steps.godot.outputs.templates_sha }}
-      run: |
-        tpz="$RUNNER_TEMP/templates.tpz"
-        curl -fsSL --retry 3 -o "$tpz" \
-          "https://github.com/godotengine/godot/releases/download/$VERSION-stable/Godot_v$VERSION-stable_export_templates.tpz"
-        echo "$SHA  $tpz" | sha512sum --check
-        dir=~/.local/share/godot/export_templates/"$VERSION".stable
-        mkdir -p "$dir"
-        unzip -qj "$tpz" templates/version.txt templates/linux_release.x86_64 \
-          templates/windows_release_x86_64.exe templates/macos.zip -d "$dir"
-        rm "$tpz"
+        TEMPLATES: ${{ steps.godot.outputs.templates }}
+        FILES: ${{ steps.godot.outputs.files }}
+      run: bash .github/scripts/run.sh "Install export templates" bash .github/scripts/fetch-godot.sh templates
 
     - shell: bash
+      env:
+        VERSION: ${{ steps.godot.outputs.version }}
       run: |
-        echo "$HOME/godot" >> "$GITHUB_PATH"
-        ~/godot/godot --version
+        case $RUNNER_OS in
+          Linux)
+            godot=$HOME/godot/godot
+            echo "$HOME/godot" >> "$GITHUB_PATH" ;;
+          # The plain one is not a console program: a shell would neither wait for it nor see its output.
+          Windows) godot=$(cygpath -m "$HOME/godot/Godot_v$VERSION-stable_win64_console.exe") ;;
+          macOS) godot=$HOME/godot/Godot.app/Contents/MacOS/Godot ;;
+        esac
+        echo "GODOT=$godot" >> "$GITHUB_ENV"
+        bash .github/scripts/run.sh -t 5 -n '^[0-9]+\.[0-9]' "Godot starts" "$godot" --headless --version

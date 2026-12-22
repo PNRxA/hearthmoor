@@ -37,7 +37,7 @@ jobs:
       - name: Every server setting is documented and reaches the container
         run: |
           # The image itself fixes these two.
-          for name in $(grep -o 'env = "HEARTHMOOR_[A-Z_]*' crates/server/src/main.rs | cut -d'"' -f2); do
+          grep -o 'env = "HEARTHMOOR_[A-Z_]*' crates/server/src/main.rs | cut -d'"' -f2 | while read -r name; do
             grep -q "\`$name\`" docs/HOSTING.md || { echo "::error::$name is not in docs/HOSTING.md"; exit 1; }
             case $name in HEARTHMOOR_BIND | HEARTHMOOR_SAVE) continue ;; esac
             grep -q "^      $name:" docker-compose.yml || { echo "::error::$name is not in docker-compose.yml"; exit 1; }

@@ -105,6 +105,21 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     s.into()
 }
 
+/// Renames, replacing what is there. On Windows this fails while anyone looks at either file, and virus scanners and
+/// backup programs look at new files at once, so it is worth a few tries.
+fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut tries = if cfg!(windows) { 20 } else { 0 };
+    loop {
+        match fs::rename(from, to) {
+            Err(e) if e.kind() == ErrorKind::PermissionDenied && tries > 0 => {
+                tries -= 1;
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            done => return done,
+        }
+    }
+}
+
 impl Store {
     /// Locks the save so that two servers can never write the same file.
     pub fn open(path: PathBuf) -> Result<Self> {
@@ -112,7 +127,12 @@ impl Store {
             fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
         let lock_path = with_suffix(&path, ".lock");
-        let lock = File::create(&lock_path).with_context(|| format!("creating {}", lock_path.display()))?;
+        // Without emptying it: Windows may refuse that while another server holds the lock.
+        let mut options = File::options();
+        options.write(true).create(true).truncate(false);
+        let lock = options
+            .open(&lock_path)
+            .with_context(|| format!("creating {}", lock_path.display()))?;
         match lock.try_lock() {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => bail!("{} is in use by another server", path.display()),
@@ -157,7 +177,7 @@ impl Store {
                 fs::copy(&self.path, bak(1)).context("backing up the previous save")?;
             }
         }
-        fs::rename(&tmp, &self.path).with_context(|| format!("replacing {}", self.path.display()))?;
+        replace(&tmp, &self.path).with_context(|| format!("replacing {}", self.path.display()))?;
         #[cfg(unix)]
         if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
             let _ = File::open(dir).and_then(|d| d.sync_all());

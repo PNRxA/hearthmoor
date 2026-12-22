@@ -1,0 +1,146 @@
+name: Windows and macOS
+
+# Builds, tests and exports the game on the two systems that none of the developers has. Publishes nothing: the
+# packages are artifacts of the run and go away after a few days. Every step goes through run.sh, which repeats what went
+# wrong in annotations.
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".gitattributes"
+      - ".github/actions/setup-godot/**"
+      - ".github/scripts/**"
+      - ".github/workflows/platforms.yml"
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "crates/**"
+      - "game/*"
+      - "game/assets/shaders/**"
+      - "game/scenes/**"
+      - "game/tests/**"
+      - "rust-toolchain.toml"
+      - "scripts/**"
+      - "tools/licences/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Plain text reads better in annotations.
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  game:
+    name: Game (${{ matrix.platform }})
+    strategy:
+      # What fails on one says little about the other.
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-2022
+            target: x86_64-pc-windows-msvc
+            build: --release
+            # No graphics card here, but ANGLE draws with Direct3D, which Windows can do in software.
+            driver: opengl3_angle
+          - platform: macos
+            os: macos-15
+            target: aarch64-apple-darwin
+            build: --release --universal
+            driver: opengl3
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        # Git Bash on Windows.
+        shell: bash
+    env:
+      # The same settings as in the release workflow, except for the slow part.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      TARGET: ${{ matrix.target }}
+      PLATFORM: ${{ matrix.platform }}
+      DRIVER: ${{ matrix.driver }}
+      BROKEN: "SCRIPT ERROR|SHADER ERROR|Parse Error|Failed to load"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: bash .github/scripts/run.sh -t 15 "Install Rust" rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/setup-godot
+        with:
+          templates: "true"
+
+      - id: build
+        name: Build the library
+        run: bash .github/scripts/run.sh -t 60 "Build the library" scripts/build.sh ${{ matrix.build }}
+
+      # From here on each step says what it has to say, even if another failed.
+      - name: Test server and client
+        if: ${{ !cancelled() }}
+        run: |
+          bash .github/scripts/run.sh -t 60 -n '^test result' "Test server and client" \
+            cargo test --release --locked --target "$TARGET" -p hm-protocol -p hm-server -p hm-client
+      - name: The server runs, saves and stops
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/run.sh -t 20 -n '^server' "The server runs" bash .github/scripts/server.sh
+
+      - id: import
+        name: Import
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          bash .github/scripts/run.sh -t 15 -f "$BROKEN" "Import" "$GODOT" --headless --path game --import
+      - name: Smoke test
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: |
+          bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^smoke' "Smoke test" \
+            "$GODOT" --headless --path game --script res://tests/smoke.gd
+      - name: Every window opens
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: |
+          bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^ui' "Every window opens" \
+            "$GODOT" --headless --path game --script res://tests/ui.gd
+      - id: draw
+        name: Draw with a real graphics driver
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: |
+          mkdir -p pictures
+          pictures=$PWD/pictures
+          [ "$RUNNER_OS" != Windows ] || pictures=$(pwd -W)/pictures
+          bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^render' "Draw" \
+            "$GODOT" --path game --audio-driver Dummy --rendering-driver "$DRIVER" \
+            --script res://tests/render.gd -- "$pictures"
+
+      - id: export
+        name: Export
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: bash .github/scripts/run.sh -t 20 "Export" scripts/export.sh "$PLATFORM" --no-build
+      - name: The exported game starts
+        if: ${{ !cancelled() && steps.export.outcome == 'success' }}
+        run: |
+          bash .github/scripts/run.sh -t 5 -f "$BROKEN" -n '^exported' "The exported game starts" \
+            bash .github/scripts/exported.sh
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.export.outcome == 'success' }}
+        with:
+          name: hearthmoor-${{ matrix.platform }}
+          path: dist/${{ matrix.platform }}/
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.draw.outcome != 'skipped' }}
+        with:
+          name: pictures-${{ matrix.platform }}
+          path: pictures/
+          if-no-files-found: ignore
+          retention-days: 3

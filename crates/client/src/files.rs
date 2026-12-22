@@ -60,8 +60,9 @@ pub fn sanitise(name: &str) -> String {
         .collect();
     let clean = clean.trim();
     let upper = clean.to_uppercase();
+    // Windows keeps these for itself, whatever the extension. It also counts the raised digits of "COM¹".
     let device = ["CON", "PRN", "AUX", "NUL"].contains(&upper.as_str())
-        || (upper.len() == 4 && (upper.starts_with("COM") || upper.starts_with("LPT")));
+        || (upper.chars().count() == 4 && (upper.starts_with("COM") || upper.starts_with("LPT")));
     match clean {
         "" => "World".into(),
         _ if device => format!("{clean}_"),
@@ -177,6 +178,7 @@ mod tests {
         assert_eq!(sanitise("C:\\x.y"), "C__x_y");
         assert_eq!(sanitise(" "), "World");
         assert_eq!(sanitise("con"), "con_");
+        assert_eq!(sanitise("lpt¹"), "lpt¹_");
         assert_eq!(sanitise("Ærø"), "Ærø");
         assert_eq!(sanitise(&"x".repeat(99)).len(), MAX_SAVE_NAME);
         // Listing and deleting must agree on the name.
