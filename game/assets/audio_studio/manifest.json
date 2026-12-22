@@ -1,0 +1,223 @@
+{
+  "music": {
+    "title": {
+      "file": "music/title.ogg",
+      "volume_db": -8,
+      "mood": "warm",
+      "loop": true
+    },
+    "spring": {
+      "file": "music/bright.ogg",
+      "volume_db": -8,
+      "mood": "bright",
+      "loop": true,
+      "loop_from": 18.32
+    },
+    "summer": {
+      "file": "music/bright.ogg",
+      "volume_db": -8,
+      "mood": "sunny",
+      "loop": true,
+      "loop_from": 18.32
+    },
+    "autumn": {
+      "file": "music/mellow.ogg",
+      "volume_db": -8,
+      "mood": "wistful",
+      "loop": true,
+      "loop_from": 18.13
+    },
+    "winter": {
+      "file": "music/mellow.ogg",
+      "volume_db": -8,
+      "mood": "still",
+      "loop": true,
+      "loop_from": 18.13
+    },
+    "night": {
+      "file": "music/mellow.ogg",
+      "volume_db": -8,
+      "mood": "sparse",
+      "loop": true,
+      "loop_from": 18.13
+    },
+    "war": {
+      "file": "music/war.ogg",
+      "volume_db": -8,
+      "mood": "tense",
+      "loop": true,
+      "loop_from": 0.25
+    },
+    "birds_day": {
+      "file": "music/birds_day.ogg",
+      "volume_db": -6,
+      "mood": "ambience",
+      "loop": true
+    },
+    "crickets_night": {
+      "file": "music/crickets_night.ogg",
+      "volume_db": -6,
+      "mood": "ambience",
+      "loop": true
+    },
+    "wind_winter": {
+      "file": "music/wind_winter.ogg",
+      "volume_db": -6,
+      "mood": "ambience",
+      "loop": true
+    },
+    "rain": {
+      "file": "music/rain.ogg",
+      "volume_db": -6,
+      "mood": "ambience",
+      "loop": true
+    },
+    "waves": {
+      "file": "music/waves.ogg",
+      "volume_db": -6,
+      "mood": "ambience",
+      "loop": true
+    },
+    "town_bustle": {
+      "file": "music/town_bustle.ogg",
+      "volume_db": -6,
+      "mood": "ambience",
+      "loop": true
+    }
+  },
+  "sfx": {
+    "build_place": {
+      "files": [
+        "sfx/build_place_1.wav",
+        "sfx/build_place_2.wav",
+        "sfx/build_place_3.wav"
+      ],
+      "volume_db": -8
+    },
+    "build_complete": {
+      "files": [
+        "sfx/build_complete_1.wav"
+      ],
+      "volume_db": -9
+    },
+    "road_place": {
+      "files": [
+        "sfx/road_place_1.wav",
+        "sfx/road_place_2.wav",
+        "sfx/road_place_3.wav"
+      ],
+      "volume_db": -12
+    },
+    "demolish": {
+      "files": [
+        "sfx/demolish_1.wav",
+        "sfx/demolish_2.wav"
+      ],
+      "volume_db": -8
+    },
+    "coins": {
+      "files": [
+        "sfx/coins_1.wav",
+        "sfx/coins_2.wav",
+        "sfx/coins_3.wav"
+      ],
+      "volume_db": -13
+    },
+    "sword_hit": {
+      "files": [
+        "sfx/sword_hit_1.wav",
+        "sfx/sword_hit_2.wav",
+        "sfx/sword_hit_3.wav"
+      ],
+      "volume_db": -14
+    },
+    "arrow_shot": {
+      "files": [
+        "sfx/arrow_shot_1.wav",
+        "sfx/arrow_shot_2.wav",
+        "sfx/arrow_shot_3.wav"
+      ],
+      "volume_db": -14
+    },
+    "arrow_hit": {
+      "files": [
+        "sfx/arrow_hit_1.wav",
+        "sfx/arrow_hit_2.wav",
+        "sfx/arrow_hit_3.wav"
+      ],
+      "volume_db": -14
+    },
+    "catapult": {
+      "files": [
+        "sfx/catapult_1.wav",
+        "sfx/catapult_2.wav"
+      ],
+      "volume_db": -10
+    },
+    "boulder_hit": {
+      "files": [
+        "sfx/boulder_hit_1.wav",
+        "sfx/boulder_hit_2.wav"
+      ],
+      "volume_db": -9
+    },
+    "cannon": {
+      "files": [
+        "sfx/cannon_1.wav",
+        "sfx/cannon_2.wav"
+      ],
+      "volume_db": -7
+    },
+    "unit_death": {
+      "files": [
+        "sfx/unit_death_1.wav",
+        "sfx/unit_death_2.wav",
+        "sfx/unit_death_3.wav"
+      ],
+      "volume_db": -13
+    },
+    "building_destroyed": {
+      "files": [
+        "sfx/building_destroyed_1.wav",
+        "sfx/building_destroyed_2.wav"
+      ],
+      "volume_db": -6
+    },
+    "fire": {
+      "files": [
+        "sfx/fire_1.wav"
+      ],
+      "volume_db": -14
+    },
+    "hammer": {
+      "files": [
+        "sfx/hammer_1.wav",
+        "sfx/hammer_2.wav",
+        "sfx/hammer_3.wav"
+      ],
+      "volume_db": -16
+    },
+    "chop": {
+      "files": [
+        "sfx/chop_1.wav",
+        "sfx/chop_2.wav",
+        "sfx/chop_3.wav"
+      ],
+      "volume_db": -16
+    },
+    "thunder": {
+      "files": [
+        "sfx/thunder_1.wav",
+        "sfx/thunder_2.wav"
+      ],
+      "volume_db": -8
+    },
+    "festival": {
+      "files": [
+        "sfx/festival_1.wav",
+        "sfx/festival_2.wav"
+      ],
+      "volume_db": -8
+    }
+  }
+}
