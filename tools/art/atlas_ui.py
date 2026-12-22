@@ -1,0 +1,59 @@
+"""The interface atlas: panels, icons, crests, portraits, dilemma scenes, cursors and the logo. Exported at 2x."""
+
+import re
+from pathlib import Path
+
+import ui_crests
+import ui_cursors
+import ui_icons_goods
+import ui_icons_ideas
+import ui_icons_verbs
+import ui_icons_works
+import ui_logo
+import ui_panels
+import ui_portraits
+import ui_scenes
+from lib import Atlas
+from ui_kit import scale2
+
+CONTENT = Path(__file__).resolve().parents[2] / "crates" / "content" / "src"
+APP_ICON = CONTENT.parents[2] / "game" / "icon.png"
+# Rust enum in hm-content -> icon category.
+CATEGORIES = {
+    "Resource": "resource", "BuildingKind": "building", "UnitKind": "unit", "UnitClass": "class", "Tech": "tech", "TechBranch": "branch",
+    "Policy": "policy", "Service": "service", "Culture": "culture", "Age": "age", "Season": "season", "Weather": "weather", "TaxRate": "tax",
+    "Terrain": "terrain", "Feature": "feature", "PoiKind": "poi", "BuildCategory": "category", "Dilemma": "dilemma",
+}
+
+
+def content_ids():
+    """{category: [ids]} read from the `kinds!` tables, so new content without art fails the build."""
+    text = "\n".join(p.read_text() for p in sorted(CONTENT.glob("*.rs")) if p.name != "macros.rs")
+    out = {}
+    for name, body in re.findall(r"kinds! \{\s*(?:///[^\n]*\n\s*)*(\w+) \{(.*?)\n    \}", text, re.S):
+        out[CATEGORIES[name]] = re.findall(r'\w+ = "(\w+)",', body)
+    return out
+
+
+def icons():
+    """{sprite id: Icon}"""
+    out = {}
+    for module in (ui_icons_goods, ui_icons_works, ui_icons_ideas, ui_icons_verbs):
+        for category, group in module.all_icons().items():
+            for name, icon in group.items():
+                out[f"icon/{category}/{name}" if category else f"icon/{name}"] = icon
+    missing = [f"icon/{c}/{i}" for c, ids in content_ids().items() for i in ids if f"icon/{c}/{i}" not in out]
+    assert not missing, f"content without an icon: {missing}"
+    return out
+
+
+def build():
+    atlas = Atlas("ui")
+    ui_panels.add_all(atlas)
+    for name, icon in icons().items():
+        atlas.add(name, scale2(icon.image()))
+    for module in (ui_crests, ui_portraits, ui_scenes, ui_cursors):
+        module.add_all(atlas, scale2)
+    atlas.add("logo", scale2(ui_logo.logo().img))
+    atlas.save()
+    scale2(ui_logo.app_icon().img).save(APP_ICON, optimize=True)

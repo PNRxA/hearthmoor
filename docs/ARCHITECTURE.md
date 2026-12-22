@@ -159,7 +159,8 @@ Team colour: pixels in the four `TEAM` key colours are recoloured by shader to t
 | `buildings` | `b/<building>` plus `b/house/t1..t4/v0..v2`, `b/wall/0..15`, `b/gate/h`, `b/gate/v`, `b/farm/<season>`, `b/<building>/night` lit-window overlay (same frame size), `b/scaffold/1..4` by size, `b/rubble/1..4`. Extra key `"smoke": [x,y]` where smoke rises |
 | `units` | `u/<unit>/<idle or walk or attack>/<s or e or n>` (west is mirrored), one figure each; `u/villager/<v0..v5>/walk/<dir>`, `u/villager/.../work/<dir>`; `u/<animal>` for sheep, deer, chicken, dog, gull |
 | `fx` | `fx/smoke, fx/fire, fx/dust, fx/arrow, fx/boulder, fx/sparkle, fx/coin, fx/splash, fx/blood_puff, fx/heal, fx/ping, fx/select_ring, fx/flag, fx/rain, fx/snow, fx/leaf, fx/cloud_shadow, fx/bird` |
-| `ui` | exported at 2x: `icon/<any content id>` (resources, buildings, units, techs, policies, services, cultures' crests, ages, seasons, weather, taxes) and `icon/<verb>` for buttons; nine-patches `panel/<name>` with extra keys `"l","t","r","b"`; `cursor/<name>`; `portrait/<culture>`; `dilemma/<id>`; `logo` |
+| `ui` | exported at 2x, details in [ART.md](ART.md): `icon/<category>/<id>` for content, `icon/<verb>` for actions and status; `crest/<culture>`; nine-patches `panel/<name>` with extra keys `"l","t","r","b"`; `cursor/<name>`; `portrait/<culture>`; `dilemma/<id>`; `logo` |
+| `title` | menu backdrop: 480x270 layers at 1x, tiling horizontally, plus `title/campfire` |
 
 ## Audio
 

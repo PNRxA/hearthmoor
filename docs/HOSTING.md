@@ -1,0 +1,95 @@
+# Hosting a Hearthmoor server
+
+One process, one port, one save file. The world keeps running while nobody is connected.
+
+## Docker
+
+```sh
+docker compose up -d        # builds the server and listens on port 7777
+docker compose logs -f
+docker compose down         # says goodbye to everyone and saves
+```
+
+Settings go in a `.env` file next to `docker-compose.yml`:
+
+```sh
+HEARTHMOOR_NAME=The Old Country
+HEARTHMOOR_PASSWORD=something long
+```
+
+The world lives in the `saves` volume.
+
+## Without Docker
+
+```sh
+cargo build --release -p hm-server
+./target/release/hearthmoor-server --name "The Old Country" --save saves/world.hearth
+```
+
+Stop it with Ctrl+C or SIGTERM; it saves before exiting.
+
+## Settings
+
+Every flag has an environment variable. Flags win.
+
+| Flag | Variable | Default | |
+|---|---|---|---|
+| `--bind` | `HEARTHMOOR_BIND` | `0.0.0.0:7777` | Use `[::]:7777` for IPv6 (on Linux this covers IPv4 too) |
+| `--name` | `HEARTHMOOR_NAME` | `Hearthmoor` | Shown in the lobby |
+| `--password` | `HEARTHMOOR_PASSWORD` | none | Prefer the variable: flags are visible in process lists |
+| `--max-players` | `HEARTHMOOR_MAX_PLAYERS` | `32` | |
+| `--save` | `HEARTHMOOR_SAVE` | `saves/world.hearth` | Created if missing |
+| `--autosave` | `HEARTHMOOR_AUTOSAVE` | `120` | Seconds |
+| `--grace` | `HEARTHMOOR_GRACE` | `30` | Seconds a disconnected ruler keeps control before a steward steps in |
+| `--connections-per-ip` | `HEARTHMOOR_CONNECTIONS_PER_IP` | `8` | Raise it for a LAN party behind one address |
+| `--trust-proxy` | `HEARTHMOOR_TRUST_PROXY` | `false` | See below |
+| `--seed` | `HEARTHMOOR_SEED` | random | New worlds only |
+| `--size` | `HEARTHMOOR_SIZE` | `256` | New worlds only, 128 to 512 |
+| `--ai-civs` | `HEARTHMOOR_AI_CIVS` | `5` | New worlds only |
+| `--no-raiders` | `HEARTHMOOR_NO_RAIDERS` | `false` | New worlds only |
+
+`RUST_LOG=hm_server=debug` shows more detail.
+
+## Playing over the internet
+
+Open TCP port 7777 in the firewall or router. Friends enter `your-address:7777` in the game.
+
+Plain connections are not encrypted, so the password and the secret that identifies each player can be read on the way.
+For anything beyond a LAN or VPN, put a reverse proxy with TLS in front. With [Caddy](https://caddyserver.com) that is:
+
+```
+hearthmoor.example.com {
+    reverse_proxy 127.0.0.1:7777
+}
+```
+
+Caddy fetches the certificate and passes WebSockets through by itself. Players then connect to `wss://hearthmoor.example.com`.
+
+Run the server with `--trust-proxy --bind 127.0.0.1:7777` in this setup. Without `--trust-proxy` all players seem to come
+from the proxy's address and share one connection limit. Never use it when players can also reach the port directly: they could
+then claim any address.
+
+In Compose, add Caddy as a second service, use `reverse_proxy hearthmoor:7777`, set `HEARTHMOOR_TRUST_PROXY: "true"` on the
+server and remove its `ports`.
+
+## Saves and backups
+
+Saves are written to a temporary file and then swapped in, so a crash or power cut cannot leave half a save.
+The previous three are kept as `world.hearth.bak1` (newest) to `.bak3`. They are only autosave intervals apart, so copy the
+file elsewhere now and then; that is safe at any time.
+
+If a save is damaged or comes from an incompatible version, the server refuses to start and leaves the file alone.
+To go back, stop the server and copy a backup over `world.hearth`.
+
+Saves contain who ruled what, identified by a hash of each player's secret, never the secret itself.
+
+## Monitoring
+
+`GET /healthz` on the same port:
+
+```json
+{"status":"ok","players":3,"max_players":32,"year":12,"version":"0.1.0","protocol":1,"ticks":52144,"tick_avg_ms":0.412}
+```
+
+`hearthmoor-server --healthcheck` asks the server on this machine and exits with an error if it does not answer.
+The container health check uses it.
