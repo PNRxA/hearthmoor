@@ -1,3 +1,5 @@
+mod mirror;
+
 use godot::prelude::*;
 
 struct HearthmoorExtension;
