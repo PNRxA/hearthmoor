@@ -1062,7 +1062,7 @@ fn longer_routes_pay_better() {
         run(&mut sim, 300);
         Ok(sim.own(A).routes[0].gold_per_minute)
     };
-    assert_eq!(income(8), Err(Er::BadSite));
+    assert_eq!(income(8), Err(Er::TooClose));
     let paid: Vec<f32> = [13, 25, 40, 55].map(|d| income(d).unwrap()).to_vec();
     assert!(paid.is_sorted(), "{paid:?}");
 }
