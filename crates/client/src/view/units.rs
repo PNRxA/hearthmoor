@@ -14,6 +14,8 @@ use hm_protocol::*;
 use std::{collections::HashMap, time::Instant};
 
 const MAX_FIGURES: usize = 6;
+/// Squads closer than this, in tiles, close ranks.
+const CROWD: f32 = 1.9;
 
 #[derive(Clone, Copy)]
 struct Figure {
@@ -105,13 +107,20 @@ impl Squads {
         self.frame = self.frame.wrapping_add(1);
         let now = Instant::now();
         // Squads close ranks when others are near, so that each stays a group of its own.
-        let spots: Vec<(UnitId, Pos)> = m.units.iter().map(|(id, t)| (*id, t.view.pos)).collect();
+        let cell = |p: Pos| ((p.x / CROWD) as i32, (p.y / CROWD) as i32);
+        let mut spots: HashMap<(i32, i32), Vec<(UnitId, Pos)>> = HashMap::with_capacity(m.units.len());
+        for (id, t) in &m.units {
+            spots.entry(cell(t.view.pos)).or_default().push((*id, t.view.pos));
+        }
         for (id, track) in &m.units {
             let u = &track.view;
-            let near = (spots.iter())
-                .filter(|(o, _)| o != id)
-                .map(|(_, p)| p.dist(u.pos))
-                .fold(f32::MAX, f32::min);
+            let (cx, cy) = cell(u.pos);
+            let crowded = (-1..=1).any(|dx| {
+                (-1..=1).any(|dy| {
+                    let there = spots.get(&(cx + dx, cy + dy));
+                    there.is_some_and(|s| s.iter().any(|(o, p)| o != id && p.dist(u.pos) < CROWD))
+                })
+            });
             let at = track.at(now);
             let pos = Vector2::new(at.x, at.y) * T;
             if u.kind.is_ship() && !self.map.contains_key(id) {
@@ -135,7 +144,7 @@ impl Squads {
                 seen: 0,
             });
             s.seen = self.frame;
-            let tight = if near < 1.9 { 0.66 } else { 1.0 };
+            let tight = if crowded { 0.66 } else { 1.0 };
             s.tight += (tight - s.tight) * (1.0 - (-dt * 3.0).exp());
             let n = s.room(u);
             let before = std::mem::replace(&mut s.shown, n);

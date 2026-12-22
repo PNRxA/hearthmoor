@@ -204,7 +204,8 @@ Methods
 - `focus_tile(tile: Vector2i)`; `focus_home()`; `select_units(ids: PackedInt32Array)`; `select_building(id: int)`; `clear_selection()`
 - `minimap_texture() -> Texture2D` one pixel per tile, kept up to date; `camera_rect() -> Rect2` visible area in tiles
 - `set_overlay(name: String)` "" | "fertility" | "service:<id>" | "borders" | "workers"
-- `set_option(name: String, value: Variant)` "edge_scroll", "screen_shake", "weather", "grid", "show_health"
+- `set_option(name: String, value: Variant)` "edge_scroll", "screen_shake", "weather", "grid", "show_health", and
+  "quality" with "low" (no clouds, lamplight, weather, people or animals), "medium" (no clouds, fewer people, less rain) or "high"
 - `set_zoom_level(level: int)` 1..5; `zoom_level() -> int`; `show_ping(from: String, color: int, at: Vector2)` (already connected to `Game.map_ping`)
 
 Mouse: Alt-click pings the map, Ctrl+right-click attack-moves, right-clicking a trade stop with caravans selected starts a route,
@@ -212,6 +213,12 @@ right-clicking with a training building selected sets its rally point. Squads ri
 aboard, and a laden transport right-clicked onto land puts them ashore.
 `mode_changed` sends "", "place:<kind>", "road", "remove_road", "wall", "demolish" or "target:<purpose>".
 `hover_changed` keys: `tile, sight, terrain, feature, road, owner, building, unit`.
+
+What it costs: the ground and fog shaders are expensive, but give every screen pixel of an art pixel the same colour. From
+1.5 screen pixels per art pixel on, `pane` draws them into a texture with one texel per art pixel and enlarges it. Sprites
+outside the view are dropped before they are uploaded, and empty pixels are discarded before they are lit. Per-tile textures
+are updated only where something changed. `Wardrobe`, driven by `GameClient`, loads the art in pieces and builds the shaders
+behind the title screen, so entering a world does not freeze. `scripts/bench.sh` measures all of it.
 
 Signals
 `selection_changed(sel: Dictionary)` `{type:"none"|"building"|"units"|"tile", ids: PackedInt32Array, tile: Vector2i}`,

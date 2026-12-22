@@ -4,8 +4,10 @@
 //! |---|---|
 //! | `stage` | owns everything below and runs a frame |
 //! | `art` | packs all atlases into one sheet, with placeholders for what is missing |
+//! | `wardrobe` | loads the art and prepares the shaders while the title screen is up |
 //! | `batch` | sprite batches, one draw call each |
 //! | `ground` | per-tile textures for the terrain and fog shaders, light map, minimap |
+//! | `pane` | draws the ground and the fog once per art pixel |
 //! | `sky` | time of day, season, weather |
 //! | `scene`, `units`, `ships`, `ambient`, `effects`, `labels` | what is drawn on top |
 //! | `camera`, `input`, `placement`, `preview`, `overlay` | what the player does |
@@ -22,6 +24,8 @@ mod input;
 mod labels;
 mod life;
 mod overlay;
+mod pane;
+pub mod perf;
 mod placement;
 mod preview;
 mod scene;
@@ -30,8 +34,10 @@ mod sky;
 mod stage;
 mod units;
 mod util;
+mod wardrobe;
 
-use crate::mirror::mirror;
+use crate::{game_client::GameClient, mirror::mirror};
+use art::Loader;
 use godot::{
     classes::{INode2D, Input, InputEvent, Node2D, Texture2D},
     global::{Key, MouseButton},
@@ -42,7 +48,8 @@ use hm_protocol::*;
 use input::{Event, Mode, Selection};
 use overlay::Overlay;
 use scene::T;
-use stage::{Stage, Window};
+use stage::{Quality, Stage, Window};
+pub use wardrobe::Wardrobe;
 
 #[derive(GodotClass)]
 #[class(init, base = Node2D)]
@@ -59,7 +66,11 @@ fn vec2i(t: TilePos) -> Vector2i {
 impl INode2D for WorldView {
     fn ready(&mut self) {
         let mut me = self.to_gd().upcast::<Node2D>();
-        self.stage = Some(Stage::new(&mut me));
+        let art = match self.game().and_then(|g| g.try_cast::<GameClient>().ok()) {
+            Some(mut game) => game.bind_mut().wardrobe.finish(),
+            None => Loader::default().finish(),
+        };
+        self.stage = Some(Stage::new(&mut me, art));
         // Pings arrive as a signal of the GameClient autoload, when there is one.
         if let Some(mut game) = self.game()
             && game.has_signal("map_ping")
@@ -76,7 +87,11 @@ impl INode2D for WorldView {
     }
 
     fn process(&mut self, delta: f64) {
-        let window = self.window();
+        let _span = perf::span("view");
+        let window = {
+            let _span = perf::span("view.window");
+            self.window()
+        };
         let Some(stage) = &mut self.stage else { return };
         let input = Input::singleton();
         stage.controls.held.retain(|k| input.is_physical_key_pressed(*k));
@@ -94,6 +109,10 @@ impl INode2D for WorldView {
             let mut m = m.borrow_mut();
             stage.frame(&mut m, (delta as f32).min(0.1), &Window { push, ..window })
         };
+        if !shown {
+            stage.ground.rest();
+        }
+        let span = perf::span("view.show");
         let transform = stage.camera.transform();
         if let Some(mut v) = self.base().get_viewport() {
             v.set_canvas_transform(transform);
@@ -101,6 +120,8 @@ impl INode2D for WorldView {
         if self.base().is_visible() != shown {
             self.base_mut().set_visible(shown);
         }
+        drop(span);
+        let _span = perf::span("view.events");
         self.emit_events();
     }
 
@@ -229,6 +250,13 @@ impl WorldView {
     #[func]
     fn set_option(&mut self, name: GString, value: Variant) {
         let Some(s) = &mut self.stage else { return };
+        if name == "quality" {
+            match Quality::parse(&value.to_string()) {
+                Some(q) => s.options.quality = q,
+                None => godot_warn!("unknown quality '{value}'"),
+            }
+            return;
+        }
         let on = value.booleanize();
         match name.to_string().as_str() {
             "edge_scroll" => s.options.edge_scroll = on,

@@ -1,6 +1,6 @@
 //! Collects sprites for a frame and hands them to the GPU as one MultiMesh.
 
-use super::art::Sprite;
+use super::{art::Sprite, perf};
 use godot::{
     classes::{
         Mesh, MultiMesh, MultiMeshInstance2D, QuadMesh, RenderingServer, ShaderMaterial, multi_mesh::TransformFormat,
@@ -123,11 +123,30 @@ impl Quad {
         (self.sx, self.sy) = (sx, sy);
         self
     }
+
+    /// Whether any of it can be inside `view`. Generous rather than exact.
+    fn touches(&self, view: Rect2) -> bool {
+        let s = &self.sprite;
+        let (w, h) = (s.w as f32 * self.sx.abs(), s.h as f32 * self.sy.abs());
+        let (ox, oy) = (s.ox as f32 * self.sx.abs(), s.oy as f32 * self.sy.abs());
+        // Room for outlines and swaying.
+        let mut left = ox.max(w - ox).max(ox.abs()) + 3.0;
+        let (mut up, mut down) = (oy.max(0.0) + 3.0, (h - oy).max(0.0) + 3.0);
+        left += self.lean.abs() * (h + oy.abs());
+        if self.rot != 0.0 {
+            let reach = left + up + down;
+            (left, up, down) = (reach, reach, reach);
+        }
+        let (a, b) = (view.position, view.end());
+        self.x + left > a.x && self.x - left < b.x && self.y + down > a.y && self.y - up < b.y
+    }
 }
 
 const STRIDE: usize = 16;
 
 pub struct Batch {
+    /// What can be seen, in art pixels.
+    view: Rect2,
     quads: Vec<Quad>,
     /// Sort depth and insertion order of each quad.
     order: Vec<u64>,
@@ -158,6 +177,7 @@ impl Batch {
             .rect(Rect2::new(Vector2::new(-1e5, -1e5), Vector2::new(2e5, 2e5)))
             .done();
         Self {
+            view: Rect2::default(),
             quads: Vec::new(),
             order: Vec::new(),
             sorted,
@@ -167,7 +187,9 @@ impl Batch {
         }
     }
 
-    pub fn clear(&mut self) {
+    /// Starts over. Whatever lies outside `view` will be left out.
+    pub fn clear(&mut self, view: Rect2) {
+        self.view = view;
         self.quads.clear();
         self.order.clear();
     }
@@ -175,12 +197,17 @@ impl Batch {
     /// Unsorted batches draw in push order.
     pub fn push(&mut self, q: Quad) {
         debug_assert!(!self.sorted);
-        self.quads.push(q);
+        if q.touches(self.view) {
+            self.quads.push(q);
+        }
     }
 
     /// `depth` is the world y (art pixels) where the thing touches the ground.
     pub fn push_at(&mut self, depth: f32, q: Quad) {
         debug_assert!(self.sorted);
+        if !q.touches(self.view) {
+            return;
+        }
         let d = ((depth + 4096.0).max(0.0) * 16.0) as u64;
         self.order.push(d << 32 | self.quads.len() as u64);
         self.quads.push(q);
@@ -188,8 +215,9 @@ impl Batch {
 
     pub fn upload(&mut self) {
         let n = self.quads.len();
-        if n > self.capacity || self.capacity > 4096 && n < self.capacity / 4 {
-            self.capacity = (n + n / 4 + 1).next_multiple_of(512);
+        // The whole buffer goes to the graphics card every frame, so keep little to spare.
+        if n > self.capacity || self.capacity > n + n / 2 + 1024 {
+            self.capacity = (n + n / 8 + 1).next_multiple_of(256);
             self.mesh.set_instance_count(self.capacity as i32);
         }
         self.mesh.set_visible_instance_count(n as i32);
@@ -201,19 +229,22 @@ impl Batch {
         if self.sorted {
             self.order.sort_unstable();
             for o in &self.order {
-                write(&mut self.floats, &self.quads[(*o & 0xffff_ffff) as usize]);
+                write(&mut self.floats, &self.quads[(*o & 0xffff_ffff) as usize], self.view);
             }
         } else {
             for q in &self.quads {
-                write(&mut self.floats, q);
+                write(&mut self.floats, q, self.view);
             }
         }
         self.floats.resize(self.capacity * STRIDE, 0.0);
+        perf::count("quads", n as f64);
+        perf::count("upload.bytes", (self.floats.len() * 4) as f64);
+        perf::count("uploads", 1.0);
         self.mesh.set_buffer(&PackedFloat32Array::from(&self.floats[..]));
     }
 }
 
-fn write(out: &mut Vec<f32>, q: &Quad) {
+fn write(out: &mut Vec<f32>, q: &Quad, #[allow(unused)] view: Rect2) {
     let s = q.sprite;
     let (w, h) = (s.w as f32 * q.sx, s.h as f32 * q.sy);
     let (ox, oy) = (s.ox as f32 * q.sx, s.oy as f32 * q.sy);
@@ -233,6 +264,12 @@ fn write(out: &mut Vec<f32>, q: &Quad) {
         px -= py * q.lean;
     }
     let page = (s.y >> 10) as f32;
+    #[cfg(feature = "fixture")]
+    {
+        let part = Rect2::new(Vector2::new(q.x - ox, q.y - oy), Vector2::new(w, h));
+        let part = part.intersect(view).unwrap_or_default();
+        perf::count("quads.pixels", f64::from(part.size.x * part.size.y));
+    }
     out.extend_from_slice(&[
         xx,
         yx,

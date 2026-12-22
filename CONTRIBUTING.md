@@ -35,6 +35,7 @@ python3 tools/licences/build.py              # licence notices to ship, after an
 
 cargo run --release -p hm-sim --example balance -- 1 60 5       # seed, minutes, computer realms
 cargo run --release -p hm-sim --example stress                  # how long a tick takes
+scripts/bench.sh size=512                                       # what a frame costs in a crowded world, see game/tests/bench.gd
 cargo run --release -p hm-server --example bots -- --bots 16    # load test, starts its own server
 ```
 
@@ -113,6 +114,16 @@ needs the first two.** Changing costs, names or descriptions needs none.
 - The simulation stays deterministic: the same seed and commands must give the same world. No clocks, threads or files, no
   iteration over hash maps, and randomness only from its own generator.
 - Text for players is short, plain and in British spelling.
+
+## Other systems
+
+`.github/workflows/platforms.yml` builds, tests, draws and exports the game on Windows and macOS, on every push to `main` that
+could matter there, or by hand. Failures are explained in the annotations of the run. The package and two pictures are kept
+for three days as artifacts; nothing is published. Things to keep in mind:
+
+- `.gitattributes` keeps line ends as they are. Scripts must run in Git Bash and in the bash 3.2 of macOS.
+- File names from players go through `files::sanitise`: Windows has reserved names, and it and macOS ignore case.
+- Windows refuses to replace a file that somebody reads, so saves are replaced with a few tries.
 
 ## Exports and releases
 

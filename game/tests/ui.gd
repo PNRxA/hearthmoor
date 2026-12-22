@@ -174,6 +174,16 @@ func _habits(hud: Node) -> void:
 	_check(bar._crest.visible == (ui.screen().x >= 1000.0), "the top bar fits from the start")
 	bar.queue_free()
 	settings._values["ui_scale"] = scale
+	for q: String in ["low", "medium", "high"]:
+		settings.put("quality", q)
+		await _frames(3)
+	settings.put("show_fps", true)
+	settings.put("max_fps", 60)
+	await _frames(2)
+	_check(settings._meter != null and Engine.max_fps == 60, "the frame rate can be limited and shown")
+	settings.put("show_fps", false)
+	settings.put("max_fps", 0)
+	_check(settings._meter == null and Engine.max_fps == 0, "and not")
 
 	await _ships(hud)
 

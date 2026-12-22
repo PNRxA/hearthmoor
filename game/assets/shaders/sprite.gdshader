@@ -77,6 +77,10 @@ void fragment() {
 			c.rgb = open < 3.0 ? vec3(1.0) : (open < 4.0 ? vec3(0.933, 0.965, 0.969) : vec3(0.847, 0.902, 0.933));
 		}
 	}
+	if (c.a == 0.0 && !edge) {
+		// Much of every frame is empty, and many lie on top of each other.
+		discard;
+	}
 	c.rgb = banner(c.rgb, look.x);
 	if ((flags & SOLID) != 0) {
 		c = vec4(tint.rgb, c.a * tint.a);

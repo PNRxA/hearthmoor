@@ -108,7 +108,7 @@ func _ready() -> void:
 	Game.civs_updated.connect(_update_mood)
 	Game.civs_updated.connect(_check_fallen)
 	Settings.changed.connect(_apply_option)
-	for key: String in ["edge_scroll", "screen_shake", "weather", "grid", "show_health"]:
+	for key: String in ["edge_scroll", "screen_shake", "weather", "grid", "show_health", "quality"]:
 		_apply_option(key)
 	Ui.scale_changed.connect(func() -> void:
 		layout()
@@ -630,6 +630,8 @@ func _next_idle() -> void:
 func _apply_option(key: String) -> void:
 	if key in ["edge_scroll", "screen_shake", "weather", "grid", "show_health"]:
 		view.set_option(key, Settings.on(key))
+	elif key == "quality":
+		view.set_option(key, Settings.text(key))
 
 
 ## Canvas, ropes or oars, when the order went to somebody afloat.

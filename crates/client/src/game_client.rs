@@ -6,6 +6,7 @@ use crate::{
     mirror::{Mirror, SharedMirror, is_planned, mirror},
     net::{Event, Link, Session, Target, open_to_friends},
     order,
+    view::Wardrobe,
 };
 use godot::{
     classes::{INode, Node, ProjectSettings, node::ProcessMode},
@@ -137,6 +138,8 @@ pub struct GameClient {
     updates: [Update; 6],
     cursor_sent: Option<Instant>,
     catalog: Option<VarDictionary>,
+    /// What `WorldView` wears.
+    pub(crate) wardrobe: Wardrobe,
 }
 
 #[godot_api]
@@ -147,8 +150,11 @@ impl INode for GameClient {
     }
 
     fn process(&mut self, _delta: f64) {
+        let mut me = self.to_gd().upcast::<Node>();
+        self.wardrobe.work(&mut me);
         self.receive();
         self.send_orders();
+        let _span = crate::view::perf::span("signals");
         self.emit_signals();
     }
 
@@ -756,7 +762,7 @@ impl GameClient {
         self.updates[topic as usize].pending = true;
     }
 
-    fn handle(&mut self, msg: ServerMsg) {
+    pub(crate) fn handle(&mut self, msg: ServerMsg) {
         match msg {
             ServerMsg::Lobby(lobby) => {
                 self.lobby = Some(lobby);
@@ -874,6 +880,14 @@ impl GameClient {
             }
             // The network thread deals with goodbyes.
             ServerMsg::Goodbye { .. } | ServerMsg::Pong { .. } => {}
+        }
+    }
+
+    /// Lets the next news out at once. The benchmark runs faster than the clock that `*_updated` go by.
+    #[cfg(feature = "fixture")]
+    pub(crate) fn hurry(&mut self) {
+        for update in &mut self.updates {
+            update.sent = None;
         }
     }
 

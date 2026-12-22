@@ -52,6 +52,17 @@ scripts/run.sh --release
 If Godot has another name or place, set `GODOT`: `GODOT=/path/to/godot scripts/run.sh --release`. The first start takes
 a while, because everything is compiled and imported.
 
+A copy you build yourself starts without questions. Copies from elsewhere are not signed by a company the system knows:
+
+- **macOS** refuses to open the app the first time. Open *System Settings, Privacy & Security*, scroll down and choose
+  *Open Anyway*, or run `xattr -dr com.apple.quarantine Hearthmoor.app` in a terminal. The app runs on Apple silicon with
+  macOS 13 or later and on Intel with macOS 11 or later. When you join or open a world on your network, macOS asks whether Hearthmoor may find
+  devices there; without that, only solo games work.
+- **Windows** may show *Windows protected your PC*. Choose *More info*, then *Run anyway*. Its firewall asks once, when you
+  first open a world to friends. Solo games never listen on the network.
+
+If the game runs slowly, choose *Low* or *Medium* under *Settings, Graphics*.
+
 ### Play with friends
 
 - **On your network:** choose *New Solo Game* and tick *Open to friends*. The menu in the game shows the address to share;
@@ -117,7 +128,7 @@ To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Version 0.1, in active development. Solo and shared worlds are playable. Balance still changes, and a new version may not
 be able to open old saves or join older servers; it says so when that happens. Exports are prepared for Linux, Windows and
-macOS, but only Linux has been tried so far.
+macOS. Those for Windows and macOS are built and tested automatically, but have hardly been played yet.
 
 ## Credits and licence
 

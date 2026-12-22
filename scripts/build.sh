@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the game's native library into game/bin. Usage: scripts/build.sh [--release] [--universal]
+# Builds the game's native library into game/bin. Usage: scripts/build.sh [--release] [--universal] [--bench]
 # --universal is for macOS: one library for both Apple silicon and Intel, as exports need.
+# --bench adds the made-up world of scripts/bench.sh. Never export that.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -12,7 +13,8 @@ for arg in "$@"; do
         --release) profile=release; args+=(--release) ;;
         --debug) ;;
         --universal) universal=true ;;
-        *) echo "usage: scripts/build.sh [--release] [--universal]" >&2; exit 2 ;;
+        --bench) args+=(--features fixture) ;;
+        *) echo "usage: scripts/build.sh [--release] [--universal] [--bench]" >&2; exit 2 ;;
     esac
 done
 

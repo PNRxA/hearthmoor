@@ -99,8 +99,11 @@ void fragment() {
 	k = ivec4(k.x < LAYERS ? k.x : known, k.y < LAYERS ? k.y : known, k.z < LAYERS ? k.z : known, k.w < LAYERS ? k.w : known);
 
 	// Seasons creep across the land in patches.
-	float patchy = texture(noise_tex, p / 330.0).r * 0.7 + texture(noise_tex, p / 60.0).g * 0.3;
-	bool turned = clamp((patchy - 0.25) * 2.0, 0.0, 0.99) + (bayer(p) - 0.5) * 0.08 < turn * 1.1;
+	bool turned = true;
+	if (turn < 1.0) {
+		float patchy = texture(noise_tex, p / 330.0).r * 0.7 + texture(noise_tex, p / 60.0).g * 0.3;
+		turned = clamp((patchy - 0.25) * 2.0, 0.0, 0.99) + (bayer(p) - 0.5) * 0.08 < turn * 1.1;
+	}
 
 	int low = min(min(k.x, k.y), min(k.z, k.w));
 	int high = max(max(k.x, k.y), max(k.z, k.w));
