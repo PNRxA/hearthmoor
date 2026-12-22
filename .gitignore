@@ -1,0 +1,10 @@
+/target
+/target-*
+game/.godot/
+game/bin/*
+!game/bin/.gitkeep
+/dist
+/saves
+__pycache__/
+*.pyc
+/screenshots

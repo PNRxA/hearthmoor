@@ -1,0 +1,12 @@
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = "4.7"
+reloadable = true
+
+[libraries]
+linux.debug.x86_64 = "res://bin/libhm_client.so"
+linux.release.x86_64 = "res://bin/libhm_client.so"
+windows.debug.x86_64 = "res://bin/hm_client.dll"
+windows.release.x86_64 = "res://bin/hm_client.dll"
+macos.debug = "res://bin/libhm_client.dylib"
+macos.release = "res://bin/libhm_client.dylib"

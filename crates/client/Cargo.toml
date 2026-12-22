@@ -1,0 +1,15 @@
+[package]
+name = "hm-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hm-content.workspace = true
+hm-protocol.workspace = true
+hm-server.workspace = true
+godot = { version = "0.5.6", features = ["api-4-7"] }

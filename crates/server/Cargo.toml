@@ -1,0 +1,21 @@
+[package]
+name = "hm-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "hearthmoor-server"
+path = "src/main.rs"
+
+[dependencies]
+hm-content.workspace = true
+hm-protocol.workspace = true
+hm-sim.workspace = true
+serde.workspace = true
+anyhow.workspace = true
+tracing.workspace = true

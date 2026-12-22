@@ -1,0 +1,13 @@
+[package]
+name = "hm-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hm-content.workspace = true
+hm-protocol.workspace = true
+serde.workspace = true
+postcard.workspace = true
+thiserror.workspace = true
