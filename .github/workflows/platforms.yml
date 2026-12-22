@@ -50,7 +50,7 @@ jobs:
             # No graphics card here, but ANGLE draws with Direct3D, which Windows can do in software.
             driver: opengl3_angle
           - platform: macos
-            os: macos-15
+            os: macos-26
             target: aarch64-apple-darwin
             build: --release --universal
             driver: opengl3
