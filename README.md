@@ -34,7 +34,7 @@ a dedicated server that never sleeps.
 
 There are no downloads yet, so build it from source. You need:
 
-- [Rust](https://rustup.rs) 1.94 or newer (`rustup update stable` gets it), and the C compiler it asks for on your system
+- [Rust](https://rustup.rs) (rustup installs the pinned version by itself), and the C compiler it asks for on your system
 - [Godot 4.7](https://godotengine.org/download), the standard version, as `godot` on your `PATH`
 - on Windows, Git Bash to run the scripts
 

@@ -188,12 +188,12 @@ func _research(hud: Node) -> void:
 	hud.toggle_panel("tech")
 	var panel: Node = hud._windows[0]
 	panel._choose("agriculture")
-	await _until(func() -> bool: return game.own().researching == "agriculture")
+	await _until(func() -> bool: return root.get_node("Db").own().researching == "agriculture")
 	panel._choose("animal_husbandry")
-	await _until(func() -> bool: return ",".join(game.own().research_queue) == "animal_husbandry")
+	await _until(func() -> bool: return ",".join(root.get_node("Db").own().research_queue) == "animal_husbandry")
 	panel._choose("archery")
-	await _until(func() -> bool: return game.own().researching == "archery")
-	_check(await _until(func() -> bool: return ",".join(game.own().research_queue) == "agriculture,animal_husbandry"),
+	await _until(func() -> bool: return root.get_node("Db").own().researching == "archery")
+	_check(await _until(func() -> bool: return ",".join(root.get_node("Db").own().research_queue) == "agriculture,animal_husbandry"),
 		"what a planned technology needs stays in the plan")
 	_check(refusals.is_empty(), "the server accepts the plan: %s" % ", ".join(refusals))
 	_check(panel.without(["agriculture", "animal_husbandry", "pottery"], "agriculture") == ["pottery"],
@@ -203,7 +203,7 @@ func _research(hud: Node) -> void:
 
 func _laws(hud: Node) -> void:
 	game.command("set_policy", {"slot": 0, "policy": "open_granaries"})
-	await _until(func() -> bool: return Array(game.own().policies).has("open_granaries"))
+	await _until(func() -> bool: return Array(root.get_node("Db").own().policies).has("open_granaries"))
 	hud.toggle_panel("realm")
 	var panel: Node = hud._windows[0]
 	panel._open("laws")
@@ -230,6 +230,7 @@ func _frames(n: int) -> void:
 		await process_frame
 
 
+## Checks about the realm read `Db.own()`, the copy the panels show, which lags `Game.own()` by up to one update.
 func _until(done: Callable) -> bool:
 	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
 	while not done.call():
