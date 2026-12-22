@@ -114,6 +114,7 @@ func _on_failed(reason: String) -> void:
 		_show_menu()
 	if _notice != null:
 		_notice.queue_free()
+		_notice = null
 	var retry := func() -> void:
 		if _address.is_empty():
 			_show_menu()
@@ -123,6 +124,11 @@ func _on_failed(reason: String) -> void:
 	if not _address.is_empty():
 		actions.push_front(["Try again", retry, true])
 	_notice = NoticeWin.new("Connection lost" if _hud != null else "Could not connect", reason, actions)
+	var dim := ColorRect.new()
+	dim.color = Color(Ui.INK, 0.5)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay.get_parent().add_child(dim)
+	_notice.tree_exited.connect(dim.queue_free)
 	_notice.closed.connect(func() -> void:
 		_notice.queue_free()
 		_notice = null)

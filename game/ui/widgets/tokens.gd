@@ -44,7 +44,7 @@ func set_cost(cost: Dictionary, check := true, times := 1.0) -> void:
 	var items: Array[Array] = []
 	for r: String in cost:
 		var need := float(cost[r]) * times
-		var fine := not check or Game.can_afford({r: need})
+		var fine: bool = not check or Game.can_afford({r: need})
 		items.append(["resource/" + r, Ui.num(need), ok if fine else bad])
 	set_items(items)
 

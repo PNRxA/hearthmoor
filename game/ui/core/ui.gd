@@ -414,6 +414,11 @@ func clock(seconds: float) -> String:
 	return "%d:%02d:%02d" % [s / 3600, s / 60 % 60, s % 60] if s >= 3600 else "%d:%02d" % [s / 60, s % 60]
 
 
+## A rough duration in words: "40 sec", "3 min".
+func about(seconds: float) -> String:
+	return "%d sec" % (ceili(seconds / 5.0) * 5) if seconds < 58.0 else "%d min" % roundi(seconds / 60.0)
+
+
 func ticks(t: float) -> String:
 	return clock(t / Db.TICKS_PER_SECOND)
 

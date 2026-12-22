@@ -1,6 +1,6 @@
 class_name MainMenu
 extends Control
-## Title screen: a column of choices on the left, windows beside it.
+## Title screen: a column of choices in the middle, which windows replace.
 
 signal start_solo(save_name: String, opts: Dictionary)
 signal join_server(address: String, password: String)
@@ -53,16 +53,15 @@ func _layout() -> void:
 	var s := Ui.screen()
 	var small := s.y < 620.0
 	var logo := Vector2(476, 148) if s.y >= 600.0 else Vector2(238, 74)
-	var x := roundf(clampf(s.x * 0.07, 20.0, 160.0))
+	var x := roundf((s.x - logo.x) * 0.5)
 	_logo.size = logo
 	_column.add_theme_constant_override("separation", 2 if small else 8)
 	_column.custom_minimum_size.x = 270
 	_column.reset_size()
-	_make_room.call_deferred()
 	var h := logo.y + 20.0 + _column.get_combined_minimum_size().y
 	var y := roundf(maxf(8.0, (s.y - h) * 0.42))
 	_logo.position = Vector2(x, y)
-	_column.position = Vector2(x + (roundf((logo.x - 270.0) * 0.5) if logo.x > 300.0 else 0.0), y + logo.y + 20.0)
+	_column.position = Vector2(roundf((s.x - 270.0) * 0.5), y + logo.y + 20.0)
 
 
 func _open(w: Win) -> void:
@@ -73,16 +72,9 @@ func _open(w: Win) -> void:
 	add_child(w)
 
 
-## Windows sit beside the column when they fit there and replace it when they do not.
 func _make_room() -> void:
-	if _win == null:
-		return
-	var s := Ui.screen()
-	var from := _column.position.x + _column.size.x + 12.0
-	var fits := from + _win.preferred.x <= s.x - 12.0
-	_column.visible = fits
-	_logo.visible = fits and _logo.position.x + _logo.size.x < s.x - _win.preferred.x - 12.0
-	_win.region = Rect2(from, 18, s.x - from - 12.0, s.y - 26) if fits else Rect2()
+	_column.visible = _win == null
+	_logo.visible = _win == null
 
 
 ## True if there was one to close.
@@ -91,8 +83,7 @@ func close_window() -> bool:
 		return false
 	_win.queue_free()
 	_win = null
-	_column.visible = true
-	_logo.visible = true
+	_make_room()
 	return true
 
 

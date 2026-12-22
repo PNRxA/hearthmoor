@@ -9,8 +9,6 @@ const RIBBON_RISE := 12.0
 var title := "Window"
 var preferred := Vector2(900, 560)
 var closable := true
-## Where to centre the window; the whole screen when empty.
-var region := Rect2()
 var body: VBoxContainer
 var _ribbon: Label
 var _built := false
@@ -65,8 +63,6 @@ func build() -> void:
 
 ## Room the window may use; HUD panels leave the top bar free.
 func area() -> Rect2:
-	if region.has_area():
-		return region
 	var s := Ui.screen()
 	return Rect2(8, 18, s.x - 16, s.y - 26)
 

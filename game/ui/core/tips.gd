@@ -140,10 +140,12 @@ static func tech(id: String) -> String:
 				missing.append(Db.label("techs", r))
 		if not missing.is_empty():
 			t += "\n---\n" + Ui.colored("Requires " + ", ".join(missing), Ui.BAD)
+		if not TechPanel._age_reached(id):
+			t += "\n---\n" + Ui.colored("Waits for the %s" % Db.label("ages", str(d["age"])), Ui.AMBER)
 		var rate := float(own.get("knowledge_rate", 0.0))
 		t += "\n---\n[i knowledge] %d knowledge" % int(d["cost"])
-		if rate > 0.0:
-			t += "   [i time] about %s" % Ui.clock(float(d["cost"]) / rate * 60.0)
+		if rate > 0.0 and float(d["cost"]) / rate < 60.0 and TechPanel._age_reached(id):
+			t += "   [i time] about %s" % Ui.about(float(d["cost"]) / rate * 60.0)
 	else:
 		t += "\n---\n" + Ui.colored("Known", Ui.GOOD)
 	return t

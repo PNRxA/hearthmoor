@@ -38,6 +38,8 @@ func _draw() -> void:
 	for i in _points.size():
 		line.append(at.call(i) as Vector2)
 	var last := _points[_points.size() - 1]
-	var c := Color("3f7443") if last <= _base else Color("b8414a")
+	var c := Ui.INK_MUTED
+	if absf(last - _base) > _base * 0.1:
+		c = Color("3f7443") if last < _base else Color("b8414a")
 	draw_polyline(line, c, 2.0)
 	draw_rect(Rect2(line[line.size() - 1] - Vector2(3, 2), Vector2(4, 4)), Ui.INK)

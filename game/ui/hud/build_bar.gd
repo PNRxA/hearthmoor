@@ -156,7 +156,7 @@ func _card(d: Dictionary, key: String) -> Button:
 	var cost := Tokens.new(true).compact()
 	cost.size_flags_horizontal = Control.SIZE_FILL
 	cost.clip_contents = true
-	var why := Ui.label("", "InkMuted")
+	var why := Ui.label("", "Ink")
 	why.clip_text = true
 	why.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var top := Ui.hbox(2, [name])
@@ -229,5 +229,11 @@ func tool(id: String) -> void:
 
 
 func _on_mode(mode: String) -> void:
+	# Get out of the way while something is being placed.
+	_tray.visible = not open_category.is_empty() and mode.is_empty()
+	if _tray.visible:
+		_refresh()
+	else:
+		Ui.hide_tip()
 	for id: String in _tools:
 		(_tools[id] as Button).set_pressed_no_signal(mode.contains(id))

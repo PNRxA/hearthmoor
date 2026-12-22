@@ -136,7 +136,7 @@ func _show() -> void:
 		var o := int(c["opinion"])
 		var bar := Meter.new(16, "green" if o >= 20 else ("gold" if o > -20 else "red"))
 		bar.set_value((o + 100.0) / 200.0)
-		bar.caption = "%s (%s)" % ["Friendly" if o >= 50 else ("Warm" if o >= 15 else ("Wary" if o > -15 else ("Cold" if o > -50 else "Hostile"))), Ui.signed(o)]
+		bar.caption = "%s (%s)" % ["Friendly" if o >= 50 else ("Warm" if o >= 15 else ("Indifferent" if o > -15 else ("Cold" if o > -50 else "Hostile"))), Ui.signed(o)]
 		var row := Ui.hbox(8, [Ui.label("Opinion", "Muted"), bar])
 		Ui.tip(row, "Opinion of you\nGifts, trade and shared enemies raise it. Broken pacts and crowding their borders lower it.")
 		_detail.add_child(row)
@@ -261,7 +261,7 @@ func _refresh_offers() -> void:
 
 
 func _offer(o: Dictionary) -> Control:
-	var incoming := int(o["to"]) == Game.my_civ()
+	var incoming: bool = int(o["to"]) == Game.my_civ()
 	var other := hud.civ(int(o["from"] if incoming else o["to"]))
 	var deal: Dictionary = o["deal"]
 	var type := str(deal["type"])

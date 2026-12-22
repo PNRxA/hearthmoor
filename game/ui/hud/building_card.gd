@@ -38,7 +38,8 @@ var _efficiency: Label
 var _offers: Rich
 var _home: VBoxContainer
 var _residents: Label
-var _needs: HBoxContainer
+var _needs: GridContainer
+var _upgrade: Tokens
 var _needs_title: Label
 var _train: VBoxContainer
 var _train_row: HBoxContainer
@@ -127,7 +128,7 @@ func _build_output() -> void:
 	_efficiency = Ui.label("")
 	Ui.tip(_efficiency, _efficiency_tip)
 	_cycle = Meter.new(8, "blue")
-	_output = Ui.hbox(10, [_flows, _cycle, _efficiency])
+	_output = Ui.hbox(8, [_flows, Ui.label("per min", "Dim"), _cycle, _efficiency])
 	_detail.add_child(_output)
 	_offers = Rich.new().wrap()
 	_detail.add_child(_offers)
@@ -136,8 +137,12 @@ func _build_output() -> void:
 func _build_home() -> void:
 	_residents = Ui.label("")
 	_needs_title = Ui.label("", "Muted")
-	_needs = Ui.hbox(4)
-	_home = Ui.vbox(4, [Ui.hbox(6, [Ui.img(Ui.icon("housing"), 16), _residents]), _needs_title, _needs])
+	_needs = GridContainer.new()
+	_needs.columns = 2
+	_needs.add_theme_constant_override("h_separation", 16)
+	_needs.add_theme_constant_override("v_separation", 2)
+	_upgrade = Tokens.new()
+	_home = Ui.vbox(4, [Ui.hbox(6, [Ui.img(Ui.icon("housing"), 16), _residents]), _needs_title, _needs, _upgrade])
 	_detail.add_child(_home)
 
 
@@ -202,7 +207,7 @@ func refresh() -> void:
 		Ui.tip(_icon, Tips.building.bind(kind, false))
 		_fill_training(def)
 		_offers.set_rich(_offer_text(def))
-	var mine := int(b["owner"]) == Game.my_civ()
+	var mine: bool = int(b["owner"]) == Game.my_civ()
 	var town := b.get("name") != null
 	if _ids.size() > 1:
 		_name.text = "%d x %s" % [_ids.size(), def["name"]]
@@ -259,6 +264,8 @@ func _refresh_detail(b: Dictionary, d: Dictionary, def: Dictionary) -> void:
 	_output.visible = built and (def.get("recipe") != null or not flows.is_empty())
 	if _output.visible:
 		_flows.set_flows(flows)
+		_cycle.visible = def.get("recipe") != null
+		_efficiency.visible = _cycle.visible
 		_cycle.set_value(float(d["progress"]))
 		var e := float(d["efficiency"])
 		_efficiency.text = "%d%%" % roundi(e * 100.0)
@@ -322,10 +329,14 @@ func _refresh_home(b: Dictionary, d: Dictionary) -> void:
 	if top:
 		_needs_title.text = "As fine as homes get. Keep it supplied:"
 	elif missing.is_empty():
-		_needs_title.text = "Ready to become a %s" % next["name"]
+		var ready: bool = Game.can_afford(next["upgrade_cost"] as Dictionary)
+		_needs_title.text = ("Growing into a %s soon" if ready else "Short of goods to become a %s:") % next["name"]
 	else:
 		_needs_title.text = "To become a %s:" % next["name"]
 	Ui.tip(_needs_title, "" if top else Tips.house_needs(tier))
+	_upgrade.visible = not top and missing.is_empty()
+	if _upgrade.visible:
+		_upgrade.set_cost(next["upgrade_cost"] as Dictionary)
 	var key := "%s|%s|%d" % [shown, missing, tier]
 	if _needs.get_meta("key", "") == key:
 		return
@@ -335,14 +346,11 @@ func _refresh_home(b: Dictionary, d: Dictionary) -> void:
 		c.queue_free()
 	for s: String in shown:
 		var has := not missing.has(s)
-		var i := Ui.img(Ui.icon("service/" + s), 32)
-		i.modulate = Color.WHITE if has else Color(0.72, 0.68, 0.8, 0.75)
-		var mark := Ui.img(Ui.icon("check" if has else "cross"), 16)
-		mark.position = Vector2(20, 18)
-		i.add_child(mark)
 		var service := Db.entry("services", s)
-		Ui.tip(i, "%s\n%s\n%s" % [service["name"], Ui.colored("In reach", Ui.GOOD) if has else Ui.colored("Missing", Ui.BAD), service["desc"]])
-		_needs.add_child(i)
+		var row := Ui.hbox(4, [Ui.img(Ui.icon("check" if has else "cross"), 16), Ui.img(Ui.icon("service/" + s), 16),
+			Ui.label(str(service["name"]), "" if has else "Bad")])
+		Ui.tip(row, "%s\n%s\n%s" % [service["name"], Ui.colored("In reach", Ui.GOOD) if has else Ui.colored("Missing", Ui.BAD), service["desc"]])
+		_needs.add_child(row)
 
 
 func _fill_training(def: Dictionary) -> void:
@@ -364,7 +372,7 @@ func _refresh_training(d: Dictionary) -> void:
 		var tech := str(u.get("tech"))
 		var locked := not Db.tech(tech).is_empty() and not known.has(tech)
 		c.disabled = locked
-		var poor := not Game.can_afford(u["cost"] as Dictionary)
+		var poor: bool = not Game.can_afford(u["cost"] as Dictionary)
 		c.modulate = Color(1, 1, 1, 0.45) if locked else (Color(1.0, 0.72, 0.68) if poor else Color.WHITE)
 	var queue: Array = d["queue"]
 	while _queue_icons.size() < mini(queue.size(), 7):

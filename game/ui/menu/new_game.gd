@@ -73,7 +73,7 @@ func _set_rivals(dir: int) -> void:
 
 
 func _world_name() -> String:
-	var taken: Array[Dictionary] = Game.list_saves().map(func(s: Dictionary) -> String: return str(s["name"]))
+	var taken: Array = Game.list_saves().map(func(s: Dictionary) -> String: return str(s["name"]))
 	var names: Array = []
 	for c: Dictionary in Db.list("cultures"):
 		names.append_array(c["town_names"] as Array)
@@ -91,7 +91,7 @@ func _start() -> void:
 	var world := _world.text.strip_edges()
 	if world.is_empty():
 		world = _world_name()
-	var taken: Array[Dictionary] = Game.list_saves().any(func(s: Dictionary) -> bool: return str(s["name"]) == world)
+	var taken: bool = Game.list_saves().any(func(s: Dictionary) -> bool: return str(s["name"]) == world)
 	if taken:
 		_world.grab_focus()
 		_world.select_all()

@@ -1,10 +1,13 @@
 class_name Backdrop
 extends Control
-## The scrolling title scene, from the `title` atlas (drawn at 1x, 480 x 270).
+## The title scene, from the `title` atlas (drawn at 1x, 480 x 270). It sways instead of scrolling so that the trees
+## stay at the edges and the menu keeps a calm background.
 
-const LAYERS := {"sky": 1.5, "mountains": 3.0, "hills": 7.0, "town": 14.0, "foreground": 26.0}
+## How far each layer drifts to either side, in scene pixels.
+const LAYERS := {"sky": 3.0, "mountains": 6.0, "hills": 10.0, "town": 15.0, "foreground": 22.0}
+const PERIOD := 70.0
 
-var _t := 40.0
+var _t := 0.0
 
 
 func _ready() -> void:
@@ -30,7 +33,10 @@ func _draw() -> void:
 			continue
 		var w := tex.get_width() * k
 		var h := tex.get_height() * k
-		var x := -fposmod(roundf(_t * float(LAYERS[id])), w)
+		var drift := sin(_t / PERIOD * TAU) * float(LAYERS[id]) * k
+		# The campfire looks best left of the menu, not under it.
+		var shift := 18.0 * k if id == "foreground" else 0.0
+		var x := fposmod(roundf((size.x - w) * 0.5 - drift - shift), w) - w
 		var y := size.y - h
 		var start := x
 		while x < size.x:

@@ -7,7 +7,7 @@ const PATH := "user://settings.cfg"
 const DEFAULTS := {
 	"vol_master": 0.8, "vol_music": 0.6, "vol_ambience": 0.7, "vol_sfx": 0.8,
 	"ui_scale": 1.0, "fullscreen": false, "vsync": true,
-	"edge_scroll": true, "screen_shake": true, "weather": true, "markers": false, "hints": true, "show_health": true,
+	"edge_scroll": true, "screen_shake": true, "weather": true, "markers": false, "hints": true, "show_health": false,
 	"grid": false,
 	"name": "", "culture": "aldermoor",
 }

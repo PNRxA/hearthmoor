@@ -4,6 +4,9 @@ extends Win
 
 var id := ""
 var _left: Meter
+## The most time seen for the current dilemma, so that reopening it does not refill the bar.
+static var _longest := 0.0
+static var _longest_id := ""
 
 
 func _init(dilemma_id: String) -> void:
@@ -60,7 +63,7 @@ func refresh() -> void:
 	if not d is Dictionary or str((d as Dictionary)["dilemma"]) != id:
 		return
 	var left := float((d as Dictionary)["ticks_left"])
-	if not has_meta("total"):
-		set_meta("total", maxf(left, 1.0))
-	_left.set_value(left / float(get_meta("total")))
+	_longest = maxf(left, _longest) if _longest_id == id else left
+	_longest_id = id
+	_left.set_value(left / maxf(1.0, _longest))
 	_left.caption = "%s to decide" % Ui.ticks(left)

@@ -157,7 +157,7 @@ func refresh() -> void:
 			s = "known"
 		elif id == now:
 			s = "now"
-		elif (Db.tech(id)["requires"] as Array).all(func(r: Variant) -> bool: return known.has(r)):
+		elif _age_reached(id) and (Db.tech(id)["requires"] as Array).all(func(r: Variant) -> bool: return known.has(r)):
 			s = "open"
 		n.set_state(s, queue.find(id) + 1, own)
 		changed = changed or was != s
@@ -214,15 +214,28 @@ func _choose(id: String) -> void:
 					queue.append(t)
 		Game.command("queue_research", {"techs": queue})
 		return
-	var first: String = path.pop_front()
+	# Technologies of a later age can be planned but not studied yet.
+	var first := ""
+	for t in path:
+		if _age_reached(t) and (Db.tech(t)["requires"] as Array).all(func(r: Variant) -> bool: return known.has(r)):
+			first = t
+			break
+	path.erase(first)
+	path.erase(now)
 	if first == now:
-		first = "" if path.is_empty() else path.pop_front()
+		first = ""
 	if not first.is_empty():
 		Game.command("research", {"tech": first})
+	elif path.has(id):
+		hud.toast("Planned. It has to wait for the %s." % Db.label("ages", str(Db.tech(id)["age"])), false)
 	for t in path:
 		queue.erase(t)
 	queue.erase(first)
 	Game.command("queue_research", {"techs": path + queue})
+
+
+static func _age_reached(id: String) -> bool:
+	return Db.age_index(str(Db.tech(id)["age"])) <= Db.age_index(str(ResearchWidget.age_progress()["age"]))
 
 
 ## What is still missing for `id`, in an order that works.

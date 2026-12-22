@@ -105,7 +105,7 @@ func refresh() -> void:
 		return
 	var stock: Dictionary = own["stock"]
 	var gold := float(stock["gold"])
-	var open := not Game.my_buildings("market").is_empty() or not Game.my_buildings("dock").is_empty()
+	var open: bool = not Game.my_buildings("market").is_empty() or not Game.my_buildings("dock").is_empty()
 	_note.visible = not open
 	_gold.text = "%s gold" % Ui.num(gold)
 	for id: String in _rows:

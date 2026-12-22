@@ -73,7 +73,7 @@ func refresh() -> void:
 
 
 func _rank(place: int, c: Dictionary, best: float) -> Control:
-	var met := bool(c["met"]) or int(c["id"]) == Game.my_civ()
+	var met: bool = bool(c["met"]) or int(c["id"]) == Game.my_civ()
 	var crest := Crest.new(32)
 	crest.set_civ(str(c["culture"]) if met else "", int(c["color"]) if met else 15, str(c["ruler"]) == "fallen")
 	var n := Ui.label(str(place), "Head")

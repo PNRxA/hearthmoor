@@ -1,16 +1,21 @@
 class_name Minimap
 extends PanelContainer
-## The whole world, the camera's place in it, capitals and pings. Click or drag to move; right click to ping.
+## The world around the camera, capitals and pings. Click or drag to move, wheel to zoom, right click to ping.
 
 const PING_TIME := 4.0
+const NEAR := 4
 
 var side := 190.0
+## 1 shows the whole world.
+var zoom := NEAR
 var _hud: Hud
 var _map: Control
 var _texture: Texture2D
 var _cam := Rect2()
 var _pings: Array[Dictionary] = []
 var _timer: Timer
+## The window when a drag began; empty when not dragging.
+var _grab := Rect2()
 
 
 func _init(hud: Hud) -> void:
@@ -41,6 +46,12 @@ func set_side(px: float) -> void:
 	reset_size()
 
 
+## Between the land around the camera and the whole world.
+func toggle_zoom() -> void:
+	zoom = 1 if zoom > 1 else NEAR
+	_map.queue_redraw()
+
+
 func _poll() -> void:
 	var cam: Rect2 = _hud.view.camera_rect()
 	var tex: Texture2D = _hud.view.minimap_texture()
@@ -50,27 +61,41 @@ func _poll() -> void:
 		_map.queue_redraw()
 
 
-func _scale() -> float:
-	return _map.size.x / maxf(1.0, float(maxi(_texture.get_width(), _texture.get_height()))) if _texture != null else 1.0
+## The part of the world on show, in tiles.
+func _window() -> Rect2:
+	if _texture == null:
+		return Rect2(0, 0, 1, 1)
+	if _grab.has_area():
+		return _grab
+	var world := _texture.get_size()
+	var tiles := maxf(world.x, world.y) / zoom
+	var from := _cam.get_center() - Vector2(tiles, tiles) * 0.5
+	return Rect2(from.clamp(Vector2.ZERO, (world - Vector2(tiles, tiles)).max(Vector2.ZERO)).round(), Vector2(tiles, tiles))
+
+
+func _to_tile(p: Vector2) -> Vector2:
+	var w := _window()
+	return w.position + p / _map.size * w.size
 
 
 func _draw_map() -> void:
 	_map.draw_rect(Rect2(Vector2.ZERO, _map.size), Ui.INK)
 	if _texture == null:
 		return
-	var k := _scale()
-	_map.draw_texture_rect(_texture, Rect2(Vector2.ZERO, _texture.get_size() * k), false)
+	var w := _window()
+	var k := _map.size.x / w.size.x
+	_map.draw_texture_rect_region(_texture, Rect2(Vector2.ZERO, _map.size), w)
 	for c: Dictionary in Game.civs():
 		if c.get("capital") == null or str(c["ruler"]) == "fallen":
 			continue
-		var p := (Vector2(c["capital"] as Vector2i) * k).round()
+		var p := ((Vector2(c["capital"] as Vector2i) - w.position) * k).round()
 		_map.draw_rect(Rect2(p - Vector2(4, 4), Vector2(8, 8)), Ui.INK)
 		_map.draw_rect(Rect2(p - Vector2(2, 2), Vector2(4, 4)), Ui.banner(int(c["color"]), 3))
 		if Settings.on("markers") and int(c["id"]) != Game.my_civ():
 			var war := str(c["relation"]) == "war"
 			_map.draw_string_outline(get_theme_default_font(), p + Vector2(5, 5), "x" if war else "o", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Ui.INK)
 			_map.draw_string(get_theme_default_font(), p + Vector2(5, 5), "x" if war else "o", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Ui.CREAM)
-	var r := Rect2((_cam.position * k).round(), (_cam.size * k).round())
+	var r := Rect2(((_cam.position - w.position) * k).round(), (_cam.size * k).round())
 	_map.draw_rect(r.grow(1), Ui.INK, false, 1.0)
 	_map.draw_rect(r, Ui.CREAM, false, 1.0)
 	var now := Time.get_ticks_msec() / 1000.0
@@ -78,7 +103,7 @@ func _draw_map() -> void:
 	for p in _pings:
 		var age := now - float(p["at_time"])
 		var radius := roundf(3.0 + fposmod(age * 14.0, 14.0))
-		var at := ((p["at"] as Vector2) * k).round()
+		var at := (((p["at"] as Vector2) - w.position) * k).round()
 		_map.draw_rect(Rect2(at - Vector2(radius, radius), Vector2(radius, radius) * 2.0), p["color"] as Color, false, 2.0)
 		_map.draw_rect(Rect2(at - Vector2(2, 2), Vector2(4, 4)), p["color"] as Color)
 
@@ -90,15 +115,23 @@ func _on_ping(from: String, color: int, at: Vector2) -> void:
 
 
 func _input_map(event: InputEvent) -> void:
-	var at := Vector2.ZERO
 	if event is InputEventMouseButton:
 		var b := event as InputEventMouseButton
 		if not b.pressed:
+			_grab = Rect2()
+			_map.queue_redraw()
 			return
-		at = b.position / _scale()
-		if b.button_index == MOUSE_BUTTON_RIGHT or (b.button_index == MOUSE_BUTTON_LEFT and b.alt_pressed):
+		var at := _to_tile(b.position)
+		if b.button_index == MOUSE_BUTTON_WHEEL_UP or b.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			zoom = clampi(zoom + (1 if b.button_index == MOUSE_BUTTON_WHEEL_UP else -1), 1, 6)
+			_map.queue_redraw()
+			_map.accept_event()
+		elif b.button_index == MOUSE_BUTTON_RIGHT or (b.button_index == MOUSE_BUTTON_LEFT and b.alt_pressed):
 			Game.ping_map(at)
 		elif b.button_index == MOUSE_BUTTON_LEFT:
+			# The window follows the camera, but holds still during a drag.
+			_grab = _window()
 			_hud.view.focus_tile(Vector2i(at))
-	elif event is InputEventMouseMotion and (event as InputEventMouseMotion).button_mask & MOUSE_BUTTON_MASK_LEFT:
-		_hud.view.focus_tile(Vector2i((event as InputEventMouseMotion).position / _scale()))
+	elif event is InputEventMouseMotion and _grab.has_area():
+		var at := _to_tile((event as InputEventMouseMotion).position)
+		_hud.view.focus_tile(Vector2i(at.clamp(Vector2.ZERO, _texture.get_size() - Vector2.ONE)))

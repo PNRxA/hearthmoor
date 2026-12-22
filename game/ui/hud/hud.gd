@@ -52,6 +52,7 @@ var _idle_at := 0
 ## Control groups live in the WorldView; this only remembers which keys are taken by one.
 var _group_keys: Dictionary = {}
 var _spot_ok := false
+var _player_count := 0
 var _hover: Dictionary = {}
 ## What `Game.civs()` last said, by id.
 var _civs: Dictionary = {}
@@ -63,7 +64,7 @@ func _init(world_view: Node2D) -> void:
 
 func _ready() -> void:
 	# First of all listeners, so that everyone else sees fresh data.
-	Game.civs_updated.connect(_civs.clear)
+	Game.civs_updated.connect(func() -> void: _civs.clear())
 	_root = Ui.layer_root(10, self)
 	_win_root = Ui.layer_root(15, self)
 	banner = EventBanner.new()
@@ -88,6 +89,7 @@ func _ready() -> void:
 	Game.tech_completed.connect(func(_id: String) -> void:
 		Sound.play("research_complete"))
 	Game.fx.connect(_on_fx)
+	Game.players_updated.connect(_on_players)
 	Game.world_updated.connect(_update_mood)
 	Game.civs_updated.connect(_update_mood)
 	Settings.changed.connect(_apply_option)
@@ -152,6 +154,7 @@ func _build_right() -> void:
 	tools.alignment = BoxContainer.ALIGNMENT_END
 	for t: Array in [
 		["home", "Home (H)\nFly to your capital.", func() -> void: view.focus_home()],
+		["zoom_out", "Map size\nSwitch between nearby land and the whole world. The wheel zooms too.", func() -> void: _map.toggle_zoom()],
 		["overlay", "Overlays (O)\nColour the map by fertility, borders or services.", func() -> void: _overlays.visible = not _overlays.visible],
 		["ping", "Ping (Alt + click)\nPoint something out to allies and co-rulers.", _ping],
 		["chat", "Chat (Enter)", func() -> void: _chat.open()],
@@ -399,6 +402,11 @@ func tile_info(tile: Vector2i) -> Dictionary:
 	return _hover if _hover.get("tile", Vector2i(-1, -1)) == tile else {}
 
 
+## Shared worlds keep their own pace; only a ruler who is alone may change it.
+static func may_set_speed() -> bool:
+	return Game.is_host() and Game.players().size() <= 1
+
+
 # --- Input ------------------------------------------------------------------
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -428,11 +436,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		_build.tool("road")
 	elif event.is_action("tool_demolish"):
 		_build.tool("demolish")
-	elif event.is_action("pause_game") and Game.is_host():
+	elif event.is_action("pause_game") and may_set_speed():
 		_toggle_pause()
-	elif event.is_action("speed_up") and Game.is_host():
+	elif event.is_action("speed_up") and may_set_speed():
 		Game.set_speed(mini(3, int(Game.world()["speed"]) + 1))
-	elif event.is_action("speed_down") and Game.is_host():
+	elif event.is_action("speed_down") and may_set_speed():
 		Game.set_speed(maxi(1, int(Game.world()["speed"]) - 1))
 	else:
 		used = _number_key(event as InputEventKey) or _panel_key(event)
@@ -541,6 +549,13 @@ func _on_fx(name: String, at: Vector2, data: Dictionary) -> void:
 	var near := (view.camera_rect() as Rect2).grow(4.0).has_point(at)
 	if not id.is_empty():
 		Sound.play(id, 0.0 if near else -14.0)
+
+
+func _on_players() -> void:
+	var now: int = Game.players().size()
+	if _player_count > 0 and now != _player_count:
+		Sound.play("join" if now > _player_count else "leave")
+	_player_count = now
 
 
 func _update_mood() -> void:

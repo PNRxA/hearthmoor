@@ -60,13 +60,16 @@ func set_state(new_state: String, place: int, own: Dictionary) -> void:
 		_bar.set_value(points / cost)
 	if new_state != "known":
 		var rate := float(own.get("knowledge_rate", 0.0))
-		_cost.text = "%d%s" % [int(cost), "   " + Ui.clock(cost / rate * 60.0) if rate > 0.01 else ""]
+		# Today's pace says little about distant ages, so only near things get a time.
+		var secs := cost / rate * 60.0 if rate > 0.01 else INF
+		_cost.text = Ui.num(cost) + ("   " + Ui.about(secs) if new_state == "open" and secs < 3600.0 else "")
 	else:
 		_cost.text = "Known"
 	if new_state == state:
 		return
 	state = new_state
-	_cost.theme_type_variation = "Good" if state == "known" else "Muted"
+	_cost.theme_type_variation = "Good" if state == "known" else ("" if state == "locked" else "Muted")
+	_cost.modulate.a = 0.75 if state == "locked" else 1.0
 	var face: String = {"known": "card_selected", "now": "card_hover", "open": "card", "locked": "card_locked"}[state]
 	for s: String in ["normal", "pressed"]:
 		add_theme_stylebox_override(s, Ui.panel(face))

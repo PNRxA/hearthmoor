@@ -62,7 +62,7 @@ func refresh() -> void:
 	_sky.queue_redraw()
 	_season.texture = Ui.icon("season/" + str(w["season"]))
 	_date.text = "%s\nYear %d" % [Db.label("seasons", str(w["season"])), int(w["year"])]
-	_speeds.visible = Game.is_host()
+	_speeds.visible = Hud.may_set_speed()
 	_speeds.select(str(int(w["speed"])))
 
 
