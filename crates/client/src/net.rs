@@ -3,11 +3,13 @@
 
 use crate::{
     address::Address,
+    online::{Invitation, OPEN_GAME_PLAYERS},
     packs::{Cargo, Luggage, Next, Progress},
 };
 use futures_util::{SinkExt, StreamExt};
 use hm_protocol::*;
-use hm_server::{Door, ServerConfig, ServerHandle, Tuning};
+use hm_server::{Door, ServerConfig, ServerHandle, Tuning, online::Error};
+use lilypad::JoinStatus;
 use std::{
     io,
     net::{Ipv4Addr, SocketAddr},
@@ -39,11 +41,18 @@ const MAX_RETRY: Duration = Duration::from_secs(5);
 const GIVE_UP: Duration = Duration::from_secs(600);
 /// A server may briefly refuse us while it still holds our dead connection.
 const MAX_REFUSALS: u32 = 4;
-const OPEN_GAME_PLAYERS: u32 = 16;
+/// How long to wait for the reason, when a world that we joined with a code is suddenly gone.
+const REASON_TIME: Duration = Duration::from_millis(1500);
+/// Between two attempts to find such a world again. The Lilypad server counts them.
+const REJOIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+const GONE: &str = "The connection was lost";
 const PART_TIMEOUT: Duration = Duration::from_millis(500);
 
 pub enum Target {
     Remote(Address),
+    /// Somebody else's world, found with a code. The way to it leads through this computer, which means nothing: it is as remote as
+    /// any other.
+    Code(Arc<Invitation>),
     /// Run the server ourselves, and join it without stopping at the lobby.
     Solo {
         config: Box<ServerConfig>,
@@ -55,6 +64,7 @@ pub enum Target {
 
 pub struct Session {
     pub target: Target,
+    /// For [`Target::Code`] without a token, which depends on what the server has to say first.
     pub hello: Hello,
     /// Where mods from other servers are kept.
     pub shelf: Option<PathBuf>,
@@ -140,12 +150,13 @@ fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::S
             return;
         }
     };
-    let (address, server) = match session.target {
-        Target::Remote(address) => (address, None),
+    let (way, server) = match session.target {
+        Target::Remote(address) => (Way::Address(address), None),
+        Target::Code(invitation) => (Way::Code(invitation), None),
         Target::Solo { config, open, lapse } => match host(*config, open, lapse) {
             Ok((server, open_at)) => {
                 let _ = events.send(Event::Hosting(server.door(), open_at));
-                (loopback(server.addr), Some(server))
+                (Way::Address(loopback(server.addr)), Some(server))
             }
             Err(reason) => {
                 let _ = events.send(Event::Ended(reason));
@@ -156,7 +167,8 @@ fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::S
     let mut connection = Connection {
         ours: server.is_some(),
         auto_join: server.is_some(),
-        address,
+        way,
+        expected: false,
         hello: session.hello,
         outgoing,
         events,
@@ -202,6 +214,13 @@ fn loopback(bound: SocketAddr) -> Address {
     }
 }
 
+/// How we get to the server.
+#[derive(Clone)]
+enum Way {
+    Address(Address),
+    Code(Arc<Invitation>),
+}
+
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 enum End {
@@ -218,7 +237,9 @@ enum End {
 struct Connection {
     /// The server runs in our own game. When the computer sleeps, so does it.
     ours: bool,
-    address: Address,
+    way: Way,
+    /// The host said that they will be back, so it is worth looking for them again. Only with a code: an address stays where it is.
+    expected: bool,
     hello: Hello,
     outgoing: UnboundedReceiver<ClientMsg>,
     events: mpsc::Sender<Event>,
@@ -237,6 +258,7 @@ impl Connection {
         loop {
             let was_playing = std::mem::take(&mut self.playing);
             let end = self.attempt().await;
+            let end = self.explained(end).await;
             let (reason, refused) = match end {
                 End::Left => return None,
                 End::Final(reason) => return Some(reason),
@@ -249,7 +271,11 @@ impl Connection {
                 self.emit(Event::Reconnecting(reason));
             } else if was_playing {
                 refusals += refused as u32;
-                retry = (retry * 2).min(MAX_RETRY);
+                retry = if self.expected {
+                    REJOIN
+                } else {
+                    (retry * 2).min(MAX_RETRY)
+                };
                 if refusals >= MAX_REFUSALS || dropped.elapsed() > GIVE_UP {
                     return Some(reason);
                 }
@@ -269,20 +295,43 @@ impl Connection {
         let _ = self.events.send(event);
     }
 
+    /// With a code the way to the host can end, and then dialling again is pointless. Lilypad knows why, usually a moment later.
+    async fn explained(&mut self, end: End) -> End {
+        let Way::Code(invitation) = &self.way else { return end };
+        if self.playing {
+            // We were back in, so whatever was announced before is over.
+            self.expected = false;
+        }
+        match end {
+            End::Closed(_) => self.expected = true,
+            End::Lost(_) if !self.expected => {
+                let over = tokio::select! {
+                    r = timeout(REASON_TIME, invitation.ended()) => r,
+                    _ = hung_up(&mut self.outgoing) => return End::Left,
+                };
+                if let Ok(why) = over {
+                    return End::Final(why.to_string());
+                }
+            }
+            _ => {}
+        }
+        end
+    }
+
     /// One connection from dialling to its end. Sets `playing` once we are in.
     async fn attempt(&mut self) -> End {
-        let dialled = tokio::select! {
-            r = timeout(DIAL_TIMEOUT, dial(&self.address)) => r,
+        let way = self.way.clone();
+        let reached = tokio::select! {
+            r = reach(&way, self.expected, &self.hello) => r,
             _ = hung_up(&mut self.outgoing) => return End::Left,
         };
-        let mut socket = match dialled {
-            Ok(Ok(socket)) => socket,
-            Ok(Err(reason)) => return End::Lost(reason),
-            Err(_) => return End::Lost(format!("{} did not answer in time", self.address)),
+        let (mut socket, hello) = match reached {
+            Ok(x) => x,
+            Err(end) => return end,
         };
-        let hello = encode(&ClientMsg::Hello(self.hello.clone()));
+        let hello = encode(&ClientMsg::Hello(hello));
         if socket.send(Message::binary(hello)).await.is_err() {
-            return End::Lost("The connection was lost".into());
+            return End::Lost(GONE.into());
         }
         self.talk(&mut socket).await
     }
@@ -295,7 +344,7 @@ impl Connection {
         // After a sleep there is one beat, not all those that were slept through.
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut beats = 0;
-        let lost = || End::Lost("The connection was lost".into());
+        let lost = || End::Lost(GONE.into());
         loop {
             tokio::select! {
                 frame = socket.next() => {
@@ -402,6 +451,53 @@ async fn hung_up(outgoing: &mut UnboundedReceiver<ClientMsg>) {
     while outgoing.recv().await.is_some() {}
 }
 
+/// Gets us to the server, and says what to greet it with.
+async fn reach(way: &Way, expected: bool, hello: &Hello) -> Result<(Socket, Hello), End> {
+    let invitation = match way {
+        Way::Address(address) => {
+            return match timeout(DIAL_TIMEOUT, dial(address)).await {
+                Ok(Ok(socket)) => Ok((socket, hello.clone())),
+                Ok(Err(reason)) => Err(End::Lost(reason)),
+                Err(_) => Err(End::Lost(format!("{address} did not answer in time"))),
+            };
+        }
+        Way::Code(invitation) => invitation,
+    };
+    if expected && matches!(invitation.status(), JoinStatus::Ended(_)) {
+        invitation.again().map_err(|e| End::Final(e.to_string()))?;
+    }
+    let address = invitation.address().await.map_err(|e| match e {
+        // Nothing that waiting would change.
+        Error::Kicked | Error::WrongGame | Error::VersionMismatch { .. } | Error::ServerNotTrusted => {
+            End::Final(e.to_string())
+        }
+        _ if expected => End::Lost(e.to_string()),
+        _ => End::Final(e.to_string()),
+    })?;
+    // Whatever goes wrong now happens at an address that means nothing to anybody, so it is not mentioned.
+    let lost = || End::Lost(GONE.into());
+    let mut socket = timeout(DIAL_TIMEOUT, dial(&address))
+        .await
+        .map_err(|_| lost())?
+        .map_err(|_| lost())?;
+    let first = timeout(DIAL_TIMEOUT, socket.next()).await.map_err(|_| lost())?;
+    let Some(Ok(Message::Binary(first))) = first else {
+        return Err(lost());
+    };
+    let Ok(ServerMsg::Challenge { world, nonce, lasting }) = decode(&first) else {
+        return Err(End::Final(
+            "The server sent something this game does not understand".into(),
+        ));
+    };
+    let (token, signature) = invitation.answer(&world, &nonce, lasting).ok_or_else(lost)?;
+    let hello = Hello {
+        token,
+        signature: Some(signature),
+        ..hello.clone()
+    };
+    Ok((socket, hello))
+}
+
 async fn dial(address: &Address) -> Result<Socket, String> {
     // A step of its own, because every system reports an unknown name in its own way, some with a code and some without.
     let found = tokio::net::lookup_host((address.host.as_str(), address.port)).await;
@@ -456,7 +552,7 @@ fn tls() -> Result<Connector, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use hm_content::*;
     use tokio::net::TcpListener;
@@ -470,12 +566,13 @@ mod tests {
                 name: "Test".into(),
                 culture: Culture::Aldermoor,
                 password: None,
+                signature: None,
             },
             shelf: None,
         }
     }
 
-    fn next(link: &Link) -> Event {
+    pub fn next(link: &Link) -> Event {
         for _ in 0..1000 {
             match link.poll() {
                 // Every world comes with one, usually of nothing.

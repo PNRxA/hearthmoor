@@ -1,7 +1,8 @@
 //! Sockets: accepting, handshakes, health checks and the two IO tasks behind every player.
 //! Nothing here touches the world; messages go to the game loop through a bounded channel.
 
-use crate::{Shared, save::TokenHash, text::Bucket};
+use crate::{Guests, Shared, save::TokenHash, text::Bucket};
+use anyhow::Context;
 use futures_util::{SinkExt, StreamExt, stream::SplitSink, stream::SplitStream};
 use hm_protocol::*;
 use sha2::{Digest, Sha256};
@@ -65,6 +66,37 @@ pub struct Peer {
     /// The player whose own game runs this server, or someone else on their machine. Never on a dedicated server:
     /// there a tunnel or a proxy that does not say so would make strangers look local.
     pub local: bool,
+    /// Came with a code, through [`crate::online`].
+    pub guest: bool,
+}
+
+/// Who comes in through a listener.
+pub enum Entrance {
+    /// Players on this computer or the network, and a reverse proxy if the settings say so. Addresses are what they seem.
+    Ordinary,
+    /// Strangers whom something on this computer passes on. They all seem to come from this computer. Nobody here is local, and
+    /// no header is believed, whatever the settings say.
+    Guests(Guests),
+}
+
+/// Somebody at the door, by the only address that anything may look at from here on.
+struct Caller<'a> {
+    ip: IpAddr,
+    guests: Option<&'a Guests>,
+}
+
+/// What a guest has to answer.
+struct Riddle<'a> {
+    world: [u8; 16],
+    nonce: [u8; 32],
+    guests: &'a Guests,
+}
+
+pub fn random<const N: usize>() -> Option<[u8; N]> {
+    use ring::rand::SecureRandom;
+    let mut bytes = [0; N];
+    ring::rand::SystemRandom::new().fill(&mut bytes).ok()?;
+    Some(bytes)
 }
 
 /// Queue to one client. Sending never blocks: a client that lets it overflow is disconnected.
@@ -166,7 +198,8 @@ pub fn subnet(ip: IpAddr) -> IpAddr {
     }
 }
 
-pub async fn accept_loop(listener: TcpListener, shared: Arc<Shared>, game: mpsc::Sender<ToGame>) {
+pub async fn accept_loop(listener: TcpListener, entrance: Entrance, shared: Arc<Shared>, game: mpsc::Sender<ToGame>) {
+    let entrance = Arc::new(entrance);
     let seats = Arc::new(Semaphore::new(shared.max_players.load(Relaxed) as usize * 2 + 64));
     loop {
         let Ok(seat) = seats.clone().acquire_owned().await else {
@@ -182,28 +215,49 @@ pub async fn accept_loop(listener: TcpListener, shared: Arc<Shared>, game: mpsc:
             }
         };
         let id: ConnId = shared.last_conn.fetch_add(1, Relaxed) + 1;
-        let (shared, game) = (shared.clone(), game.clone());
+        // Now, while it is certain whose connection this is. The address they seem to have goes no further.
+        let ip = entrance.address(addr);
+        let (entrance, shared, game) = (entrance.clone(), shared.clone(), game.clone());
         tokio::spawn(async move {
             let _seat = seat;
-            if let Err(e) = connection(id, stream, addr, &shared, &game).await {
-                tracing::debug!(%addr, "connection {id}: {e:#}");
+            let caller = Caller {
+                ip,
+                guests: match &*entrance {
+                    Entrance::Ordinary => None,
+                    Entrance::Guests(g) => Some(g),
+                },
+            };
+            if let Err(e) = connection(id, stream, caller, &shared, &game).await {
+                tracing::debug!(%ip, "connection {id}: {e:#}");
             }
         });
+    }
+}
+
+impl Entrance {
+    fn address(&self, from: SocketAddr) -> IpAddr {
+        match self {
+            Entrance::Ordinary => from.ip(),
+            Entrance::Guests(g) => (g.who)(from),
+        }
+        .to_canonical()
     }
 }
 
 async fn connection(
     id: ConnId,
     mut stream: TcpStream,
-    addr: SocketAddr,
+    caller: Caller<'_>,
     shared: &Shared,
     game: &mpsc::Sender<ToGame>,
 ) -> anyhow::Result<()> {
     let tuning = &shared.tuning;
-    let peer = addr.ip().to_canonical();
+    let (peer, guest) = (caller.ip, caller.guests.is_some());
+    // Lilypad passes on whatever the guest sends, so for guests this header is only a claim.
+    let trust_proxy = tuning.trust_proxy && !guest;
     let limited = |ip| shared.ips.enter(ip, tuning.connections_per_ip);
     let crowded = || anyhow::anyhow!("too many connections from this address");
-    let _direct = match peer.is_loopback() || tuning.trust_proxy {
+    let _direct = match peer.is_loopback() && !guest || trust_proxy {
         true => None,
         false => Some(limited(peer).ok_or_else(crowded)?),
     };
@@ -246,7 +300,7 @@ async fn connection(
         anyhow::bail!("refused a web page");
     }
 
-    if tuning.trust_proxy && request.forwarded_for.is_none() {
+    if trust_proxy && request.forwarded_for.is_none() {
         static WARNING: Once = Once::new();
         WARNING.call_once(|| {
             tracing::warn!(
@@ -256,8 +310,9 @@ async fn connection(
         });
     }
     let peer = Peer {
-        ip: request.forwarded_for.filter(|_| tuning.trust_proxy).unwrap_or(peer),
-        local: shared.solo && !tuning.trust_proxy && peer.is_loopback() && !request.forwarded,
+        ip: request.forwarded_for.filter(|_| trust_proxy).unwrap_or(peer),
+        local: shared.solo && !guest && !tuning.trust_proxy && peer.is_loopback() && !request.forwarded,
+        guest,
     };
     let _seat = match peer.local || _direct.is_some() {
         true => None,
@@ -300,12 +355,27 @@ async fn connection(
 
     let mut joined = false;
     let result = async {
+        let riddle = match caller.guests {
+            None => None,
+            Some(guests) => Some(Riddle {
+                world: *shared.world.get().context("no world yet")?,
+                nonce: random().context("no random numbers")?,
+                guests,
+            }),
+        };
+        if let Some(r) = &riddle {
+            out.send(&ServerMsg::Challenge {
+                world: r.world,
+                nonce: r.nonce,
+                lasting: r.guests.lasting,
+            });
+        }
         let hello = tokio::select! {
             r = timeout(left(), next_binary(&mut source)) => r??,
             () = out.kill.cancelled() => return Ok(()),
         };
-        let hello = match check_hello(&hello, shared) {
-            Ok(h) => h,
+        let (token, hello) = match check_hello(&hello, shared, riddle.as_ref()) {
+            Ok(x) => x,
             Err(reason) => {
                 // Slows down password guessing.
                 sleep(tuning.refusal_delay).await;
@@ -315,7 +385,7 @@ async fn connection(
             }
         };
         let hello = Greeting {
-            token: Sha256::digest(hello.token).into(),
+            token,
             name: hello.name,
             culture: hello.culture,
             peer,
@@ -479,7 +549,8 @@ async fn write_loop<S: AsyncRead + AsyncWrite + Unpin>(
     }
 }
 
-fn check_hello(frame: &[u8], shared: &Shared) -> Result<Hello, String> {
+/// Whose seat this is, and what they said.
+fn check_hello(frame: &[u8], shared: &Shared, riddle: Option<&Riddle>) -> Result<(TokenHash, Hello), String> {
     // The version leads the message, so it can be read even if the rest has changed shape.
     let version = match postcard::take_from_bytes::<(u32, u32)>(frame) {
         Ok(((0, version), _)) => version,
@@ -499,10 +570,34 @@ fn check_hello(frame: &[u8], shared: &Shared) -> Result<Hello, String> {
         return Err("Your game sent something this server does not understand".into());
     };
     match (&shared.password, &hello.password) {
-        (None, _) => Ok(hello),
-        (Some(want), Some(got)) if same_digest(want, &Sha256::digest(got).into()) => Ok(hello),
-        (Some(_), None) => Err("This server needs a password".into()),
-        (Some(_), Some(_)) => Err("Wrong password".into()),
+        (None, _) => {}
+        (Some(want), Some(got)) if same_digest(want, &Sha256::digest(got).into()) => {}
+        (Some(_), None) => return Err("This server needs a password".into()),
+        (Some(_), Some(_)) => return Err("Wrong password".into()),
+    }
+    let token = match riddle {
+        None if hello.signature.is_some() => return Err("Nobody has asked for a signature here".into()),
+        None => Sha256::digest(hello.token).into(),
+        Some(r) => r.solved(&hello)?,
+    };
+    Ok((token, hello))
+}
+
+impl Riddle<'_> {
+    /// The seats of guests belong to keys. A key is no secret, so its seat must never open to somebody who sends it as a token
+    /// through the ordinary door: hence the extra words in the hash.
+    fn solved(&self, hello: &Hello) -> Result<TokenHash, String> {
+        let signature = hello.signature.as_deref().unwrap_or_default();
+        let key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, hello.token);
+        // Our own key, never one that the guest names. A wrong answer is the end and not a new seat: somebody in between would
+        // be glad of one.
+        let fits = |host| key.verify(&oath(&self.world, &self.nonce, &host), signature).is_ok();
+        if !(self.guests.host)().is_some_and(fits) {
+            return Err("This world could not make sure who you are. Check the code, and join again.".into());
+        }
+        let mut hash = Sha256::new_with_prefix(b"hearthmoor guest key\0");
+        hash.update(hello.token);
+        Ok(hash.finalize().into())
     }
 }
 

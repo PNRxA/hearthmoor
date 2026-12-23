@@ -40,19 +40,26 @@ pub struct Sessions {
     /// from before it existed still load.
     #[serde(skip)]
     pub away: BTreeMap<CivId, Away>,
+    /// Tells this world from all others, see [`hm_protocol::ServerMsg::Challenge`]. Last in the save for the same reason.
+    /// Older saves get one when they are loaded.
+    #[serde(skip)]
+    pub world: Option<[u8; 16]>,
 }
 
 impl Sessions {
     pub fn pack(&self) -> Result<Vec<u8>> {
         let mut bytes = postcard::to_stdvec(self)?;
         bytes.extend(postcard::to_stdvec(&self.away)?);
+        bytes.extend(self.world.unwrap_or_default());
         Ok(bytes)
     }
 
     fn unpack(bytes: &[u8]) -> Result<Self> {
         let (mut sessions, rest) = postcard::take_from_bytes::<Self>(bytes)?;
         if !rest.is_empty() {
-            sessions.away = postcard::from_bytes(rest)?;
+            let (away, rest) = postcard::take_from_bytes(rest)?;
+            sessions.away = away;
+            sessions.world = rest.try_into().ok().filter(|id| *id != [0; 16]);
         }
         Ok(sessions)
     }
@@ -304,8 +311,14 @@ mod tests {
             ..Default::default()
         });
         s.away.insert(CivId(0), Away::new(&sim, CivId(0)).unwrap());
+        // As saved before worlds had a number of their own.
+        let mut older = s.pack().unwrap();
+        older.truncate(older.len() - 16);
+        let older = Sessions::unpack(&older).unwrap();
+        assert_eq!((older.away.len(), older.world), (1, None));
+        s.world = Some([9; 16]);
         let s = Sessions::unpack(&s.pack().unwrap()).unwrap();
-        assert_eq!((s.away.len(), s.accounts.len()), (1, 1));
+        assert_eq!((s.away.len(), s.accounts.len(), s.world), (1, 1, Some([9; 16])));
     }
 
     #[test]

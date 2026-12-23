@@ -13,7 +13,9 @@ var _lobby: LobbyWin
 var _notice: NoticeWin
 var _world: Node
 var _hud: Hud
+## Where we are guests: at an address, or with a code. In a world of our own both are empty.
 var _address := ""
+var _code := ""
 var _password := ""
 var _leaving := false
 ## The solo world being played: its name and options.
@@ -128,6 +130,7 @@ func _show_menu() -> void:
 		_menu = MainMenu.new()
 		_menu.start_solo.connect(_start_solo)
 		_menu.join_server.connect(_join_server)
+		_menu.join_code.connect(_join_code)
 		_menu.edit_map.connect(_open_editor)
 		_menu_root.add_child(_menu)
 
@@ -189,7 +192,10 @@ func _close_editor() -> void:
 
 func _start_solo(save_name: String, opts: Dictionary) -> void:
 	_address = ""
+	_code = ""
 	_leaving = false
+	if bool(opts.get("online", false)):
+		opts["hide_ip"] = Settings.on("hide_ip")
 	# Starting afresh returns to this world, which exists by then.
 	var again := opts.duplicate()
 	again.erase("new")
@@ -205,6 +211,7 @@ func _start_solo(save_name: String, opts: Dictionary) -> void:
 
 func _join_server(address: String, password: String) -> void:
 	_address = address
+	_code = ""
 	_password = password
 	_bench = ""
 	Trials.enter(address, false)
@@ -213,13 +220,36 @@ func _join_server(address: String, password: String) -> void:
 	Game.connect_to(address, password)
 
 
+## To a friend's world. The address that the code leads to is only a door in this computer, and nothing is ever kept or shown under
+## that name.
+func _join_code(code: String, password: String) -> void:
+	_address = ""
+	_code = code
+	_password = password
+	_bench = ""
+	Trials.enter("lilypad", false)
+	_leaving = false
+	Game.set_profile(Settings.text("name"), Settings.text("culture"))
+	Game.join_code(code, password, Settings.on("hide_ip"))
+
+
+## Whether we play in a world of our own.
+func _at_home() -> bool:
+	return _address.is_empty() and _code.is_empty()
+
+
 func _on_state(state: String) -> void:
 	match state:
 		"connecting":
 			if _hud != null:
-				_overlay.open("Reconnecting", true, Game.reconnect_reason() + ". You will be back by yourself as soon as it answers.")
+				var why := "The connection to your friend's world was lost. You will be back by yourself as soon as it answers."
+				if _code.is_empty():
+					why = Game.reconnect_reason() + ". You will be back by yourself as soon as it answers."
+				_overlay.open("Reconnecting", true, why)
+			elif not _code.is_empty():
+				_overlay.open("Looking for your friend's world", false)
 			else:
-				_overlay.open("Waking the world" if _address.is_empty() else "Finding %s" % _address, false)
+				_overlay.open("Waking the world" if _at_home() else "Finding %s" % _address, false)
 		"joining":
 			_overlay.open("Entering the realm" if _hud == null else "Reconnecting", _hud != null)
 		"lobby":
@@ -236,6 +266,13 @@ func _on_state(state: String) -> void:
 func _on_lobby(info: Dictionary) -> void:
 	if not _address.is_empty():
 		Settings.remember_server(_address, str(info.get("server_name", "")))
+	elif not _code.is_empty():
+		# Only servers keep their code. That of a friend is another one every time.
+		var way: Dictionary = Game.connection()
+		# The host's own key is the only name of theirs that nobody else can have.
+		Trials.world = "lilypad:%s" % way["host"]
+		if bool(way["lasting"]):
+			Settings.remember_server(str(way["code"]), str(info.get("server_name", "")), true)
 	if Game.connect_state() != "lobby":
 		return
 	if _hud != null:
@@ -267,17 +304,23 @@ func _on_failed(reason: String) -> void:
 	if _notice != null:
 		_notice.queue_free()
 		_notice = null
-	var retry := func() -> void:
-		if _address.is_empty():
-			_go_home()
-		else:
-			_join_server(_address, _password)
-	var actions: Array[Array] = [["Main menu", _go_home, _address.is_empty()]]
+	var removed: bool = Game.was_removed()
+	var actions: Array[Array] = [["Main menu", _go_home, _at_home() or removed]]
 	if _editor != null or _menu != null and _menu.in_workshop():
 		actions = [["Back to work", _go_home, true]]
-	if not _address.is_empty():
-		actions.push_front(["Try again", retry, true])
-	_notice = NoticeWin.new("Connection lost" if _hud != null else ("This world cannot be opened" if _address.is_empty() else "Could not connect"), reason, actions)
+	if not _code.is_empty() and _hud == null and not removed:
+		actions.push_front(["Change the code", func() -> void: _menu.open_join(_code), false])
+	# Nobody knocks again where they were shown the door.
+	if not _at_home() and not removed:
+		actions.push_front(["Try again", _join_again, true])
+	var title := "Could not connect"
+	if removed:
+		title = "You were removed"
+	elif _hud != null:
+		title = "Connection lost"
+	elif _at_home():
+		title = "This world cannot be opened"
+	_notice = NoticeWin.new(title, reason, actions)
 	Navigator.unasked(_notice)
 	var dim := ColorRect.new()
 	dim.color = Color(Ui.INK, 0.5)
@@ -290,6 +333,13 @@ func _on_failed(reason: String) -> void:
 	_overlay.get_parent().add_child(_notice)
 
 
+func _join_again() -> void:
+	if _code.is_empty():
+		_join_server(_address, _password)
+	else:
+		_join_code(_code, _password)
+
+
 func _enter_game() -> void:
 	_clear_menu()
 	_clear_lobby()
@@ -299,6 +349,11 @@ func _enter_game() -> void:
 	_world = (load(WORLD) as PackedScene).instantiate()
 	add_child(_world)
 	_add_hud()
+	if _at_home() and str((Game.online() as Dictionary)["status"]) != "off":
+		# Whoever asked to host now wants the code.
+		var w := OnlineWin.new()
+		Navigator.unasked(w)
+		_hud.open_window(w)
 
 
 func _add_hud() -> void:
@@ -336,10 +391,10 @@ func _start_afresh() -> void:
 		_leave()
 		return
 	_leave()
-	if _address.is_empty():
+	if _at_home():
 		_start_solo(str(_solo[0]), _solo[1] as Dictionary)
 	else:
-		_join_server(_address, _password)
+		_join_again()
 
 
 func _clear_menu() -> void:

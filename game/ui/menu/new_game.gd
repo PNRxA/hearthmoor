@@ -15,6 +15,7 @@ var _land := Segments.new()
 var _rules := WorldRules.new()
 var _extras := ExtrasPage.new()
 var _open: CheckBox
+var _online: CheckBox
 
 
 func _init(menu: MainMenu) -> void:
@@ -89,11 +90,22 @@ func build() -> void:
 	_open = Form.check("Open to friends", false)
 	Ui.tip(_open, "Open to friends\nOthers can drop in over your network while you play. You can share the address from the pause menu.")
 	world.add_child(_open)
+	_online = online_box()
+	world.add_child(_online)
 	cols.add_child(right)
 	body.add_child(Ui.scroll(cols))
 	var go := Ui.button("Found your realm", "", _start, "PrimaryButton")
 	go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	body.add_child(go)
+
+
+## For worlds that are about to be opened.
+static func online_box() -> CheckBox:
+	var c := Form.check("Host online", false)
+	var trouble: String = Game.online_trouble()
+	c.disabled = not trouble.is_empty()
+	Ui.tip(c, "Host online\n%s" % (trouble if c.disabled else "Friends anywhere can join you with a code. You get it as soon as the world is there."))
+	return c
 
 
 func _set_rivals(dir: int) -> void:
@@ -137,5 +149,5 @@ func _start() -> void:
 	var number := randi() if text.is_empty() else (text.to_int() if text.is_valid_int() else absi(text.hash()))
 	_menu.start_solo.emit(world, {
 		"new": true, "seed": number, "size": int(SIZES[_size.selected]), "ai_civs": _rival_count,
-		"map": _land.selected, "open": _open.button_pressed,
+		"map": _land.selected, "open": _open.button_pressed, "online": _online.button_pressed,
 	}.merged(_rules.opts()).merged(_extras.opts()))

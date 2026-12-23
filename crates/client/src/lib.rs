@@ -13,6 +13,7 @@ mod life;
 mod mirror;
 mod nature;
 mod net;
+mod online;
 mod order;
 mod packs;
 mod trial;

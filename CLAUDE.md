@@ -26,6 +26,7 @@ godot --headless --path game --import         # after a fresh clone, new assets 
 godot --headless --path game --script res://tests/smoke.gd
 godot --headless --path game --script res://tests/ui.gd    # opens every window, fails on script errors
 godot --headless --path game --script res://tests/pad.gd   # the same with a gamepad: nothing unreachable, focus never lost
+scripts/online.sh                             # two real games, one hosting with a code and one joining, all on this computer
 python3 tools/licences/build.py               # after any change to Cargo.lock
 python3 tools/art/build.py [atlas ...]
 scripts/export.sh                             # to dist/, needs export templates
@@ -46,6 +47,10 @@ Run the game without a screen: `xvfb-run -a -s "-screen 0 1280x720x24" godot --p
   exists in this world and `ALL` for what the game itself has.
 - Ids in `kinds!` name art and are used in GDScript as strings. Do not rename them.
 - Changed the shape of anything sent or saved, or added an enum variant? Bump the versions, see `CONTRIBUTING.md`.
+- Whoever joins with a code seems to come from this computer. They have a door of their own (`Door::open_for`, `GuestDoor`), and
+  Lilypad must never hear of `ServerHandle::addr` or of the door for the network. The address a code leads to is never shown or kept.
+- No test may talk to the real Lilypad server: set `LILYPAD_SERVER` to `off` or to one of your own, also for a library that was built
+  with an address.
 - Bridge changes go into `docs/ARCHITECTURE.md`.
 
 ## Gamepad, keys and comfort

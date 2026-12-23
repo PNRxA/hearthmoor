@@ -9,6 +9,8 @@ const HOST := "Gamepad Test Host"
 const ROAD := "Gamepad Test Road"
 ## Unsaved work of whoever runs this, which the workshop would ask about.
 const LOST := "user://recovery.cfg"
+## A Lilypad server at a port of this computer where there is none.
+const NOWHERE := "127.0.0.1:%d/nz5bzxjjwc3y7uj26tcvtd7p6txsvfywny6kn4xe7p6m3acqlpyq"
 const TIMEOUT_MS := 60_000
 const WILD_CHOICES: Array[String] = ["mud_bill", "green_shoots", "cold_hearths", "dam_across_the_stream", "meet_stag", "meet_moss",
 	"meet_winter", "meet_alderman", "meet_fathom"]
@@ -110,6 +112,8 @@ func _initialize() -> void:
 	var lost := FileAccess.get_file_as_bytes(LOST) if FileAccess.file_exists(LOST) else PackedByteArray()
 	DirAccess.remove_absolute(LOST)
 	_forget()
+	# Never the real server, whatever the library was built with.
+	OS.set_environment("LILYPAD_SERVER", NOWHERE % 1)
 	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	await _frames(3)
@@ -125,6 +129,7 @@ func _initialize() -> void:
 	# Much of what these show is made up.
 	await _hold(true)
 	await _windows()
+	await _hosting()
 	await _wild()
 	await _heroes()
 	await _refreshing()
@@ -440,12 +445,110 @@ func _rebinding() -> void:
 	bindings.reset()
 
 
+## The way to a friend, whose code is typed with the on-screen keyboard. Nobody answers: first for a long time, then at once.
+func _with_a_code(win: Control) -> void:
+	_check(win._tabs.selected == "code", "friends come first")
+	await _walk_to(win._code, "join")
+	await _press("south")
+	await _write("7k3m-qx9d")
+	_check(win._code.text == "7K3M-QX9D", "the code is written in capitals: %s" % win._code.text)
+	var silent := TCPServer.new()
+	silent.listen(0, "127.0.0.1")
+	OS.set_environment("LILYPAD_SERVER", NOWHERE % silent.get_local_port())
+	await _press("start")
+	_check(await _until(func() -> bool: return main._overlay.visible), "the search for a friend can be seen")
+	_check(main._overlay._title.text == "Looking for your friend's world", "and says what it is: %s" % main._overlay._title.text)
+	await _frames(30)
+	_held("looking for a friend")
+	await _press("east")
+	_check(not main._overlay.visible and game.connect_state() == "offline" and main._menu._win != null, "back gives up on it")
+	silent.stop()
+	OS.set_environment("LILYPAD_SERVER", NOWHERE % 1)
+	await _walk_to(main._menu._win._code, "join")
+	await _press("south")
+	await _press("start")
+	_check(await _until(func() -> bool: return main._notice != null), "that nobody answers is said")
+	await _all_reachable("no such friend")
+	_check(not main._notice._text.contains("127.0.0.1"), "without an address: %s" % main._notice._text)
+	await create_timer(1.2).timeout
+	await _choose_button(main._notice, "Change the code")
+	_check(main._menu._win._code.text == "7K3M-QX9D" and nav.scope() == main._menu._win, "the code can be changed")
+	await _all_reachable("join, code")
+	await _press("r1")
+	_check(main._menu._win._tabs.selected == "address" and main._menu._win._address.is_visible_in_tree(), "a shoulder button turns to addresses")
+
+
+## Hosting, with guests who are only made up. The real thing is in online.gd.
+func _hosting() -> void:
+	var hud: Node = main._hud
+	OS.set_environment("LILYPAD_SERVER", "off")
+	await _press("start")
+	var off: Array = nav.scope().find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Host online")
+	_check(off.size() == 1 and off[0].disabled, "without a server nobody can host")
+	_check(not hud.get_node("/root/Ui").tip_of(off[0]).is_empty(), "and is told why")
+	await _all_reachable("menu, offline")
+	await _press("start")
+	OS.set_environment("LILYPAD_SERVER", NOWHERE % 1)
+	await _press("start")
+	await _choose_button(nav.scope(), "Host online")
+	var win: Control = nav.scope()
+	_check(win.get_script() == load("res://ui/hud/online_win.gd"), "hosting has a window")
+	if win.get_script() != load("res://ui/hud/online_win.gd"):
+		return
+	await _all_reachable("hosting, not yet")
+	await _walk_to(win._go, "hosting")
+	await _press("south")
+	_check(await _until(func() -> bool: return game.online().status == "retrying"), "nobody answers, and it goes on trying: %s" % [game.online()])
+	_check(await _until(func() -> bool: return win._state.text == game.online().reason), "which the window says: %s" % win._state.text)
+	_held("hosting, once it has begun")
+	var guests := [{"id": "a", "names": PackedStringArray(["Agnes"]), "route": "direct", "ping_ms": 23}, {"id": "b", "names": PackedStringArray(), "route": "relayed", "ping_ms": 140}]
+	win.ask = func() -> Dictionary: return {"status": "online", "code": "7K3M-QX9D", "reason": "", "open": true, "guests": guests}
+	win._refresh()
+	await _all_reachable("hosting")
+	_check(win._rows.size() == 2 and win._rows["a"][1].text == "Agnes" and win._rows["a"][2].text == "Connected directly, 23 ms", "guests are listed")
+	_check(win._code.accessibility_name == "The code is 7, K, 3, M, Q, X, 9, D", "the code can be heard: %s" % win._code.accessibility_name)
+	await _walk_to(win._rows["b"][3], "hosting")
+	await _press("south")
+	_check(nav.current == win._rows["b"][3] and win._rows["b"][3].text == "Really remove?", "removing somebody takes two presses")
+	guests.pop_front()
+	win._refresh()
+	await _frames(3)
+	_check(nav.current == win._rows["b"][3], "whoever else leaves does not move the focus")
+	win._say("The online server is too old to give out a new code.\nThe guest is gone.", true)
+	await _all_reachable("hosting with an old server")
+	win.ask = func() -> Dictionary: return game.online()
+	win._say("")
+	win._refresh()
+	await _walk_to(win._stop, "hosting")
+	await _press("south")
+	_check(game.online().status == "off", "it can be stopped")
+	_held("hosting no more")
+	hud._close_all()
+	await _frames(3)
+
+
+## Walks to the button with this text and presses it.
+func _choose_button(window: Control, text: String) -> void:
+	var all: Array = window.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == text)
+	if all.is_empty():
+		_fail("there is no button '%s'" % text)
+		return
+	await _walk_to(all[0], text)
+	await _press("south")
+	await _frames(3)
+
+
 ## Somebody else's world: a server that does not answer, the lobby, and a line that breaks for a moment.
 func _network() -> void:
+	# The window looks the way it was used the last time.
+	root.get_node("Settings").recent_servers.clear()
 	var join: Button = main._menu._column.get_children().filter(func(b: Button) -> bool: return b.text == "Join Game")[0]
 	await _walk_to(join, "title")
 	await _press("south")
 	var win: Control = main._menu._win
+	await _with_a_code(win)
+	if main._menu._win != win:
+		win = main._menu._win
 	# What was written comes back when writing is given up.
 	await _walk_to(win._ruler, "join")
 	await _press("south")

@@ -5,13 +5,17 @@ use futures_util::{SinkExt, StreamExt};
 use hm_content::Culture;
 use hm_protocol::*;
 use hm_server::*;
+use ring::signature::{Ed25519KeyPair, KeyPair};
 use std::{
     collections::{BTreeMap, HashMap},
     net::SocketAddr,
     time::Duration,
 };
 use tokio::{net::TcpStream, time::timeout};
-use tokio_tungstenite::{WebSocketStream, client_async_with_config, tungstenite::Message};
+use tokio_tungstenite::{
+    WebSocketStream, client_async_with_config,
+    tungstenite::{Message, client::IntoClientRequest},
+};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -53,6 +57,7 @@ pub fn hello(n: u8, name: &str) -> Hello {
         name: name.into(),
         culture: Culture::Aldermoor,
         password: None,
+        signature: None,
     }
 }
 
@@ -88,12 +93,19 @@ pub fn quick() -> Tuning {
 impl Client {
     /// Connects without saying anything.
     pub async fn connect(addr: SocketAddr) -> Self {
-        let stream = TcpStream::connect(addr).await.expect("connect");
+        Self::connect_as(addr, None).await.expect("connect")
+    }
+
+    /// The same, claiming to come from another address, as a proxy would. `None` if the server hangs up.
+    pub async fn connect_as(addr: SocketAddr, forwarded_for: Option<&str>) -> Option<Self> {
+        let stream = TcpStream::connect(addr).await.ok()?;
         stream.set_nodelay(true).unwrap();
-        let (ws, _) = client_async_with_config(format!("ws://{addr}/"), stream, None)
-            .await
-            .expect("handshake");
-        Self {
+        let mut request = format!("ws://{addr}/").into_client_request().unwrap();
+        if let Some(ip) = forwarded_for {
+            request.headers_mut().insert("X-Forwarded-For", ip.parse().unwrap());
+        }
+        let (ws, _) = client_async_with_config(request, stream, None).await.ok()?;
+        Some(Self {
             ws,
             me: PlayerId(0),
             civ: CivId(0),
@@ -116,7 +128,29 @@ impl Client {
             received: BTreeMap::new(),
             agreeable: false,
             seq: 0,
-        }
+        })
+    }
+
+    /// Answers the question that guests are asked, as somebody who has found this host.
+    pub async fn sign_in(&mut self, n: u8, name: &str, host: &[u8; 32]) {
+        let Some(ServerMsg::Challenge { world, nonce, .. }) = self.next().await else {
+            panic!("guests are asked who they are");
+        };
+        let pair = Ed25519KeyPair::from_seed_unchecked(&token(n)).unwrap();
+        let hello = Hello {
+            token: pair.public_key().as_ref().try_into().unwrap(),
+            signature: Some(pair.sign(&oath(&world, &nonce, host)).as_ref().to_vec()),
+            ..hello(n, name)
+        };
+        self.send(ClientMsg::Hello(hello)).await;
+    }
+
+    /// Comes in with a code, as far as the lobby.
+    pub async fn guest(addr: SocketAddr, n: u8, name: &str, host: &[u8; 32]) -> Self {
+        let mut c = Self::connect(addr).await;
+        c.sign_in(n, name, host).await;
+        c.until(|c, _| c.lobby.is_some()).await;
+        c
     }
 
     /// Connects and waits for the lobby.

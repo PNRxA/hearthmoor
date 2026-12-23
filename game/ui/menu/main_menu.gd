@@ -4,6 +4,7 @@ extends Control
 
 signal start_solo(save_name: String, opts: Dictionary)
 signal join_server(address: String, password: String)
+signal join_code(code: String, password: String)
 ## The map on the desk of the workshop is to be worked on.
 signal edit_map
 
@@ -64,7 +65,7 @@ func _fill_column(saves: Array[Dictionary]) -> void:
 	if not saves.is_empty():
 		_add("Load Game", "save", func() -> void: _open(LoadGame.new(self)))
 	_add("Workshop", "workshop/bench", open_workshop.bind("map"))
-	_add("Join Game", "players", func() -> void: _open(JoinGame.new(self)))
+	_add("Join Game", "players", open_join)
 	_add("Settings", "settings", func() -> void: _open(SettingsWin.new()))
 	_add("Credits", "score", func() -> void: _open(CreditsWin.new()))
 	_add("Quit", "exit", func() -> void: get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST))
@@ -106,6 +107,11 @@ func _open(w: Win) -> void:
 	w.closed.connect(close_window)
 	_make_room()
 	add_child(w)
+
+
+## Where to join. The field for the code starts with `code`.
+func open_join(code := "") -> void:
+	_open(JoinGame.new(self, code))
 
 
 ## What players make themselves. `kind` is "map", "scenario" or "mod". Offers what an accident has left behind, unless we `resume`

@@ -6,6 +6,8 @@ extends SceneTree
 const SAVE := "Interface Test"
 const LESSON := "Interface Lesson"
 const TRIAL := "Interface Trial"
+## A Lilypad server at a port of this computer where there is none.
+const NOWHERE := "127.0.0.1:1/nz5bzxjjwc3y7uj26tcvtd7p6txsvfywny6kn4xe7p6m3acqlpyq"
 const TIMEOUT_MS := 60_000
 
 
@@ -54,9 +56,12 @@ func _initialize() -> void:
 	# The workshop would ask about it.
 	DirAccess.remove_absolute("user://recovery.cfg")
 	_forget()
+	# Never the real server, whatever the library was built with.
+	OS.set_environment("LILYPAD_SERVER", NOWHERE)
 	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	await _title()
+	await _joining()
 	await _made_by_players()
 	await _world()
 	await _lesson()
@@ -103,6 +108,7 @@ func _made_by_players() -> void:
 			var at := " on %s at %d%%, letters %d%%" % [screen, roundi(float(sizes[0]) * 100.0), roundi(float(sizes[1]) * 100.0)]
 			await _workshop(at)
 			await _map_editor(at)
+			await _joining(at)
 	settings.put("ui_scale", mine[0])
 	settings.put("text_size", mine[1])
 	root.size = was
@@ -364,6 +370,7 @@ func _world() -> void:
 	await _heroes(hud)
 	await _letters()
 	await _hold(false)
+	await _hosting()
 	hud = main._hud
 	hud._players.open()
 	hud._overlays.visible = true
@@ -384,6 +391,88 @@ func _world() -> void:
 	game.delete_save(SAVE)
 	main._menu.close_window()
 	_check(not main._menu._saves.has(latest), "a deleted world cannot be continued")
+
+
+## The windows for joining and for opening a world, with online play and without. Every text fits.
+func _joining(at := "") -> void:
+	var settings: Node = root.get_node("Settings")
+	settings.put("reduced_motion", true)
+	# Not like the last time.
+	settings.recent_servers.clear()
+	for server: String in [NOWHERE, "off", "not an address"]:
+		OS.set_environment("LILYPAD_SERVER", server)
+		var ready := server == NOWHERE
+		_check(str(game.online_trouble()).is_empty() == ready, "online play is %s with '%s'" % ["ready" if ready else "not set up", server])
+		main._menu.open_join()
+		await _frames(4)
+		var win: Control = main._menu._win
+		_check(win._tabs.selected == ("code" if ready else "address") and win._tabs.button("code").disabled != ready, "joining with a code" + at)
+		_whole(win, "join game" + at)
+		if ready:
+			win._tabs._pick("address")
+			await _frames(3)
+			_whole(win, "join game by address" + at)
+		main._menu._open(load("res://ui/menu/new_game.gd").new(main._menu))
+		await _frames(3)
+		_check(main._menu._win._online.disabled != ready, "hosting a new world" + at)
+		_whole(main._menu._win, "new game" + at)
+		main._menu._open(load("res://ui/menu/load_game.gd").new(main._menu))
+		await _frames(3)
+		_check(main._menu._win._online.disabled != ready, "hosting an old one" + at)
+		_whole(main._menu._win, "load game" + at)
+	OS.set_environment("LILYPAD_SERVER", NOWHERE)
+	main._menu.close_window()
+	settings.put("reduced_motion", false)
+	await _frames(2)
+
+
+## Everything that the window about hosting can say, at every size of the letters.
+func _hosting() -> void:
+	var settings: Node = root.get_node("Settings")
+	var was := root.size
+	var mine: Array = [settings.num("ui_scale"), settings.num("text_size")]
+	var guest := func(id: String, names: Array, route: String, ping: int) -> Dictionary:
+		return {"id": id, "names": PackedStringArray(names), "route": route, "ping_ms": ping}
+	var guests: Array = [guest.call("a", ["Agnes"], "direct", 23), guest.call("b", ["Bartholomew the Third", "Cuthbert"], "relayed", 1234), guest.call("c", [], "direct", 0)]
+	var old := "The online server is too old to give out a new code."
+	var gone := "The online server can't be reached. Check your internet connection and try again."
+	# Windows would still be on their way to their places.
+	settings.put("reduced_motion", true)
+	for screen: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+		root.size = screen
+		for sizes: Array in [[1.0, 1.0], [1.0, 1.25], [1.0, 1.5], [1.5, 1.0], [1.5, 1.5]]:
+			settings.put("ui_scale", sizes[0])
+			settings.put("text_size", sizes[1])
+			await _frames(5)
+			var at := " on %s at %d%%, letters %d%%" % [screen, roundi(float(sizes[0]) * 100.0), roundi(float(sizes[1]) * 100.0)]
+			for server: String in [NOWHERE, "off"]:
+				OS.set_environment("LILYPAD_SERVER", server)
+				main._hud.open_menu()
+				await _frames(4)
+				_whole(main._hud._windows.back(), "menu" + at)
+				main._hud._close_all()
+				await _frames(2)
+			OS.set_environment("LILYPAD_SERVER", NOWHERE)
+			var win: Control = load("res://ui/hud/online_win.gd").new()
+			var state := {"status": "off", "code": "", "reason": "", "open": false, "guests": []}
+			win.ask = func() -> Dictionary: return state
+			main._hud.open_window(win)
+			for s: Array in [["off", "", "", []], ["starting", "", "", []], ["online", "7K3M-QX9D", "", []], ["online", "7K3M-QX9D", "", guests],
+					["retrying", "7K3M-QX9D", gone, guests], ["retrying", "", gone, []], ["failed", "", old, []]]:
+				state.merge({"status": s[0], "code": s[1], "reason": s[2], "open": s[0] != "off", "guests": s[3]}, true)
+				win._say(old if s[3].size() > 0 else "", s[3].size() > 0)
+				win._refresh()
+				await _frames(4)
+				_whole(win, "hosting, %s" % s[0] + at)
+				for b: Button in win.find_children("*", "Button", true, false):
+					_check(not b.text.is_empty() or not b.accessibility_name.is_empty(), "every button has a name" + at)
+			win.close()
+			await _frames(2)
+	settings.put("reduced_motion", false)
+	settings.put("ui_scale", mine[0])
+	settings.put("text_size", mine[1])
+	root.size = was
+	await _frames(5)
 
 
 ## Things that players do by accident, or in an unusual order.

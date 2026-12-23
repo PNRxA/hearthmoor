@@ -4,7 +4,7 @@ use crate::{
     ServerConfig, Shared,
     away::Away,
     kept::{Kept, in_words},
-    net::{ConnId, Greeting, Outbox, Peer, ToGame, subnet},
+    net::{self, ConnId, Greeting, Outbox, Peer, ToGame, subnet},
     save::{Clock, Sessions, Store, TokenHash},
     text::{Bucket, clean, player_name},
     view::{CivView, PlayerSync},
@@ -216,6 +216,13 @@ impl Game {
             );
         }
         let now = Instant::now();
+        let mut sessions = sessions;
+        let id = match sessions.world {
+            Some(id) => id,
+            None => net::random().context("the system has no random numbers to give")?,
+        };
+        sessions.world = Some(id);
+        let _ = shared.world.set(id);
         let mut game = Self {
             packs: pack_up(&loadout),
             world: sim.world_info(),
@@ -419,6 +426,7 @@ impl Game {
             self.autosave();
         }
         self.publish_stats();
+        self.publish_guests();
         let us = start.elapsed().as_micros() as u64;
         self.shared.stats.updates.fetch_add(1, Relaxed);
         self.shared.stats.update_us.fetch_add(us, Relaxed);
@@ -550,6 +558,22 @@ impl Game {
     fn publish_stats(&self) {
         self.shared.stats.players.store(self.online().count() as u32, Relaxed);
         self.shared.stats.year.store(self.sim.world_info().year, Relaxed);
+    }
+
+    /// So that the host can see whom they would remove.
+    fn publish_guests(&self) {
+        let mut guests: Vec<_> = self
+            .conns
+            .values()
+            .filter(|c| c.hello.peer.guest)
+            .map(|c| {
+                let playing = self.players.get(&c.player).filter(|_| c.stage == Stage::Playing);
+                let name = playing.map_or_else(|| player_name(&c.hello.name, &[]), |p| p.name.clone());
+                (c.hello.peer.ip, name)
+            })
+            .collect();
+        guests.sort();
+        *self.shared.guests.lock().unwrap_or_else(|e| e.into_inner()) = guests;
     }
 
     // ---- who is who ----
@@ -758,8 +782,9 @@ impl Game {
                 }
             }
             ClientMsg::SetSpeed(speed @ 0..=HALF_SPEED) => {
+                // A guest may be alone too, while the host's own connection is down.
                 let alone = self.online().count() == 1;
-                if alone && (self.cfg.solo || self.host() == Some(id)) {
+                if alone && self.host() == Some(id) {
                     self.chosen_speed = speed;
                 }
             }
@@ -1447,6 +1472,8 @@ mod tests {
             ips: IpCounts::default(),
             last_conn: Default::default(),
             stats: Arc::default(),
+            world: Default::default(),
+            guests: Default::default(),
         };
         Game::new(&cfg, Arc::new(shared)).unwrap()
     }
@@ -1467,6 +1494,7 @@ mod tests {
                 peer: Peer {
                     ip: [10, 0, 0, n].into(),
                     local: false,
+                    guest: false,
                 },
                 out,
                 ping_ms: Arc::default(),

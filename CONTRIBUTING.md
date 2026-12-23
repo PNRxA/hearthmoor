@@ -30,6 +30,8 @@ godot --headless --path game --script res://tests/smoke.gd
 godot --headless --path game --script res://tests/ui.gd      # opens every window of the interface
 godot --headless --path game --script res://tests/pad.gd     # plays with a gamepad, and visits every window by focus alone
 
+scripts/online.sh                                            # two games meet with a code, through a server on this computer
+
 python3 tools/art/build.py                   # draw every atlas, or name some: build.py ui title
 python3 tools/art/check.py                   # is the committed art up to date?
 python3 tools/licences/build.py              # licence notices to ship, after any change to Cargo.lock

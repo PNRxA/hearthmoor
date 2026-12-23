@@ -12,6 +12,7 @@ const DEFAULTS := {
 	"reduced_motion": false, "reduced_flashing": false, "palette": "usual", "high_contrast": false, "plain_font": false, "text_size": 1.0,
 	"captions": false, "tap_drag": false, "rest_in_windows": false, "key_focus": false, "half_speed": false,
 	"vibration": true, "pad_glyphs": "auto", "swap_sticks": false, "invert_zoom": false, "hold_wheels": true, "cursor_speed": 1.0, "bindings": {},
+	"hide_ip": false,
 	"name": "", "culture": "aldermoor",
 }
 
@@ -19,7 +20,7 @@ const DEFAULTS := {
 const DECK := {"fullscreen": true, "text_size": 1.25, "max_fps": 60, "edge_scroll": false, "quality": "medium"}
 
 var _values: Dictionary = DEFAULTS.duplicate()
-## `{address, name}` of servers joined before, newest first.
+## `{address, name}` of servers joined before, newest first. With `code: true`, the address is the code of a server that keeps it.
 var recent_servers: Array[Dictionary] = []
 var _file := ConfigFile.new()
 var _meter: Control
@@ -75,9 +76,12 @@ func put(key: String, v: Variant) -> void:
 	_save_soon()
 
 
-func remember_server(address: String, server_name: String) -> void:
+func remember_server(address: String, server_name: String, by_code := false) -> void:
 	recent_servers = recent_servers.filter(func(s: Dictionary) -> bool: return s.get("address", "") != address)
-	recent_servers.push_front({"address": address, "name": server_name})
+	var entry := {"address": address, "name": server_name}
+	if by_code:
+		entry["code"] = true
+	recent_servers.push_front(entry)
 	recent_servers.resize(mini(recent_servers.size(), 5))
 	_save_soon()
 

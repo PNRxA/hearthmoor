@@ -5,6 +5,7 @@ use crate::{
     catalog, dict, files, lan,
     mirror::{Mirror, SharedMirror, is_planned, mirror},
     net::{Event, Link, Session, Target, open_to_friends},
+    online::{self, Desk, Invitation, News, route_id},
     order, packs,
     view::Wardrobe,
     workshop,
@@ -16,13 +17,18 @@ use godot::{
 use hm_content::{Resource, *};
 use hm_mods::{Look, Looks};
 use hm_protocol::*;
-use hm_server::{Door, ServerConfig};
+use hm_server::{
+    Door, ServerConfig,
+    online::{Error, HostStatus},
+};
 use hm_sim::SimConfig;
+use lilypad::JoinStatus;
 use std::{
     collections::{HashMap, VecDeque},
     net::{Ipv4Addr, SocketAddr},
     path::PathBuf,
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -135,6 +141,14 @@ pub struct GameClient {
     door: Option<Door>,
     /// Where friends can reach it.
     open_at: Option<SocketAddr>,
+    /// Hosting with a code, and joining with one.
+    desk: Desk,
+    /// How we got into somebody else's world with a code.
+    invitation: Option<Arc<Invitation>>,
+    /// Go online as soon as our own world is there, and whether to hide our address.
+    go_online: Option<bool>,
+    /// The host has thrown us out of the last world.
+    kicked: bool,
     /// Why we are reconnecting.
     dropped: String,
     lobby: Option<Lobby>,
@@ -168,6 +182,7 @@ impl INode for GameClient {
         let mut me = self.to_gd().upcast::<Node>();
         self.wardrobe.work(&mut me);
         self.receive();
+        self.tell_online_news();
         self.send_orders();
         let _span = crate::view::perf::span("signals");
         self.emit_signals();
@@ -179,6 +194,8 @@ impl INode for GameClient {
             link.close();
         }
         self.reset(State::Offline);
+        // Last, so that everybody has heard the goodbye by now.
+        self.desk.shut_down();
     }
 }
 
@@ -255,6 +272,13 @@ impl GameClient {
         self.leave();
         match self.solo_config(&save_name.to_string(), &opts) {
             Ok((config, open)) => {
+                self.go_online = opts
+                    .get("online")
+                    .and_then(|v| v.try_to::<bool>().ok())
+                    .filter(|on| *on);
+                if self.go_online.is_some() {
+                    self.go_online = Some(opts.get("hide_ip").is_some_and(|v| v.try_to::<bool>().unwrap_or(false)));
+                }
                 let config = Box::new(config);
                 let lapse = opts.get("lapse").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(1);
                 let lapse = lapse.clamp(1, 50) as u32;
@@ -272,6 +296,126 @@ impl GameClient {
             Ok(address) => self.open(Target::Remote(address), password),
             Err(reason) => self.fail(reason),
         }
+    }
+
+    /// Looks for the world with this code, which somebody has put online with `host_online`.
+    #[func]
+    fn join_code(&mut self, code: GString, password: GString, hide_ip: bool) {
+        self.leave();
+        let password = Some(password.to_string()).filter(|p| !p.is_empty());
+        let invitation = match files::identity(&user_path("identity")) {
+            Ok(root) => self.desk.join(&code.to_string(), hide_ip, root),
+            Err(e) => Err(format!("Could not read or create your player identity: {e}")),
+        };
+        match invitation {
+            Ok(i) => self.open(Target::Code(Arc::new(i)), password),
+            Err(reason) => self.fail(reason),
+        }
+    }
+
+    /// Why nobody can play online in this build of the game, or "" if everything is ready for it.
+    #[func]
+    fn online_trouble(&self) -> GString {
+        GString::from(&online::trouble())
+    }
+
+    /// Puts the world we are hosting online. Returns why that is not possible, or "": then see `online`.
+    #[func]
+    fn host_online(&mut self, hide_ip: bool) -> GString {
+        let done = match &self.door {
+            Some(door) => self.desk.host(door, hide_ip),
+            None => Err("Only a world of your own can go online".into()),
+        };
+        GString::from(&done.err().unwrap_or_default())
+    }
+
+    /// Takes our world offline. Guests with the code are cut off, and we play on.
+    #[func]
+    fn stop_online(&mut self) {
+        self.desk.stop();
+    }
+
+    /// How hosting online is going: `{status, code, reason, open, guests}`.
+    #[func]
+    fn online(&self) -> VarDictionary {
+        let Some(o) = self.desk.online() else {
+            return dict::dict_of! { "status": "off", "code": "", "reason": "", "open": false, "guests": dict::dicts([]) };
+        };
+        let (status, reason) = match o.status() {
+            HostStatus::Starting => ("starting", String::new()),
+            HostStatus::Online => ("online", String::new()),
+            HostStatus::Retrying(e) => ("retrying", e.to_string()),
+            HostStatus::Failed(e) => ("failed", e.to_string()),
+        };
+        let guests = o.guests();
+        let guests = guests.iter().map(|g| {
+            let names: PackedStringArray = g.names.iter().map(GString::from).collect();
+            dict::dict_of! {
+                "id": g.id.to_string(),
+                "names": names,
+                "route": route_id(g.route),
+                "ping_ms": g.ping.as_millis() as i64,
+            }
+        });
+        dict::dict_of! {
+            "status": status,
+            "code": o.code().map(|c| c.to_string()).unwrap_or_default(),
+            "reason": reason,
+            "open": o.is_open(),
+            "guests": dict::dicts(guests),
+        }
+    }
+
+    /// Whether anybody new may come in with the code.
+    #[func]
+    fn set_online_open(&mut self, open: bool) {
+        if let Some(o) = self.desk.online() {
+            o.set_open(open);
+        }
+    }
+
+    /// Removes a guest, by their `id` in `online`, and changes the code so that they cannot come back. If that is not possible they are
+    /// removed all the same, and this returns why.
+    #[func]
+    fn remove_guest(&mut self, id: GString) -> GString {
+        let id = id.to_string();
+        let found = |o: &hm_server::online::Online| o.guests().into_iter().find(|g| g.id.to_string() == id);
+        let done = self.desk.online().and_then(|o| Some(o.ban(found(o)?.id)));
+        match done {
+            Some(Err(e)) => GString::from(&e.to_string()),
+            _ => GString::new(),
+        }
+    }
+
+    /// How we are connected to the world we are in: `{way, code, host, lasting, route, ping_ms}`. `way` is "own", "address", "code" or "".
+    /// `route` is "direct", "relayed", or "" while it is not known.
+    #[func]
+    fn connection(&self) -> VarDictionary {
+        let way = match (&self.link, &self.invitation, &self.door) {
+            (None, ..) => "",
+            (_, Some(_), _) => "code",
+            (_, _, Some(_)) => "own",
+            _ => "address",
+        };
+        let i = self.invitation.as_ref();
+        let (route, ping) = match i.map(|i| i.status()) {
+            Some(JoinStatus::Connected { route, ping, .. }) => (route_id(route), ping.as_millis() as i64),
+            _ => ("", 0),
+        };
+        dict::dict_of! {
+            "way": way,
+            "code": i.map(|i| i.code()).unwrap_or_default(),
+            "host": i.and_then(|i| i.host()).unwrap_or_default(),
+            "lasting": i.is_some_and(|i| i.is_lasting()),
+            "route": route,
+            "ping_ms": ping,
+        }
+    }
+
+    /// Whether the last world ended for us because its host removed us.
+    #[func]
+    fn was_removed(&self) -> bool {
+        self.kicked
     }
 
     #[func]
@@ -781,15 +925,23 @@ impl GameClient {
         let token = match &target {
             Target::Remote(address) => files::identity_for(&token, address),
             Target::Solo { .. } => token,
+            // Not before the world has said which one it is, and then it is a key.
+            Target::Code(_) => [0; 32],
         };
+        self.invitation = match &target {
+            Target::Code(i) => Some(i.clone()),
+            _ => None,
+        };
+        self.kicked = false;
         let hello = Hello {
             version: PROTOCOL_VERSION,
             token,
             name: self.name.clone(),
             culture: self.culture,
             password,
+            signature: None,
         };
-        let shelf = matches!(target, Target::Remote(_)).then(|| user_path("received"));
+        let shelf = (!matches!(target, Target::Solo { .. })).then(|| user_path("received"));
         self.link = Some(Link::open(Session { target, hello, shelf }));
         self.set_state(State::Connecting);
     }
@@ -815,6 +967,10 @@ impl GameClient {
         self.host = false;
         self.door = None;
         self.open_at = None;
+        // The server has stopped by now, and said goodbye.
+        self.desk.world_closed();
+        self.invitation = None;
+        self.go_online = None;
         self.dropped.clear();
         self.lobby = None;
         self.players.clear();
@@ -908,6 +1064,12 @@ impl GameClient {
                 Event::Hosting(door, open_at) => {
                     self.door = Some(door);
                     self.open_at = open_at;
+                    if let Some(hide_ip) = self.go_online.take() {
+                        let trouble = self.host_online(hide_ip);
+                        if !trouble.is_empty() {
+                            self.warn(trouble.to_string());
+                        }
+                    }
                 }
                 Event::Msg(msg) => self.handle(msg),
                 Event::Fetching(progress) => self.fetching = Some(progress),
@@ -925,8 +1087,33 @@ impl GameClient {
                     self.mirror.borrow_mut().drop_plans();
                     self.set_state(State::Connecting);
                 }
-                Event::Ended(reason) => self.fail(reason),
+                Event::Ended(reason) => {
+                    let end = self.invitation.as_ref().map(|i| i.status());
+                    self.fail(reason);
+                    self.kicked = end == Some(JoinStatus::Ended(Error::Kicked));
+                }
             }
+        }
+    }
+
+    fn warn(&mut self, text: String) {
+        self.signals_out.push_back(Out::Notice(Notice {
+            kind: NoticeKind::Warning,
+            text,
+            at: None,
+        }));
+    }
+
+    /// Tells a host what they would otherwise only see in the window about it.
+    fn tell_online_news(&mut self) {
+        match self.desk.news() {
+            Some(News::Lost(e) | News::GivenUp(e)) => self.warn(e.to_string()),
+            Some(News::Back) => self.signals_out.push_back(Out::Notice(Notice {
+                kind: NoticeKind::Good,
+                text: "Your world is online again, with the same code".into(),
+                at: None,
+            })),
+            None => {}
         }
     }
 
@@ -1075,8 +1262,11 @@ impl GameClient {
                 self.set_state(State::Lobby);
                 self.signals_out.extend([Out::Failed(reason), Out::Lobby]);
             }
-            // The network thread deals with goodbyes and mods.
-            ServerMsg::Goodbye { .. } | ServerMsg::Pong { .. } | ServerMsg::PackPart { .. } => {}
+            // The network thread deals with goodbyes, questions and mods.
+            ServerMsg::Goodbye { .. }
+            | ServerMsg::Pong { .. }
+            | ServerMsg::PackPart { .. }
+            | ServerMsg::Challenge { .. } => {}
         }
     }
 

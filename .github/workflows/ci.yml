@@ -17,6 +17,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # No test ever talks to the real server for online play. Those that need one start their own.
+  LILYPAD_SERVER: "off"
 
 jobs:
   lint:
@@ -37,7 +39,7 @@ jobs:
       - name: Every server setting is documented and reaches the container
         run: |
           # The image itself fixes these two.
-          grep -o 'env = "HEARTHMOOR_[A-Z_]*' crates/server/src/main.rs | cut -d'"' -f2 | while read -r name; do
+          grep -oE 'env = "(HEARTHMOOR|LILYPAD)_[A-Z_]*' crates/server/src/main.rs | cut -d'"' -f2 | while read -r name; do
             grep -q "\`$name\`" docs/HOSTING.md || { echo "::error::$name is not in docs/HOSTING.md"; exit 1; }
             case $name in HEARTHMOOR_BIND | HEARTHMOOR_SAVE) continue ;; esac
             grep -q "^      $name:" docker-compose.yml || { echo "::error::$name is not in docker-compose.yml"; exit 1; }
@@ -92,6 +94,9 @@ jobs:
         run: |
           bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^pad' "Gamepad" \
             godot --headless --path game --script res://tests/pad.gd
+      - name: Two games meet with a code
+        run: |
+          bash .github/scripts/run.sh -t 15 -f "$BROKEN" -n '(host|guest): online:' "Two games meet" scripts/online.sh
       - name: Title screen without script errors
         run: |
           bash .github/scripts/run.sh -t 2 -f "$BROKEN" "Title screen" \

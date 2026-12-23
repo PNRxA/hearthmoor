@@ -1,7 +1,11 @@
 use anyhow::Result;
 use clap::Parser;
 use hm_content::{Age, MapKind, Pace, RaiderMight, Scenario, TICKS_PER_SECOND, Temperament, Wildness};
-use hm_server::{Library, Loadout, Rules, ServerConfig, SimConfig, Tuning, check_health, spawn_with};
+use hm_server::{
+    Library, Loadout, Rules, ServerConfig, ServerHandle, SimConfig, Tuning, check_health,
+    online::{self, GuestDoor, HostOptions, HostStatus, Lilypad, Online},
+    spawn_with,
+};
 use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use tracing_subscriber::EnvFilter;
 
@@ -40,6 +44,12 @@ struct Args {
     /// Take player addresses from X-Forwarded-For. Only enable behind a reverse proxy
     #[arg(long, env = "HEARTHMOOR_TRUST_PROXY")]
     trust_proxy: bool,
+    /// Address of a Lilypad server. Friends can then join with a code, and no port has to be forwarded. Empty or "off" means no
+    #[arg(long, env = "LILYPAD_SERVER")]
+    lilypad_server: Option<String>,
+    /// File with the key behind that code, created if missing [default: lilypad.key beside the save]
+    #[arg(long, env = "LILYPAD_IDENTITY")]
+    lilypad_identity: Option<PathBuf>,
 
     /// World seed, for new worlds [default: random]
     #[arg(long, env = "HEARTHMOOR_SEED")]
@@ -173,6 +183,9 @@ fn main() -> Result<()> {
         },
     };
     let (loadout, trouble) = made_by_players(&args)?;
+    let identity = args.lilypad_identity.filter(|p| !p.as_os_str().is_empty());
+    let identity = identity.unwrap_or_else(|| args.save.with_file_name("lilypad.key"));
+    let max_players = args.max_players;
     let cfg = ServerConfig {
         bind: args.bind,
         name: args.name,
@@ -202,6 +215,18 @@ fn main() -> Result<()> {
     // Listen for signals before the world is generated, so that an early one is not lost.
     let signal = rt.spawn(shutdown_signal());
     let server = spawn_with(cfg, tuning)?;
+    // Whatever becomes of this, the ordinary port is open.
+    let lilypad = args.lilypad_server.as_deref().and_then(online::wanted);
+    let lilypad = lilypad.and_then(|address| match go_online(&server, address, identity, max_players) {
+        Ok((lily, online)) => {
+            rt.spawn(report(online.clone()));
+            Some((lily, online))
+        }
+        Err(e) => {
+            tracing::error!("cannot offer a code to join with: {e:#}");
+            None
+        }
+    });
     rt.block_on(async {
         let mut watch = tokio::time::interval(Duration::from_secs(1));
         tokio::pin!(signal);
@@ -214,8 +239,50 @@ fn main() -> Result<()> {
     });
     anyhow::ensure!(server.is_running(), "the server stopped unexpectedly");
     tracing::info!("shutting down");
+    // In this order, so that the goodbye still reaches those who came with the code.
     server.stop();
+    rt.shutdown_background();
+    if let Some((lily, online)) = lilypad {
+        drop(online);
+        lily.shut_down(Duration::from_secs(2));
+    }
     Ok(())
+}
+
+fn go_online(
+    server: &ServerHandle,
+    address: &str,
+    identity: PathBuf,
+    max_players: u32,
+) -> Result<(Arc<Lilypad>, Arc<Online>)> {
+    let lily = Arc::new(online::lilypad(address)?);
+    let door = GuestDoor::open(server.door(), lily.clone(), max_players, true)?;
+    let online = door.host(HostOptions {
+        max_guests: online::max_guests(max_players),
+        identity: Some(identity),
+        ..HostOptions::default()
+    });
+    Ok((lily, Arc::new(online)))
+}
+
+/// Says in the log what the code is, and when it does not work.
+async fn report(online: Arc<Online>) {
+    let mut last = HostStatus::Starting;
+    loop {
+        let status = online.status();
+        if status != last {
+            match (&status, online.code()) {
+                (HostStatus::Online, Some(code)) => tracing::info!("friends can join with the code {code}"),
+                (HostStatus::Retrying(e), _) => {
+                    tracing::warn!("nobody new can join with the code right now, trying again: {e}")
+                }
+                (HostStatus::Failed(e), _) => tracing::error!("nobody can join with a code: {e}"),
+                _ => {}
+            }
+            last = status;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
 }
 
 async fn shutdown_signal() {

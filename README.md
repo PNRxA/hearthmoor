@@ -80,6 +80,10 @@ If the game runs slowly, choose *Low* or *Medium* under *Settings, Graphics*.
 
 ### Play with friends
 
+- **Anywhere, with a code:** tick *Host online* when you open a world, or choose it in the menu of the game, and send your friends the
+  code. They enter it under *Join Game*. Nobody has to open a port. This works in released versions, which know a
+  [Lilypad](https://github.com/PNRxA/lilypad) server; to use another one, or one with a copy you build yourself, set the variable
+  `LILYPAD_SERVER` to its address. Set it to `off` to do without.
 - **On your network:** choose *New Solo Game* and tick *Open to friends*. The menu in the game shows the address to share;
   the others enter it under *Join Game*. The world runs on TCP port 7777.
 - **On a server:** see below. The world goes on while nobody is there.
@@ -98,7 +102,7 @@ or without Docker:
 cargo run --release -p hm-server --bin hearthmoor-server -- --name "The Old Country"
 ```
 
-Players join with `your-address:7777`. [docs/HOSTING.md](docs/HOSTING.md) covers passwords, encryption, backups and every
+Players join with `your-address:7777`, or with a code if you like. [docs/HOSTING.md](docs/HOSTING.md) covers passwords, encryption, backups and every
 setting.
 
 ## Controls

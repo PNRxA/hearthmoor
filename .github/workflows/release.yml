@@ -30,6 +30,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # No test ever talks to the real server for online play, also not with the library that knows it. When the game runs, this
+  # variable counts for more than what it was built with.
+  LILYPAD_SERVER: "off"
 
 jobs:
   version:
@@ -122,6 +125,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build
+        env:
+          # The server that the game finds friends through. Everybody may know it. The dedicated server ignores this and reads the
+          # variable when it runs.
+          LILYPAD_SERVER: ${{ vars.LILYPAD_SERVER || 'lilypad.mutablegames.com:5459/jg42sclivfgl5kh2spnekuntmyk4nuqwhruy72ift5ld3fvzrmzq' }}
         run: |
           cargo build --release --locked -p hm-client
           cargo build --release --locked -p hm-server --bin hearthmoor-server
@@ -257,6 +264,9 @@ jobs:
         run: bash .github/scripts/run.sh -t 40 "Build the server" bash .github/scripts/universal-server.sh
       - id: build
         name: Build the library for both kinds of Mac
+        env:
+          # As for the others.
+          LILYPAD_SERVER: ${{ vars.LILYPAD_SERVER || 'lilypad.mutablegames.com:5459/jg42sclivfgl5kh2spnekuntmyk4nuqwhruy72ift5ld3fvzrmzq' }}
         run: bash .github/scripts/run.sh -t 40 "Build the library" scripts/build.sh --release --universal
 
       # From here on each step says what it has to say, even if another failed. The archives are only packed if none did.
