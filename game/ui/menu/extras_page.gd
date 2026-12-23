@@ -28,14 +28,14 @@ func fill() -> void:
 		if (e["problems"] as Array).is_empty():
 			mods.append(e)
 			for m: Dictionary in e["maps"]:
-				_maps.append({"id": m["id"], "name": m["name"], "about": "From the mod %s." % e["name"], "starts": Workshop.starts_of(str(m["id"]))})
+				_maps.append({"id": m["id"], "name": m["name"], "about": Say.t("From the mod {name}.", {name = e["name"]}), "starts": Workshop.starts_of(str(m["id"]))})
 	_list.focus_mode = Control.FOCUS_ACCESSIBILITY
 	_list.clip_text = true
-	_list.add_item("Made by chance")
+	_list.add_item(Say.t("Made by chance"))
 	for e in _maps:
 		_list.add_item(str(e["name"]))
 	_list.item_selected.connect(_pick)
-	add_child(Form.row("Map", _list, 58))
+	add_child(Form.row(Say.t("Map"), _list, 58))
 	_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_picture.custom_minimum_size = Vector2(110, 110)
@@ -43,7 +43,7 @@ func fill() -> void:
 	_picture.visible = false
 	_about = Ui.para("")
 	add_child(Ui.hbox(10, [_picture, _about]))
-	add_child(Ui.label("Mods", "Head"))
+	add_child(Ui.label(Say.t("Mods"), "Head"))
 	for e in mods:
 		var box := Form.check(str(e["name"]), false)
 		box.clip_text = true
@@ -51,7 +51,7 @@ func fill() -> void:
 		_boxes[str(e["id"])] = box
 		add_child(box)
 	if mods.is_empty():
-		add_child(Ui.para("There are no mods here yet."))
+		add_child(Ui.para(Say.t("There are no mods here yet.")))
 	_pick(0)
 
 
@@ -60,10 +60,10 @@ func _pick(i: int) -> void:
 	map = str(e.get("id", ""))
 	_picture.visible = not e.is_empty()
 	if e.is_empty():
-		_about.text = "The world is made by chance, as you chose under World. The Workshop on the title screen is where you make or take in maps and mods."
+		_about.text = Say.t("The world is made by chance, as you chose under World. The Workshop on the title screen is where you make or take in maps and mods.")
 	else:
 		_picture.texture = Workshop.picture(map)
-		_about.text = ("%s\nIt has places for %d realms." % [e["about"], int(e["starts"])]).strip_edges()
+		_about.text = (str(e["about"]) + "\n" + Say.n(int(e["starts"]), "It has a place for {n} realm.", "It has places for {n} realms.")).strip_edges()
 	map_picked.emit(map)
 
 

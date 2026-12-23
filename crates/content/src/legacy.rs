@@ -4,7 +4,7 @@ use crate::{Age, Focus, Tech};
 
 kinds! {
     /// Open to all realms, and won by the first.
-    Deed {
+    Deed in "great deed" {
         RoundTheWorld = "round_the_world", "Round the World";
         FiveHundredHearths = "five_hundred_hearths", "Five Hundred Hearths";
         TenAlliesTrade = "ten_allies_trade", "Ten Allies' Worth of Trade";
@@ -23,7 +23,7 @@ kinds! {
 
 pub struct DeedDef {
     pub desc: &'static str,
-    /// Told to the whole world, after the name of the realm.
+    /// Told to the whole world.
     pub news: &'static str,
     pub goal: u32,
     /// What it takes in each later era, on top of what had been reached when it began. Those with 0 are done once in
@@ -41,79 +41,79 @@ impl Deed {
         const T: &[DeedDef; Deed::COUNT] = &[
             DeedDef {
                 desc: "Scout the whole edge of the known world, all the way around.",
-                news: "has walked the whole edge of the world and come home by the other side.",
+                news: "{realm} has walked the whole edge of the world and come home by the other side.",
                 goal: 100,
                 again: 0,
             },
             DeedDef {
                 desc: "Rule over five hundred citizens.",
-                news: "is home to more people than anyone thought could share a pump.",
+                news: "{realm} is home to more people than anyone thought could share a pump.",
                 goal: 500,
                 again: 150,
             },
             DeedDef {
                 desc: "Earn 8,000 gold with caravans that call on other realms.",
-                news: "has worn grooves in the road with coin.",
+                news: "{realm} has worn grooves in the road with coin.",
                 goal: 8000,
                 again: 12000,
             },
             DeedDef {
                 desc: "Be allied with three realms at once.",
-                news: "has sat three allies down at one table, and everyone kept their knives for the meat.",
+                news: "{realm} has sat three allies down at one table, and everyone kept their knives for the meat.",
                 goal: 3,
                 again: 0,
             },
             DeedDef {
                 desc: "Destroy eight raider camps.",
-                news: "has made the roads so quiet that travellers complain of boredom.",
+                news: "{realm} has made the roads so quiet that travellers complain of boredom.",
                 goal: 8,
                 again: 8,
             },
             DeedDef {
                 desc: "Hold three finished wonders.",
-                news: "holds three wonders of the world, and has begun charging for the view.",
+                news: "{realm} holds three wonders of the world, and has begun charging for the view.",
                 goal: 3,
                 again: 0,
             },
             DeedDef {
                 desc: "Have four towns of rank 4 or better in whatever they are known for.",
-                news: "has four towns known in every land, and one of them is even modest about it.",
+                news: "{realm} has four towns known in every land, and one of them is even modest about it.",
                 goal: 4,
                 again: 1,
             },
             DeedDef {
                 desc: "Discover everything there is to discover.",
-                news: "has turned the last page, and is asking who wrote it.",
+                news: "{realm} has turned the last page, and is asking who wrote it.",
                 goal: Tech::COUNT as u32,
                 again: 0,
             },
             DeedDef {
                 desc: "Keep a faith that six towns in other realms have taken up.",
-                news: "hears its own song from every valley, in six accents and at least two keys.",
+                news: "{realm} hears its own song from every valley, in six accents and at least two keys.",
                 goal: 6,
                 again: 0,
             },
             DeedDef {
                 desc: "Bring twelve errands by your agents to a good end in other realms.",
-                news: "did something remarkable twelve times over. Nobody will say what, and everybody has checked their pockets.",
+                news: "{realm} did something remarkable twelve times over. Nobody will say what, and everybody has checked their pockets.",
                 goal: 12,
                 again: 0,
             },
             DeedDef {
                 desc: "Send help to neighbours in eight floods, fires and other troubles.",
-                news: "has turned up at eight disasters with a cart and a spare pair of hands.",
+                news: "{realm} has turned up at eight disasters with a cart and a spare pair of hands.",
                 goal: 8,
                 again: 0,
             },
             DeedDef {
                 desc: "Settle matters with three of the legendary beasts, one way or another.",
-                news: "is on first-name terms with three beasts that other realms only sing about.",
+                news: "{realm} is on first-name terms with three beasts that other realms only sing about.",
                 goal: 3,
                 again: 0,
             },
             DeedDef {
                 desc: "Send heroes to the first fire of all, and bring its light home.",
-                news: "has sat at the first fire of all, and brought its light home in a lamp.",
+                news: "{realm} has sat at the first fire of all, and brought its light home in a lamp.",
                 goal: 1,
                 again: 0,
             },

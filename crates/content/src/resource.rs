@@ -1,6 +1,6 @@
 kinds! {
     /// Something a civilisation can stockpile.
-    Resource {
+    Resource in "goods" {
         Gold = "gold", "Gold";
         Food = "food", "Food";
         Wood = "wood", "Wood";

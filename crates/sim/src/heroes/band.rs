@@ -77,7 +77,7 @@ impl Sim {
         self.heroes.rng = dice;
         let Some(a) = asking else { return };
         let name = self.asking_face(c, &a).map_or_else(String::new, |f| f.0);
-        let text = fill(WANTS_IN, &[("name", &name), ("calling", a.calling.name())]);
+        let text = fill(WANTS_IN, &[("name", &name), ("calling", &a.calling.word())]);
         self.heroes.bands[c].asking = Some(a);
         self.tell(civ, NoticeKind::Info, text, self.capital(civ));
     }
@@ -189,7 +189,7 @@ impl Sim {
             }
             self.heroes.relics[k] = if lost { Lies::Hidden } else { Lies::Stored(civ) };
             if lost {
-                let text = fill(RELIC_LOST, &[("thing", Relic::ALL[k].name())]);
+                let text = fill(RELIC_LOST, &[("thing", &Relic::ALL[k].word())]);
                 self.tell(civ, NoticeKind::Warning, text, None);
             }
         }
@@ -326,7 +326,7 @@ impl Sim {
             seen_xp: 0.0,
         });
         let name = self.hero_name(c, a.id);
-        let text = fill(NEW_HERO, &[("name", &name), ("calling", a.calling.name())]);
+        let text = fill(NEW_HERO, &[("name", &name), ("calling", &a.calling.word())]);
         self.tell(civ, NoticeKind::Good, text.clone(), self.capital(civ));
         self.hero_entry(c, text);
         Ok(())

@@ -26,10 +26,10 @@ func _init(hud: Hud) -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 14)
 	_head = Ui.hbox(10)
-	_found = Ui.button("Found a faith", "faith", func() -> void: _hud.open_window(FaithWin.new()))
+	_found = Ui.button(Say.t("Found a faith"), "faith", func() -> void: _hud.open_window(FaithWin.new()))
 	_found.add_theme_constant_override("icon_max_width", 16)
 	_found.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	Ui.tip(_found, "Found a faith\nPick a name for it and two things it asks of people. It spreads from your shrines by itself, along roads and trade routes, and followers abroad write home.")
+	Ui.tip(_found, Say.t("Found a faith\nPick a name for it and two things it asks of people. It spreads from your shrines by itself, along roads and trade routes, and followers abroad write home."))
 	_why = Ui.para("", "Bad")
 	_why.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_stance = Segments.new()
@@ -40,12 +40,12 @@ func _init(hud: Hud) -> void:
 	_stance_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_letters = Rich.new().wrap()
 	_towns = Ui.vbox(4)
-	var hint := Ui.para("People drift towards what they hear most: from their own shrines and temples, from neighbours, traders and pilgrims.")
+	var hint := Ui.para(Say.t("People drift towards what they hear most: from their own shrines and temples, from neighbours, traders and pilgrims."))
 	hint.visible = Ui.screen().y >= 560.0
 	var here := Ui.vbox(8, [Ui.box("PageInsetPanel", _head), Ui.hbox(10, [_found, _why]), Ui.hbox(10, [_stance, _stance_note]), _letters,
-		Ui.para("What each town believes", "Head"), hint, _towns])
+		Ui.para(Say.t("What each town believes"), "Head"), hint, _towns])
 	_world = Ui.vbox(6)
-	var abroad := Ui.para("Faiths of the world", "Head")
+	var abroad := Ui.para(Say.t("Faiths of the world"), "Head")
 	if Ui.screen().x < Ui.em(640.0):
 		# One below the other, or one of them would leave the window.
 		add_child(Ui.scroll(Ui.vbox(10, [here, abroad, _world])))
@@ -70,18 +70,17 @@ func refresh() -> void:
 	_found.disabled = not Creed.can_found()
 	var why := str(f["refusal"])
 	if why.is_empty() and _found.disabled:
-		why = "The ceremony costs %d gold" % int(f["fee"])
+		why = Say.t("The ceremony costs {n} gold", {n = int(f["fee"])})
 	_why.get_parent().visible = _found.visible
 	_why.text = why
 	_stance.select(str(f["stance"]))
 	var wait := int(f["stance_wait"])
 	for s: Dictionary in Db.list("faith_stances"):
 		_stance.button(str(s["id"])).disabled = wait > 0 and str(s["id"]) != str(f["stance"])
-	_stance_note.text = "Minds can change again in %s." % Ui.ticks(wait) if wait > 0 else "How we treat those who believe something else."
+	_stance_note.text = Say.t("Minds can change again in {time}.", {time = Ui.ticks(wait)}) if wait > 0 else Say.t("How we treat those who believe something else.")
 	_letters.visible = int(f["abroad"]) > 0
 	if _letters.visible:
-		_letters.set_rich("%s followers in other realms write home: [i resource/gold] %s and [i culture] %s a minute." % [
-			Ui.num(float(f["abroad"])), Ui.colored(Ui.signed(float(f["letter_gold"])), Ui.INK_GOOD), Ui.colored(Ui.signed(float(f["letter_culture"])), Ui.INK_GOOD)])
+		_letters.set_rich(Say.n(int(f["abroad"]), "{n} follower in another realm writes home, per minute: [i resource/gold] {gold} [i culture] {culture}", "{n} followers in other realms write home, per minute: [i resource/gold] {gold} [i culture] {culture}", {gold = Ui.colored(Ui.signed(float(f["letter_gold"])), Ui.INK_GOOD), culture = Ui.colored(Ui.signed(float(f["letter_culture"])), Ui.INK_GOOD)}))
 	_refresh_towns(f["towns"] as Array)
 	_refresh_world(f["creeds"] as Array)
 
@@ -97,10 +96,10 @@ func _refresh_head(f: Dictionary) -> void:
 	_head_key = key
 	HudWin.clear(_head)
 	if c.is_empty():
-		var text := "People go to the shrine, and are pleasant about it. A faith of your own gives them something to sing. If you wait, traders and pilgrims will bring somebody else's, and that is fine as well."
+		var text := Say.t("People go to the shrine, and are pleasant about it. A faith of your own gives them something to sing. If you wait, traders and pilgrims will bring somebody else's, and that is fine as well.")
 		if many:
-			text = "There are several songs here, and none is much louder than the others. Each town still lives by whatever it keeps."
-		var about := Ui.vbox(0, [Ui.label("Many songs, no chorus" if many else "Nobody has agreed on anything yet", "Head"), Ui.para(text)])
+			text = Say.t("There are several songs here, and none is much louder than the others. Each town still lives by whatever it keeps.")
+		var about := Ui.vbox(0, [Ui.label(Say.t("Many songs, no chorus") if many else Say.t("Nobody has agreed on anything yet"), "Head"), Ui.para(text)])
 		about.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_head.add_child(Ui.img(Ui.icon("faith"), 32))
 		_head.add_child(about)
@@ -109,7 +108,7 @@ func _refresh_head(f: Dictionary) -> void:
 	var icon := Ui.img(Ui.icon("faith/" + str(ours)), 64 if Ui.screen().y >= 560.0 else 32)
 	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	Ui.tip(icon, func() -> String: return Creed.tip(_hud, str(ours)))
-	var from := "Our own" if f["founded"] == ours else "Founded by %s" % Creed.who(_hud, c["founder"])
+	var from := Say.t("Our own") if f["founded"] == ours else Say.t("Founded by: {realm}", {realm = Creed.who(_hud, c["founder"])})
 	var name := Ui.para(str(faith["name"]), "Head")
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var asks := HFlowContainer.new()
@@ -119,7 +118,7 @@ func _refresh_head(f: Dictionary) -> void:
 		var row := Ui.hbox(4, [Ui.img(Ui.icon("tenet/" + id), 16), Ui.label(str(tenet["name"]), "Gold")])
 		Ui.tip(row, Creed.tenet_tip(tenet))
 		asks.add_child(row)
-	var v := Ui.vbox(2, [Ui.hbox(8, [name, Ui.label(from, "Muted")]), Ui.para("\"%s\"" % faith["saying"]), asks])
+	var v := Ui.vbox(2, [Ui.hbox(8, [name, Ui.label(from, "Muted")]), Ui.para(Say.quote(str(faith["saying"]))), asks])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_head.add_child(icon)
 	_head.add_child(v)
@@ -171,7 +170,7 @@ func _town_tip(id: int) -> String:
 		if int(t["town"]) != id:
 			continue
 		var keeps: Variant = t["keeps"]
-		var out := "%s\n%s" % [Ui.plain(Life.town_name(id)), "Keeps %s" % Db.label("faiths", str(keeps)) if keeps != null else "Keeps no faith in particular"]
+		var out := "%s\n%s" % [Ui.plain(Life.town_name(id)), Say.t("Keeps: {faith}", {faith = Db.label("faiths", str(keeps))}) if keeps != null else Say.t("Keeps no faith in particular")]
 		var lines: Array[String] = []
 		for s: Dictionary in t["shares"]:
 			lines.append("[i faith/%s] %d%%  %s" % [s["faith"], int(s["share"]), Db.label("faiths", str(s["faith"]))])
@@ -180,8 +179,9 @@ func _town_tip(id: int) -> String:
 		var voices: Array[String] = []
 		for v: Dictionary in t["voices"]:
 			voices.append("[i faith/%s] %s" % [v["faith"], Ui.trim(float(v["voice"]))])
-		out += "\n---\nHeard here: " + ("  ".join(voices) if not voices.is_empty() else "nothing at all")
-		return out + "\n" + Ui.colored("Shrines, temples, neighbours, traders and pilgrims make a faith heard. People drift towards what they hear most.", Ui.MUTED)
+		# translators: instead of a list of faiths
+		out += "\n---\n" + Say.t("Heard here: {faiths}", {faiths = "  ".join(voices) if not voices.is_empty() else Say.t("nothing at all")})
+		return out + "\n" + Ui.colored(Say.t("Shrines, temples, neighbours, traders and pilgrims make a faith heard. People drift towards what they hear most."), Ui.MUTED)
 	return Life.town_name(id)
 
 
@@ -195,7 +195,7 @@ func _refresh_world(creeds: Array) -> void:
 			_world.add_child(_creed(c))
 		var left := Db.list("faiths").size() - creeds.size()
 		if left > 0:
-			_world.add_child(Ui.para("%s still to be founded. Each one that has been makes the next a little harder." % ("One is" if left == 1 else "%d are" % left)))
+			_world.add_child(Ui.para(Say.n(left, "{n} is still to be founded. Each one that has been makes the next a little harder.", "{n} are still to be founded. Each one that has been makes the next a little harder.")))
 	for c: Dictionary in creeds:
 		var l: Rich = _counts[c["faith"]]
 		l.set_rich("[i town] %d   [i population] %s" % [int(c["towns"]), Ui.num(float(c["followers"]))])
@@ -208,7 +208,7 @@ func _creed(c: Dictionary) -> Control:
 	_counts[id] = count
 	var name := Ui.para(Db.label("faiths", id), "")
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var by := Ui.label("Ours" if mine else Creed.who(_hud, c["founder"]), "Good" if mine else "Muted")
+	var by := Ui.label(Say.t("Ours") if mine else Creed.who(_hud, c["founder"]), "Good" if mine else "Muted")
 	by.clip_text = true
 	by.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var icons := Ui.hbox(2)
@@ -224,7 +224,7 @@ func _creed(c: Dictionary) -> Control:
 	var box := Ui.box("CardOnPanel" if mine else "CardPanel", Ui.hbox(8, [chip, Ui.img(Ui.icon("faith/" + id), 32), v]))
 	Ui.tip(box, func() -> String:
 		var now := Creed.of(id)
-		return Creed.tip(_hud, id) + ("" if now.is_empty() else "\n---\n%d towns keep it, and %s people" % [int(now["towns"]), Ui.num(float(now["followers"]))]))
+		return Creed.tip(_hud, id) + ("" if now.is_empty() else "\n---\n" + Say.t("Kept by towns: {towns}, and by people: {people}", {towns = int(now["towns"]), people = Ui.num(float(now["followers"]))})))
 	return box
 
 

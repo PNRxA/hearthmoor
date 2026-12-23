@@ -1,6 +1,7 @@
 use crate::*;
 use BuildingKind as B;
 use CommandError as Er;
+use hm_words::english;
 
 const A: CivId = CivId(0);
 const Z: CivId = CivId(1);
@@ -199,7 +200,7 @@ fn a_sunken_transport_takes_everyone_with_it() {
     assert!(sim.units.get(cog.0).is_none());
     assert!(!sim.units.iter().any(|u| u.kind == UnitKind::Militia));
     let told = (sim.drain_events().into_iter())
-        .any(|e| matches!(e, SimEvent::Notice(Audience::Civ(A), n) if n.text.contains("3 squads aboard")));
+        .any(|e| matches!(e, SimEvent::Notice(Audience::Civ(A), n) if english(&n.text).contains("3 squads aboard")));
     assert!(told);
 }
 

@@ -11,7 +11,7 @@ var _go: Button
 
 
 func _init() -> void:
-	super("Something to Believe In", Vector2(960, 600))
+	super(Say.t("Something to Believe In"), Vector2(960, 600))
 
 
 func build() -> void:
@@ -19,13 +19,13 @@ func build() -> void:
 	var names := Ui.vbox(4)
 	for f: Dictionary in Db.list("faiths"):
 		names.add_child(_faith_card(f, low))
-	var left := Ui.vbox(6, [Ui.para("What is it called?", "Head"), Ui.scroll(names)])
+	var left := Ui.vbox(6, [Ui.para(Say.t("What is it called?"), "Head"), Ui.scroll(names)])
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_stretch_ratio = 0.72
 	var grid := CardFlow.new(Ui.em(190.0), 2)
 	for t: Dictionary in Db.list("tenets"):
 		grid.add_child(_tenet_card(t))
-	var right := Ui.vbox(6, [Ui.para("What does it ask? Pick two", "Head"), Ui.scroll(grid)])
+	var right := Ui.vbox(6, [Ui.para(Say.t("What does it ask? Pick two"), "Head"), Ui.scroll(grid)])
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var cols := Ui.hbox(14, [left, right])
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -45,7 +45,7 @@ func _faith_card(f: Dictionary, low: bool) -> Button:
 		refresh(), "CardButton")
 	b.toggle_mode = true
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var note := Ui.para("\"%s\"" % f["saying"])
+	var note := Ui.para(Say.quote(str(f["saying"])))
 	var v := Ui.vbox(0, [Ui.para(str(f["name"]), ""), note])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -54,7 +54,7 @@ func _faith_card(f: Dictionary, low: bool) -> Button:
 	b.add_child(h)
 	TownsPage._grow(b, h)
 	Ui.tip(b, "%s\n%s" % [f["name"], Ui.colored(str(f["desc"]), Ui.MUTED)])
-	_faiths[id] = {"button": b, "note": note, "saying": "\"%s\"" % f["saying"]}
+	_faiths[id] = {"button": b, "note": note, "saying": Say.quote(str(f["saying"]))}
 	return b
 
 
@@ -106,20 +106,19 @@ func refresh() -> void:
 		b.disabled = not taken.is_empty()
 		b.modulate.a = 0.6 if b.disabled else 1.0
 		b.set_pressed_no_signal(id == _faith)
-		(card["note"] as Label).text = "Already sung elsewhere" if b.disabled else str(card["saying"])
+		(card["note"] as Label).text = Say.t("Already sung elsewhere") if b.disabled else str(card["saying"])
 	for id: String in _tenets:
 		(_tenets[id] as Button).set_pressed_no_signal(_picked.has(id))
 	var fee := int(f["fee"])
-	_go.text = "Found it for %d gold" % fee
+	_go.text = Say.t("Found it for {n} gold", {n = int(fee)})
 	var why := str(f["refusal"])
 	_go.disabled = _faith.is_empty() or _picked.size() < 2 or not Creed.can_found()
 	if not why.is_empty():
 		_sum.set_rich(Ui.colored(why, Ui.INK_BAD))
 	elif _faith.is_empty() or _picked.size() < 2:
-		_sum.set_rich("Towns that keep it live by both. Realms that share a faith warm to each other, and nobody is ever made to join.")
+		_sum.set_rich(Say.t("Towns that keep it live by both. Realms that share a faith warm to each other, and nobody is ever made to join."))
 	else:
-		_sum.set_rich("[i faith/%s] %s, with [i tenet/%s] %s and [i tenet/%s] %s." % [_faith, Db.label("faiths", _faith),
-			_picked[0], Db.label("tenets", _picked[0]), _picked[1], Db.label("tenets", _picked[1])])
+		_sum.set_rich("[i faith/%s] %s: [i tenet/%s] %s, [i tenet/%s] %s" % [_faith, Db.label("faiths", _faith), _picked[0], Db.label("tenets", _picked[0]), _picked[1], Db.label("tenets", _picked[1])])
 
 
 func _begin() -> void:

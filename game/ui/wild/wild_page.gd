@@ -23,7 +23,7 @@ func _init(hud: Hud) -> void:
 	add_theme_constant_override("separation", 14)
 	_dangers = Ui.vbox(8)
 	_calm = Ui.vbox(8)
-	var left := Ui.vbox(6, [Ui.label("What the land is up to", "Head"), Ui.scroll(Ui.vbox(10, [_dangers, _calm]))])
+	var left := Ui.vbox(6, [Ui.para(Say.t("What the land is up to"), "Head"), Ui.scroll(Ui.vbox(10, [_dangers, _calm]))])
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_stretch_ratio = 1.25
 	add_child(left)
@@ -32,7 +32,7 @@ func _init(hud: Hud) -> void:
 	_herds.mouse_filter = Control.MOUSE_FILTER_PASS
 	Ui.tip(_herds, _herd_tip)
 	_record = Rich.new().wrap()
-	var right := Ui.vbox(6, [Ui.label("Beasts with names", "Head"), Ui.scroll(_legends), Ui.label("In sight just now", "Head"), _herds, _record])
+	var right := Ui.vbox(6, [Ui.para(Say.t("Beasts with names"), "Head"), Ui.scroll(_legends), Ui.para(Say.t("In sight just now"), "Head"), _herds, _record])
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(right)
 	Game.nature_updated.connect(refresh)
@@ -53,12 +53,11 @@ func refresh() -> void:
 	_herds.set_items(tokens)
 	(_herds.get_parent().get_child(_herds.get_index() - 1) as Control).visible = _herds.visible
 	var helped := int(n["helped"])
-	_record.set_rich("[i prestige] Come through %d of these so far.\n[i aid] Sent help to neighbours %s." % [
-		int(n["weathered"]), "%d times" % helped if helped != 1 else "once"])
+	_record.set_rich("[i prestige] " + Say.n(int(n["weathered"]), "Come through {n} of these so far.", "Come through {n} of these so far.") + "\n[i aid] " + Say.n(helped, "Sent help to neighbours {n} time.", "Sent help to neighbours {n} times."))
 
 
 func _herd_tip() -> String:
-	var t := "In sight just now"
+	var t := Say.t("In sight just now")
 	for b: Dictionary in Db.list("beasts"):
 		t += "\n[i beast/%s] %s: %s" % [b["id"], b["name"], b["desc"]]
 	return t
@@ -82,12 +81,12 @@ func _refresh_dangers(list: Array) -> void:
 		var over := str(h["stage"]) == "aftermath"
 		var clock: Label = p["clock"]
 		if over:
-			clock.text = "Over, and help is still welcome" if Wild.needy(h) != -1 else "Over"
+			clock.text = Say.t("Over, and help is still welcome") if Wild.needy(h) != -1 else Say.t("Over")
 		else:
-			clock.text = "%s, %s" % [Wild.STAGES[str(h["stage"])], Wild.when(h)]
+			clock.text = Say.many([Wild.stage(h), Wild.when(h)])
 		var note: Label = p["note"]
 		note.visible = not (over and bool(h["ours"]))
-		note.text = Wild.readiness(h) + "." if bool(h["ours"]) else "Not our trouble, strictly speaking."
+		note.text = Wild.readiness(h) + "." if bool(h["ours"]) else Say.t("Not our trouble, strictly speaking.")
 		var bar: Meter = p["bar"]
 		var share := float(h["ready"]) / maxf(1.0, float(h["exposed"]))
 		bar.visible = bool(h["ours"]) and int(h["exposed"]) > 0 and not over
@@ -101,11 +100,11 @@ func _card(h: Dictionary) -> Control:
 	var d := Wild.def(str(h["kind"]))
 	var icon := Ui.img(Ui.icon("hazard/" + str(h["kind"])), 32)
 	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var name := Ui.label("%s, %s" % [d["name"], Wild.FORCE[clampi(int(h["force"]), 1, 3)]], "Head")
+	var name := Ui.label("%s (%s)" % [d["name"], Wild.force(h)], "Head")
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name.clip_text = true
 	var clock := Ui.label("", "Bad" if str(h["stage"]) == "raging" else "Muted")
-	var show := Ui.button("Show", "eye", func() -> void:
+	var show := Ui.button(Say.t("Show"), "eye", func() -> void:
 		_hud.close_panels()
 		_hud.view.focus_tile(h["at"] as Vector2i), "SmallButton")
 	show.set_meta("nav_id", "show%d" % int(h["id"]))
@@ -138,16 +137,16 @@ func _aid_row(h: Dictionary, a: Dictionary, buttons: Array) -> Control:
 	var crest := Crest.new(24)
 	if not c.is_empty():
 		crest.set_civ(str(c["culture"]), int(c["color"]))
-	var who := Ui.label(str(c.get("name", "A neighbour")))
+	var who := Ui.label(str(c.get("name", Say.t("A neighbour"))))
 	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	who.clip_text = true
 	var row := Ui.hbox(8, [crest, who])
 	if bool(a["sent"]):
-		row.add_child(Ui.label("Help sent", "Good"))
+		row.add_child(Ui.label(Say.t("Help sent"), "Good"))
 		return row
-	var b := Ui.button("Send help", "aid", Wild.send.bind(h, a), "SmallButton")
+	var b := Ui.button(Say.t("Send help"), "aid", Wild.send.bind(h, a), "SmallButton")
 	b.set_meta("nav_id", "aid%d_%d" % [int(h["id"]), int(a["to"])])
-	Ui.tip(b, "Send help\n%s\n---\nIt is worth more to them than a gift, because it comes now. Others hear of it too." % Tips.cost_line(a["cost"] as Dictionary))
+	Ui.tip(b, "%s\n%s\n---\n%s" % [Say.t("Send help"), Tips.cost_line(a["cost"] as Dictionary), Say.t("It is worth more to them than a gift, because it comes now. Others hear of it too.")])
 	row.add_child(b)
 	buttons.append([b, a["cost"]])
 	return row
@@ -156,7 +155,7 @@ func _aid_row(h: Dictionary, a: Dictionary, buttons: Array) -> Control:
 ## What this time of year may bring, for those who like to be early.
 func _fill_calm(quiet: bool, season: String) -> void:
 	if quiet:
-		_calm.add_child(Ui.para("Quiet, for now. The river is in its bed, the woods are where they were, and nobody has smelled anything."))
+		_calm.add_child(Ui.para(Say.t("Quiet, for now. The river is in its bed, the woods are where they were, and nobody has smelled anything.")))
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 12)
 	flow.add_theme_constant_override("v_separation", 4)
@@ -165,7 +164,7 @@ func _fill_calm(quiet: bool, season: String) -> void:
 			var row := Ui.hbox(4, [Ui.img(Ui.icon("hazard/" + str(d["id"])), 32), Ui.label(str(d["name"]))])
 			Ui.tip(row, Wild.kind_tip.bind(str(d["id"])))
 			flow.add_child(row)
-	_calm.add_child(Ui.label("What %s can bring" % Db.label("seasons", season).to_lower() if not season.is_empty() else "What may come", "Gold"))
+	_calm.add_child(Ui.label(Say.t("What this season can bring: {season}", {season = Db.label("seasons", season)}) if not season.is_empty() else Say.t("What may come"), "Gold"))
 	_calm.add_child(flow)
 
 
@@ -176,7 +175,7 @@ func _refresh_legends(list: Array) -> void:
 	_legend_key = key
 	HudWin.clear(_legends)
 	if list.is_empty():
-		_legends.add_child(Ui.para("There is something out there. Scouts, towers and people who get up early see it first."))
+		_legends.add_child(Ui.para(Say.t("There is something out there. Scouts, towers and people who get up early see it first.")))
 	for l: Dictionary in list:
 		_legends.add_child(_legend(l))
 
@@ -198,18 +197,19 @@ func _legend(l: Dictionary) -> Control:
 			var dot := Ui.img(Ui.icon("tracks"), 16)
 			dot.modulate.a = 1.0 if i < seen else 0.25
 			signs.add_child(dot)
-		said = "Seen %s. %s." % [["never", "once", "twice", "three times"][seen], "Your people know where to find it" if seen >= 3 else "At three it can be found"]
+		said = "%s %s" % [Say.t("Not seen yet.") if seen == 0 else Say.n(seen, "Seen {n} time.", "Seen {n} times."), Say.t("Your people know where to find it.") if seen >= 3 else Say.t("At three it can be found.")]
 	else:
 		var by := int(l["by"]) if l["by"] != null else -1
-		var who := "your realm" if by == Game.my_civ() else str(_hud.civ(by).get("name", "somebody"))
-		said = "%s by %s." % [Db.label("legend_fates", fate), who]
+		# translators: stands where the name of a realm would
+		var who := Say.t("your realm") if by == Game.my_civ() else str(_hud.civ(by).get("name", Say.t("somebody")))
+		said = Say.t("{fate}: {realm}", {fate = Db.label("legend_fates", fate), realm = who})
 		signs.add_child(Ui.img(Ui.icon("legend_fate/" + fate), 16))
 	if l["last"] != null and fate != "hunted":
 		var show := Ui.button("", "eye", func() -> void:
 			_hud.close_panels()
 			_hud.view.focus_tile(l["last"] as Vector2i), "SmallButton")
 		show.set_meta("nav_id", "legend_" + str(l["legend"]))
-		Ui.tip(show, "Where it was last seen")
+		Ui.tip(show, Say.t("Where it was last seen"))
 		head.add_child(show)
 	var last := Ui.para(said)
 	last.theme_type_variation = "Gold"

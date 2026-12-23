@@ -660,6 +660,22 @@ def verbs():
     ..nnnnnnnnnn..
     ....nnnnnn....
     """).dot("n", (6, 7), lv=5)
+    v["language"] = Icon().art("""
+    ....aaaaaa....
+    ..aaaaffaaaa..
+    .aafffffaaaaa.
+    .afffffaaaffa.
+    aafffffaafffff
+    aaaffffaaaffff
+    aaaaffaaaaffff
+    aaaaafaaaaafff
+    aaaaaafffaaafa
+    aaaaaaffffaaaa
+    .aaaaaffffaaa.
+    .aaaaaafffaaa.
+    ..aaaaaffaaa..
+    ....aaaaaa....
+    """).dot("a", (4, 3), (5, 3), lv=5)
     # Controls
     v["close"] = glyph(CROSS, "r")
     v["cross"] = glyph(CROSS, "r")

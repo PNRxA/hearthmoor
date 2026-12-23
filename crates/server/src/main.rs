@@ -248,7 +248,8 @@ fn main() -> Result<()> {
         .build()?;
     // Listen for signals before the world is generated, so that an early one is not lost.
     let signal = rt.spawn(shutdown_signal());
-    let server = spawn_with(cfg, tuning)?;
+    // The game shows these errors to players, so they are messages.
+    let server = spawn_with(cfg, tuning).map_err(|e| anyhow::anyhow!(hm_words::english(&format!("{e:#}"))))?;
     // Whatever becomes of this, the ordinary port is open.
     let lilypad = args.lilypad_server.as_deref().and_then(online::wanted);
     let dedicated = lilypad.and_then(|address| {

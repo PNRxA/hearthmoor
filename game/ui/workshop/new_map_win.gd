@@ -18,14 +18,14 @@ var _note: Label
 
 
 func _init(done: Callable) -> void:
-	super("New map", Vector2(560, 400))
+	super(Say.t("New map"), Vector2(560, 400))
 	_done = done
 
 
 func build() -> void:
 	var v := Ui.vbox(8)
-	_name = Form.line("", "New map", 40)
-	v.add_child(Form.row("Name", _name))
+	_name = Form.line("", Say.t("New map"), 40)
+	v.add_child(Form.row(Say.t("Name"), _name))
 	_wide = Stepper.new(76)
 	_wide.stepped.connect(func(dir: int) -> void:
 		_w = maxi(_least(), _next(_w, dir))
@@ -34,26 +34,26 @@ func build() -> void:
 	_high.stepped.connect(func(dir: int) -> void:
 		_h = maxi(_least(), _next(_h, dir))
 		_refresh())
-	v.add_child(Form.row("Width", _wide))
-	v.add_child(Form.row("Height", _high))
-	_land.add("", "", "terrain/grass", "Bare\nGrassland with the sea around it.").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(Form.row(Say.t("Width"), _wide))
+	v.add_child(Form.row(Say.t("Height"), _high))
+	_land.add("", "", "terrain/grass", Say.t("Bare\nGrassland with the sea around it.")).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for d: Dictionary in Db.list("maps"):
-		_land.add(str(d["id"]), "", "map/" + str(d["id"]), "%s\n%s\nWoods, deposits, camps and sites are put down for you." % [d["name"], d["desc"]]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_land.add(str(d["id"]), "", "map/" + str(d["id"]), "%s\n%s\n%s" % [d["name"], d["desc"], Say.t("Woods, deposits, camps and sites are put down for you.")]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_land.picked.connect(func(_id: String) -> void:
 		_w = maxi(_least(), _w)
 		_h = maxi(_least(), _h)
 		_refresh())
 	_land.select("continent")
-	v.add_child(Form.row("Begin with", _land))
-	_seed = Form.line("", "Random", 18)
-	_seed.accessibility_name = "Seed"
+	v.add_child(Form.row(Say.t("Begin with"), _land))
+	_seed = Form.line("", Say.t("Random"), 18)
+	_seed.accessibility_name = Say.t("Seed")
 	var dice := Ui.button("", "rotate", func() -> void: _seed.text = str(randi() % 1000000), "IconButton")
-	Ui.tip(dice, "Roll a seed\nThe same seed always grows the same land.")
-	v.add_child(Form.row("Seed", Ui.hbox(4, [_seed, dice])))
+	Ui.tip(dice, Say.t("Roll a seed\nThe same seed always grows the same land."))
+	v.add_child(Form.row(Say.t("Seed"), Ui.hbox(4, [_seed, dice])))
 	_note = Ui.para("")
 	v.add_child(_note)
 	body.add_child(Ui.scroll(v))
-	var go := Ui.button("Begin", "", _start, "PrimaryButton")
+	var go := Ui.button(Say.t("Begin"), "", _start, "PrimaryButton")
 	go.set_meta("nav_after", true)
 	go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	body.add_child(go)
@@ -77,11 +77,11 @@ func _refresh() -> void:
 	_seed.editable = not _land.selected.is_empty()
 	var tiles := _w * _h
 	if tiles <= 128 * 128:
-		_note.text = "A small world for two to four realms." if _least() == SIDES[0] else "A small world for two to four realms. Only bare maps can be smaller than 128 tiles."
+		_note.text = Say.t("A small world for two to four realms.") if _least() == SIDES[0] else Say.t("A small world for two to four realms. Only bare maps can be smaller than 128 tiles.")
 	elif tiles <= 256 * 256:
-		_note.text = "Room for about six realms."
+		_note.text = Say.t("Room for about six realms.")
 	else:
-		_note.text = "A large world for eight realms and more. It takes longer to cross, and more of your computer."
+		_note.text = Say.t("A large world for eight realms and more. It takes longer to cross, and more of your computer.")
 
 
 func _start() -> void:

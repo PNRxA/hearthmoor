@@ -44,7 +44,7 @@ impl Sim {
             }
             let c = usize::from(civ.0);
             self.civs[c].mods_dirty = true;
-            let thing = Relic::ALL[k].name();
+            let thing = Relic::ALL[k].word();
             let Some(new) = owner else {
                 self.heroes.relics[k] = Lies::Stored(civ);
                 continue;
@@ -53,10 +53,10 @@ impl Sim {
             let n = usize::from(new.0);
             self.civs[n].mods_dirty = true;
             let realm = self.civs[n].name.clone();
-            let lost = fill(RELIC_TAKEN, &[("realm", &realm), ("thing", thing)]);
+            let lost = fill(RELIC_TAKEN, &[("realm", &realm), ("thing", &thing)]);
             self.tell(civ, NoticeKind::Warning, lost.clone(), None);
             self.hero_entry(c, lost);
-            self.tell(new, NoticeKind::Good, fill(RELIC_WON, &[("thing", thing)]), None);
+            self.tell(new, NoticeKind::Good, fill(RELIC_WON, &[("thing", &thing)]), None);
         }
     }
 
@@ -65,7 +65,7 @@ impl Sim {
         for k in 0..self.heroes.relics.len() {
             if self.heroes.relics[k] == Lies::Shown(owner, id) {
                 self.heroes.relics[k] = Lies::Hidden;
-                let text = fill(RELIC_LOST, &[("thing", Relic::ALL[k].name())]);
+                let text = fill(RELIC_LOST, &[("thing", &Relic::ALL[k].word())]);
                 self.tell(owner, NoticeKind::Warning, text, None);
                 self.civs[usize::from(owner.0)].mods_dirty = true;
             }
@@ -134,7 +134,7 @@ impl Sim {
         self.shift_opinion(to, civ, 15.0);
         self.owe_favour(to, civ);
         let realm = self.civs[usize::from(civ.0)].name.clone();
-        let text = fill(RELIC_GIFT, &[("realm", &realm), ("thing", r.name())]);
+        let text = fill(RELIC_GIFT, &[("realm", &realm), ("thing", &r.word())]);
         self.tell(to, NoticeKind::Good, text, None);
         Ok(())
     }

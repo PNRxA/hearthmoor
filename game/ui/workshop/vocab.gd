@@ -5,6 +5,7 @@ extends RefCounted
 
 ## `[key, name, kind, ...]`. For "num": low, high and what it starts with. For "pick", "picks", "goods" and "counts": what to choose
 ## from, and for amounts the highest.
+# translate "in the scenario editor"
 const TRIGGERS: Array[Array] = [
 	["after_minutes", "Minutes since the start", "num", 0, 600, 5],
 	["people_at_least", "At least this many people", "num", 0, 5000, 40],
@@ -24,6 +25,7 @@ const TRIGGERS: Array[Array] = [
 	["sites_explored", "Sites explored, at least", "num", 1, 100, 1],
 	["tally_at_least", "What is counted has come to this number or place", "num", 1, 1000000, 20],
 ]
+# translate "in the scenario editor"
 const OUTCOMES: Array[Array] = [
 	["gives", "Goods arrive", "goods", "resource", 5000, 50],
 	["takes", "Goods are lost", "goods", "resource", 5000, 50],
@@ -62,7 +64,7 @@ static func choices(sort: String) -> Array[Array]:
 					out.append([str(d["id"]), str(d["name"]), "unit/" + str(d["id"])])
 			out.append_array(_added("unit"))
 		"medal":
-			out.append(["nothing", "Without a medal", "close"])
+			out.append(["nothing", Say.t("Without a medal"), "close"])
 			for d: Dictionary in Db.list("medals"):
 				out.append([str(d["id"]), str(d["name"]), "medal/" + str(d["id"])])
 		"mood":
@@ -76,6 +78,11 @@ static func choices(sort: String) -> Array[Array]:
 			for d: Dictionary in Db.list({"tech": "techs", "age": "ages", "season": "seasons", "hazard": "hazards", "culture": "cultures"}[sort] as String):
 				out.append([str(d["id"]), str(d["name"]), "%s/%s" % [sort, d["id"]]])
 	return out
+
+
+## What a word is called in the editor.
+static func title(spec: Array) -> String:
+	return Say.known(str(spec[1]), {}, "in the scenario editor")
 
 
 static func _added(sort: String) -> Array[Array]:
@@ -127,14 +134,14 @@ static func field(spec: Array, box: Dictionary, change: Callable) -> Control:
 				box[key] = n
 				change.call())
 		"flag":
-			var c := Form.check("Yes", bool(box[key]))
-			c.accessibility_name = str(spec[1])
+			var c := Form.check(Say.t("Yes"), bool(box[key]))
+			c.accessibility_name = title(spec)
 			c.toggled.connect(func(on: bool) -> void:
 				box[key] = on
 				change.call())
 			return c
 		"goods", "counts", "picks":
-			return ThingList.new(str(spec[1]), str(spec[3]), box, key, int(spec[4]), change)
+			return ThingList.new(title(spec), str(spec[3]), box, key, int(spec[4]), change)
 		"pick":
 			return option(choices(str(spec[3])), str(box[key]), func(id: String) -> void:
 				box[key] = id
@@ -148,7 +155,7 @@ static func field(spec: Array, box: Dictionary, change: Callable) -> Control:
 			var minutes := NumberField.new(float(inner.get("minutes", 5)), 1.0, 240.0, func(n: float) -> void:
 				inner["minutes"] = n
 				change.call())
-			return Ui.vbox(4, [what, Form.row("For this many minutes" if key == "mood" else "After this many minutes", minutes, Ui.em(170.0))])
+			return Ui.vbox(4, [what, Form.row(Say.t("For this many minutes") if key == "mood" else Say.t("After this many minutes"), minutes, Ui.em(170.0))])
 		"chance":
 			var inner: Dictionary = box[key]
 			for k: String in ["then", "otherwise"]:
@@ -157,8 +164,8 @@ static func field(spec: Array, box: Dictionary, change: Callable) -> Control:
 			var percent := NumberField.new(float(inner.get("percent", 50)), 1.0, 99.0, func(n: float) -> void:
 				inner["percent"] = n
 				change.call())
-			var v := Ui.vbox(5, [Form.row("Chance in percent", percent, Ui.em(130.0)), Ui.label("If it comes to pass", "Gold"),
-				VocabList.new(OUTCOMES, inner["then"] as Dictionary, change, true), Ui.label("If not", "Gold"),
+			var v := Ui.vbox(5, [Form.row(Say.t("Chance in percent"), percent, Ui.em(130.0)), Ui.label(Say.t("If it comes to pass"), "Gold"),
+				VocabList.new(OUTCOMES, inner["then"] as Dictionary, change, true), Ui.label(Say.t("If not"), "Gold"),
 				VocabList.new(OUTCOMES, inner["otherwise"] as Dictionary, change, true)])
 			return Ui.box("PageInsetPanel", v)
 	return Ui.para("")
@@ -199,22 +206,22 @@ static func lines(words: Array[Array], box: Dictionary) -> Array[String]:
 		var v: Variant = box[spec[0]]
 		match str(spec[2]):
 			"num":
-				out.append("%s: %s" % [spec[1], Ui.trim(float(v))])
+				out.append(Say.pair(title(spec), Ui.trim(float(v))))
 			"flag":
-				out.append("%s: %s" % [spec[1], "yes" if v else "no"])
+				out.append(Say.pair(title(spec), Say.t("yes") if v else Say.t("no")))
 			"goods", "counts":
 				var parts: Array[String] = []
 				for id: String in v:
 					parts.append("%s %s" % [Ui.trim(float((v as Dictionary)[id])), name_of(str(spec[3]), id)])
-				out.append("%s: %s" % [spec[1], ", ".join(parts)])
+				out.append(Say.pair(title(spec), Say.many(parts)))
 			"picks":
-				out.append("%s: %s" % [spec[1], ", ".join((v as Array).map(func(id: Variant) -> String: return name_of(str(spec[3]), str(id))))])
+				out.append(Say.pair(title(spec), Say.many((v as Array).map(func(id: Variant) -> String: return name_of(str(spec[3]), str(id))))))
 			"pick":
-				out.append("%s: %s" % [spec[1], name_of(str(spec[3]), str(v))])
+				out.append(Say.pair(title(spec), name_of(str(spec[3]), str(v))))
 			"mood":
-				out.append("%s: %s" % [spec[1], name_of("mood", str((v as Dictionary).get("id", "")))])
+				out.append(Say.pair(title(spec), name_of("mood", str((v as Dictionary).get("id", "")))))
 			"later":
-				out.append("%s: %s" % [spec[1], name_of("story", str((v as Dictionary).get("story", "")))])
+				out.append(Say.pair(title(spec), name_of("story", str((v as Dictionary).get("story", "")))))
 			"chance":
-				out.append("%s: %d%%" % [spec[1], int((v as Dictionary).get("percent", 0))])
+				out.append(Say.pair(title(spec), "%d%%" % int((v as Dictionary).get("percent", 0))))
 	return out

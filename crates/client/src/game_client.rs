@@ -2,7 +2,9 @@
 
 use crate::{
     address::Address,
-    catalog, dict, files, lan,
+    catalog,
+    dict::{self, shown},
+    files, lan,
     mirror::{Mirror, SharedMirror, is_planned, mirror},
     net::{Event, Link, Session, Target, open_to_friends},
     online::{self, Desk, Invitation, News, route_id},
@@ -22,6 +24,7 @@ use hm_server::{
     online::{Error, HostStatus},
 };
 use hm_sim::SimConfig;
+use hm_words::say;
 use lilypad::JoinStatus;
 use std::{
     collections::{HashMap, VecDeque},
@@ -132,7 +135,7 @@ pub struct GameClient {
     mirror: SharedMirror,
     state: State,
     link: Option<Link>,
-    #[init(val = "Ruler".into())]
+    #[init(val = String::from("Ruler"))]
     name: String,
     #[init(val = Culture::Aldermoor)]
     culture: Culture,
@@ -223,7 +226,7 @@ impl GameClient {
     #[signal]
     fn players_updated();
     #[signal]
-    fn notice(kind: GString, text: GString, tile: Vector2i);
+    fn notice(kind: GString, text: GString, tile: Vector2i, which: GString);
     #[signal]
     fn command_failed(seq: i64, name: GString, reason: GString);
     #[signal]
@@ -306,9 +309,12 @@ impl GameClient {
         let mut wrong = false;
         let invitation = match files::identity(&user_path("identity")) {
             Ok(root) => self.desk.join(&code.to_string(), hide_ip, root).inspect_err(|e| {
-                wrong = *e == Error::BadCode.to_string();
+                wrong = *e == online::said(&Error::BadCode);
             }),
-            Err(e) => Err(format!("Could not read or create your player identity: {e}")),
+            Err(e) => Err(say!(
+                "Could not read or create your player identity: {why}",
+                why = e.to_string()
+            )),
         };
         match invitation {
             Ok(i) => self.open(Target::Code(Arc::new(i)), password),
@@ -322,7 +328,7 @@ impl GameClient {
     /// Why nobody can play online in this build of the game, or "" if everything is ready for it.
     #[func]
     fn online_trouble(&self) -> GString {
-        GString::from(&online::trouble())
+        shown(&online::trouble())
     }
 
     /// Puts the world we are hosting online. Returns why that is not possible, or "": then see `online`.
@@ -330,9 +336,9 @@ impl GameClient {
     fn host_online(&mut self, hide_ip: bool) -> GString {
         let done = match &self.door {
             Some(door) => self.desk.host(door, hide_ip),
-            None => Err("Only a world of your own can go online".into()),
+            None => Err(say!("Only a world of your own can go online")),
         };
-        GString::from(&done.err().unwrap_or_default())
+        shown(&done.err().unwrap_or_default())
     }
 
     /// Takes our world offline. Guests with the code are cut off, and we play on.
@@ -392,7 +398,7 @@ impl GameClient {
         let found = |o: &hm_server::online::Online| o.guests().into_iter().find(|g| g.id.to_string() == id);
         let done = self.desk.online().and_then(|o| Some(o.ban(found(o)?.id)));
         match done {
-            Some(Err(e)) => GString::from(&e.to_string()),
+            Some(Err(e)) => shown(&online::said(&e)),
             _ => GString::new(),
         }
     }
@@ -438,7 +444,11 @@ impl GameClient {
     #[func]
     fn set_profile(&mut self, name: GString, culture_id: GString) {
         let name = clip(&name.to_string(), MAX_NAME_LEN);
-        self.name = if name.is_empty() { "Ruler".into() } else { name };
+        self.name = if name.is_empty() {
+            hm_words::told(&say!(in "name of a player who gave none"; "Ruler"))
+        } else {
+            name
+        };
         match Culture::from_id(&culture_id.to_string()) {
             Some(culture) => self.culture = culture,
             None => godot_error!("set_profile: there is no culture \"{culture_id}\""),
@@ -549,7 +559,7 @@ impl GameClient {
     /// While reconnecting: what happened to the connection.
     #[func]
     fn reconnect_reason(&self) -> GString {
-        GString::from(&self.dropped)
+        shown(&self.dropped)
     }
 
     #[func]
@@ -814,10 +824,10 @@ impl GameClient {
     #[func]
     fn building_locked_reason(&self, kind_id: GString) -> GString {
         match BuildingKind::from_id(&kind_id.to_string()) {
-            Some(kind) => GString::from(&locked_reason(&self.mirror.borrow(), kind)),
+            Some(kind) => shown(&locked_reason(&self.mirror.borrow(), kind)),
             None => {
                 godot_error!("building_locked_reason: there is no building \"{kind_id}\"");
-                "Unknown building".into()
+                shown(&say!("Unknown building"))
             }
         }
     }
@@ -826,17 +836,17 @@ impl GameClient {
 fn locked_reason(mirror: &Mirror, kind: BuildingKind) -> String {
     let def = kind.def();
     if kind == BuildingKind::TownCenter {
-        return "Send settlers to found a new town".into();
+        return say!("Send settlers to found a new town");
     }
     let trial = mirror.own.trial.as_ref();
     if trial.is_some_and(|t| !t.over && t.scenario.def().banned.contains(&kind)) {
-        return CommandError::Sworn.to_string();
+        return CommandError::Sworn.word();
     }
     if kind.is_wild() && mirror.nature.wildness.is_none() {
-        return "There is nothing to keep out of this quiet valley".into();
+        return say!("There is nothing to keep out of this quiet valley");
     }
     if let Some(tech) = def.tech.filter(|t| !mirror.own.known.contains(t)) {
-        return CommandError::NeedsTech(tech).to_string();
+        return say!("Needs: {what}", what = tech.word());
     }
     let mine = mirror
         .buildings
@@ -844,11 +854,11 @@ fn locked_reason(mirror: &Mirror, kind: BuildingKind) -> String {
         .filter(|b| b.kind == kind && Some(b.owner) == mirror.my_civ)
         .count();
     if def.limit > 0 && mine >= def.limit as usize {
-        return CommandError::LimitReached.to_string();
+        return CommandError::LimitReached.word();
     }
     // Not by the buildings we know: they may be out of sight, or long gone.
     if mirror.civs.iter().any(|c| c.wonders.contains(&kind)) {
-        return CommandError::WonderTaken.to_string();
+        return CommandError::WonderTaken.word();
     }
     String::new()
 }
@@ -899,7 +909,8 @@ impl GameClient {
                 .transpose()
         }
         let dir = saves_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make a place for saved games: {e}"))?;
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| say!("Could not make a place for saved games: {why}", why = e.to_string()))?;
         let defaults = SimConfig::default();
         let size = opt::<i64>(opts, "size")?.map_or(defaults.width, |s| s.clamp(96, MAX_MAP_SIDE.into()) as u16);
         let open = opt(opts, "open")?.unwrap_or(false);
@@ -907,7 +918,7 @@ impl GameClient {
         let draft = opt::<bool>(opts, "draft")?.unwrap_or(false);
         let save_path = files::save_path(&dir, name);
         if !draft && opt(opts, "new")?.unwrap_or(false) && save_path.exists() {
-            return Err("That name is taken by another world".into());
+            return Err(say!("That name is taken by another world"));
         }
         let sim = SimConfig {
             seed: opt::<i64>(opts, "seed")?.map_or_else(new_seed, |s| s as u64),
@@ -920,7 +931,7 @@ impl GameClient {
         let config = ServerConfig {
             // Friends get a second way in, see `open_to_friends`.
             bind: (Ipv4Addr::LOCALHOST, 0).into(),
-            name: format!("{}'s world", self.name),
+            name: say!("{name}'s world", name = self.name),
             password: None,
             max_players: 1,
             save_path: (!draft).then_some(save_path),
@@ -937,7 +948,12 @@ impl GameClient {
     fn open(&mut self, target: Target, password: Option<String>) {
         let token = match files::identity(&user_path("identity")) {
             Ok(token) => token,
-            Err(e) => return self.fail(format!("Could not read or create your player identity: {e}")),
+            Err(e) => {
+                return self.fail(say!(
+                    "Could not read or create your player identity: {why}",
+                    why = e.to_string()
+                ));
+            }
         };
         let token = match &target {
             Target::Remote(address) => files::identity_for(&token, address),
@@ -1006,7 +1022,8 @@ impl GameClient {
         self.looks = Rc::new(cargo.looks);
         let before = book::fingerprint();
         book::turn_to(cargo.book);
-        if book::fingerprint() != before {
+        // Both, whatever the first says.
+        if crate::say::bring(cargo.speech) | (book::fingerprint() != before) {
             self.catalog = None;
             self.signals_out.push_front(Out::Book);
         }
@@ -1044,10 +1061,11 @@ impl GameClient {
             self.send(ClientMsg::Command { seq, command });
         } else {
             let reason = match self.state {
-                State::Connecting => "Not connected right now, one moment",
-                _ => "You are not in a world",
+                State::Connecting => say!("Not connected right now, one moment"),
+                _ => say!("You are not in a world"),
             };
-            self.signals_out.push_back(Out::CommandFailed(seq, name, reason.into()));
+            self.signals_out
+                .push_back(Out::CommandFailed(seq, name, reason.clone()));
         }
         seq
     }
@@ -1097,10 +1115,10 @@ impl GameClient {
                     // The answers are lost, but the server may have carried some of them out.
                     let mut lost: Vec<_> = self.in_flight.drain().collect();
                     lost.sort_unstable();
-                    let reason = "The connection dropped, so your last orders may not have gone through";
+                    let reason = say!("The connection dropped, so your last orders may not have gone through");
                     self.signals_out.extend(
                         lost.into_iter()
-                            .map(|(seq, name)| Out::CommandFailed(seq, name, reason.into())),
+                            .map(|(seq, name)| Out::CommandFailed(seq, name, reason.clone())),
                     );
                     self.mirror.borrow_mut().drop_plans();
                     self.set_state(State::Connecting);
@@ -1126,16 +1144,17 @@ impl GameClient {
     /// Tells a host what they would otherwise only see in the window about it.
     fn tell_online_news(&mut self) {
         match self.desk.news() {
-            Some(News::Lost(e)) => self.warn(format!(
-                "{} Your game keeps trying by itself. Guests who are here can play on, but nobody new can come in for now.",
-                online::said_while_trying(&e)
+            Some(News::Lost(e)) => self.warn(say!(
+                "{trouble} Your game keeps trying by itself. Guests who are here can play on, but nobody new can come in for now.",
+                trouble = online::said_while_trying(&e)
             )),
-            Some(News::GivenUp(e)) => self.warn(format!(
-                "{e} Your world is not online any more. You can host it online again from the pause menu."
+            Some(News::GivenUp(e)) => self.warn(say!(
+                "{trouble} Your world is not online any more. You can host it online again from the pause menu.",
+                trouble = online::said(&e)
             )),
             Some(News::Back) => self.signals_out.push_back(Out::Notice(Notice {
                 kind: NoticeKind::Good,
-                text: "Your world is online again, with the same code".into(),
+                text: say!("Your world is online again, with the same code"),
                 at: None,
             })),
             None => {}
@@ -1266,7 +1285,7 @@ impl GameClient {
                 let name = self.in_flight.remove(&seq);
                 self.mirror.borrow_mut().settle(seq, result.is_ok());
                 if let (Some(name), Err(e)) = (name, result) {
-                    self.signals_out.push_back(Out::CommandFailed(seq, name, e.to_string()));
+                    self.signals_out.push_back(Out::CommandFailed(seq, name, e.word()));
                 }
             }
             ServerMsg::Chat {
@@ -1375,7 +1394,7 @@ impl GameClient {
     fn emit(&mut self, out: Out) {
         match out {
             Out::State(state) => self.signals().state_changed().emit(state.id()),
-            Out::Failed(reason) => self.signals().connection_failed().emit(&reason),
+            Out::Failed(reason) => self.signals().connection_failed().emit(&shown(&reason)),
             Out::Lobby => {
                 let lobby = self.lobby();
                 self.signals().lobby_received().emit(&lobby);
@@ -1391,10 +1410,14 @@ impl GameClient {
                     NoticeKind::Epic => "epic",
                 };
                 let tile = n.at.map_or(Vector2i::new(-1, -1), dict::tile);
-                self.signals().notice().emit(kind, &n.text, tile);
+                self.signals()
+                    .notice()
+                    .emit(kind, &shown(&n.text), tile, hm_words::which(&n.text));
             }
             Out::CommandFailed(seq, name, reason) => {
-                self.signals().command_failed().emit(i64::from(seq), name, &reason);
+                self.signals()
+                    .command_failed()
+                    .emit(i64::from(seq), name, &shown(&reason));
             }
             Out::Chat(from, color, channel, text) => {
                 let channel = match channel {
@@ -1404,7 +1427,7 @@ impl GameClient {
                 };
                 self.signals()
                     .chat_received()
-                    .emit(&from, i64::from(color), channel, &text);
+                    .emit(&from, i64::from(color), channel, &shown(&text));
             }
             Out::CoRuleRequest(player, name) => {
                 self.signals().co_rule_request().emit(i64::from(player.0), &name);
@@ -1461,7 +1484,7 @@ mod tests {
         assert_eq!(locked_reason(&mirror, kind), "");
         // Our own building site is no other realm's doing.
         mirror.plan(1, kind, TilePos::default());
-        assert_eq!(locked_reason(&mirror, kind), CommandError::LimitReached.to_string());
+        assert_eq!(locked_reason(&mirror, kind), CommandError::LimitReached.word());
         mirror.drop_plans();
         // One we remember seeing abroad, but nobody holds any more.
         mirror.my_civ = Some(CivId(1));
@@ -1469,7 +1492,7 @@ mod tests {
         mirror.my_civ = Some(CivId(0));
         assert_eq!(locked_reason(&mirror, kind), "");
         mirror.civs[1].wonders.push(kind);
-        assert_eq!(locked_reason(&mirror, kind), CommandError::WonderTaken.to_string());
+        assert_eq!(locked_reason(&mirror, kind), CommandError::WonderTaken.word());
     }
 
     #[test]

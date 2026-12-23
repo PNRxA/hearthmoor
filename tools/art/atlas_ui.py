@@ -56,7 +56,7 @@ def content_ids():
     """{category: [ids]} read from the `kinds!` tables, so new content without art fails the build."""
     text = "\n".join(p.read_text() for p in sorted(CONTENT.rglob("*.rs")) if p.name != "macros.rs")
     out = {}
-    for name, body in re.findall(r"kinds! \{\s*(?:(?:///|#\[)[^\n]*\n\s*)*(\w+) \{(.*?)\n    \}", text, re.S):
+    for name, body in re.findall(r"kinds! \{\s*(?:(?:///|#\[)[^\n]*\n\s*)*(\w+)(?: in \"[^\"]*\")? \{(.*?)\n    \}", text, re.S):
         if name in PICTURED:
             continue
         out[CATEGORIES[name]] = re.findall(r'\w+ = "(\w+)",', body)

@@ -1,6 +1,7 @@
 //! What a player may type into the "join" box.
 
 use hm_protocol::DEFAULT_PORT;
+use hm_words::say;
 use std::net::Ipv6Addr;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,13 +23,18 @@ impl Address {
             None => (false, text),
             Some((s, r)) if s.eq_ignore_ascii_case("ws") => (false, r),
             Some((s, r)) if s.eq_ignore_ascii_case("wss") => (true, r),
-            Some((s, _)) => return Err(format!("Addresses start with ws:// or wss://, not {s}://")),
+            Some((s, _)) => {
+                return Err(say!(
+                    "Addresses start with ws:// or wss://, not {start}",
+                    start = format!("{s}://")
+                ));
+            }
         };
         let (authority, path) = match rest.find('/') {
             Some(i) => rest.split_at(i),
             None => (rest, "/"),
         };
-        let bad = || format!("\"{text}\" is not a server address");
+        let bad = || say!("\"{text}\" is not a server address", text);
         let (host, port) = if let Some(v6) = authority.strip_prefix('[') {
             let (host, after) = v6.split_once(']').ok_or_else(bad)?;
             host.parse::<Ipv6Addr>().map_err(|_| bad())?;
@@ -45,7 +51,7 @@ impl Address {
             }
         };
         if host.is_empty() && port.is_none() {
-            return Err("Type a server address first".into());
+            return Err(say!("Type a server address first"));
         }
         let legal = |c: char| c.is_alphanumeric() || "-._:".contains(c);
         if host.is_empty() || !host.chars().all(legal) || path.contains(char::is_whitespace) {
@@ -56,7 +62,7 @@ impl Address {
             None => DEFAULT_PORT,
             Some(p) => match p.parse() {
                 Ok(p) if p != 0 => p,
-                _ => return Err(format!("\"{p}\" is not a port number")),
+                _ => return Err(say!("\"{text}\" is not a port number", text = p)),
             },
         };
         Ok(Self {

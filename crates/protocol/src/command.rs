@@ -1,5 +1,6 @@
 use crate::*;
 use hm_content::*;
+use hm_words::say;
 use serde::{Deserialize, Serialize};
 
 /// Everything a ruler (human, steward or AI) can order. The simulation validates all of it.
@@ -314,95 +315,120 @@ pub enum Stance {
     HoldGround,
 }
 
-/// Why an order was refused. The `Display` text is shown to the player as is.
-#[derive(Clone, Debug, PartialEq, thiserror::Error, Serialize, Deserialize)]
+/// Why an order was refused.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum CommandError {
-    #[error("Not enough {}", .0.name())]
     NotEnough(Resource),
-    #[error("Requires {}", .0.name())]
     NeedsTech(Tech),
-    #[error("Something is in the way")]
     Blocked,
-    #[error("Outside your borders")]
     OutsideTerritory,
-    #[error("The land here is unsuitable")]
     BadSite,
-    #[error("Too close to another town")]
     TooCloseToTown,
-    #[error("You have as many of these as you can")]
     LimitReached,
-    #[error("Another realm already completed this wonder")]
     WonderTaken,
-    #[error("Not enough citizens")]
     NotEnoughPeople,
-    #[error("You cannot order that")]
     NotYours,
-    #[error("That is no longer there")]
     Gone,
-    #[error("This realm is protected from war for now")]
     Protected,
-    #[error("A pact stands in the way")]
     PactInForce,
-    #[error("Not possible right now")]
     NotNow,
-    #[error("That order makes no sense")]
     Invalid,
-    #[error("They must have fair warning. War can begin in {0} seconds")]
     Truce(u32),
-    #[error("There is no room in the stores for that")]
     NoRoom,
-    #[error("Those places are too close together to trade between")]
     TooClose,
-    #[error("The town hall is busy with something else")]
     HallBusy,
-    #[error("Needs a {}", HALLS[usize::from(*.0).clamp(1, HALLS.len()) - 1].name)]
     NeedsHall(u8),
-    #[error("Not before the {}", .0.name())]
     NeedsAge(Age),
-    #[error("Every governor's chair is taken. Another town would mean another chair")]
     NoChair,
-    #[error("No ship can get there")]
     NoSeaWay,
-    #[error("You have sworn never to build one")]
     Sworn,
-    #[error("There is no room left aboard")]
     ShipFull,
-    #[error("Needs a working {}", .0.name())]
     NeedsBuilding(BuildingKind),
-    #[error("Needs {0} culture")]
     NeedsCulture(u32),
-    #[error("Another realm has founded that one")]
     FaithTaken,
-    #[error("Every faith there is has been founded")]
     NoFaithLeft,
-    #[error("Your shrines stand where another faith began. Build one in another town")]
     CradleTaken,
-    #[error("You have founded a faith already")]
     HasFaith,
-    #[error("Their ruler is away. It would not be sporting")]
     RulerAway,
-    #[error("One does not do that to an ally")]
     Allies,
-    #[error("You are protected yourself for now. Leave others in peace as well")]
     Sheltered,
-    #[error("Everyone there is on their guard. Try again in {0} seconds")]
     OnGuard(u32),
-    #[error("That agent is busy")]
     AgentBusy,
-    #[error("You have never seen that town")]
     UnseenTown,
-    #[error("That hero is busy")]
     HeroBusy,
-    #[error("That hero is hurt and needs rest")]
     HeroHurt,
-    #[error("You have as many heroes as people can keep apart. Another age brings another place")]
     HeroesFull,
-    #[error("Somebody is on the way there already")]
     TripUnderWay,
-    #[error("A party has room for {0}")]
     PartyFull(u8),
-    #[error("Heroes take over a squad on your own land")]
     LeadAtHome,
-    #[error("There is no room to show another relic there")]
     ShelfFull,
 }
+
+impl CommandError {
+    /// For players to read, without a full stop.
+    pub fn word(&self) -> String {
+        match *self {
+            Self::NotEnough(r) => say!("Not enough of this: {goods}", goods = r.word()),
+            Self::NeedsTech(t) => say!("Requires a discovery: {technology}", technology = t.word()),
+            Self::Blocked => say!("Something is in the way"),
+            Self::OutsideTerritory => say!("Outside your borders"),
+            Self::BadSite => say!("The land here is unsuitable"),
+            Self::TooCloseToTown => say!("Too close to another town"),
+            Self::LimitReached => say!("You have as many of these as you can"),
+            Self::WonderTaken => say!("Another realm already completed this wonder"),
+            Self::NotEnoughPeople => say!("Not enough citizens"),
+            Self::NotYours => say!("You cannot order that"),
+            Self::Gone => say!("That is no longer there"),
+            Self::Protected => say!("This realm is protected from war for now"),
+            Self::PactInForce => say!("A pact stands in the way"),
+            Self::NotNow => say!("Not possible right now"),
+            Self::Invalid => say!("That order makes no sense"),
+            Self::Truce(n) => {
+                say!(n => "They must have fair warning. War can begin in {n} second", "They must have fair warning. War can begin in {n} seconds")
+            }
+            Self::NoRoom => say!("There is no room in the stores for that"),
+            Self::TooClose => say!("Those places are too close together to trade between"),
+            Self::HallBusy => say!("The town hall is busy with something else"),
+            Self::NeedsHall(n) => say!(
+                "Needs a better hall: {hall}",
+                hall = HALLS[usize::from(n).clamp(1, HALLS.len()) - 1].word()
+            ),
+            Self::NeedsAge(a) => say!("Too early. It takes an age: {age}", age = a.word()),
+            Self::NoChair => say!("Every governor's chair is taken. Another town would mean another chair"),
+            Self::NoSeaWay => say!("No ship can get there"),
+            Self::Sworn => say!("You have sworn never to build one"),
+            Self::ShipFull => say!("There is no room left aboard"),
+            Self::NeedsBuilding(k) => say!("Needs a working building: {building}", building = k.word()),
+            Self::NeedsCulture(n) => say!("Needs {n} culture", n),
+            Self::FaithTaken => say!("Another realm has founded that one"),
+            Self::NoFaithLeft => say!("Every faith there is has been founded"),
+            Self::CradleTaken => say!("Your shrines stand where another faith began. Build one in another town"),
+            Self::HasFaith => say!("You have founded a faith already"),
+            Self::RulerAway => say!("Their ruler is away. It would not be sporting"),
+            Self::Allies => say!("One does not do that to an ally"),
+            Self::Sheltered => say!("You are protected yourself for now. Leave others in peace as well"),
+            Self::OnGuard(n) => {
+                say!(n => "Everyone there is on their guard. Try again in {n} second", "Everyone there is on their guard. Try again in {n} seconds")
+            }
+            Self::AgentBusy => say!("That agent is busy"),
+            Self::UnseenTown => say!("You have never seen that town"),
+            Self::HeroBusy => say!("That hero is busy"),
+            Self::HeroHurt => say!("That hero is hurt and needs rest"),
+            Self::HeroesFull => {
+                say!("You have as many heroes as people can keep apart. Another age brings another place")
+            }
+            Self::TripUnderWay => say!("Somebody is on the way there already"),
+            Self::PartyFull(n) => say!("A party has room for {n}", n),
+            Self::LeadAtHome => say!("Heroes take over a squad on your own land"),
+            Self::ShelfFull => say!("There is no room to show another relic there"),
+        }
+    }
+}
+
+impl std::fmt::Display for CommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&hm_words::english(&self.word()))
+    }
+}
+
+impl std::error::Error for CommandError {}

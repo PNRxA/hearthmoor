@@ -25,7 +25,7 @@ func _ready() -> void:
 	Game.notice.connect(push)
 
 
-func push(kind: String, text: String, tile: Vector2i) -> void:
+func push(kind: String, text: String, tile: Vector2i, _which := "") -> void:
 	if kind == "epic" and not Db.list("ages").any(func(a: Dictionary) -> bool: return text.contains(str(a["name"]))):
 		_hud.banner.show_event(text, "")
 	elif kind == "epic":
@@ -111,7 +111,7 @@ func _make(kind: String, text: String, tile: Vector2i) -> Control:
 	var words := Ui.vbox(2, [label])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if long:
-		words.add_child(Ui.label("Read all of it", "Gold"))
+		words.add_child(Ui.label(Say.t("Read all of it"), "Gold"))
 	p.add_child(Ui.hbox(8, [Ui.img(Ui.icon(str(ICONS.get(kind, "info"))), 16), words, times]))
 	p.set_meta("text", text)
 	p.set_meta("kind", kind)
@@ -130,7 +130,7 @@ func _make(kind: String, text: String, tile: Vector2i) -> Control:
 		else:
 			p.queue_free()
 	Pad.clickable(p, fly)
-	Pad.second(p, "Put away", p.queue_free)
+	Pad.second(p, Say.t("Put away"), p.queue_free)
 	p.gui_input.connect(func(e: InputEvent) -> void:
 		var b := e as InputEventMouseButton
 		if b == null or not b.pressed:

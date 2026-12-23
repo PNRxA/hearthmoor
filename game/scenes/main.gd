@@ -76,18 +76,18 @@ func _ask_to_quit() -> void:
 		return
 	# The computer may be shutting down and not wait for an answer.
 	Recovery.keep()
-	var names := " and ".join(lost.map(Recovery.called))
-	_ask("Leave without saving?", "What you have changed in %s since it was last saved would be lost." % names, [
-		["Stay", Callable(), false],
-		["Leave it", func() -> void:
+	var names := "\n".join(lost.map(Recovery.called))
+	_ask(Say.t("Leave without saving?"), Say.t("What you have changed here since it was last saved would be lost:") + "\n" + names, [
+		[Say.t("Stay"), Callable(), false],
+		[Say.t("Leave it"), func() -> void:
 			Recovery.drop_all()
 			_quit.call(), false],
-		["Save and leave", func() -> void:
+		[Say.t("Save and leave"), func() -> void:
 			var trouble := Recovery.save_all()
 			if trouble.is_empty():
 				_quit.call()
 			else:
-				_ask("It could not be saved", trouble, [["Back", Callable(), true]] as Array[Array]), true]] as Array[Array])
+				_ask(Say.t("It could not be saved"), trouble, [[Say.t("Back"), Callable(), true]] as Array[Array]), true]] as Array[Array])
 
 
 ## Over everything else, the letters of a gamepad included.
@@ -242,16 +242,16 @@ func _on_state(state: String) -> void:
 	match state:
 		"connecting":
 			if _hud != null:
-				var why := "The connection to your friend's world was lost. You will be back by yourself as soon as it answers."
+				var why := Say.t("The connection to your friend's world was lost. You will be back by yourself as soon as it answers.")
 				if _code.is_empty():
-					why = Game.reconnect_reason() + ". You will be back by yourself as soon as it answers."
-				_overlay.open("Reconnecting", true, why)
+					why = Game.reconnect_reason() + "\n" + Say.t("You will be back by yourself as soon as it answers.")
+				_overlay.open(Say.t("Reconnecting"), true, why)
 			elif not _code.is_empty():
-				_overlay.open("Looking for your friend's world", false)
+				_overlay.open(Say.t("Looking for your friend's world"), false)
 			else:
-				_overlay.open("Waking the world" if _at_home() else "Finding %s" % _address, false)
+				_overlay.open(Say.t("Waking the world") if _at_home() else Say.t("Finding {address}", {address = _address}), false)
 		"joining":
-			_overlay.open("Entering the realm" if _hud == null else "Reconnecting", _hud != null)
+			_overlay.open(Say.t("Entering the realm") if _hud == null else Say.t("Reconnecting"), _hud != null)
 		"lobby":
 			_overlay.close()
 		"playing":
@@ -307,31 +307,31 @@ func _on_failed(reason: String) -> void:
 	# What has become of the code that we joined with.
 	var code_state := "" if _code.is_empty() else str(Game.code_state())
 	var removed := code_state == "removed"
-	var actions: Array[Array] = [["Main menu", _go_home, _at_home() or removed]]
+	var actions: Array[Array] = [[Say.t("Main menu"), _go_home, _at_home() or removed]]
 	if _editor != null or _menu != null and _menu.in_workshop():
-		actions = [["Back to work", _go_home, true]]
+		actions = [[Say.t("Back to work"), _go_home, true]]
 	match code_state:
 		"removed":
 			# Nobody knocks again where they were shown the door.
 			pass
 		"spent":
 			# With the old code nobody will ever be found again.
-			reason += "\nTheir world has another code each time it is hosted, so ask your friend for the new one."
-			actions.push_front(["Enter another code", _ask_for_code.bind(""), true])
+			reason += "\n" + Say.t("Their world has another code each time it is hosted, so ask your friend for the new one.")
+			actions.push_front([Say.t("Enter another code"), _ask_for_code.bind(""), true])
 		"wrong":
-			actions.push_front(["Change the code", _ask_for_code.bind(_code), true])
+			actions.push_front([Say.t("Change the code"), _ask_for_code.bind(_code), true])
 		_:
 			if not _code.is_empty():
-				actions.push_front(["Change the code", _ask_for_code.bind(_code), false])
+				actions.push_front([Say.t("Change the code"), _ask_for_code.bind(_code), false])
 			if not _at_home():
-				actions.push_front(["Try again", _join_again, true])
-	var title := "Could not connect"
+				actions.push_front([Say.t("Try again"), _join_again, true])
+	var title := Say.t("Could not connect")
 	if removed:
-		title = "You were removed"
+		title = Say.t("You were removed")
 	elif _hud != null:
-		title = "Connection lost"
+		title = Say.t("Connection lost")
 	elif _at_home():
-		title = "This world cannot be opened"
+		title = Say.t("This world cannot be opened")
 	_notice = NoticeWin.new(title, reason, actions)
 	Navigator.unasked(_notice)
 	var dim := ColorRect.new()

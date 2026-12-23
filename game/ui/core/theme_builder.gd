@@ -4,6 +4,9 @@ class_name ThemeBuilder
 const FONT_BODY := "res://assets/fonts/HearthmoorBody.ttf"
 const FONT_HEADING := "res://assets/fonts/HearthmoorHeading.ttf"
 const FONT_DISPLAY := "res://assets/fonts/HearthmoorDisplay.ttf"
+## For the thousands of signs of Chinese and Japanese, which write many of the same ones differently.
+const FONT_CHINESE := "res://assets/fonts/HearthmoorSC.ttf"
+const FONT_JAPANESE := "res://assets/fonts/HearthmoorJP.ttf"
 
 ## Panel name: content margins (l, t, r, b), then flat fallback colours (fill, border).
 const PANELS := {
@@ -37,6 +40,8 @@ const PANELS := {
 	"minimap_frame": [10, 10, 10, 10, "00000000", "9c5b2f"],
 }
 const NOTICE_MARGINS := [20, 8, 12, 10, "3a2430", "f0b93f"]
+## The fonts of `for_headings`, by the font they are made of.
+static var _larger: Dictionary[Font, FontFile] = {}
 
 
 ## Plain boxes for high contrast: near black or white with a clear edge. `[fill, border, width]` by the start of the name.
@@ -123,7 +128,53 @@ static func font(path: String) -> Font:
 	return load(path) as Font if ResourceLoader.exists(path) else ThemeDB.fallback_font
 
 
+## Tells the fonts where to look for letters they do not have. Always, because languages are listed by their own names and players may be
+## called anything.
+static func _link_fonts() -> void:
+	var chinese := load(FONT_CHINESE) as Font
+	var japanese := load(FONT_JAPANESE) as Font
+	var large: Array[Font] = [chinese, japanese]
+	if Say.language().begins_with("ja"):
+		large.reverse()
+	var larger: Array[Font] = []
+	for f in large:
+		larger.append(for_headings(f))
+	(load(FONT_BODY) as Font).fallbacks = large
+	(load(FONT_HEADING) as Font).fallbacks = larger
+	var all: Array[Font] = [load(FONT_HEADING) as Font]
+	(load(FONT_DISPLAY) as Font).fallbacks = all
+	ThemeDB.fallback_font.fallbacks = large
+
+
+## The same font for headings. One of its pixels is one of size 16, and in size 24 it would be one and a half. This one takes two, by
+## counting fewer units for the size of a letter: the number of them stands in the table called "head".
+static func for_headings(f: Font) -> FontFile:
+	if not _larger.has(f):
+		var made := f.duplicate() as FontFile
+		var data := made.data
+		for table in range(12, 12 + 16 * (data[4] * 256 + data[5]), 16):
+			if data.slice(table, table + 4).get_string_from_ascii() == "head":
+				var at := (data[table + 8] << 24 | data[table + 9] << 16 | data[table + 10] << 8 | data[table + 11]) + 18
+				var units := (data[at] * 256 + data[at + 1]) * 3 / 4
+				data[at] = units >> 8
+				data[at + 1] = units & 255
+		made.data = data
+		_larger[f] = made
+	return _larger[f]
+
+
+## The font for great titles is a blackletter, and has only Latin letters. Other languages get twice the size of the headings.
+static func _title_font() -> Array:
+	# The font itself, without those that help it out.
+	var blackletter := (load(FONT_DISPLAY) as Font).get_rids()[0]
+	for letter in str(Say.languages().get(Say.language(), "")):
+		if not TextServerManager.get_primary_interface().font_has_char(blackletter, letter.unicode_at(0)):
+			return [FONT_HEADING, 48]
+	return [FONT_DISPLAY, 40]
+
+
 static func build() -> Theme:
+	_link_fonts()
 	var t := Theme.new()
 	t.default_font = font(FONT_BODY)
 	t.default_font_size = Ui.font_px(16)
@@ -168,7 +219,8 @@ static func _labels(t: Theme) -> void:
 	for v: String in colors:
 		t.set_type_variation(v, "Label")
 		t.set_color("font_color", v, colors[v] as Color)
-	var fonts := {"Head": [FONT_HEADING, 24], "InkHead": [FONT_HEADING, 24], "Title": [FONT_DISPLAY, 40], "Huge": [FONT_DISPLAY, 80],
+	var great := _title_font()
+	var fonts := {"Head": [FONT_HEADING, 24], "InkHead": [FONT_HEADING, 24], "Title": great, "Huge": [great[0], int(great[1]) * 2],
 		"Big": [FONT_BODY, 32]}
 	for v: String in fonts:
 		var spec: Array = fonts[v]

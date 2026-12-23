@@ -26,7 +26,7 @@ func _ready() -> void:
 	add_child(Ui.hbox(8, [_icon, _name, close]))
 	_text = Rich.new().wrap()
 	add_child(_text)
-	_plan = Ui.button("Plan an expedition", "expedition", func() -> void: _hud.open_window(PlanWin.new(_site)), "SmallButton")
+	_plan = Ui.button(Say.t("Plan an expedition"), "expedition", func() -> void: _hud.open_window(PlanWin.new(_site)), "SmallButton")
 	_plan.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_plan.visible = false
 	add_child(_plan)
@@ -54,13 +54,14 @@ func show_tile(sel: Dictionary) -> void:
 	if not cover in ["none", ""]:
 		lines.append("[i cover/%s] %s. %s" % [cover, Db.label("covers", cover), Db.entry("covers", cover)["desc"]])
 	if bool(info.get("road", false)):
-		lines.append("[i road] A road runs here. Everyone moves faster on it.")
+		lines.append("[i road] " + Say.t("A road runs here. Everyone moves faster on it."))
 	var owner_id: Variant = info.get("owner")
 	if owner_id == null or int(owner_id) < 0:
-		lines.append(Ui.colored("Unclaimed land", Ui.MUTED))
+		lines.append(Ui.colored(Say.t("Unclaimed land"), Ui.MUTED))
 	else:
 		var c := _hud.civ(int(owner_id))
-		lines.append("Belongs to %s" % Ui.colored(Ui.plain(str(c.get("name", "someone"))), Ui.banner(int(c.get("color", 0)), 3)))
+		# translators: stands where the name of a realm would
+		lines.append(Say.t("Belongs to {realm}", {realm = Ui.colored(Ui.plain(str(c.get("name", Say.t("someone")))), Ui.banner(int(c.get("color", 0)), 3))}))
 	for s: Dictionary in Folk.own()["stones"]:
 		if s["at"] == sel["tile"]:
 			_show_stone(s)
@@ -80,9 +81,9 @@ func _show_site(s: Dictionary) -> void:
 	_name.text = str(q["name"])
 	var lines: Array[String] = [str(q["desc"])]
 	if bool(s["spent"]):
-		lines.append(Ui.colored("Somebody has been here. There is nothing left to find.", Ui.MUTED))
+		lines.append(Ui.colored(Say.t("Somebody has been here. There is nothing left to find."), Ui.MUTED))
 	else:
-		lines.append(Ui.colored("%s. A party needs %s to get here." % [Heroes.DEPTHS[clampi(int(s["depth"]), 1, 3) - 1], Ui.ticks(float(s["way"]))], Ui.MUTED))
+		lines.append(Ui.colored(Heroes.depth(int(s["depth"])) + " " + Say.t("A party needs {time} to get here.", {time = Ui.ticks(float(s["way"]))}), Ui.MUTED))
 		if not str(s["needs"]).is_empty():
 			lines.append(Ui.colored(str(s["needs"]), Ui.BAD))
 	_plan.visible = not bool(s["spent"])
@@ -97,6 +98,6 @@ func _show_stone(s: Dictionary) -> void:
 	var lines: Array[String] = []
 	if not str(s["title"]).is_empty():
 		lines.append(Ui.colored(Ui.plain(str(s["title"])), Ui.GOLD))
-	lines.append("\"%s\"" % Ui.plain(str(s["words"])))
-	lines.append(Ui.colored("%s, %s" % ["Put up in the" if bool(s["statue"]) else "Aged %d, since the" % int(s["age"]), Timeline.when(int(s["tick"])).to_lower()], Ui.MUTED))
+	lines.append(Say.quote(Ui.plain(str(s["words"]))))
+	lines.append(Ui.colored(Say.t("Put up: {when}", {when = Timeline.when(int(s["tick"]))}) if bool(s["statue"]) else Say.t("Aged {age}. Here since: {when}", {age = int(s["age"]), when = Timeline.when(int(s["tick"]))}), Ui.MUTED))
 	_text.set_rich("\n".join(lines))

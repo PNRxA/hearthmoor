@@ -1,7 +1,7 @@
 use crate::{Amount, Cost, Feature, Resource::*, Tech, UnitKind, book};
 
 kinds! {
-    BuildCategory {
+    BuildCategory in "category of buildings" {
         Civic = "civic", "Civic";
         Gathering = "gathering", "Gathering";
         Industry = "industry", "Industry";
@@ -12,7 +12,7 @@ kinds! {
 }
 
 kinds_with_room! {
-    BuildingKind {
+    BuildingKind in "building" {
         TownCenter = "town_center", "Town Hall";
         House = "house", "House";
         Storehouse = "storehouse", "Storehouse";
@@ -81,7 +81,7 @@ kinds_with_room! {
 
 kinds! {
     /// Something a building offers to houses within its radius.
-    Service {
+    Service in "service" {
         Water = "water", "Clean Water";
         Trade = "trade", "Market Access";
         Faith = "faith", "Faith";
@@ -858,6 +858,18 @@ impl BuildingKind {
                 | BuildingKind::ForesterLodge
                 | BuildingKind::Levee
         )
+    }
+    /// "granary", but "the Great Archive".
+    pub fn within_text(self) -> String {
+        if self.is_wonder() {
+            crate::texts::title_inside(self.name())
+        } else {
+            self.name().to_lowercase()
+        }
+    }
+    /// Its name within a sentence, for players to read. Unlike [`Self::inside`], this knows about wonders.
+    pub fn mentioned(self) -> String {
+        hm_words::known_in(Self::CONTEXT_INSIDE, &self.within_text(), &[])
     }
     pub const fn is_wonder(self) -> bool {
         matches!(self.usual().category, BuildCategory::Wonder)

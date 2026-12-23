@@ -37,13 +37,13 @@ func _ready() -> void:
 	add_child(_date)
 	_speeds = Segments.new(0)
 	_speeds.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	for s: Array in [["0", "pause", "Pause\n{pause_game}"], [str(Hud.HALF), "slow", "Half speed\nFor those who like to take their time."], ["1", "play", "Normal speed\n1x"], ["2", "fast", "Fast\n2x"], ["3", "faster", "Fastest\n3x"]]:
+	for s: Array in [["0", "pause", Say.t("Pause\n{pause_game}")], [str(Hud.HALF), "slow", Say.t("Half speed\nFor those who like to take their time.")], ["1", "play", Say.t("Normal speed\n1x")], ["2", "fast", Say.t("Fast\n2x")], ["3", "faster", Say.t("Fastest\n3x")]]:
 		_speeds.add(str(s[0]), "", str(s[1]), Ui.keyed.bind(str(s[2])), "SpeedButton")
 	_speeds.picked.connect(func(id: String) -> void: Game.set_speed(id.to_int()))
 	add_child(_speeds)
 	var menu := Ui.button("", "menu", func() -> void: _hud.open_menu(), "IconButton")
 	menu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	Ui.tip(menu, Ui.keyed.bind("Menu\n<<{back}|{pad_menu}>>"))
+	Ui.tip(menu, Ui.keyed.bind(Say.t("Menu\n<<{back}|{pad_menu}>>")))
 	add_child(menu)
 	Game.world_updated.connect(refresh)
 	Settings.changed.connect(func(key: String) -> void:
@@ -65,7 +65,7 @@ func refresh() -> void:
 	_time = float(w["time_of_day"])
 	_sky.queue_redraw()
 	_season.texture = Ui.icon("season/" + str(w["season"]))
-	_date.text = "%s\nYear %d" % [Db.label("seasons", str(w["season"])), int(w["year"])]
+	_date.text = Say.t("{season}\nYear {year}", {season = Db.label("seasons", str(w["season"])), year = str(int(w["year"]))})
 	_speeds.visible = Hud.may_set_speed()
 	_speeds.button(str(Hud.HALF)).visible = Settings.on("half_speed") or int(w["speed"]) == Hud.HALF
 	_speeds.select(str(int(w["speed"])))
@@ -106,13 +106,13 @@ func _tip() -> String:
 	var tick := int(w["tick"])
 	var day := tick / 900 % 3 + 1
 	var hour := int(float(w["time_of_day"]) * 24.0)
-	var t := "%s, year %d\nDay %d of 3, about %d:00" % [Db.label("seasons", str(w["season"])), int(w["year"]), day, hour]
+	var t := Say.t("{season}, year {year}\nDay {day} of 3, about {hour}:00", {season = Db.label("seasons", str(w["season"])), year = str(int(w["year"])), day = int(day), hour = hour})
 	t += "\n[i weather/%s] %s" % [w["weather"], Db.label("weathers", str(w["weather"]))]
-	t += "\n---\n%s\nNext season in %s" % [Db.entry("seasons", str(w["season"])).get("desc", ""), Ui.ticks(2700 - tick % 2700)]
+	t += "\n---\n%s\n%s" % [Db.entry("seasons", str(w["season"])).get("desc", ""), Say.t("Next season in {time}", {time = Ui.ticks(2700 - tick % 2700)})]
 	var past: Array = (Game.chronicle() as Dictionary)["past"]
 	if not past.is_empty():
 		var last: Dictionary = past[past.size() - 1]
-		t += "\n---\n[i laurel] After the Era of %s" % Ui.plain(str(last["winner_name"]))
+		t += "\n---\n[i laurel] " + Say.t("After the Era of {realm}", {realm = Ui.plain(str(last["winner_name"]))})
 	if int(w["speed"]) == 0:
-		t += "\n" + Ui.colored("Paused", Ui.AMBER)
+		t += "\n" + Ui.colored(Say.t("Paused"), Ui.AMBER)
 	return t

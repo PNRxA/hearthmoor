@@ -8,6 +8,7 @@ signal restyle_requested
 ## The realm has fallen and its ruler wants another go in the same world.
 signal afresh_requested
 
+# translate
 const PANELS := {
 	"tech": ["research", "panel_tech", "Technologies ({panel_tech})\nPlan what your scholars study."],
 	"realm": ["crown", "panel_realm", "Realm ({panel_realm})\nEconomy, laws, towns, governors and faith."],
@@ -183,7 +184,7 @@ func _build_right() -> void:
 	for id: String in PANELS:
 		var spec: Array = PANELS[id]
 		var b := Ui.button("", str(spec[0]), toggle_panel.bind(id), "TightButton")
-		Ui.tip(b, Ui.keyed.bind(str(spec[2])))
+		Ui.tip(b, Ui.keyed.bind(Say.known(str(spec[2]))))
 		row.add_child(b)
 		_shortcuts[id] = b
 		var dot := Ui.img(Ui.icon("info"), 16)
@@ -206,12 +207,12 @@ func _build_right() -> void:
 	var tools := Ui.hbox(2)
 	tools.alignment = BoxContainer.ALIGNMENT_END
 	for t: Array in [
-		["home", "Home ({home})\nFly to your capital.", func() -> void: view.focus_home()],
-		["zoom_out", "Map size\nSwitch between nearby land and the whole world. <<The wheel|The right stick>> zooms too.", func() -> void: _map.toggle_zoom()],
-		["overlay", "Overlays ({overlay})\nColour the map by fertility, borders, faith or services.", func() -> void: _overlays.visible = not _overlays.visible],
-		["ping", "Ping<< (Alt + click)|>>\nPoint something out to allies and co-rulers.", _ping],
-		["chat", "Chat ({chat})", _open_chat],
-		["players", "Players (<<hold {players}|{players}>>)", _toggle_players],
+		["home", Say.t("Home ({home})\nFly to your capital."), func() -> void: view.focus_home()],
+		["zoom_out", Say.t("Map size\nSwitch between nearby land and the whole world. <<The wheel|The right stick>> zooms too."), func() -> void: _map.toggle_zoom()],
+		["overlay", Say.t("Overlays ({overlay})\nColour the map by fertility, borders, faith or services."), func() -> void: _overlays.visible = not _overlays.visible],
+		["ping", Say.t("Ping<< (Alt + click)|>>\nPoint something out to allies and co-rulers."), _ping],
+		["chat", Say.t("Chat ({chat})"), _open_chat],
+		["players", Say.t("Players (<<hold {players}|{players}>>)"), _toggle_players],
 	]:
 		var b := Ui.button("", str(t[0]), t[2] as Callable, "SmallButton")
 		Ui.tip(b, Ui.keyed.bind(str(t[1])))
@@ -567,23 +568,22 @@ func _on_target(tile: Vector2i, unit: int, building: int) -> void:
 
 
 func _ping() -> void:
-	pick_target("ping", "[i ping] <<Click|Pick>> a place to point it out.", func(tile: Vector2i, _u: int, _b: int) -> void:
+	pick_target("ping", "[i ping] " + Say.t("<<Click|Pick>> a place to point it out."), func(tile: Vector2i, _u: int, _b: int) -> void:
 		Game.ping_map(Vector2(tile) + Vector2(0.5, 0.5)))
 
 
 ## Starts choosing where `caravan` should trade. It leaves from the nearest town of ours.
 func pick_route(caravan: int) -> void:
 	var by_sea := str(Game.unit(caravan).get("kind", "")) == "trade_ship"
-	var where := "a Trading Dock" if by_sea else "a town, market, dock or trading post"
-	pick_target("route", "[i route] <<Click|Pick>> %s to trade with." % where,
+	pick_target("route", "[i route] " + (Say.t("<<Click|Pick>> a Trading Dock to trade with.") if by_sea else Say.t("<<Click|Pick>> a town, market, dock or trading post to trade with.")),
 		func(_tile: Vector2i, _u: int, building: int) -> void:
 			var goal := Game.building(building) as Dictionary
 			if building < 0 or goal.is_empty() or by_sea and str(goal["kind"]) != "dock":
-				toast("Pick %s" % where)
+				toast(Say.t("Pick a Trading Dock") if by_sea else Say.t("Pick a town, market, dock or trading post"))
 				return
 			var start: int = view.route_start(caravan, building)
 			if start < 0:
-				toast("You need a dock of your own to sail from" if by_sea else "You need a town to trade from")
+				toast(Say.t("You need a dock of your own to sail from") if by_sea else Say.t("You need a town to trade from"))
 				return
 			Game.command("create_route", {"caravan": caravan, "from": start, "to": building}))
 
@@ -710,7 +710,7 @@ func _number_key(k: InputEventKey) -> bool:
 	if k.ctrl_pressed:
 		_group_keys[n] = _selection.selected() if _selection.has_units() else PackedInt32Array()
 		if n > 0 and _group_lives(n):
-			toast("Group %d set. Press %s to select it." % [n, Ui.key("slot_%d" % n)], false)
+			toast(Say.t("Group {group} set. Press {key} to select it.", {group = int(n), key = Ui.key("slot_%d" % n)}), false)
 		return false
 	if _build.open_category.is_empty() and _group_lives(n):
 		return false
@@ -819,7 +819,7 @@ func _next_idle(by := 1) -> void:
 		if str(Game.unit(id).get("activity", "")) == "idle":
 			idle.append(id)
 	if idle.is_empty():
-		toast("Nobody is standing idle", false)
+		toast(Say.t("Nobody is standing idle"), false)
 		return
 	_idle_at = posmod(_idle_at + by, idle.size())
 	var id := idle[_idle_at]
@@ -885,21 +885,22 @@ func _listen_for_news() -> void:
 	_units_known = units
 
 
-func _on_notice(kind: String, text: String, _tile: Vector2i) -> void:
+## `which` is the message in English with its places open.
+func _on_notice(kind: String, text: String, _tile: Vector2i, which: String) -> void:
 	var me := str(civ(Game.my_civ()).get("name", ""))
-	if text.contains("sighted") and text.contains("heading for your "):
+	if which.contains("sighted") and which.contains("heading for your "):
 		Sound.sting("raiders")
-	elif not me.is_empty() and text.contains(me) and (text.ends_with(" have made peace.") or text.ends_with(" are now allies.")):
+	elif not me.is_empty() and text.contains(me) and which in ["{one} and {other} have made peace.", "{one} and {other} are now allies."]:
 		Sound.sting("peace")
 	if kind != "epic":
 		return
-	if text.contains("won the age"):
+	if which.contains("won the age"):
 		if not me.is_empty() and text.contains(me):
 			Sound.play("victory")
 		Sound.sting("wonder")
-	elif text.begins_with("Great deed:"):
+	elif which.begins_with("Great deed:"):
 		Sound.play("deed")
-	elif text.contains(" has completed "):
+	elif which.contains(" has completed "):
 		Sound.sting("wonder")
 
 
@@ -920,8 +921,8 @@ func _check_fallen() -> void:
 	view.clear_selection()
 	if _desk.ends_with_us():
 		return
-	var end := NoticeWin.new("The hearth goes cold", "Your last town is gone and your people have taken to the roads. The world remembers, and there is still room in it for a new beginning.",
-		[["Start afresh", func() -> void: afresh_requested.emit(), true], ["Leave", func() -> void: leave_requested.emit(), false]])
+	var end := NoticeWin.new(Say.t("The hearth goes cold"), Say.t("Your last town is gone and your people have taken to the roads. The world remembers, and there is still room in it for a new beginning."),
+		[[Say.t("Start afresh"), func() -> void: afresh_requested.emit(), true], [Say.t("Leave"), func() -> void: leave_requested.emit(), false]])
 	Navigator.unasked(end)
 	open_window(end)
 

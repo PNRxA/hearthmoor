@@ -7,6 +7,7 @@ use crate::{
 use hm_content::{Beast, Feature, PoiKind, Terrain};
 use hm_protocol::TilePos;
 use hm_sim::{MadeMap, worldgen};
+use hm_words::say;
 use std::fmt::Write;
 
 pub const FORMAT: u32 = 1;
@@ -146,7 +147,7 @@ impl MapFile {
         page.whole("format", FORMAT, FORMAT);
         let side = |key| page.whole(key, limits::MAP_LEAST.into(), limits::MAP_MOST.into());
         let (Some(w), Some(h)) = (side("width"), side("height")) else {
-            page.wrong("", "A map needs a width and a height.");
+            page.wrong("", say!("A map needs a width and a height."));
             return desk.sign(Self::sea(1, 1));
         };
         let (w, h) = (w as u16, h as u16);
@@ -161,14 +162,19 @@ impl MapFile {
             page.has(key);
             let rows: Vec<&str> = text.lines().map(str::trim_end).filter(|l| !l.is_empty()).collect();
             if rows.len() != usize::from(h) {
-                let what = format!("There are {} rows. The height of the map is {h}.", rows.len());
+                let what = say!(
+                    "There are {n} rows. The height of the map is {most}.",
+                    n = rows.len(),
+                    most = h
+                );
                 page.wrong(key, what);
                 return Vec::new();
             }
             if let Some(y) = rows.iter().position(|r| r.len() != usize::from(w)) {
-                let what = format!(
-                    "Row {} does not have {w} letters, which is the width of the map.",
-                    y + 1
+                let what = say!(
+                    "Row {row} does not have {width} letters, which is the width of the map.",
+                    row = y + 1,
+                    width = w
                 );
                 page.wrong(key, what);
                 return Vec::new();
@@ -176,7 +182,14 @@ impl MapFile {
             rows
         };
         let strange = |key: &'static str, x: usize, y: usize| {
-            page.wrong(key, format!("Letter {} of row {} means nothing.", x + 1, y + 1));
+            page.wrong(
+                key,
+                say!(
+                    "Letter {letter} of row {row} means nothing.",
+                    letter = x + 1,
+                    row = y + 1
+                ),
+            );
         };
         'ground: for (y, row) in rows("ground").iter().enumerate() {
             for (x, b) in row.bytes().enumerate() {
@@ -196,12 +209,12 @@ impl MapFile {
                     break 'growth;
                 };
                 if desk.is_clear() && !fits(g.1, m.terrain[i]) {
-                    let what = format!(
-                        "{} cannot be on {}, at letter {} of row {}.",
-                        g.1.name(),
-                        m.terrain[i].name(),
-                        x + 1,
-                        y + 1
+                    let what = say!(
+                        "These two cannot be in one place, at letter {letter} of row {row}: {what}, {ground}.",
+                        letter = x + 1,
+                        row = y + 1,
+                        what = g.1.word(),
+                        ground = m.terrain[i].word()
                     );
                     page.wrong("growth", what);
                     break 'growth;

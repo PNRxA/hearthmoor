@@ -10,14 +10,14 @@ var _none: Label
 
 
 func _init(owner_hud: Hud) -> void:
-	super(owner_hud, "Heroes", Vector2(976, 640))
+	super(owner_hud, Say.t("Heroes"), Vector2(976, 640))
 
 
 func build() -> void:
-	_tabs = tabs([PackedStringArray(["band", "Heroes", "heroes"]), PackedStringArray(["roads", "Expeditions", "expedition"]),
-		PackedStringArray(["relics", "Relics", "relic"])], show_tab)
+	_tabs = tabs([PackedStringArray(["band", Say.t("Heroes"), "heroes"]), PackedStringArray(["roads", Say.t("Expeditions"), "expedition"]),
+		PackedStringArray(["relics", Say.t("Relics"), "relic"])], show_tab)
 	body.add_child(_tabs)
-	_none = Ui.para("There are no heroes in this world. Scenarios and the guided first game do without them.")
+	_none = Ui.para(Say.t("There are no heroes in this world. Scenarios and the guided first game do without them."))
 	body.add_child(_none)
 	_pages = {"band": BandPage.new(hud), "roads": RoadsPage.new(hud), "relics": RelicsPage.new(hud)}
 	for id: String in _pages:

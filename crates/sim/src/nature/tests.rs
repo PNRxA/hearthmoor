@@ -1,6 +1,7 @@
 use super::*;
 use BuildingKind as B;
 use CommandError as Er;
+use hm_words::english;
 
 const A: CivId = CivId(0);
 const Z: CivId = CivId(1);
@@ -679,7 +680,7 @@ fn a_storm_counts_ships_and_not_harbours() {
     sim.drain_events();
     sim.foretell(Hazard::Gale, TilePos::new(x, home.y), 1.0);
     let said = sim.drain_events();
-    let ships = |e: &SimEvent| matches!(e, SimEvent::Notice(Audience::Civ(A), n) if n.text.contains("2 ships in its path, 1 of them in port"));
+    let ships = |e: &SimEvent| matches!(e, SimEvent::Notice(Audience::Civ(A), n) if english(&n.text).contains("2 ships in its path, 1 of them in port"));
     assert!(said.iter().any(ships), "{said:?}");
 }
 

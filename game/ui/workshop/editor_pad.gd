@@ -20,7 +20,7 @@ func _on_pad() -> void:
 
 
 func lost_pad() -> void:
-	_editor.toast("The gamepad is gone", false)
+	_editor.toast(Say.t("The gamepad is gone"), false)
 
 
 func hud_scope() -> Control:
@@ -68,11 +68,11 @@ func act(action: String, pressed: bool) -> void:
 		"pad_build" when pressed:
 			enter_hud()
 		"pad_wheel" when pressed:
-			_open_wheel(action, "Tools", _tools())
+			_open_wheel(action, Say.t("Tools"), _tools())
 		"pad_box" when pressed:
-			_open_wheel(action, "Brush", _sizes())
+			_open_wheel(action, Say.t("Brush"), _sizes())
 		"pad_windows" when pressed:
-			_open_wheel(action, "Map", _commands())
+			_open_wheel(action, Say.t("Map"), _commands())
 		"pad_menu" when pressed:
 			_editor.back()
 			Pad.nav.look_again()
@@ -101,27 +101,27 @@ func _tools() -> Array[Dictionary]:
 func _sizes() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for n in SIZES:
-		var note := "1 tile" if n == 1 else "%d tiles across" % n
+		var note := Say.n(n, "{n} tile across", "{n} tiles across")
 		out.append(_entry("ping" if _editor.tools.round_brush else "grid", str(n), _editor.tools.set_brush.bind(n), false, _editor.tools.size_now == n, note))
 	return out
 
 
 func _commands() -> Array[Dictionary]:
 	return [
-		_entry("play", "Try it out", _editor.try_out), _entry("save", "Save", _editor.save, bool(_editor._state["saved"])),
-		_entry("check", "Look at the checks", enter_hud.bind(_editor._checks)), _entry("workshop/left_right", "Mirror", enter_hud.bind(_editor.tools._mirror)),
-		_entry("edit", "Name and description", _editor.describe), _entry("rotate", "Make the land anew", _editor.scramble),
-		_entry("help", "How to draw a map", func() -> void: _editor._open(EditorHelp.new())), _entry("menu", "Menu", _editor.open_menu),
+		_entry("play", Say.t("Try it out"), _editor.try_out), _entry("save", Say.t("Save"), _editor.save, bool(_editor._state["saved"])),
+		_entry("check", Say.t("Look at the checks"), enter_hud.bind(_editor._checks)), _entry("workshop/left_right", Say.t("Mirror"), enter_hud.bind(_editor.tools._mirror)),
+		_entry("edit", Say.t("Name and description"), _editor.describe), _entry("rotate", Say.t("Make the land anew"), _editor.scramble),
+		_entry("help", Say.t("How to draw a map"), func() -> void: _editor._open(EditorHelp.new())), _entry("menu", Say.t("Menu"), _editor.open_menu),
 	]
 
 
 func hints() -> Array[Array]:
 	if wheel != null:
 		return wheel.hints()
-	var press := "Paint" if _editor.tools.tool in ["ground", "raise", "lower", "growth", "clear"] else "Put it here"
+	var press := Say.t("Paint") if _editor.tools.tool in ["ground", "raise", "lower", "growth", "clear"] else Say.t("Put it here")
 	if _editor.tools.tool == "river":
-		press = "Hold, move and let go"
+		press = Say.t("Hold, move and let go")
 	elif _editor.tools.tool == "fill":
-		press = "Fill from here"
-	return [["pad_select", press], ["pad_order", "Take what is here"], ["pad_wheel", "Tools"], ["pad_box", "Brush"], ["pad_build", "All choices"],
-		["pad_prev_town", "Undo"], ["pad_next_town", "Do it again"], ["pad_windows", "More"], ["overlay", "Checks"], [MapPad.NUDGE, "One tile"]]
+		press = Say.t("Fill from here")
+	return [["pad_select", press], ["pad_order", Say.t("Take what is here")], ["pad_wheel", Say.t("Tools")], ["pad_box", Say.t("Brush")], ["pad_build", Say.t("All choices")],
+		["pad_prev_town", Say.t("Undo")], ["pad_next_town", Say.t("Do it again")], ["pad_windows", Say.t("More")], ["overlay", Say.t("Checks")], [MapPad.NUDGE, Say.t("One tile")]]

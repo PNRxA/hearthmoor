@@ -50,7 +50,7 @@ mod util;
 mod wardrobe;
 mod wild;
 
-use crate::{game_client::GameClient, mirror::mirror};
+use crate::{dict::shown, game_client::GameClient, mirror::mirror};
 use art::Loader;
 pub use art::terrain_color;
 use godot::{
@@ -553,7 +553,7 @@ impl WorldView {
                 Event::Placement(v) => {
                     self.signals()
                         .placement_info()
-                        .emit(v.ok, &GString::from(&v.reason), &GString::from(&v.detail));
+                        .emit(v.ok, &shown(&v.reason), &shown(&v.detail));
                 }
                 Event::Target { tile, unit, building } => {
                     self.signals().target_picked().emit(vec2i(tile), unit, building);

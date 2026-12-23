@@ -3,6 +3,7 @@
 
 use super::fame::words;
 use super::*;
+use hm_words::{known, known_in};
 
 /// Portraits of our own people come after those of strangers: `portrait/folk_<n>` is face `100 + n`.
 const FOLK_FACES: u8 = 100;
@@ -25,26 +26,28 @@ pub(super) fn page_text(p: &Person, page: usize) -> String {
         FellOut | MadeFriends | MadeUp => ("name", Name(t.with).family_name().to_string()),
         TookWork | HelpsOut => (
             "place",
-            BuildingKind::from_index(at).map_or_else(String::new, |k| k.name().to_lowercase()),
+            BuildingKind::from_index(at).map_or_else(String::new, |k| k.mentioned()),
         ),
-        MovedUp => (
-            "place",
-            HOUSE_TIERS[at.clamp(1, HOUSE_TIERS.len()) - 1].name.to_lowercase(),
-        ),
+        MovedUp => ("place", HOUSE_TIERS[at.clamp(1, HOUSE_TIERS.len()) - 1].inside()),
         Enlisted => (
             "thing",
-            UnitKind::from_index(at).map_or_else(String::new, |k| k.name().to_lowercase()),
+            UnitKind::from_index(at).map_or_else(String::new, |k| k.inside()),
         ),
         TookToRoad => (
             "thing",
-            Calling::from_index(at).map_or_else(String::new, |k| k.name().to_lowercase()),
+            Calling::from_index(at).map_or_else(String::new, |k| k.inside()),
         ),
-        CameBack => ("place", Quest::from_index(at).map_or("", |q| q.name()).to_string()),
-        FoundRelic => ("thing", Relic::from_index(at).map_or("", |r| r.name()).to_string()),
-        Famed => ("thing", Fame::from_index(at).map_or("", |f| f.name()).to_string()),
+        CameBack => ("place", Quest::from_index(at).map_or_else(String::new, |q| q.word())),
+        FoundRelic => ("thing", Relic::from_index(at).map_or_else(String::new, |r| r.word())),
+        Famed => ("thing", Fame::from_index(at).map_or_else(String::new, |f| f.word())),
         _ => ("name", Name(t.with).text()),
     };
     fill(line, &[(key, &value)])
+}
+
+/// One of the names for what somebody does all day, see [`JobDef`].
+fn job(title: &str) -> String {
+    known_in(texts::JOB, title, &[])
 }
 
 impl Sim {
@@ -139,25 +142,25 @@ impl Sim {
     fn detail(&self, c: usize, r: &Register, p: &Person) -> PersonDetail {
         let day = self.day();
         let age = p.age(day);
-        let squad = |u: u32| r.squads.get(&u).map_or(String::new(), |s| s.kind.name().to_lowercase());
+        let squad = |u: u32| r.squads.get(&u).map_or(String::new(), |s| s.kind.inside());
         let (mut work, mut unit) = (None, None);
         let job = match p.duty {
             Duty::Work(b) => {
                 work = Some(BuildingId(b));
                 match self.buildings.get(b) {
-                    _ if !p.grown(day) => HELPER.to_string(),
-                    Some(b) => job_in(b.kind).title.to_string(),
-                    None => JOBLESS.title.to_string(),
+                    _ if !p.grown(day) => job(HELPER),
+                    Some(b) => job_in(b.kind).word(),
+                    None => JOBLESS.word(),
                 }
             }
             Duty::March(u) => {
                 unit = Some(UnitId(u));
                 fill(MARCHING, &[("thing", &squad(u))])
             }
-            Duty::Govern => GOVERNOR.title.into(),
-            Duty::Errands => AGENT.title.into(),
-            Duty::Hero => p.calling().map_or(HERO.title, Calling::name).into(),
-            Duty::Free => match self.gangs(c).iter().find(|g| g.0 == p.id) {
+            Duty::Govern => GOVERNOR.word(),
+            Duty::Errands => AGENT.word(),
+            Duty::Hero => p.calling().map_or_else(|| HERO.word(), Calling::word),
+            Duty::Free => job(match self.gangs(c).iter().find(|g| g.0 == p.id) {
                 Some(g) => {
                     work = Some(BuildingId(g.1));
                     if p.grown(day) { BUILDER.title } else { HELPER }
@@ -168,17 +171,16 @@ impl Sim {
                     ELDERLY.. => RETIRED,
                     _ => JOBLESS.title,
                 },
-            }
-            .into(),
+            }),
         };
         let home = self.buildings.get(p.home).filter(|_| !p.away());
         let address = match home {
-            _ if p.away() => ON_THE_ROAD.into(),
-            None => SLEEPS_ROUGH.into(),
+            _ if p.away() => known(ON_THE_ROAD, &[]),
+            None => known(SLEEPS_ROUGH, &[]),
             Some(b) if b.is_town() => fill(LODGES, &[("town", &self.hall_name(b.id))]),
             Some(b) => {
-                let kind = HOUSE_TIERS[usize::from(b.tier).clamp(1, HOUSE_TIERS.len()) - 1].name;
-                fill(LIVES_IN, &[("thing", kind), ("town", &self.hall_name(b.town))])
+                let kind = HOUSE_TIERS[usize::from(b.tier).clamp(1, HOUSE_TIERS.len()) - 1].word();
+                fill(LIVES_IN, &[("thing", &kind), ("town", &self.hall_name(b.town))])
             }
         };
         let kin = (r.people.iter())
@@ -307,8 +309,8 @@ impl Sim {
             .filter(|s| self.in_view(c, s.at))
             .collect();
         let out_of_sight = |s: &&Stone| !self.in_view(c, s.at) && !all.iter().any(|o| o.is(s));
-        let known: Vec<&Stone> = r.met.iter().filter(out_of_sight).collect();
-        all.extend(known);
+        let before: Vec<&Stone> = r.met.iter().filter(out_of_sight).collect();
+        all.extend(before);
         all.sort_by_key(|s| (s.id, s.statue));
         (all.into_iter())
             .map(|s| {
@@ -319,10 +321,9 @@ impl Sim {
                     at: s.at,
                     statue: s.statue,
                     look: s.look,
-                    title: (s.calling.map(|c| c.name()))
-                        .or(s.fame.map(|f| f.name()))
-                        .unwrap_or("")
-                        .into(),
+                    title: (s.calling.map(Calling::word))
+                        .or(s.fame.map(Fame::word))
+                        .unwrap_or_default(),
                     words: fill(table[usize::from(s.words) % table.len()], &[("name", &name)]),
                     name,
                     age: s.age,

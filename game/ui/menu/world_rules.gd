@@ -17,11 +17,11 @@ var _note: Label
 func _init() -> void:
 	add_theme_constant_override("separation", 8)
 	for d: Dictionary in Db.list("ages"):
-		var tip := "%s\n%s" % [d["name"], "Everybody starts from nothing." if str(d["id"]) == "hearth" else "Everybody starts with what it takes to get here, and a village to match."]
+		var tip := "%s\n%s" % [d["name"], Say.t("Everybody starts from nothing.") if str(d["id"]) == "hearth" else Say.t("Everybody starts with what it takes to get here, and a village to match.")]
 		_wide(_age.add(str(d["id"]), "", "age/" + str(d["id"]), tip, "TightButton"))
 	for d: Dictionary in Db.list("temperaments"):
 		_wide(_mood.add(str(d["id"]), str(d["name"]), "", "%s\n%s" % [d["name"], d["desc"]], "SmallButton"))
-	_wide(_raiders.add("none", "None", "", "None\nThe wilds are only wild.", "SmallButton"))
+	_wide(_raiders.add("none", Say.t("None"), "", Say.t("None\nThe wilds are only wild."), "SmallButton"))
 	for d: Dictionary in Db.list("raider_mights"):
 		_wide(_raiders.add(str(d["id"]), str(d["name"]), "", "%s\n%s" % [d["name"], d["desc"]], "SmallButton"))
 	for d: Dictionary in Db.list("paces"):
@@ -33,13 +33,14 @@ func _init() -> void:
 	_note = Ui.para("")
 	for s: Segments in [_age, _mood, _raiders, _pace, _wild]:
 		s.picked.connect(func(_id: String) -> void: _describe(s))
-	add_child(Form.row("Start in", _age, 58))
-	add_child(Form.row("Rivals", _mood, 58))
-	add_child(Form.row("Raiders", _raiders, 58))
-	add_child(Form.row("Pace", _pace, 58))
-	add_child(Form.row("Nature", _wild, 58))
-	var row := Form.row("Truce", _truce, 58)
-	Ui.tip(row, "Truce\nHow long no realm and no raider may touch a newcomer.")
+	add_child(Form.row(Say.t("Start in"), _age, 58))
+	add_child(Form.row(Say.t("Rivals"), _mood, 58))
+	add_child(Form.row(Say.t("Raiders"), _raiders, 58))
+	# translators: how fast a world goes
+	add_child(Form.row(Say.t("Pace"), _pace, 58))
+	add_child(Form.row(Say.t("Nature"), _wild, 58))
+	var row := Form.row(Say.t("Truce"), _truce, 58)
+	Ui.tip(row, Say.t("Truce\nHow long no realm and no raider may touch a newcomer."))
 	add_child(row)
 	add_child(_note)
 	reset()
@@ -53,7 +54,7 @@ func reset() -> void:
 	_wild.select("normal")
 	_minutes = 15
 	_set_truce(0)
-	_note.text = "This is the usual game."
+	_note.text = Say.t("This is the usual game.")
 
 
 static func _wide(b: Button) -> void:
@@ -63,7 +64,7 @@ static func _wide(b: Button) -> void:
 func _set_truce(dir: int) -> void:
 	var at := clampi(PROTECTION.find(_minutes) + dir, 0, PROTECTION.size() - 1)
 	_minutes = PROTECTION[at]
-	_truce.set_text("%d min" % _minutes if _minutes > 0 else "None")
+	_truce.set_text(Say.t("{n} min", {n = int(_minutes)}) if _minutes > 0 else Say.t("None"))
 	_truce.minus.disabled = at == 0
 	_truce.plus.disabled = at == PROTECTION.size() - 1
 
@@ -71,9 +72,9 @@ func _set_truce(dir: int) -> void:
 ## Says in words what was just picked, for those who do not wait for tooltips.
 func _describe(s: Segments) -> void:
 	if s == _age:
-		_note.text = "Everybody starts in the %s." % Db.label("ages", s.selected)
+		_note.text = Say.t("Everybody starts in this age: {age}.", {age = Db.label("ages", s.selected)})
 	elif s == _raiders and s.selected == "none":
-		_note.text = "The wilds are only wild."
+		_note.text = Say.t("The wilds are only wild.")
 	else:
 		var list := "temperaments" if s == _mood else ("raider_mights" if s == _raiders else ("wildnesses" if s == _wild else "paces"))
 		_note.text = str(Db.entry(list, s.selected)["desc"])

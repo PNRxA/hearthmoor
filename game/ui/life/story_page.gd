@@ -22,8 +22,8 @@ func _init(hud: Hud) -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 6)
 	_seg = Segments.new()
-	_seg.add("score", "Score", "score", "", "SmallButton")
-	_seg.add("population", "People", "population", "", "SmallButton")
+	_seg.add("score", Say.t("Score"), "score", "", "SmallButton")
+	_seg.add("population", Say.t("People"), "population", "", "SmallButton")
 	_seg.select(_what)
 	_seg.picked.connect(func(id: String) -> void:
 		_what = id
@@ -85,4 +85,4 @@ func refresh() -> void:
 		if n >= LINES:
 			break
 	if events.is_empty():
-		_text.add_child(Ui.para("Nothing has been written down yet."))
+		_text.add_child(Ui.para(Say.t("Nothing has been written down yet.")))

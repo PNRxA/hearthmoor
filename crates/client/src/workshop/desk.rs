@@ -9,6 +9,7 @@ use hm_mods::{
     scenario::Source,
 };
 use hm_protocol::*;
+use hm_words::say;
 use std::{cell::RefCell, rc::Rc};
 
 pub struct Desk {
@@ -119,11 +120,11 @@ impl Desk {
             let s = self
                 .scenario
                 .clone()
-                .ok_or_else(|| vec![Problem::plain("There is no scenario to try out.")])?;
+                .ok_or_else(|| vec![Problem::plain(say!("There is no scenario to try out."))])?;
             return lib.gather(Vec::new(), Some(s), None);
         }
         let map = self.editor.as_ref().map(|e| e.map().clone());
-        let map = map.ok_or_else(|| vec![Problem::plain("There is no map to try out.")])?;
+        let map = map.ok_or_else(|| vec![Problem::plain(say!("There is no map to try out."))])?;
         Loadout::new(Vec::new(), None, Some(map))
     }
 }

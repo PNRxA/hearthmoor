@@ -6,6 +6,7 @@
 use crate::{away::Away, kept::Kept, proof::WorldSeed};
 use anyhow::{Context, Result, bail, ensure};
 use hm_protocol::CivId;
+use hm_words::say;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -125,7 +126,10 @@ impl Lock {
             .with_context(|| format!("creating {}", path.display()))?;
         match file.try_lock() {
             Ok(()) => {}
-            Err(TryLockError::WouldBlock) => bail!("{} is in use by another server", of.display()),
+            Err(TryLockError::WouldBlock) => bail!(say!(
+                "{file} is in use by another server",
+                file = of.display().to_string()
+            )),
             // Some network file systems cannot lock; carry on without.
             Err(TryLockError::Error(e)) => tracing::warn!("cannot lock {}: {e}", path.display()),
         }
@@ -180,9 +184,10 @@ impl Store {
         };
         unpack(&bytes)
             .with_context(|| {
-                format!(
-                    "cannot load {0}; it was left untouched. Earlier versions are in {0}.bak1 to .bak{BACKUPS}",
-                    self.path.display()
+                say!(
+                    "cannot load {file}; it was left untouched. Earlier versions are in {file}.bak1 to .bak{last}",
+                    file = self.path.display().to_string(),
+                    last = BACKUPS
                 )
             })
             .map(Some)
@@ -230,17 +235,23 @@ fn pack(sessions: &[u8], sim: &[u8]) -> Vec<u8> {
 fn unpack(bytes: &[u8]) -> Result<(Sessions, Vec<u8>)> {
     ensure!(
         bytes.len() >= HEADER + 32 && bytes.starts_with(MAGIC),
-        "not a Hearthmoor save"
+        say!("this is not a Hearthmoor save")
     );
     let format = u32::from_le_bytes(bytes[8..12].try_into()?);
     ensure!(
         format == FORMAT,
-        "this save was made by a different version of Hearthmoor (file format {format}, this game reads {FORMAT})"
+        say!(
+            "this save was made by a different version of Hearthmoor (file format {found}, this game reads {expected})",
+            found = format,
+            expected = FORMAT
+        )
     );
     let (body, sum) = bytes.split_at(bytes.len() - 32);
-    ensure!(Sha256::digest(body)[..] == *sum, "the file is damaged");
+    ensure!(Sha256::digest(body)[..] == *sum, say!("the file is damaged"));
     let len = u64::from_le_bytes(bytes[12..20].try_into()?) as usize;
-    let (sessions, sim) = body[HEADER..].split_at_checked(len).context("the file is damaged")?;
+    let (sessions, sim) = body[HEADER..]
+        .split_at_checked(len)
+        .with_context(|| say!("the file is damaged"))?;
     let sessions = Sessions::unpack(sessions).map_err(|e| match hm_sim::Sim::readable(sim) {
         // Say what is really wrong, should a change of the sessions ever go without a new format again.
         Err(v @ hm_sim::LoadError::Version { .. }) => v.into(),
@@ -295,7 +306,12 @@ mod tests {
             b.extend(sum);
             b
         };
-        let why = |b: &[u8]| unpack(b).err().map(|e| format!("{e:#}")).unwrap_or_default();
+        let why = |b: &[u8]| {
+            unpack(b)
+                .err()
+                .map(|e| hm_words::english(&format!("{e:#}")))
+                .unwrap_or_default()
+        };
         let sim = hm_sim::Sim::new(hm_sim::SimConfig {
             width: 128,
             height: 128,

@@ -57,7 +57,7 @@ static func _marks(actions: String) -> String:
 
 func _now() -> Array[Array]:
 	if Pad.catching():
-		return [["back", "Leave it as it was"]]
+		return [["back", Say.t("Leave it as it was")]]
 	var s: Control = Pad.nav.scope()
 	if s == null:
 		return Pad.map.hints() if Pad.map != null else ([] as Array[Array])
@@ -69,23 +69,26 @@ func _now() -> Array[Array]:
 	var c: Control = Pad.nav.current
 	if is_instance_valid(c):
 		if c is Slider:
-			out.append(["nav_left+nav_right", "Change"])
+			# translators: what a button of the gamepad does
+			out.append(["nav_left+nav_right", Say.t("Change")])
 		elif c is LineEdit:
-			out.append(["nav_accept", "Write"])
+			# translators: what a button of the gamepad does: write into this field
+			out.append(["nav_accept", Say.t("Write")])
 		elif c.has_method("nav_step"):
-			out.append(["nav_left+nav_right", "Look along"])
+			# translators: what a button of the gamepad does: read the values of a chart one by one
+			out.append(["nav_left+nav_right", Say.t("Look along")])
 		elif c is BaseButton or c.has_meta("press"):
-			out.append(["nav_accept", "Choose"])
+			out.append(["nav_accept", Say.t("Choose")])
 		if c.has_meta("second"):
 			out.append(["nav_second", str((c.get_meta("second") as Array)[0])])
 	if not (s is Win and not (s as Win).closable):
-		out.append(["back", "To the map" if Pad.nav.in_hud and Pad.map != null and s == Pad.map.hud_scope() else "Back"])
+		out.append(["back", Say.t("To the map") if Pad.nav.in_hud and Pad.map != null and s == Pad.map.hud_scope() else Say.t("Back")])
 	if Navigator.tabs_of(s) != null:
-		out.append(["nav_prev_tab+nav_next_tab", "Pages"])
+		out.append(["nav_prev_tab+nav_next_tab", Say.t("Pages")])
 	if Pad.map != null and Pad.map.turns_windows():
-		out.append(["nav_prev_window+nav_next_window", "Windows"])
+		out.append(["nav_prev_window+nav_next_window", Say.t("Windows")])
 	if Pad.nav.can_scroll():
-		out.append([":lstick" if Settings.on("swap_sticks") else ":rstick", "Scroll"])
-	out.append(["nav_tips", "Hide tips" if Pad.tips else "Show tips"])
-	out.append(["nav_inspect", "Fewer stops" if Pad.nav.inspecting else "Look closer"])
+		out.append([":lstick" if Settings.on("swap_sticks") else ":rstick", Say.t("Scroll")])
+	out.append(["nav_tips", Say.t("Hide tips") if Pad.tips else Say.t("Show tips")])
+	out.append(["nav_inspect", Say.t("Fewer stops") if Pad.nav.inspecting else Say.t("Look closer")])
 	return out

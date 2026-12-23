@@ -2,6 +2,9 @@ extends SceneTree
 ## Walks through the real interface, from the title screen into a world, and opens every window on the way.
 ## Fails on any script error, which Godot itself only prints.
 ## Run: godot --headless --path game --script res://tests/ui.gd
+## With `-- --language=en-XA` everything is said in the made-up language with accents and longer words. Then what counts is that every
+## window opens, nothing is cut off, and no plain English is left. Checks of the wording itself are for English. A real language
+## works as well, and then only its layout is looked at.
 
 const SAVE := "Interface Test"
 const LESSON := "Interface Lesson"
@@ -9,6 +12,8 @@ const TRIAL := "Interface Trial"
 ## A Lilypad server at a port of this computer where there is none.
 const NOWHERE := "127.0.0.1:1/nz5bzxjjwc3y7uj26tcvtd7p6txsvfywny6kn4xe7p6m3acqlpyq"
 const TIMEOUT_MS := 60_000
+## These are called so everywhere.
+const BRANDS := "Hearthmoor Perpetua Quill English Rust Tokio godot gdext Jersey Jacquard Xbox PlayStation Nintendo Steam Deck Ruler rust play example org Search Fusion Pixel Hills Something happens"
 
 
 ## Collects script errors, from any thread.
@@ -41,10 +46,23 @@ var checks := 0
 var notes: Dictionary = {}
 ## Why the server refused orders.
 var refusals: PackedStringArray = []
+## The language of this run, or empty for English.
+var strange := ""
+## What has been looked at for plain English already.
+var read: Dictionary = {}
+## Lines without any accent, and where they were seen.
+var plain: Dictionary = {}
+var latin := RegEx.create_from_string("\\[[^\\]]*\\]|[A-Za-z]{3,}")
+var accents := RegEx.create_from_string("[\u00c0-\u017f]")
+var names: Dictionary = {}
+var tests := ""
 
 
 func _initialize() -> void:
 	OS.add_logger(errors)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--language="):
+			strange = arg.trim_prefix("--language=")
 	await process_frame
 	game = root.get_node_or_null("Game")
 	if game == null or not game.has_method("start_solo"):
@@ -59,6 +77,13 @@ func _initialize() -> void:
 	# Never the real server, whatever the library was built with.
 	OS.set_environment("LILYPAD_SERVER", NOWHERE)
 	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	# Whoever presses that by mistake would end this test, and it would look as if all was well.
+	main._quit = func() -> void: _fail("something quits the game")
+	var spoken: String = root.get_node("Settings").text("language")
+	root.get_node("Settings").put("language", strange if not strange.is_empty() else "en")
+	var template := "res://lang/hearthmoor.pot"
+	if FileAccess.file_exists(template):
+		_check(ClassDB.class_call_static("Words", "watch", FileAccess.get_file_as_string(template)), "the list of all texts can be read")
 	root.add_child(main)
 	await _title()
 	await _joining()
@@ -70,6 +95,19 @@ func _initialize() -> void:
 		main.queue_free()
 	game.leave()
 	await _frames(3)
+	root.get_node("Settings").put("language", spoken)
+	# It would do so in a moment, but there will be none.
+	root.get_node("Settings")._save()
+	for line: String in plain.keys():
+		if _made_here(line):
+			plain.erase(line)
+	_layout(plain.is_empty(), "%d texts are plain English: %s" % [plain.size(), plain])
+	var unknown := PackedStringArray()
+	for text: String in ClassDB.class_call_static("Words", "strangers"):
+		# What this test makes up is nobody's work.
+		if not _made_here(text.get_slice(": ", text.get_slice_count(": ") - 1)):
+			unknown.append(text)
+	_layout(unknown.is_empty(), "%d texts are shown that translators never see: %s" % [unknown.size(), " | ".join(unknown.slice(0, 20))])
 	_forget()
 	for path: String in notes:
 		if (notes[path] as PackedByteArray).is_empty():
@@ -86,7 +124,7 @@ func _title() -> void:
 		_fail("there is no title screen")
 		return
 	for b: Button in menu._column.get_children():
-		if b.text in ["Continue", "Quit"]:
+		if b.text in [_said("Continue"), _said("Quit")]:
 			continue
 		b.pressed.emit()
 		await _frames(3)
@@ -99,9 +137,9 @@ func _made_by_players() -> void:
 	var settings: Node = root.get_node("Settings")
 	var was := root.size
 	var mine: Array = [settings.num("ui_scale"), settings.num("text_size")]
-	for screen: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+	for screen: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 768), Vector2i(960, 540)]:
 		root.size = screen
-		for sizes: Array in [[1.0, 1.0], [1.0, 1.25], [1.0, 1.5], [1.5, 1.0], [1.5, 1.5]]:
+		for sizes: Array in [[1.0, 1.0], [1.0, 1.25], [1.0, 1.5], [1.5, 1.0], [1.5, 1.5]] if screen.x > 1000 else [[1.25, 1.0], [1.5, 1.0]]:
 			settings.put("ui_scale", sizes[0])
 			settings.put("text_size", sizes[1])
 			await _frames(5)
@@ -153,7 +191,7 @@ func _contests() -> void:
 	win._turn("goal")
 	await _frames(2)
 	win._check()
-	_check(win._problems.size() == 1 and str(trials.mark(trials.from_file(table.form), 0)).contains("16th"), "there is no twentieth place: %s" % [win._problems])
+	_check(win._problems.size() == 1 and str(trials.mark(trials.from_file(table.form), 0)).contains("20"), "there is no twentieth place: %s" % [win._problems])
 	table.saved = true
 	main._menu.close_window()
 	# The best result with a building of a mod is found again, so the file and the world have to agree on its name.
@@ -368,6 +406,7 @@ func _world() -> void:
 	await _belief(hud)
 	await _wild(hud)
 	await _heroes(hud)
+	await _another_language()
 	await _letters()
 	await _hold(false)
 	await _hosting()
@@ -501,7 +540,7 @@ func _codes() -> void:
 
 func _button(win: Control, text: String) -> Button:
 	for b: Button in win.find_children("*", "Button", true, false):
-		if b.text == text and not b.is_queued_for_deletion():
+		if b.text in [text, _said(text)] and not b.is_queued_for_deletion():
 			return b
 	return null
 
@@ -537,9 +576,9 @@ func _hosting() -> void:
 	var gone := "The online server can't be reached at the moment."
 	# Windows would still be on their way to their places.
 	settings.put("reduced_motion", true)
-	for screen: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+	for screen: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 768), Vector2i(960, 540)]:
 		root.size = screen
-		for sizes: Array in [[1.0, 1.0], [1.0, 1.25], [1.0, 1.5], [1.5, 1.0], [1.5, 1.5]]:
+		for sizes: Array in [[1.0, 1.0], [1.0, 1.25], [1.0, 1.5], [1.5, 1.0], [1.5, 1.5]] if screen.x > 1000 else [[1.25, 1.0], [1.5, 1.0]]:
 			settings.put("ui_scale", sizes[0])
 			settings.put("text_size", sizes[1])
 			await _frames(5)
@@ -711,7 +750,7 @@ func _ships(hud: Node) -> void:
 	]
 	orders.show_units(units)
 	_check(orders.visible and orders._land.visible and orders._list.get_child_count() == 1, "passengers are listed")
-	_check(orders._aboard.text == "Aboard: 1 of 6 squads", "room aboard is counted: %s" % orders._aboard.text)
+	_check(orders._aboard.text == "Squads aboard: 1 of 6", "room aboard is counted: %s" % orders._aboard.text)
 	orders._land.pressed.emit()
 	_check(hud._mode == "target:disembark", "landing asks where")
 	hud.view.cancel_mode()
@@ -857,7 +896,7 @@ func _late(hud: Node) -> void:
 	# What takes hours to come about is shown with made-up news.
 	var db: Node = root.get_node("Db")
 	var face := {"id": 0, "name": "Nan Copperpot", "face": 3, "trait": "dandy", "quirk": "Bows to cats.", "level": 2, "progress": 0.5, "town": town,
-		"loyalty": 60, "plea": {"plea": "roof", "ticks_left": 900}, "days_served": 4, "local": ["+8% culture"], "realm": ["+4 happiness"]}
+		"loyalty": 60, "plea": {"plea": "roof", "ticks_left": 900}, "days_served": 4, "local": [{"text": "+8% culture", "good": true}], "realm": [{"text": "+4 happiness", "good": true}]}
 	var life: Dictionary = own.call()
 	life.governors = [face]
 	life.candidates = [face, face, face]
@@ -927,7 +966,6 @@ func _folk(hud: Node) -> void:
 	var known := {"fame": ["eldest", "peacemaker"], "helps": ["eldest"]}
 	var folk: GDScript = load("res://ui/folk/folk.gd")
 	_check(folk.fame_tips(known).count(six) == 1 and not folk.fame_tip("eldest").contains(six), "a title that does nothing says so")
-	_check(page._some(1, "1 child", "%d children") == "1 child" and page._some(0, "1 child", "%d children") == "0 children", "one child is a child")
 	var pin: Dictionary = game.folk().pins[0]
 	_check(pin.has("unit") and pin.has("helps"), "a page knows where to look for somebody")
 	hud._close_all()
@@ -1019,7 +1057,7 @@ func _wild(hud: Node) -> void:
 	_check(page._parts[4].clock.text.contains("help") and page._parts[5].clock.text == "Over", "help is welcome only where somebody needs it")
 	_check(not page._parts[5].note.visible, "nobody has to be ready for what is over")
 	var gale: Dictionary = danger.call(6, "gale", "omen", true, [])
-	_check(wild.readiness(gale) == "1 of 4 ships safe in port", "a storm is about ships")
+	_check(wild.readiness(gale) == "Ships safe in port: 1 of 4", "a storm is about ships")
 	for l: Dictionary in wild.pretend.legends:
 		_check(wild.legend_tip(l).contains("[i") or str(l.fate) != "wild", "every beast is explained")
 	hud._close_all()
@@ -1190,14 +1228,52 @@ func _all_heroes(hud: Node, at: String, look: Callable) -> void:
 	hud._road.refresh()
 
 
+## Whoever plays may change the language at any time, and all of the interface follows at once, in the middle of a game too.
+func _another_language() -> void:
+	if not strange.is_empty():
+		return
+	var say: GDScript = load("res://ui/core/say.gd")
+	var settings: Node = root.get_node("Settings")
+	# One nobody has translated the game into yet.
+	var file := 'msgid ""\nmsgstr ""\n"Language: qt-AB\\n"\n"X-Name: Testish\\n"\n"Plural-Forms: nplurals=2; plural=(n != 1);\\n"\n"X-Decimal: ,\\n"\n"X-Thousands: .\\n"\n\n'
+	for pair: Array in [["Settings", "Zettinks"], ["Back to the realm", "Pack to ze realm"], ["Language", "Lankwitch"]]:
+		file += 'msgid "%s"\nmsgstr "%s"\n\n' % pair
+	_check(str(ClassDB.class_call_static("Words", "learn", file)).is_empty(), "a language is read from its file")
+	_check((say.languages() as Dictionary).get("qt-AB") == "Testish" and (say.languages() as Dictionary).keys()[0] == "en", "it is among the languages")
+	for pair: Array in [["qt_AB", "qt-AB"], ["qt_AB.UTF-8", "qt-AB"], ["qt", "qt-AB"], ["qt_Latn_CD", "qt-AB"], ["xx_YY", "en"], ["en_GB", "en"]]:
+		_check(say.of_system(pair[0]) == pair[1], "a computer that speaks %s gets %s" % pair)
+	main._hud.open_window(load("res://ui/menu/settings_win.gd").new())
+	await _frames(3)
+	var picker: Array = main._hud._windows[0].find_children("*", "GridContainer", true, false).filter(func(c: Node) -> bool: return c.get_script() == load("res://ui/menu/language_picker.gd"))
+	_check(picker.size() == 1, "the settings begin with the languages")
+	for b: Button in picker[0].get_children():
+		if b.text == "Testish":
+			b.pressed.emit()
+	await _frames(5)
+	_check(say.language() == "qt-AB" and main._hud._windows[0].title == "Zettinks", "the settings speak it at once")
+	main._hud._close_all()
+	await _frames(10)
+	main._hud.open_menu()
+	await _frames(3)
+	var words: Array = main._hud._windows[0].find_children("*", "Button", true, false).map(func(b: Button) -> String: return b.text)
+	_check("Pack to ze realm" in words and "How to play" in words, "the game goes on in it, and in English where a text is missing: %s" % [words])
+	_check(say.num(1234567.5, 1) == "1.234.567,5", "numbers are written its way: %s" % say.num(1234567.5, 1))
+	main._hud._close_all()
+	settings.put("language", "en")
+	await _frames(10)
+	_check(say.t("Settings") == "Settings", "and back")
+
+
 ## Large letters: nothing may be cut, or lie where nobody can see or press it.
 func _letters() -> void:
 	var settings: Node = root.get_node("Settings")
 	var db: Node = root.get_node("Db")
 	var was := root.size
 	var mine: Array = [settings.num("ui_scale"), settings.num("text_size")]
-	root.size = Vector2i(1280, 720)
-	for sizes: Array in [[1.0, 1.0], [1.0, 1.25], [1.0, 1.5], [1.5, 1.5]]:
+	for sizes: Array in [[1.0, 1.0], [1.0, 1.25], [1.0, 1.5], [1.5, 1.5], [1.25, 1.0, true], [1.5, 1.0, true]]:
+		# The last ones are for a small screen, where the interface of a handheld is large.
+		var small := sizes.size() > 2
+		root.size = Vector2i(960, 540) if small else Vector2i(1280, 720)
 		# The interface is made anew once the settings are closed.
 		main._hud.open_window(load("res://ui/menu/settings_win.gd").new())
 		await _frames(2)
@@ -1206,7 +1282,7 @@ func _letters() -> void:
 		await _frames(2)
 		main._hud._windows[0]._open("controls")
 		await _frames(5)
-		var at := " at %d%%, letters %d%%" % [roundi(float(sizes[0]) * 100.0), roundi(float(sizes[1]) * 100.0)]
+		var at := " at %d%%, letters %d%%" % [roundi(float(sizes[0]) * 100.0), roundi(float(sizes[1]) * 100.0)] + (", 960 x 540" if small else "")
 		_whole(main._hud._windows[0], "controls" + at)
 		main._hud._close_all()
 		await _frames(10)
@@ -1232,12 +1308,13 @@ func _letters() -> void:
 		hud._close_all()
 		await _all_heroes(hud, at, _whole)
 		await _news(hud, at)
-		root.size = Vector2i(1024, 768)
-		await _frames(6)
-		await _news(hud, at + ", 1024 x 768")
-		await _all_heroes(hud, at + ", 1024 x 768", _whole)
-		root.size = Vector2i(1280, 720)
-		await _frames(6)
+		if not small:
+			root.size = Vector2i(1024, 768)
+			await _frames(6)
+			await _news(hud, at + ", 1024 x 768")
+			await _all_heroes(hud, at + ", 1024 x 768", _whole)
+			root.size = Vector2i(1280, 720)
+			await _frames(6)
 		db.own().life["about"] = "Agnes Marsh of Oakhearth"
 		for d: Dictionary in db.list("dilemmas"):
 			var win: Control = load("res://ui/hud/dilemma_win.gd").new(d.id)
@@ -1298,7 +1375,7 @@ func _whole(what: Control, where: String) -> void:
 	for m: Control in what.find_children("*", "Meter", true, false):
 		if m.is_visible_in_tree() and m.get_theme_default_font().get_string_size(m.caption, HORIZONTAL_ALIGNMENT_LEFT, -1, root.get_node("Ui").font_px(16)).x > m.size.x:
 			bad.append("Meter '%s' cut" % m.caption)
-	_check(bad.is_empty(), "%s: %s" % [where, ", ".join(bad.slice(0, 4))])
+	_layout(bad.is_empty(), "%s: %s" % [where, ", ".join(bad.slice(0, 4))])
 
 
 func _belief(hud: Node) -> void:
@@ -1568,6 +1645,8 @@ func _pause(seconds: float) -> void:
 func _frames(n: int) -> void:
 	for i in n:
 		await process_frame
+	if strange == "en-XA":
+		_plain(root)
 
 
 ## Checks about the realm read `Db.own()`, the copy the panels show, which lags `Game.own()` by up to one update.
@@ -1580,10 +1659,67 @@ func _until(done: Callable) -> bool:
 	return true
 
 
+## In another language most of these are about words that are not there, so they do not count.
 func _check(ok: bool, what: String) -> void:
+	if strange.is_empty():
+		_layout(ok, what)
+
+
+## Counts in every language.
+func _layout(ok: bool, what: String) -> void:
 	checks += 1
 	if not ok:
 		_fail(what)
+
+
+## Whether a text comes from this test, or is a name, which is the same in every language.
+func _made_here(text: String) -> bool:
+	if tests.is_empty():
+		tests = _repository(["game/tests/ui.gd", "game/tests/made_up.gd"])
+		# What the examples say, too: an editor shows a file as it is.
+		for file: String in ["mods/ferry_tales/buildings", "mods/ferry_tales/units", "mods/ferry_tales/stories", "scenarios/lamplighters",
+				"maps/four_rivers", "maps/lantern_isles"]:
+			tests += _repository(["crates/mods/samples/%s.toml" % file])
+		tests = tests.to_lower()
+		var all := RegEx.create_from_string("[A-Za-z]{3,}")
+		for m in all.search_all(_repository(["crates/content/src/folk/names.rs", "crates/content/src/civ.rs"]) + BRANDS):
+			names[m.get_string()] = true
+	text = text.trim_prefix("“").trim_suffix("”")
+	if tests.contains(text.to_lower().replace("\"", "\\\"")) or tests.contains(text.to_lower()):
+		return true
+	for who: String in ["Katzenellenbogen", "Winterbottom", "Drosselmeyer", "Featherstonehaugh", "Zuckerkandl", "Oberstaller", "Bramblethorpe"]:
+		if text.contains(who):
+			return true
+	for m in latin.search_all(text):
+		if not m.get_string().begins_with("[") and not names.has(m.get_string()):
+			return false
+	return true
+
+
+## What this English text is called now.
+func _said(text: String) -> String:
+	if strange.is_empty() or not _repository(["game/lang/hearthmoor.pot"]).contains("msgid \"%s\"\n" % text):
+		return text
+	return (load("res://ui/core/say.gd") as GDScript).known(text)
+
+
+## Looks for plain English among everything on the screen. In the made-up language every word of the game has an accent somewhere.
+func _plain(from: Node) -> void:
+	for c: Node in from.find_children("*", "Control", true, false):
+		for property: String in ["text", "placeholder_text", "tooltip_text", "caption", "accessibility_name"]:
+			var text: Variant = c.get(property)
+			if not text is String or (text as String).is_empty() or read.has(text) or c is LineEdit and property == "text" or c is TextEdit and property == "text":
+				continue
+			read[text] = true
+			for line in (text as String).split("\n"):
+				if accents.search(line) != null:
+					continue
+				var left := PackedStringArray()
+				for m in latin.search_all(line):
+					if not m.get_string().begins_with("["):
+						left.append(m.get_string())
+				if not left.is_empty():
+					plain[line] = str(c.get_path()).right(70)
 
 
 func _fail(what: String) -> void:
@@ -1598,6 +1734,15 @@ func _finish() -> void:
 	for e in broken:
 		printerr("  ", e)
 	quit(0 if failures.is_empty() and broken.is_empty() else 1)
+
+
+## Files of the repository, in one piece. Not there when an exported game is tested far away from it.
+func _repository(files: PackedStringArray) -> String:
+	var root_dir := ProjectSettings.globalize_path((get_script() as Script).resource_path.get_base_dir().path_join("../.."))
+	var out := ""
+	for file in files:
+		out += FileAccess.get_file_as_string(root_dir.simplify_path().path_join(file))
+	return out
 
 
 ## From beside this script and not from res://, because the exported game that this also runs against has no tests in it.

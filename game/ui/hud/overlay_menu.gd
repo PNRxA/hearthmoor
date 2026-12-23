@@ -17,12 +17,12 @@ func _ready() -> void:
 	grid.add_theme_constant_override("h_separation", 2)
 	grid.add_theme_constant_override("v_separation", 2)
 	add_child(grid)
-	_add(grid, "fertility", "fertility", "Fertility\nWhere farms and pastures do best.")
-	_add(grid, "borders", "land", "Borders\nWho claims which land.")
-	_add(grid, "workers", "workers", "Workers\nWhich workplaces are short of hands.")
+	_add(grid, "fertility", "fertility", Say.t("Fertility\nWhere farms and pastures do best."))
+	_add(grid, "borders", "land", Say.t("Borders\nWho claims which land."))
+	_add(grid, "workers", "workers", Say.t("Workers\nWhich workplaces are short of hands."))
 	_add(grid, "faith", "faith", _faith_tip)
 	for s: Dictionary in Db.list("services"):
-		_add(grid, "service:" + str(s["id"]), "service/" + str(s["id"]), "%s\nWhich houses it reaches. %s" % [s["name"], s["desc"]])
+		_add(grid, "service:" + str(s["id"]), "service/" + str(s["id"]), "%s\n%s %s" % [s["name"], Say.t("Which houses it reaches."), s["desc"]])
 	visible = false
 
 
@@ -43,7 +43,7 @@ func choose(id: String) -> void:
 
 ## Doubles as the key to the colours.
 func _faith_tip() -> String:
-	var t := "Faiths\nWhat the towns you have seen believe."
+	var t := Say.t("Faiths\nWhat the towns you have seen believe.")
 	for c: Dictionary in Creed.own().get("creeds", []):
 		var id := str(c["faith"])
 		t += "\n[i faith/%s] %s" % [id, Ui.colored(Db.label("faiths", id), Creed.color(id).lightened(0.15))]

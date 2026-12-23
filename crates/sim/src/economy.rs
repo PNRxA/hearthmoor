@@ -3,6 +3,7 @@
 use crate::folk::Fate;
 use crate::mods::{Mods, TempKind, mult, wonder_effects};
 use crate::*;
+use hm_words::{known, say};
 
 /// Food eaten by one citizen per minute.
 pub(crate) const FOOD_PER_CITIZEN: f32 = 3.0;
@@ -135,7 +136,7 @@ impl Sim {
             self.tell(
                 CivId(c as u16),
                 NoticeKind::Warning,
-                "Your newcomer's protection has ended. Raiders and rivals may now come for you.",
+                say!("Your newcomer's protection has ended. Raiders and rivals may now come for you."),
                 None,
             );
         }
@@ -535,8 +536,11 @@ impl Sim {
             civ.best_house = civ.best_house.max(tier);
             self.fx(pos, Fx::HouseUpgraded { at });
             if first {
-                let name = HOUSE_TIERS[usize::from(tier) - 1].name;
-                let text = format!("A family has moved up in the world: your first {name}!");
+                let house = HOUSE_TIERS[usize::from(tier) - 1].word();
+                let text = say!(
+                    "A family has moved up in the world. Your first of its kind: {house}!",
+                    house
+                );
                 self.tell(id, NoticeKind::Good, text, Some(at));
             }
         }
@@ -584,8 +588,8 @@ impl Sim {
             return;
         }
         let deserts = army > 0.0 && civ.broke.is_multiple_of(60);
-        let text = "The treasury is empty. Raise taxes, sell goods or trim your upkeep before soldiers desert.";
-        self.nag(id, Nag::Broke, 120, NoticeKind::Danger, text.into(), None);
+        let text = say!("The treasury is empty. Raise taxes, sell goods or trim your upkeep before soldiers desert.");
+        self.nag(id, Nag::Broke, 120, NoticeKind::Danger, text, None);
         if deserts {
             // Below deck is no place to hide from an empty purse. Passengers leave where their ship is.
             let costliest = (self.units.iter())
@@ -606,7 +610,7 @@ impl Sim {
                 if let Some(u) = gone {
                     self.folk.end(&u, Fate::Dismissed, back);
                 }
-                let text = format!("Unpaid, your {} went home.", kind.name());
+                let text = say!("Unpaid, and gone home: {unit}.", unit = kind.word());
                 self.tell(id, NoticeKind::Danger, text, Some(pos.tile()));
             }
         }
@@ -624,8 +628,9 @@ impl Sim {
         civ.hungry = (civ.hungry + 1).min(600);
         if civ.hungry == 15 {
             let id = civ.id;
-            let text = "The granaries are empty and your people are starving. Build farms, foragers or fisheries.";
-            self.nag(id, Nag::Starving, 90, NoticeKind::Danger, text.into(), None);
+            let text =
+                say!("The granaries are empty and your people are starving. Build farms, foragers or fisheries.");
+            self.nag(id, Nag::Starving, 90, NoticeKind::Danger, text, None);
         }
     }
 
@@ -672,8 +677,8 @@ impl Sim {
         };
         let beasts = [sum(&legends, false), sum(&legends, true)];
         let heroes = [sum(&heroes, false), sum(&heroes, true)];
-        let known: Vec<Tech> = civ.known().collect();
-        let techs = |h| known.iter().map(|t| sum(t.def().effects, h)).sum::<f32>();
+        let learnt: Vec<Tech> = civ.known().collect();
+        let techs = |h| learnt.iter().map(|t| sum(t.def().effects, h)).sum::<f32>();
         let laws = |h| {
             civ.policies
                 .iter()
@@ -692,26 +697,26 @@ impl Sim {
         let cover = |s: Service| civ.coverage[s.index()];
         let hunger = (civ.hungry as f32 / 40.0).min(1.0);
 
-        let mut happy: Vec<Factor> = vec![("Everyday life".into(), 50.0)];
-        let mut add = |label: &str, v: f32| {
+        let mut happy: Vec<Factor> = vec![(say!("Everyday life"), 50.0)];
+        let mut add = |label: String, v: f32| {
             if v.abs() >= 0.05 {
-                happy.push((label.into(), v));
+                happy.push((label, v));
             }
         };
         add(
-            "Close-knit village",
+            say!("Close-knit village"),
             CLOSE_KNIT * ((STRANGERS - pop) / 60.0).clamp(0.0, 1.0),
         );
-        add("Taxes", civ.taxes.happiness());
-        add("Culture and customs", sum(civ.culture_kind.def().effects, false));
-        add("Discoveries", techs(false));
-        add("Policies", laws(false));
-        add("Wonders", wonders(false));
-        add("Governors", civ.life.moods[0][0]);
-        add("Town life", civ.life.moods[1][0]);
-        add("What people believe", civ.life.moods[2][0]);
-        add("Beasts of legend", beasts[0]);
-        add("Heroes and relics", heroes[0]);
+        add(say!("Taxes"), civ.taxes.happiness());
+        add(say!("Culture and customs"), sum(civ.culture_kind.def().effects, false));
+        add(say!("Discoveries"), techs(false));
+        add(say!("Policies"), laws(false));
+        add(say!("Wonders"), wonders(false));
+        add(say!("Governors"), civ.life.moods[0][0]);
+        add(say!("Town life"), civ.life.moods[1][0]);
+        add(say!("What people believe"), civ.life.moods[2][0]);
+        add(say!("Beasts of legend"), beasts[0]);
+        add(say!("Heroes and relics"), heroes[0]);
         for (s, weight) in [
             (Service::Water, 3.0),
             (Service::Faith, 5.0),
@@ -721,57 +726,57 @@ impl Sim {
             (Service::Health, 3.0),
             (Service::Beauty, 5.0),
         ] {
-            add(s.name(), weight * cover(s));
+            add(s.word(), weight * cover(s));
         }
         if poured {
-            add("Ale in the taverns", 5.0 * cover(Service::Leisure));
+            add(say!("Ale in the taverns"), 5.0 * cover(Service::Leisure));
         }
         if food_kinds > 1 {
-            add("Varied diet", (food_kinds - 1).min(3) as f32 * 1.5);
+            add(say!("Varied diet"), (food_kinds - 1).min(3) as f32 * 1.5);
         }
         // Each age brings grander expectations.
-        add("Rising expectations", -7.0 * civ.age.index() as f32);
-        add("Homeless families", -(homeless / pop * 60.0).min(20.0));
-        add("Too little work", -40.0 * idlers(civ));
+        add(say!("Rising expectations"), -7.0 * civ.age.index() as f32);
+        add(say!("Homeless families"), -(homeless / pop * 60.0).min(20.0));
+        add(say!("Too little work"), -40.0 * idlers(civ));
         if winter {
-            add("Winter gloom", -2.0);
+            add(say!("Winter gloom"), -2.0);
         }
-        add("Hunger", -28.0 * hunger);
-        add("War weariness", -(civ.weariness as f32 / 180.0).min(9.0));
+        add(say!("Hunger"), -28.0 * hunger);
+        add(say!("War weariness"), -(civ.weariness as f32 / 180.0).min(9.0));
         if civ.broke > 20 {
-            add("Empty treasury", -8.0);
+            add(say!("Empty treasury"), -8.0);
         }
         for t in &civ.temps {
-            add(t.kind.label(), sum(t.kind.effects(), false));
+            add(known(t.kind.label(), &[]), sum(t.kind.effects(), false));
         }
 
-        let mut fit: Vec<Factor> = vec![("Hardy folk".into(), 52.0)];
-        let mut add = |label: &str, v: f32| {
+        let mut fit: Vec<Factor> = vec![(say!("Hardy folk"), 52.0)];
+        let mut add = |label: String, v: f32| {
             if v.abs() >= 0.05 {
-                fit.push((label.into(), v));
+                fit.push((label, v));
             }
         };
-        add("Culture and customs", sum(civ.culture_kind.def().effects, true));
-        add("Discoveries", techs(true));
-        add("Policies", laws(true));
-        add("Wonders", wonders(true));
-        add("Governors", civ.life.moods[0][1]);
-        add("Town life", civ.life.moods[1][1]);
-        add("What people believe", civ.life.moods[2][1]);
-        add("Beasts of legend", beasts[1]);
-        add("Heroes and relics", heroes[1]);
-        add("Clean water", 14.0 * cover(Service::Water));
-        add("Healers", 16.0 * cover(Service::Health));
-        add("Green spaces", 3.0 * cover(Service::Beauty));
+        add(say!("Culture and customs"), sum(civ.culture_kind.def().effects, true));
+        add(say!("Discoveries"), techs(true));
+        add(say!("Policies"), laws(true));
+        add(say!("Wonders"), wonders(true));
+        add(say!("Governors"), civ.life.moods[0][1]);
+        add(say!("Town life"), civ.life.moods[1][1]);
+        add(say!("What people believe"), civ.life.moods[2][1]);
+        add(say!("Beasts of legend"), beasts[1]);
+        add(say!("Heroes and relics"), heroes[1]);
+        add(say!("Clean water"), 14.0 * cover(Service::Water));
+        add(say!("Healers"), 16.0 * cover(Service::Health));
+        add(say!("Green spaces"), 3.0 * cover(Service::Beauty));
         if food_kinds > 1 {
-            add("Varied diet", (food_kinds - 1).min(3) as f32 * 2.0);
+            add(say!("Varied diet"), (food_kinds - 1).min(3) as f32 * 2.0);
         }
-        add("Crowding", -(pop / towns / 9.0).min(28.0));
-        add("Sleeping rough", -(homeless / pop * 50.0).min(15.0));
+        add(say!("Crowding"), -(pop / towns / 9.0).min(28.0));
+        add(say!("Sleeping rough"), -(homeless / pop * 50.0).min(15.0));
         if winter {
-            add("Winter chills", -5.0);
+            add(say!("Winter chills"), -5.0);
         }
-        add("Hunger", -35.0 * hunger);
+        add(say!("Hunger"), -35.0 * hunger);
         for t in &civ.temps {
             // Good healers soften an outbreak.
             let v = sum(t.kind.effects(), true);
@@ -780,7 +785,7 @@ impl Sim {
             } else {
                 1.0
             };
-            add(t.kind.label(), v * soften);
+            add(known(t.kind.label(), &[]), v * soften);
         }
 
         let drift = |now: f32, factors: &[Factor]| {
@@ -794,11 +799,11 @@ impl Sim {
 
         let (id, unhappy, pop, housing) = (civ.id, civ.happiness < 28.0, civ.pop, civ.housing);
         if unhappy && now > 600 {
-            let text = "Your people are miserable. Open the realm panel to see what weighs on them.";
-            self.nag(id, Nag::Unhappy, 180, NoticeKind::Warning, text.into(), None);
+            let text = say!("Your people are miserable. Open the realm panel to see what weighs on them.");
+            self.nag(id, Nag::Unhappy, 180, NoticeKind::Warning, text, None);
         } else if pop >= housing && housing > 0 && !self.about_to_learn(c, BuildingKind::House) {
-            let text = "Every bed is taken. Build more houses so your people can grow.";
-            self.nag(id, Nag::Homeless, 240, NoticeKind::Info, text.into(), None);
+            let text = say!("Every bed is taken. Build more houses so your people can grow.");
+            self.nag(id, Nag::Homeless, 240, NoticeKind::Info, text, None);
         }
     }
 
@@ -899,9 +904,9 @@ impl Sim {
             matches!(r, Resource::Food | Resource::Wood | Resource::Stone) && civ.has(**r) >= civ.storage * 0.998
         });
         if let Some(r) = full {
-            let text = format!(
-                "Your stores of {} are full. A storehouse or the market would help.",
-                r.name()
+            let text = say!(
+                "Your stores are full: {goods}. A storehouse or the market would help.",
+                goods = r.word()
             );
             self.nag(id, Nag::StorageFull, 420, NoticeKind::Info, text, None);
         }

@@ -27,14 +27,14 @@ func show_unit(unit: int) -> void:
 	HudWin.clear(self)
 	if not by.is_empty():
 		add_child(Ui.img(Ui.icon("captain_star"), 16))
-		var name := Ui.label("Led by %s" % by["name"])
+		var name := Ui.label(Say.t("Led by: {hero}", {hero = by["name"]}))
 		name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		add_child(name)
-		var home := Ui.button("Take over", "home", func() -> void: Game.command("lead_squad", {"hero": int(by["id"]), "unit": null}), "SmallButton")
-		Ui.tip(home, "Take over\n%s goes home, and the squad goes on without a hero." % by["name"])
+		var home := Ui.button(Say.t("Take over"), "home", func() -> void: Game.command("lead_squad", {"hero": int(by["id"]), "unit": null}), "SmallButton")
+		Ui.tip(home, Say.t("Take over\n{hero} goes home, and the squad goes on without a hero.", {hero = by["name"]}))
 		add_child(home)
 		return
-	var ask := Ui.label("A hero to lead them", "Muted")
+	var ask := Ui.label(Say.t("A hero to lead them"), "Muted")
 	ask.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	add_child(ask)
 	for h: Dictionary in free:
@@ -42,5 +42,5 @@ func show_unit(unit: int) -> void:
 		b.icon = Folk.head(int(h["face"]))
 		b.add_theme_constant_override("icon_max_width", 24)
 		b.set_meta("nav_id", "lead %d" % int(h["id"]))
-		Ui.tip(b, "%s leads them\nThey fight a little better, and %s learns from every fight. Only on your own land." % [h["name"], h["name"]])
+		Ui.tip(b, Say.t("{hero} leads them\nThey fight a little better, and the hero learns from every fight. Only on your own land.", {hero = h["name"]}))
 		add_child(b)

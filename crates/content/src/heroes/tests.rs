@@ -29,7 +29,7 @@ fn words_match_the_gifts() {
                     .flat_map(|(v, w)| [pct(*v), w.to_string(), "squad they lead".into()])
                     .collect(),
                 Gift::Home(e) => {
-                    assert!(gain.starts_with(&e.describe()), "{id}: {gain}");
+                    assert!(gain.starts_with(&hm_words::english(&e.describe())), "{id}: {gain}");
                     vec!["while at home".into()]
                 }
                 Gift::Thrift(v) => vec![pct(v), "less food and gold".into()],

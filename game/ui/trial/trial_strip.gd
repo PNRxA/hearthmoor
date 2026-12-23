@@ -86,15 +86,15 @@ func refresh(t: Dictionary) -> void:
 
 func _side_note() -> String:
 	if int(_t["next_wave"]) > 0:
-		return "Attack %d in %s" % [int(_t["waves"]) + 1, Ui.ticks(float(_t["next_wave"]))]
+		return Say.t("Attack {n} in {time}", {n = int(_t["waves"]) + 1, time = Ui.ticks(float(_t["next_wave"]))})
 	if str(_d["contest"]) == "siege":
-		return "The last attack is on its way" if int(_t["waves"]) >= 12 else ""
+		return Say.t("The last attack is on its way") if int(_t["waves"]) >= 12 else ""
 	var other: Variant = _t["other"]
 	if other is Dictionary:
 		var o: Dictionary = other
 		if str(_d["tally"]) == "least_people":
-			return "%s: %d people" % [o["name"], int(o["value"])]
-		return "%s: %s" % [o["name"], Ui.num(int(o["value"]))]
+			return Say.pair(o["name"], Say.n(int(o["value"]), "{n} citizen", "{n} citizens"))
+		return Say.pair(o["name"], Ui.num(int(o["value"])))
 	return ""
 
 
@@ -128,12 +128,12 @@ func _draw_bar() -> void:
 func _tip() -> String:
 	var t := "%s\n%s\n---" % [Ui.plain(str(_d["name"])), Ui.plain(str(_d["goal"]))]
 	if str(_d["contest"]) == "none":
-		return t + "\n" + Ui.colored("<<Click|Press>> to read the rules again.", Ui.MUTED)
+		return t + "\n" + Ui.colored(Say.t("<<Click|Press>> to read the rules again."), Ui.MUTED)
 	var beaten := bool(_t["beaten"])
 	for i in 3:
 		# With a rival in front, the time for gold is worth silver and the time for silver is worth bronze, as is all the rest.
 		var time := i if not beaten or i == 0 else i + 1
-		t += "\n[i medal/%s] %s" % [Trials.MEDALS[i], Trials.mark(_d, time) if time < 3 else "Gone to a rival"]
+		t += "\n[i medal/%s] %s" % [Trials.MEDALS[i], Trials.mark(_d, time) if time < 3 else Say.t("Gone to a rival")]
 	if beaten:
-		t += "\n---\n" + Ui.colored("A rival was first. What would have been gold is now silver, and silver is bronze.", Ui.AMBER)
-	return t + "\n---\n" + Ui.colored("<<Click|Press>> to read the rules again.", Ui.MUTED)
+		t += "\n---\n" + Ui.colored(Say.t("A rival was first. What would have been gold is now silver, and silver is bronze."), Ui.AMBER)
+	return t + "\n---\n" + Ui.colored(Say.t("<<Click|Press>> to read the rules again."), Ui.MUTED)

@@ -11,7 +11,7 @@ var _sheet: VBoxContainer
 var _scroll: ScrollContainer
 var _list_key := "-"
 var _key := "-"
-## Labels that count down: `[label, until, text with a %s]`.
+## Labels that count down: `[label, until, a function from the time left to the text]`.
 var _clocks: Array[Array] = []
 var _sheet_clocks: Array[Array] = []
 var _hire: Button
@@ -36,7 +36,7 @@ func refresh() -> void:
 	var all: Array = o["heroes"]
 	if Heroes.hero(chosen).is_empty():
 		chosen = int((all[0] as Dictionary)["id"]) if not all.is_empty() else -1
-	_title.text = "Heroes, %d of %d" % [all.size(), int(o["most"])]
+	_title.text = Say.t("Heroes: {n} of {most}", {n = all.size(), most = int(o["most"])})
 	var key := str([all.map(func(h: Dictionary) -> Array: return [h["id"], h["name"], h["level"], h["post"], h["face"], Heroes.hurt(h), (h["offer"] as Array).is_empty()]),
 		(o["asking"] as Dictionary)["name"] if o["asking"] != null else "", chosen, o["most"]])
 	if key != _list_key:
@@ -55,7 +55,7 @@ func refresh() -> void:
 
 func tick() -> void:
 	for c: Array in _clocks + _sheet_clocks:
-		(c[0] as Label).text = str(c[2]) % Heroes.left(c[1])
+		(c[0] as Label).text = str((c[2] as Callable).call(Heroes.left(c[1])))
 	if _hire != null and is_instance_valid(_hire) and Heroes.own()["asking"] != null:
 		_hire.disabled = not Game.can_afford({"gold": float((Heroes.own()["asking"] as Dictionary)["fee"])})
 
@@ -70,22 +70,22 @@ func _fill_list(o: Dictionary) -> void:
 		_list.add_child(_row(h))
 	var free := int(o["most"]) - (o["heroes"] as Array).size()
 	if free > 0 and o["asking"] == null:
-		_list.add_child(Ui.para("Somebody will ask to take to the road before long, once at least ten people live here."))
+		_list.add_child(Ui.para(Say.t("Somebody will ask to take to the road before long, once at least ten people live here.")))
 	elif free <= 0:
-		_list.add_child(Ui.para("There is room for more in a later age, up to four."  if int(o["most"]) < 4 else "Four is as many as any realm can keep an eye on."))
+		_list.add_child(Ui.para(Say.t("There is room for more in a later age, up to four.")  if int(o["most"]) < 4 else Say.t("Four is as many as any realm can keep an eye on.")))
 
 
 func _asking(a: Dictionary) -> Control:
 	var name := Ui.para(str(a["name"]), "Head")
-	var what := Ui.para("%s, aged %d" % [Db.label("callings", str(a["calling"])), int(a["age"])], "Amber")
+	var what := Ui.para(Say.many([Db.label("callings", str(a["calling"])), Folk.aged(int(a["age"]))]), "Amber")
 	var top := Ui.vbox(0, [name, what])
 	top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var clock := Ui.para("")
-	_clocks.append([clock, a["until"], "Waits for an answer for another %s."])
-	_hire = Ui.button("Welcome, %d gold" % int(a["fee"]), "check", func() -> void: Game.command("hire_hero", {}), "SmallButton")
-	Ui.tip(_hire, "Take them on\nFor %d gold, once. They keep their home here, and cost nothing after that." % int(a["fee"]))
-	var no := Ui.button("Not now", "cross", func() -> void: Game.command("turn_away_hero", {}), "SmallButton")
-	Ui.tip(no, "Send them away\nSomebody else will ask in a while.")
+	_clocks.append([clock, a["until"], func(time: String) -> String: return Say.t("Waits for an answer for another {time}.", {time = time})])
+	_hire = Ui.button(Say.t("Welcome, {n} gold", {n = int(a["fee"])}), "check", func() -> void: Game.command("hire_hero", {}), "SmallButton")
+	Ui.tip(_hire, Say.t("Take them on\nFor {n} gold, once. They keep their home here, and cost nothing after that.", {n = int(a["fee"])}))
+	var no := Ui.button(Say.t("Not now"), "cross", func() -> void: Game.command("turn_away_hero", {}), "SmallButton")
+	Ui.tip(no, Say.t("Send them away\nSomebody else will ask in a while."))
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation", 6)
 	row.add_theme_constant_override("v_separation", 4)
@@ -113,8 +113,7 @@ func _row(h: Dictionary) -> Control:
 	b.toggle_mode = true
 	b.set_pressed_no_signal(id == chosen)
 	b.set_meta("nav_id", "hero %d" % id)
-	Ui.tip(b, "%s\n%s, level %d\n%s%s" % [h["name"], Db.label("callings", str(h["calling"])), int(h["level"]), Heroes.state(h),
-		"" if (h["offer"] as Array).is_empty() else "\nHas a new knack to choose."])
+	Ui.tip(b, "%s\n%s\n%s%s" % [h["name"], Heroes.rank(h), Heroes.state(h), "" if (h["offer"] as Array).is_empty() else "\n" + Say.t("Has a new knack to choose.")])
 	return b
 
 
@@ -123,25 +122,25 @@ func _fill_sheet(h: Dictionary) -> void:
 	_sheet_clocks.clear()
 	if h.is_empty():
 		_sheet.add_child(Heroes.vignette("other_lanterns"))
-		_sheet.add_child(Ui.para("Some people cannot stay at home", "Head"))
-		_sheet.add_child(Ui.para("Now and then somebody of your realm, or somebody met on the road, asks to be a hero. They can go on expeditions to old places in the wild, lead a squad, and carry the relics they find.", ""))
+		_sheet.add_child(Ui.para(Say.t("Some people cannot stay at home"), "Head"))
+		_sheet.add_child(Ui.para(Say.t("Now and then somebody of your realm, or somebody met on the road, asks to be a hero. They can go on expeditions to old places in the wild, lead a squad, and carry the relics they find."), ""))
 		return
 	var calling := Db.entry("callings", str(h["calling"]))
 	var xp := Meter.new(16, "gold")
 	var most := int(h["next"]) == 0
-	xp.caption = "Nothing left to learn" if most else "%d of %d to level %d" % [int(h["xp"]), int(h["next"]), int(h["level"]) + 1]
+	xp.caption = Say.t("Nothing left to learn") if most else Say.t("{n} of {next} to level {level}", {n = int(h["xp"]), next = int(h["next"]), level = int(h["level"]) + 1})
 	xp.set_value(1.0 if most else (float(h["xp"]) - float(h["before"])) / maxf(1.0, float(h["next"]) - float(h["before"])))
 	var trips := int(h["trips"])
-	var been := "No expedition yet" if trips == 0 else ("One expedition so far" if trips == 1 else "%d expeditions so far" % trips)
-	var facts := Ui.para("%s of level %d, aged %d" % [calling["name"], int(h["level"]), int(h["age"])], "Amber")
-	Ui.tip(facts, "%s\n%s\n---\nHeroes retire at %d, and go on living in town." % [calling["name"], Ui.colored(str(calling["desc"]), Ui.MUTED), int(Heroes.rules()["retires"])])
+	var been := Say.t("No expedition yet") if trips == 0 else Say.n(trips, "{n} expedition so far", "{n} expeditions so far")
+	var facts := Ui.para(Say.many([Heroes.rank(h), Folk.aged(int(h["age"]))]), "Amber")
+	Ui.tip(facts, "%s\n%s\n---\n%s" % [calling["name"], Ui.colored(str(calling["desc"]), Ui.MUTED), Say.t("Heroes retire at the age of {n}, and go on living in town.", {n = int(Heroes.rules()["retires"])})])
 	var about := Ui.vbox(4, [Ui.para(str(h["name"]), "Head"), facts, Ui.para(been), xp, Heroes.crafts(h["crafts"] as Dictionary)])
 	about.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sheet.add_child(Ui.hbox(12, [Folk.portrait(int(h["face"])), about]))
 	_sheet.add_child(Ui.para(str(h["story"]), ""))
 	if Heroes.hurt(h):
 		var clock := Ui.para("", "Bad")
-		_sheet_clocks.append([clock, h["hurt_until"], "Hurt, and back on their feet in %s."])
+		_sheet_clocks.append([clock, h["hurt_until"], func(time: String) -> String: return Say.t("Hurt, and back on their feet in {time}.", {time = time})])
 		_sheet.add_child(clock)
 	_orders(h)
 	_knacks(h, calling)
@@ -155,26 +154,26 @@ func _orders(h: Dictionary) -> void:
 	row.add_theme_constant_override("h_separation", 6)
 	row.add_theme_constant_override("v_separation", 6)
 	if post == "away":
-		var see := Ui.button("On an expedition", "expedition", func() -> void: _hud.open_heroes("roads"))
-		Ui.tip(see, "See how they are doing")
+		var see := Ui.button(Say.t("On an expedition"), "expedition", func() -> void: _hud.open_heroes("roads"))
+		Ui.tip(see, Say.t("See how they are doing"))
 		row.add_child(see)
 	elif post == "leading":
-		var fly := Ui.button("Fly there", "eye", func() -> void: _fly(h))
+		var fly := Ui.button(Say.t("Fly there"), "eye", func() -> void: _fly(h))
 		row.add_child(fly)
-		var home := Ui.button("Hand over the squad", "home", func() -> void: Game.command("lead_squad", {"hero": id, "unit": null}))
-		Ui.tip(home, "Hand over the squad\nThe squad stays where it is, and goes on without a hero.")
+		var home := Ui.button(Say.t("Hand over the squad"), "home", func() -> void: Game.command("lead_squad", {"hero": id, "unit": null}))
+		Ui.tip(home, Say.t("Hand over the squad\nThe squad stays where it is, and goes on without a hero."))
 		row.add_child(home)
 	else:
-		var go := Ui.button("Go somewhere", "expedition", func() -> void: _hud.open_heroes("roads"), "PrimaryButton")
-		Ui.tip(go, "Go somewhere\nChoose a place for an expedition.")
+		var go := Ui.button(Say.t("Go somewhere"), "expedition", func() -> void: _hud.open_heroes("roads"), "PrimaryButton")
+		Ui.tip(go, Say.t("Go somewhere\nChoose a place for an expedition."))
 		row.add_child(go)
-		var lead := Ui.button("Lead a squad", "captain_star", _lead.bind(id))
+		var lead := Ui.button(Say.t("Lead a squad"), "captain_star", _lead.bind(id))
 		lead.disabled = Heroes.hurt(h)
-		Ui.tip(lead, "Lead a squad\nTheir squad fights a little better, and they learn from every fight. If it is beaten, they are hurt, or worse.")
+		Ui.tip(lead, Say.t("Lead a squad\nTheir squad fights a little better, and they learn from every fight. If it is beaten, they are hurt, or worse."))
 		row.add_child(lead)
-		var end := Ui.button("Really retire?" if _armed else "Retire", "cross", _retire.bind(id))
+		var end := Ui.button(Say.t("Really retire?") if _armed else Say.t("Retire"), "cross", _retire.bind(id))
 		end.set_meta("nav_id", "retire")
-		Ui.tip(end, "Retire\nThey go back to an ordinary life in town, and leave their relics with you. It cannot be undone.")
+		Ui.tip(end, Say.t("Retire\nThey go back to an ordinary life in town, and leave their relics with you. It cannot be undone."))
 		row.add_child(end)
 	_sheet.add_child(row)
 
@@ -188,9 +187,9 @@ func _fly(h: Dictionary) -> void:
 
 func _lead(id: int) -> void:
 	_hud.close_panels()
-	_hud.pick_target("lead", "[i captain_star] <<Click|Pick>> one of your squads, on your own land.", func(_tile: Vector2i, unit: int, _b: int) -> void:
+	_hud.pick_target("lead", "[i captain_star] " + Say.t("<<Click|Pick>> one of your squads, on your own land."), func(_tile: Vector2i, unit: int, _b: int) -> void:
 		if unit < 0:
-			_hud.toast("There is no squad here")
+			_hud.toast(Say.t("There is no squad here"))
 			return
 		Game.command("lead_squad", {"hero": id, "unit": unit}))
 
@@ -212,13 +211,13 @@ func _retire(id: int) -> void:
 func _knacks(h: Dictionary, calling: Dictionary) -> void:
 	var offer: Array = h["offer"]
 	if not offer.is_empty():
-		_sheet.add_child(Ui.para("Choose a new knack", "Head"))
+		_sheet.add_child(Ui.para(Say.t("Choose a new knack"), "Head"))
 		var two := CardFlow.new(Ui.em(190.0), 2)
 		for i in offer.size():
 			two.add_child(_knack(str(offer[i]), true, func() -> void: Game.command("learn_knack", {"hero": int(h["id"]), "second": i == 1})))
 		_sheet.add_child(two)
 	var known: Array = h["knacks"]
-	_sheet.add_child(Ui.label("Knacks", "Head"))
+	_sheet.add_child(Ui.para(Say.t("Knacks"), "Head"))
 	var row := CardFlow.new(Ui.em(190.0), 2)
 	for id: String in known:
 		row.add_child(_knack(id, false))
@@ -228,7 +227,7 @@ func _knacks(h: Dictionary, calling: Dictionary) -> void:
 	var rungs: Array = calling["knacks"]
 	if next < rungs.size():
 		var pair: Array = rungs[next]
-		_sheet.add_child(Ui.para("At level %d they choose one of these: %s or %s." % [next + 2, Db.label("knacks", str(pair[0])), Db.label("knacks", str(pair[1]))]))
+		_sheet.add_child(Ui.para(Say.t("At level {n} they choose one of these: {one} or {other}.", {n = int(next + 2), one = Db.label("knacks", str(pair[0])), other = Db.label("knacks", str(pair[1]))})))
 
 
 func _knack(id: String, choose: bool, press := Callable()) -> Control:
@@ -244,25 +243,25 @@ func _knack(id: String, choose: bool, press := Callable()) -> Control:
 
 
 func _gear(h: Dictionary) -> void:
-	_sheet.add_child(Ui.label("What they carry", "Head"))
+	_sheet.add_child(Ui.para(Say.t("What they carry"), "Head"))
 	var home := str(h["post"]) == "home"
 	var gear: Dictionary = h["gear"]
 	var row := CardFlow.new(Ui.em(150.0), 3)
 	for s: Dictionary in Db.list("slots"):
 		var slot := str(s["id"])
 		var has: Variant = gear[slot]
-		var name := Ui.para(Db.label("relics", str(has)) if has != null else "Nothing", "" if has != null else "Muted")
+		var name := Ui.para(Db.label("relics", str(has)) if has != null else Say.t("Nothing"), "" if has != null else "Muted")
 		var v := Ui.vbox(-2, [Ui.para(str(s["name"])), name])
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var line := Ui.hbox(8, [Ui.img(Ui.icon("relic/" + str(has) if has != null else "slot/" + slot), 32), v])
 		var c := Heroes.card(line, func() -> void: _pick(h, slot))
 		c.disabled = not home
 		c.set_meta("nav_id", "slot " + slot)
-		Ui.tip(c, (Heroes.relic_tip(str(has)) if has != null else "%s\nNothing in this place yet." % s["name"]) + ("\n---\n" + Ui.colored("<<Click|Press>> to change it.", Ui.MUTED) if home else ""))
+		Ui.tip(c, (Heroes.relic_tip(str(has)) if has != null else str(s["name"]) + "\n" + Say.t("Nothing in this place yet.")) + ("\n---\n" + Ui.colored(Say.t("<<Click|Press>> to change it."), Ui.MUTED) if home else ""))
 		row.add_child(c)
 	_sheet.add_child(row)
 	if not home:
-		_sheet.add_child(Ui.para("Relics can only change hands at home."))
+		_sheet.add_child(Ui.para(Say.t("Relics can only change hands at home.")))
 
 
 func _pick(h: Dictionary, slot: String) -> void:

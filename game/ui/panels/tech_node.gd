@@ -51,7 +51,7 @@ func _init(tech: Dictionary) -> void:
 
 
 func _hint() -> String:
-	return "<<Click to study it next, Shift + click to add it to the plan|{nav_accept} to study it next, {nav_second} to add it to the plan>>" if state != "now" else "Being studied"
+	return Say.t("<<Click to study it next, Shift + click to add it to the plan|{nav_accept} to study it next, {nav_second} to add it to the plan>>") if state != "now" else Say.t("Being studied")
 
 
 ## `new_state` is known, now, open or locked. `place` is its position in the queue, 0 for none.
@@ -69,7 +69,8 @@ func set_state(new_state: String, place: int, own: Dictionary) -> void:
 		var secs := cost / rate * 60.0 if rate > 0.01 else INF
 		_cost.text = Ui.num(cost) + ("   " + Ui.about(secs) if new_state == "open" and secs < 3600.0 else "")
 	else:
-		_cost.text = "Known"
+		# translators: a technology that has been discovered
+		_cost.text = Say.t("Known")
 	if new_state == state:
 		return
 	state = new_state

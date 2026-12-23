@@ -27,7 +27,7 @@ pub use trial::*;
 pub use view::*;
 
 /// Bump on any change to the types in this crate or the enums in `hm-content`.
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Frames bigger than this from a client are a protocol violation.
 pub const MAX_CLIENT_FRAME: usize = 64 * 1024;

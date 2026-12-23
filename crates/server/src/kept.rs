@@ -3,8 +3,9 @@
 //! The scenario is kept whole, since nobody else needs it. Of mods only the name and the hash are kept: they have to be in the
 //! library, and they have to be the same.
 
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 use hm_mods::{Hash, Kind, Library, Loadout, Mod, Problems, scenario::Source};
+use hm_words::say;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -30,8 +31,9 @@ struct KeptScenario {
     home: Option<String>,
 }
 
+/// A message.
 pub fn in_words(problems: &Problems) -> String {
-    let all: Vec<String> = problems.iter().map(ToString::to_string).collect();
+    let all: Vec<String> = problems.iter().map(|p| p.said()).collect();
     all.join("\n")
 }
 
@@ -64,7 +66,10 @@ impl Kept {
             }
         }
         if !missing.is_empty() {
-            bail!("{} The save was left untouched.", missing.join(" "));
+            bail!(say!(
+                "{missing} The save was left untouched.",
+                missing = missing.join(" ")
+            ));
         }
         let mut scenario = None;
         if let Some(k) = &self.scenario {
@@ -73,10 +78,10 @@ impl Kept {
                     s.home.clone_from(&k.home);
                     scenario = Some(s);
                 }
-                Err(p) => bail!("the scenario in this save cannot be read: {p}"),
+                Err(p) => bail!(say!("the scenario in this save cannot be read: {why}", why = p.said())),
             }
         }
-        Loadout::new(mods, scenario, None).map_err(|p| anyhow::anyhow!("{}", in_words(&p)))
+        Loadout::new(mods, scenario, None).map_err(|p| anyhow!(in_words(&p)))
     }
 }
 
@@ -89,18 +94,26 @@ impl KeptMod {
             hash,
         } = self;
         if !library.ids(Kind::Mod).contains(id) {
-            return Err(format!(
-                "This world was made with the mod \"{name}\" ({id}, version {version}), which is not here. Put it back among your mods and try again."
+            return Err(say!(
+                "This world was made with the mod \"{name}\" ({id}, version {version}), which is not here. Put it back among your mods and try again.",
+                name,
+                id,
+                version
             ));
         }
         match library.a_mod(id) {
-            Err(p) => Err(format!(
-                "This world was made with the mod \"{name}\" ({id}), which cannot be used as it is now: {}",
-                in_words(&p)
+            Err(p) => Err(say!(
+                "This world was made with the mod \"{name}\" ({id}), which cannot be used as it is now: {why}",
+                name,
+                id,
+                why = in_words(&p)
             )),
-            Ok(m) if m.hash != Hash(*hash) => Err(format!(
-                "This world was made with version {version} of the mod \"{name}\" ({id}), and yours has been changed since (it is version {} now). Bring back the one the world was made with and try again.",
-                m.info.version
+            Ok(m) if m.hash != Hash(*hash) => Err(say!(
+                "This world was made with version {version} of the mod \"{name}\" ({id}), and yours has been changed since (it is version {now} now). Bring back the one the world was made with and try again.",
+                version,
+                name,
+                id,
+                now = m.info.version.as_str()
             )),
             Ok(m) => Ok(m),
         }

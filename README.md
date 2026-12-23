@@ -179,7 +179,8 @@ game then plays the MIT-licensed audio instead. See its [licence note](game/asse
 
 The fonts in `game/assets/fonts` are under the SIL Open Font License, with its text beside each of them. Hearthmoor Body,
 Heading and Display are Jersey 10, Jersey 15 and Jacquard 24 by the Soft Type Project Authors, refitted to whole pixel
-sizes and renamed. Pixelify Sans is included unchanged.
+sizes and renamed, with Cyrillic letters added. Hearthmoor SC and JP are Fusion Pixel by TakWolf, reduced and renamed. Pixelify Sans is
+included unchanged.
 
 Released builds come with a `LICENSE-THIRD-PARTY.txt`, which holds the notices of all software inside them.
 

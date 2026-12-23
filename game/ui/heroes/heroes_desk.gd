@@ -106,17 +106,17 @@ func _clock() -> void:
 	var until := 0
 	var t := Heroes.deciding()
 	if not t.is_empty() and _scene == null:
-		text = "%s: what do they do?" % Db.label("quests", str(t["quest"]))
+		text = Say.t("{quest}: what do they do?", {quest = Db.label("quests", str(t["quest"]))})
 		until = int(t["until"])
 		_open = open_scene.bind(int(t["id"]))
 	elif not (o["invites"] as Array).is_empty() and not Heroes.at_home().is_empty():
 		var i: Dictionary = (o["invites"] as Array)[0]
-		text = "Friends are leaving for: %s" % Db.label("quests", str(i["quest"]))
+		text = Say.t("Friends are leaving for: {quest}", {quest = Db.label("quests", str(i["quest"]))})
 		until = int(i["until"])
 		_open = func() -> void: _hud.open_heroes("roads")
 	elif o["asking"] != null:
 		var a: Dictionary = o["asking"]
-		text = "%s would like to be a hero" % a["name"]
+		text = Say.t("{name} would like to be a hero", {name = a["name"]})
 		icon = "heroes"
 		until = int(a["until"])
 		_open = func() -> void: _hud.open_heroes("band")

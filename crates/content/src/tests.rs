@@ -81,7 +81,7 @@ fn ids_are_unique() {
 fn every_tenet_has_two_sides() {
     for t in Tenet::ALL {
         let d = t.def();
-        let good = |e: &Effect| e.describe().starts_with('+') != matches!(e, Effect::Upkeep(_));
+        let good = |e: &Effect| hm_words::english(&e.describe()).starts_with('+') != matches!(e, Effect::Upkeep(_));
         if d.effects.is_empty() {
             assert!(d.rule.contains(", but "), "{t:?} is all good");
         } else {

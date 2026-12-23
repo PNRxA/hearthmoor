@@ -2,6 +2,7 @@ use crate::mods::TempKind;
 use crate::*;
 use BuildingKind as B;
 use CommandError as Er;
+use hm_words::english;
 
 mod belief;
 mod late;
@@ -227,7 +228,11 @@ fn hunger_hurts_but_does_not_erase() {
     run(&mut sim, 240);
     let own = sim.own(A);
     assert!(own.population < 60 && own.population >= 4);
-    assert!(own.happiness_factors.iter().any(|f| f.0 == "Hunger" && f.1 < 0.0));
+    assert!(
+        own.happiness_factors
+            .iter()
+            .any(|f| english(&f.0) == "Hunger" && f.1 < 0.0)
+    );
 }
 
 #[test]
@@ -584,7 +589,7 @@ fn a_festival_cheers_people_up_once() {
     run(&mut sim, 30);
     let own = sim.own(A);
     assert!(own.festival_ticks > 0 && own.festival_cooldown > own.festival_ticks);
-    assert!(own.happiness_factors.iter().any(|f| f.0 == "Festival"));
+    assert!(own.happiness_factors.iter().any(|f| english(&f.0) == "Festival"));
     assert!(sim.civs[0].temp(TempKind::Festival).is_some());
 }
 
@@ -671,7 +676,7 @@ fn idle_crowds_are_unhappy_and_pay_nothing() {
     let weight = |o: &OwnCiv| {
         o.happiness_factors
             .iter()
-            .find(|f| f.0 == "Too little work")
+            .find(|f| english(&f.0) == "Too little work")
             .map_or(0.0, |f| f.1)
     };
     assert!(weight(&idle) < -15.0, "{:?}", idle.happiness_factors);

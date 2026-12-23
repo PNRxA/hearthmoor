@@ -56,7 +56,7 @@ pub const HERO_STONES: &[&str] = &[
 ];
 
 /// Why a chance is what it is. `{name}` tries it, `{n}` is a number, `{thing}` a kit.
-pub const WHY_SKILL: &str = "{name} has {n} of the {craft} it takes.";
+pub const WHY_SKILL: &str = "{name} has {n} for it. The craft is: {craft}.";
 pub const WHY_HARD: &str = "This asks for {n}.";
 pub const WHY_HELP: &str = "The others add {n}.";
 pub const WHY_KIT: &str = "It helps to have packed: {thing}.";
@@ -66,12 +66,12 @@ pub const WHY_HURT: &str = "{name} is hurt, which costs {n}.";
 /// Reports for the log and the notices.
 pub const SET_OUT: &str = "{name} has set out: {place}.";
 pub const ARRIVED: &str = "The party has arrived: {place}.";
-pub const DECIDE: &str = "{name} asks what to do: {scene}";
+pub const DECIDE: &str = "{name} asks what to do: {scene}.";
 pub const HOME_AGAIN: &str = "{name} is home from the road: {place}.";
 pub const TURNED_BACK: &str = "{name} has turned back: {place}.";
 pub const GONE_ALREADY: &str = "There was nothing left to find: {place}.";
-pub const NEW_HERO: &str = "{name} has taken to the road for us, as {calling}.";
-pub const WANTS_IN: &str = "{name} would like to take to the road for us, as {calling}.";
+pub const NEW_HERO: &str = "{name} has taken to the road for us. Calling: {calling}.";
+pub const WANTS_IN: &str = "{name} would like to take to the road for us. Calling: {calling}.";
 pub const NEW_LEVEL: &str = "{name} has learnt something on the road, and may choose a new knack.";
 pub const HURT: &str = "{name} was hurt and needs rest.";
 pub const HERO_DIED: &str = "{name} did not come back from the road.";

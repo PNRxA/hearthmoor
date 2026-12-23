@@ -6,7 +6,7 @@ signal closed
 
 const RIBBON_RISE := 12.0
 
-var title := "Window"
+var title := ""
 var preferred := Vector2(900, 560)
 var closable := true
 var body: VBoxContainer
@@ -15,7 +15,7 @@ var _built := false
 var _glide: Tween
 
 
-func _init(window_title := "Window", window_size := Vector2(900, 560)) -> void:
+func _init(window_title := "", window_size := Vector2(900, 560)) -> void:
 	title = window_title
 	preferred = window_size
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -49,7 +49,7 @@ func _ready() -> void:
 		x.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		x.offset_right = 2
 		x.offset_top = -4
-		Ui.tip(x, Ui.keyed.bind("Close\n[color=#c2ad98]{back}[/color]"))
+		Ui.tip(x, Ui.keyed.bind(Say.t("Close") + "\n[color=#c2ad98]{back}[/color]"))
 		add_child(x)
 	_built = true
 	Ui.scale_changed.connect(fit)

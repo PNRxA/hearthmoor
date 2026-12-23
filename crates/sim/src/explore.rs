@@ -2,6 +2,7 @@
 
 use crate::mods::TempKind;
 use crate::*;
+use hm_words::say;
 
 /// How close a unit must come to search a site.
 const REACH: f32 = 1.6;
@@ -131,24 +132,27 @@ impl Sim {
                 let gold = (self.rng.range(45.0, 90.0) * scale).round();
                 self.civs[c].gain(Resource::Gold, gold);
                 self.coins(at, gold);
-                format!("Your people dug up a buried hoard: +{gold} gold.")
+                say!("Your people dug up a buried hoard: +{gold} gold.", gold)
             }
             PoiKind::AncientShrine => {
                 let culture = (25.0 * scale).round();
                 self.add_culture(c, culture);
                 let until = self.tick + 2 * TICKS_PER_DAY;
                 self.civs[c].set_temp(TempKind::Blessing, until);
-                format!("An ancient shrine lifts every heart: +{culture} culture and a blessing for two days.")
+                say!(
+                    "An ancient shrine lifts every heart: +{culture} culture and a blessing for two days.",
+                    culture
+                )
             }
             PoiKind::HermitHut => match self.rng.below(3) {
                 0 => {
                     let points = (14.0 * scale * scale).round();
                     self.add_knowledge(c, points);
-                    format!("A hermit shares a lifetime of thought: +{points} knowledge.")
+                    say!("A hermit shares a lifetime of thought: +{points} knowledge.", points)
                 }
                 1 => {
                     self.reveal(c, at.center(), 34.0);
-                    "A hermit draws you a map of the surrounding lands.".to_string()
+                    say!("A hermit draws you a map of the surrounding lands.")
                 }
                 _ => {
                     if let Some(u) = self.units.get_mut(unit.0) {
@@ -157,7 +161,10 @@ impl Sim {
                     }
                     let food = (60.0 * scale).round();
                     self.civs[c].gain(Resource::Food, food);
-                    format!("A hermit feeds your party and teaches them the wild: +{food} food and a promotion.")
+                    say!(
+                        "A hermit feeds your party and teaches them the wild: +{food} food and a promotion.",
+                        food
+                    )
                 }
             },
             PoiKind::Ruins | PoiKind::RaiderCamp | PoiKind::PirateCove => match self.rng.below(6) {
@@ -166,14 +173,15 @@ impl Sim {
                     self.civs[c].set_temp(TempKind::Tales, until);
                     let points = (10.0 * scale * scale).round();
                     self.add_knowledge(c, points);
-                    format!(
-                        "Carvings in the ruins tell old tales: +{points} knowledge, and culture blooms for a while."
+                    say!(
+                        "Carvings in the ruins tell old tales: +{points} knowledge, and culture blooms for a while.",
+                        points
                     )
                 }
                 1 => {
                     let n = (8.0 * scale).round();
                     self.civs[c].gain(Resource::Tools, n);
-                    format!("The ruins hide a cache of good tools: +{n} tools.")
+                    say!("The ruins hide a cache of good tools: +{n} tools.", n)
                 }
                 2 => {
                     let (r, base) = [
@@ -183,15 +191,12 @@ impl Sim {
                     ][self.rng.below(3)];
                     let n = (base * scale).round();
                     self.civs[c].gain(r, n);
-                    format!(
-                        "The ruins are full of usable material: +{n} {}.",
-                        r.name().to_lowercase()
-                    )
+                    say!("The ruins are full of usable material: {goods}.", goods = r.change(n))
                 }
                 3 => {
                     let spot = self.open_spot(Some(civ), at.center()).unwrap_or(at.center());
                     self.add_unit(UnitKind::Militia, Some(civ), spot);
-                    "Survivors living in the ruins join you as militia.".to_string()
+                    say!("Survivors living in the ruins join you as militia.")
                 }
                 4 if self.cfg.raiders && self.civs[c].protected_until <= self.tick => {
                     for _ in 0..2 {
@@ -201,13 +206,13 @@ impl Sim {
                             u.stance = Stance::Aggressive;
                         }
                     }
-                    "It was a trap! Raiders were hiding in the ruins.".to_string()
+                    say!("It was a trap! Raiders were hiding in the ruins.")
                 }
                 _ => {
                     let gold = (self.rng.range(25.0, 55.0) * scale).round();
                     self.civs[c].gain(Resource::Gold, gold);
                     self.coins(at, gold);
-                    format!("Among the rubble, a purse of old coins: +{gold} gold.")
+                    say!("Among the rubble, a purse of old coins: +{gold} gold.", gold)
                 }
             },
         };

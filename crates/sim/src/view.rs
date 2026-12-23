@@ -3,6 +3,7 @@
 use crate::economy::{FOOD_PER_CITIZEN, service_bit, side_product};
 use crate::mods::mult;
 use crate::*;
+use hm_words::{known, say};
 
 impl Sim {
     /// The server fills in the speed.
@@ -199,7 +200,8 @@ impl Sim {
         (self.buildings.get(b.0))
             .and_then(|b| self.buildings.get(b.town.0))
             .and_then(|t| t.name.clone())
-            .unwrap_or_else(|| "the wilds".into())
+            // translators: stands where the name of a town would
+            .unwrap_or_else(|| say!("the wilds"))
     }
 
     /// The full private state of a civ. Default for ids that never existed.
@@ -246,7 +248,7 @@ impl Sim {
                     caravan: r.caravan,
                     from: r.from,
                     to: r.to,
-                    label: format!("{} to {}", self.town_of(r.from), self.town_of(r.to)),
+                    label: say!("{from} to {to}", from = self.town_of(r.from), to = self.town_of(r.to)),
                     gold_per_minute: r.income,
                     by_sea: (self.units.get(r.caravan.0)).is_some_and(|u| u.kind.is_ship()),
                 })
@@ -268,7 +270,7 @@ impl Sim {
             objectives: self.objective_views(c),
             protected_ticks: left(v.protected_until),
             modifiers: (v.temps.iter())
-                .map(|t| (t.kind.label().to_string(), left(t.until)))
+                .map(|t| (known(t.kind.label(), &[]), left(t.until)))
                 .collect(),
             life: self.life_view(c),
             faith: self.faith_view(c),

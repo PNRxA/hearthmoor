@@ -82,9 +82,10 @@ func finish(go: bool) -> void:
 
 
 func hints() -> Array[Array]:
-	var out: Array[Array] = [[":rstick" if Settings.on("swap_sticks") else ":lstick", "Point"]]
-	out.append(["nav_accept", "Choose"] if _staying else ["", "Let go to choose"])
-	out.append(["back", "Never mind"])
+	# translators: what a stick of the gamepad does: point at a choice on the wheel
+	var out: Array[Array] = [[":rstick" if Settings.on("swap_sticks") else ":lstick", Say.t("Point")]]
+	out.append(["nav_accept", Say.t("Choose")] if _staying else ["", Say.t("Let go to choose")])
+	out.append(["back", Say.t("Never mind")])
 	return out
 
 

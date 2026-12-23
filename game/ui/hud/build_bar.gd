@@ -3,6 +3,7 @@ extends VBoxContainer
 ## Categories and tools along the bottom. An open category shows its buildings as cards above.
 ## Keys: 1 to 6 open a category, then 1 to 0 pick a card.
 
+# translate: what the buildings of a category are for
 const CATEGORIES := {
 	"civic": "Homes, faith, learning and delight", "gathering": "Food, wood, stone and ore", "industry": "Turn raw goods into better ones",
 	"military": "Training, walls and towers", "infrastructure": "Docks and trading posts", "wonder": "One of each in the whole world",
@@ -53,7 +54,7 @@ func _ready() -> void:
 		var key := str(i)
 		var b := _tab("category/" + id, key)
 		b.pressed.connect(func() -> void: toggle(id))
-		Ui.tip(b, "%s (%s)\n%s" % [Db.label("categories", id), key, CATEGORIES[id]])
+		Ui.tip(b, "%s (%s)\n%s" % [Db.label("categories", id), key, Say.known(str(CATEGORIES[id]))])
 		_tabs[id] = b
 		row.add_child(b)
 		i += 1
@@ -61,9 +62,9 @@ func _ready() -> void:
 	gap.custom_minimum_size.x = 6
 	row.add_child(gap)
 	for t: Array in [
-		["road", "road", "tool_road", "Road ({tool_road})\n<<Drag|Mark both ends>> to lay a road. It bridges shallows too.%s" % Ui.colored("<<\nHold Shift to remove roads.|>>", Ui.MUTED)],
-		["wall", "wall", "tool_wall", "Walls<< ({tool_wall})|>>\n<<Drag|Mark both ends of>> a line of stone walls. Place a gate to let your people through."],
-		["demolish", "demolish", "tool_demolish", "Demolish ({tool_demolish})\n<<Click|Pick>> a building to tear it down. You get some of the materials back."],
+		["road", "road", "tool_road", Say.t("Road ({tool_road})\n<<Drag|Mark both ends>> to lay a road. It bridges shallows too.") + Ui.colored("<<\n%s|>>" % Say.t("Hold Shift to remove roads."), Ui.MUTED)],
+		["wall", "wall", "tool_wall", Say.t("Walls<< ({tool_wall})|>>\n<<Drag|Mark both ends of>> a line of stone walls. Place a gate to let your people through.")],
+		["demolish", "demolish", "tool_demolish", Say.t("Demolish ({tool_demolish})\n<<Click|Pick>> a building to tear it down. You get some of the materials back.")],
 	]:
 		var b := _tab(str(t[1]), Ui.key(str(t[2])))
 		b.pressed.connect(tool.bind(str(t[0])))
@@ -153,7 +154,7 @@ func pad_action(action: String, pressed: bool) -> bool:
 
 
 func pad_hints() -> Array[Array]:
-	return [["nav_accept", "Take it"], ["nav_prev_tab+nav_next_tab", "Drawers"], ["back", "Close"], ["nav_tips", "Hide tips" if Pad.tips else "Show tips"]]
+	return [["nav_accept", Say.t("Take it")], ["nav_prev_tab+nav_next_tab", Say.t("Drawers")], ["back", Say.t("Close")], ["nav_tips", Say.t("Hide tips") if Pad.tips else Say.t("Show tips")]]
 
 
 func toggle(id: String) -> void:
@@ -275,7 +276,7 @@ func _refresh() -> void:
 			cost.set_cost(d["cost"] as Dictionary)
 			cost.custom_minimum_size.x = 0.0
 		else:
-			why.text = reason.trim_prefix("Requires ")
+			why.text = reason
 		var state := reason + str(afford)
 		if _last.get(id) != state:
 			_last[id] = state
@@ -290,7 +291,7 @@ func _place(id: String) -> void:
 		return
 	_hud.view.begin_placement(id)
 	_hud.set_prompt("[i building/%s] %s   %s" % [id, Db.label("buildings", id),
-		Ui.colored("<<Click to build. Hold Shift to place more. Right click to stop.|>>", Ui.MUTED)])
+		Ui.colored("<<%s|>>" % Say.t("Click to build. Hold Shift to place more. Right click to stop."), Ui.MUTED)])
 	_hud._pad.shelf_at(open_category)
 
 
@@ -302,17 +303,21 @@ func tool(id: String) -> void:
 		return
 	_hud.close_panels()
 	open("")
-	var how := "<<%s|Mark both ends>>" % ("Click both ends" if Settings.on("tap_drag") else "Drag")
+	var tap := Settings.on("tap_drag")
+	var stop := "<< %s|>>" % Say.t("Right click to stop.")
 	match id:
 		"road", "remove_road":
 			_hud.view.begin_road(remove)
-			_hud.set_prompt("[i road] %s" % ("%s over roads to remove them." if remove else "%s to lay a road.<< Right click to stop.|>>") % how)
+			var how := Say.t("<<Click|Mark>> both ends of the roads to remove.") if tap else Say.t("<<Drag|Mark both ends>> over roads to remove them.")
+			if not remove:
+				how = (Say.t("<<Click|Mark>> both ends to lay a road.") if tap else Say.t("<<Drag|Mark both ends>> to lay a road.")) + stop
+			_hud.set_prompt("[i road] " + how)
 		"wall":
 			_hud.view.begin_wall()
-			_hud.set_prompt("[i wall] %s to raise a wall.<< Right click to stop.|>>" % how)
+			_hud.set_prompt("[i wall] " + (Say.t("<<Click|Mark>> both ends to raise a wall.") if tap else Say.t("<<Drag|Mark both ends>> to raise a wall.")) + stop)
 		"demolish":
 			_hud.view.begin_demolish()
-			_hud.set_prompt("[i demolish] <<Click|Pick>> a building to tear it down.<< Right click to stop.|>>")
+			_hud.set_prompt("[i demolish] " + Say.t("<<Click|Pick>> a building to tear it down.") + stop)
 
 
 func _on_mode(mode: String) -> void:

@@ -1,10 +1,11 @@
 //! Scenarios and the choices for a new world: as Godot dictionaries, and back from them.
 
-use crate::dict::{amounts, dict_of, dicts, or_null, strings};
+use crate::dict::{amounts, dict_of, dicts, or_null, strings, texts};
 use godot::prelude::*;
 use hm_content::*;
 use hm_protocol::*;
 use hm_sim::SimConfig;
+use hm_words::known;
 
 /// Part of `own()`: how the scenario is going.
 pub fn trial(t: &TrialView) -> VarDictionary {
@@ -52,14 +53,20 @@ fn scenario(s: Scenario) -> VarDictionary {
     };
     // What exactly is counted, in a word.
     let of = match d.tally {
+        Tally::Stock(r) => r.word(),
+        Tally::Buildings(b) => b.word(),
+        _ => String::new(),
+    };
+    // The best result is kept under the English name, whatever language is spoken.
+    let of_source = match d.tally {
         Tally::Stock(r) => r.name(),
         Tally::Buildings(b) => b.name(),
         _ => "",
     };
     let marks: PackedInt32Array = d.marks().iter().map(|m| *m as i32).collect();
     dict_of! {
-        "id": s.id(), "name": s.name(), "desc": d.tagline, "setup": d.setup, "goal": d.goal, "twist": d.twist, "hint": d.hint,
-        "endings": strings(d.endings), "tally": tally, "of": of, "contest": contest, "amount": goal, "marks": marks,
+        "id": s.id(), "name": s.word(), "desc": known(d.tagline, &[]), "setup": known(d.setup, &[]), "goal": known(d.goal, &[]), "twist": known(d.twist, &[]), "hint": known(d.hint, &[]),
+        "endings": texts(&d.endings), "tally": tally, "of": of, "of_source": of_source, "contest": contest, "amount": goal, "marks": marks,
         "minutes": d.minutes, "rivals": d.rivals, "map": d.map.id(), "size": d.size, "lesson": s.is_lesson(),
         "banned": strings(d.banned.iter().map(|b| b.id())), "gifts": amounts(d.gifts),
     }
@@ -72,7 +79,7 @@ pub fn catalogue(into: &mut VarDictionary) {
             dicts(
                 $kind::ALL
                     .iter()
-                    .map(|k| dict_of! { "id": k.id(), "name": k.name(), "desc": k.desc() }),
+                    .map(|k| dict_of! { "id": k.id(), "name": k.word(), "desc": known(k.desc(), &[]) }),
             )
         };
     }
@@ -82,7 +89,7 @@ pub fn catalogue(into: &mut VarDictionary) {
         &dicts(
             Medal::ALL
                 .iter()
-                .map(|m| dict_of! { "id": m.id(), "name": m.name(), "desc": "" }),
+                .map(|m| dict_of! { "id": m.id(), "name": m.word(), "desc": "" }),
         ),
     );
     into.set("maps", &choices!(MapKind));

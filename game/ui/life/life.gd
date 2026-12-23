@@ -16,7 +16,8 @@ static func town(id: int) -> Dictionary:
 
 static func town_name(id: int) -> String:
 	var n: Variant = Game.building(id).get("name")
-	return str(n) if n != null else "a town"
+	# translators: stands where the name of a town would
+	return str(n) if n != null else Say.t("a town")
 
 
 static func governor_of(town_id: int) -> Dictionary:
@@ -44,9 +45,9 @@ static func portrait(face: int, px := 96.0) -> Control:
 static func effects(list: Array, light := true) -> String:
 	var good: Array[String] = []
 	var bad: Array[String] = []
-	for e: Variant in list:
-		var s := str(e)
-		if s.begins_with("+") != s.ends_with("upkeep"):
+	for e: Dictionary in list:
+		var s := str(e["text"])
+		if bool(e["good"]):
 			good.append(Ui.colored(s, Ui.INK_GOOD if light else Ui.GOOD))
 		else:
 			bad.append(Ui.colored(s, Ui.INK_BAD if light else Ui.BAD))
@@ -62,9 +63,9 @@ static func reach(of: Dictionary, light := true) -> String:
 static func reach_tip(of: Dictionary) -> String:
 	var t := ""
 	if not (of["local"] as Array).is_empty():
-		t += "\n---\nIn this town\n" + effects(of["local"] as Array, false)
+		t += "\n---\n" + Say.t("In this town") + "\n" + effects(of["local"] as Array, false)
 	if not (of["realm"] as Array).is_empty():
-		t += "\n---\nFor the people who live there\n" + effects(of["realm"] as Array, false)
+		t += "\n---\n" + Say.t("For the people who live there") + "\n" + effects(of["realm"] as Array, false)
 	return t
 
 
@@ -90,17 +91,17 @@ static func hall(level: int) -> Dictionary:
 
 static func work_name(id: String, town_id: int) -> String:
 	if id == "hall":
-		return str(hall(int(town(town_id).get("hall", 1)) + 1).get("name", "A better hall"))
+		return str(hall(int(town(town_id).get("hall", 1)) + 1).get("name", Say.t("A better hall")))
 	return Db.label("projects", id)
 
 
 ## Shown to the player in place of an order that cannot be given yet. Empty if there is nothing against it.
 static func hall_refusal(next: Dictionary) -> String:
 	if next.is_empty():
-		return "As grand as halls get"
+		return Say.t("As grand as halls get")
 	var age := Db.age_index(str(next["age"]))
 	if (Db.own()["policies"] as Array).size() <= age:
-		return "Needs the %s" % Db.label("ages", str(next["age"]))
+		return Say.t("Needs: {what}", {what = Db.label("ages", str(next["age"]))})
 	return ""
 
 

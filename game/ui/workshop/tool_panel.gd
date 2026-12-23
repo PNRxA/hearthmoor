@@ -5,6 +5,7 @@ extends PanelContainer
 signal changed
 
 ## `[id, name, what it does]`, in the order of their keys.
+# translate
 const TOOLS: Array[Array] = [
 	["ground", "Paint the ground", "Paints whatever kind of ground you choose."],
 	["fill", "Fill", "Changes all the ground of one kind that hangs together."],
@@ -19,6 +20,7 @@ const TOOLS: Array[Array] = [
 ]
 const WET: Array[String] = ["deep_water", "water"]
 const GROWTH: Array[String] = ["forest", "pine", "palm", "berries", "reeds", "saplings", "stumps", "stone_deposit", "clay_deposit", "ore_deposit", "gold_deposit", "fish"]
+# translate
 const SYMMETRIES: Array[Array] = [
 	["none", "No mirror", "Only where you paint."], ["left_right", "Left and right", "Whatever you do on one side happens on the other."],
 	["top_bottom", "Top and bottom", "Whatever you do in one half happens in the other."], ["both", "Both ways", "One quarter of the map is copied into the other three."],
@@ -64,8 +66,8 @@ func _ready() -> void:
 	for t in TOOLS:
 		var id := str(t[0])
 		var b := _slot("workshop/" + id if not id in ["growth", "site", "herd"] else {"growth": "feature/forest", "site": "poi/raider_camp", "herd": "beast/deer"}[id], choose.bind(id))
-		Ui.tip(b, Ui.keyed.bind("%s ({slot_%d})\n%s" % [t[1], _tools.size() + 1, t[2]]))
-		b.accessibility_name = str(t[1])
+		Ui.tip(b, Ui.keyed.bind("%s ({slot_%d})\n%s" % [Say.known(str(t[1])), _tools.size() + 1, Say.known(str(t[2]))]))
+		b.accessibility_name = Say.known(str(t[1]))
 		grid.add_child(b)
 		_tools[id] = b
 	v.add_child(grid)
@@ -74,8 +76,8 @@ func _ready() -> void:
 	v.add_child(Ui.vbox(-2, [_name, _about]))
 	_choices = _grid()
 	v.add_child(_choices)
-	_fresh = Form.check("Fresh water", false)
-	Ui.tip(_fresh, "Fresh water\nA lake or a river instead of the sea. Where nature is wild, its banks can be flooded.")
+	_fresh = Form.check(Say.t("Fresh water"), false)
+	Ui.tip(_fresh, Say.t("Fresh water\nA lake or a river instead of the sea. Where nature is wild, its banks can be flooded."))
 	_fresh.toggled.connect(func(on: bool) -> void:
 		fresh = on
 		take())
@@ -85,24 +87,24 @@ func _ready() -> void:
 		take())
 	# The usual groove is made for parchment.
 	_dense_slider.add_theme_stylebox_override("slider", ThemeBuilder.flat(Ui.DIM, 3))
-	_dense = Form.row("Density", _dense_slider, 58)
+	_dense = Form.row(Say.t("Density"), _dense_slider, 58)
 	v.add_child(_dense)
 	_size = Stepper.new(30)
 	_size.stepped.connect(func(dir: int) -> void: set_brush(size_now + dir))
-	_shape.add("round", "", "ping", "Round brush", "SmallButton")
-	_shape.add("square", "", "grid", "Square brush", "SmallButton")
+	_shape.add("round", "", "ping", Say.t("Round brush"), "SmallButton")
+	_shape.add("square", "", "grid", Say.t("Square brush"), "SmallButton")
 	for id: String in ["round", "square"]:
 		_shape.button(id).add_theme_constant_override("icon_max_width", 16)
 	_shape.select("round")
 	_shape.picked.connect(func(id: String) -> void:
 		round_brush = id == "round"
 		set_brush(size_now))
-	_brush = Form.row("Brush", Ui.hbox(6, [_size, _shape]), 58)
+	_brush = Form.row(Say.t("Brush"), Ui.hbox(6, [_size, _shape]), 58)
 	v.add_child(_brush)
-	v.add_child(Ui.label("Mirror", "Head"))
+	v.add_child(Ui.label(Say.t("Mirror"), "Head"))
 	_mirror.add_theme_constant_override("separation", 3)
 	for s in SYMMETRIES:
-		var b := _mirror.add(str(s[0]), "", "workshop/" + str(s[0]), "%s\n%s" % [s[1], s[2]], "ToggleButton")
+		var b := _mirror.add(str(s[0]), "", "workshop/" + str(s[0]), "%s\n%s" % [Say.known(str(s[1])), Say.known(str(s[2]))], "ToggleButton")
 		b.add_theme_constant_override("icon_max_width", 24)
 		b.custom_minimum_size = Vector2(35, 36)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -110,8 +112,8 @@ func _ready() -> void:
 	v.add_child(_mirror)
 	_mirror_name = Ui.para("")
 	v.add_child(_mirror_name)
-	_mirror_all = Ui.button("Mirror the whole map", "", _mirror_whole, "SmallButton")
-	Ui.tip(_mirror_all, "Mirror the whole map\nCopies the left or upper part over the rest, starting places and all. It can be undone.")
+	_mirror_all = Ui.button(Say.t("Mirror the whole map"), "", _mirror_whole, "SmallButton")
+	Ui.tip(_mirror_all, Say.t("Mirror the whole map\nCopies the left or upper part over the rest, starting places and all. It can be undone."))
 	v.add_child(_mirror_all)
 	add_child(Ui.scroll(v))
 	choose(tool)
@@ -161,8 +163,8 @@ func choose(id: String) -> void:
 	tool = id
 	for k: String in _tools:
 		(_tools[k] as Button).set_pressed_no_signal(k == id)
-	_name.text = str(spec(id)[1])
-	_about.text = str(spec(id)[2])
+	_name.text = Say.known(str(spec(id)[1]))
+	_about.text = Say.known(str(spec(id)[2]))
 	var list := things(id)
 	HudWin.clear(_choices)
 	_cards.clear()
@@ -242,7 +244,7 @@ func refresh(state: Dictionary) -> void:
 	_mirror.button("quarters").disabled = int(state["w"]) != int(state["h"])
 	for e in SYMMETRIES:
 		if e[0] == s:
-			_mirror_name.text = "%s. %s" % [e[1], e[2]]
+			_mirror_name.text = "%s. %s" % [Say.known(str(e[1])), Say.known(str(e[2]))]
 	_mirror_all.disabled = s == "none"
 
 

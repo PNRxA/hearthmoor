@@ -5,7 +5,6 @@ extends RefCounted
 
 const PATH := "user://records.cfg"
 const MEDALS: Array[String] = ["bronze", "silver", "gold"]
-const PLACES: Array[String] = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th", "13th", "14th", "15th", "16th"]
 ## What the catalogue calls a scenario that a player has made, while a world with one is open.
 const ADDED := "added_scenario"
 ## Finished games that were counted, so that opening one again does not count it twice.
@@ -66,6 +65,8 @@ static func from_file(f: Dictionary) -> Dictionary:
 		return v if v is Dictionary else {}
 	var number := func(v: Variant) -> int:
 		return int(v) if v is int or v is float else 0
+	# The examples that come with the game are translated like the rest of it.
+	var say := func(from: Dictionary, key: String) -> String: return Say.known(str(from.get(key, "")))
 	var endings: Dictionary = part.call("endings")
 	var contest: Dictionary = part.call("contest")
 	var race := str(contest.get("kind", "")) == "race"
@@ -76,20 +77,24 @@ static func from_file(f: Dictionary) -> Dictionary:
 			marks[i] = number.call((three as Array)[i])
 	var of := str(contest.get("of", ""))
 	var counted := ""
+	var source := ""
 	if not of.is_empty():
-		counted = Db.label("resources", of) if str(contest.get("counts")) == "stock" else _building(of, f)
-	return {"id": ADDED, "name": str(f.get("name", "")), "desc": str(f.get("tagline", "")), "setup": str(f.get("setup", "")),
-		"goal": str(f.get("goal", "")), "twist": str(f.get("twist", "")), "hint": str(f.get("hint", "")),
-		"endings": ["nothing", "bronze", "silver", "gold"].map(func(k: String) -> String: return str(endings.get(k, ""))),
-		"tally": str(contest.get("counts", "people")), "of": counted, "contest": "none" if contest.is_empty() else ("race" if race else "bell"),
+		var goods: bool = str(contest.get("counts")) == "stock"
+		counted = Db.label("resources", of) if goods else _building(of, f)
+		# In English, whatever is spoken: the best result is kept under it.
+		source = str(Db.entry("resources", of).get("source", of)) if goods else _building(of, f, "source")
+	return {"id": ADDED, "name": say.call(f, "name"), "desc": say.call(f, "tagline"), "setup": say.call(f, "setup"),
+		"goal": say.call(f, "goal"), "twist": say.call(f, "twist"), "hint": say.call(f, "hint"),
+		"endings": ["nothing", "bronze", "silver", "gold"].map(func(k: String) -> String: return say.call(endings, k)),
+		"tally": str(contest.get("counts", "people")), "of": counted, "of_source": source, "contest": "none" if contest.is_empty() else ("race" if race else "bell"),
 		"amount": number.call(contest.get("goal")), "marks": marks,
 		"minutes": marks[0] if race else number.call(contest.get("minutes")), "rivals": number.call(part.call("world").get("rivals")), "lesson": false}
 
 
 ## What a building is called in a scenario, also if one of its mods has added it. Once the world is open the catalogue knows it by the
 ## same name, so that the best result is found by it.
-static func _building(id: String, f: Dictionary) -> String:
-	var name := Db.label("buildings", id)
+static func _building(id: String, f: Dictionary, field := "name") -> String:
+	var name := str(Db.entry("buildings", id).get(field, id))
 	var mods: Array = (f.get("mods") as Array).duplicate() if f.get("mods") is Array else []
 	if f.has("home"):
 		mods.append(str(f["home"]))
@@ -130,62 +135,60 @@ static func picture(id: String, height := 128.0) -> Control:
 
 # --- Words --------------------------------------------------------------------
 
-## A tally in words, such as "43 people".
-static func tally(d: Dictionary, value: int) -> String:
+## A tally in words, such as "43 citizens". `plain` leaves out what is clear from the place it stands in.
+static func tally(d: Dictionary, value: int, plain := false) -> String:
 	match str(d["tally"]):
 		"people":
-			return "%d people" % value
+			return Say.n(value, "{n} citizen", "{n} citizens")
 		"least_people":
-			return "%d people in the smaller town" % value
+			return Say.n(value, "{n} citizen", "{n} citizens") if plain else Say.n(value, "{n} citizen in the smaller town", "{n} citizens in the smaller town")
 		"trade_gold":
-			return "%s gold from trade" % Ui.num(value)
+			return Say.t("{n} gold from trade", {n = Ui.num(value)})
 		"rank":
-			return "%s place" % PLACES[clampi(value - 1, 0, PLACES.size() - 1)] if value > 0 else "No place yet"
+			return Say.t("Place {n}", {n = value}) if value > 0 else Say.t("No place yet")
 		"waves":
-			return "1 attack seen off" if value == 1 else "%d attacks seen off" % value
-		"stock":
-			return "%s in store: %s" % [d["of"], Ui.num(value)]
-		"buildings":
-			return "%s: %d" % [d["of"], value]
+			return Say.n(value, "{n} attack seen off", "{n} attacks seen off")
+		"stock", "buildings":
+			return Say.pair(d["of"], Ui.num(value))
 		"techs":
-			return "1 technology" if value == 1 else "%d technologies" % value
+			return Say.n(value, "{n} technology", "{n} technologies")
 		"land":
-			return "%s tiles of land" % Ui.num(value)
+			return Say.n(value, "{n} tile of land", "{n} tiles of land")
 		"camps":
-			return "1 camp cleared" if value == 1 else "%d camps cleared" % value
+			return Say.n(value, "{n} camp cleared", "{n} camps cleared")
 		"sites":
-			return "1 site explored" if value == 1 else "%d sites explored" % value
+			return Say.n(value, "{n} site explored", "{n} sites explored")
 		"score":
-			return "Score %s" % Ui.num(value)
+			return Say.t("Score {n}", {n = Ui.num(value)})
 	return ""
 
 
 ## The same where there is little room.
 static func short_tally(d: Dictionary, value: int) -> String:
 	if str(d["contest"]) == "race":
-		var goal := int(d["amount"])
+		var of := {n = Ui.num(value), goal = Ui.num(int(d["amount"]))}
 		match str(d["tally"]):
 			"trade_gold":
-				return "%s of %s gold" % [Ui.num(value), Ui.num(goal)]
+				return Say.t("Gold: {n} of {goal}", of)
 			"people":
-				return "%s of %s people" % [Ui.num(value), Ui.num(goal)]
+				return Say.t("Citizens: {n} of {goal}", of)
 			"stock", "buildings":
-				return "%s: %s of %s" % [d["of"], Ui.num(value), Ui.num(goal)]
+				return Say.pair(d["of"], Say.t("{n} of {goal}", of))
 			"techs":
-				return "%d of %d technologies" % [value, goal]
+				return Say.t("Technologies: {n} of {goal}", of)
 			"land":
-				return "%s of %s tiles" % [Ui.num(value), Ui.num(goal)]
+				return Say.t("Tiles: {n} of {goal}", of)
 			"camps":
-				return "%d of %d camps" % [value, goal]
+				return Say.t("Camps: {n} of {goal}", of)
 			"sites":
-				return "%d of %d sites" % [value, goal]
+				return Say.t("Sites: {n} of {goal}", of)
 			"score":
-				return "Score: %s of %s" % [Ui.num(value), Ui.num(goal)]
+				return Say.t("Score: {n} of {goal}", of)
 	match str(d["tally"]):
 		"least_people":
-			return "%d people" % value
+			return tally(d, value, true)
 		"trade_gold":
-			return "%s gold" % Ui.num(value)
+			return Say.t("{n} gold", {n = Ui.num(value)})
 	return tally(d, value)
 
 
@@ -194,24 +197,31 @@ static func mark(d: Dictionary, medal: int) -> String:
 	var m := int((d["marks"] as PackedInt32Array)[medal])
 	match str(d["contest"]):
 		"race":
-			return "Within %d minutes" % m
+			return Say.n(m, "Within {n} minute", "Within {n} minutes")
 		"siege":
-			return "%d attacks" % m
+			return Say.n(m, "{n} attack", "{n} attacks")
 	match str(d["tally"]):
 		"rank":
-			return "%s place" % PLACES[clampi(m - 1, 0, PLACES.size() - 1)] + (" or better" if m > 1 else "")
+			return Say.t("Place {n} or better", {n = m}) if m > 1 else Say.t("Place {n}", {n = m})
 		"least_people":
-			return "%d people in each" % m
-		"people":
-			return "%d people" % m
+			return Say.n(m, "{n} citizen in each", "{n} citizens in each")
 	return tally(d, m)
 
 
 ## How long a game takes at most.
 static func length(d: Dictionary) -> String:
 	if str(d["contest"]) == "none":
-		return "as long as you like"
-	return "%d minutes" % int(d["minutes"]) if int(d["minutes"]) > 0 else "about 30 minutes"
+		return Say.t("as long as you like")
+	if int(d["minutes"]) > 0:
+		return Say.n(int(d["minutes"]), "{n} minute", "{n} minutes")
+	return Say.n(30, "about {n} minute", "about {n} minutes")
+
+
+## The same where there is little room: "30 min".
+static func short_length(d: Dictionary) -> String:
+	if str(d["contest"]) == "none":
+		return length(d)
+	return Say.t("{n} min", {n = int(d["minutes"]) if int(d["minutes"]) > 0 else 30})
 
 
 # --- Best results ---------------------------------------------------------------
@@ -224,7 +234,7 @@ static func best(id: String) -> Dictionary:
 ## Those of players share an id, so what counts is what they are called and what they ask for.
 static func _slot(d: Dictionary) -> String:
 	var id := str(d["id"])
-	return id if id != ADDED else "made_" + str([d["name"], d["tally"], d["of"], d["contest"], d["amount"], d["marks"]]).md5_text()
+	return id if id != ADDED else "made_" + str([d["name"], d["tally"], d["of_source"], d["contest"], d["amount"], d["marks"]]).md5_text()
 
 
 static func best_of(d: Dictionary) -> Dictionary:
@@ -307,5 +317,6 @@ static func beats(d: Dictionary, a: Dictionary, b: Dictionary) -> bool:
 ## The best result in words.
 static func best_text(d: Dictionary, b: Dictionary) -> String:
 	if str(d["contest"]) == "race" and int(b["medal"]) >= 0:
-		return "in %s" % Ui.ticks(float(b["ticks"]))
+		# translators: a danger is near, such as "in 3 min"
+		return Say.t("in {time}", {time = Ui.ticks(float(b["ticks"]))})
 	return tally(d, int(b["value"]))

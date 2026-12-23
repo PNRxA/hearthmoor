@@ -28,7 +28,9 @@ static func called(kind: String) -> String:
 
 
 static func _call(kind: String, name: String) -> String:
-	return "the %s \"%s\"" % [kind, name] if not name.is_empty() else "a %s without a name" % kind
+	if kind == "scenario":
+		return Say.t("Scenario \"{name}\"", {name = name}) if not name.is_empty() else Say.t("Scenario without a name")
+	return Say.t("Map \"{name}\"", {name = name}) if not name.is_empty() else Say.t("Map without a name")
 
 
 ## Brings the copies up to date: writes down what is not saved, and forgets what is.
@@ -75,7 +77,7 @@ static func found() -> Array[String]:
 
 
 static func name_of(kind: String) -> String:
-	return str(_read().get_value(kind, "name", "a " + kind))
+	return str(_read().get_value(kind, "name", _call(kind, "")))
 
 
 ## Lays a copy out again, as work that is not saved. Returns "" or what is wrong with it.
@@ -91,7 +93,7 @@ static func restore(kind: String) -> String:
 		ScenarioEditor.lay_out(id, work as Dictionary)
 		ScenarioEditor.saved = false
 	else:
-		return "The copy cannot be read."
+		return Say.t("The copy cannot be read.")
 	keep()
 	return ""
 

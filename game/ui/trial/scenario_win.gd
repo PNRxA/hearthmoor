@@ -15,7 +15,7 @@ var _friends: CheckBox
 
 
 func _init(menu: MainMenu, first := "") -> void:
-	super("Scenarios", Vector2(1160, 618))
+	super(Say.t("Scenarios"), Vector2(1160, 618))
 	_menu = menu
 	_chosen = first
 
@@ -31,7 +31,7 @@ func build() -> void:
 		var id := str(d["id"])
 		var best := Trials.best(id)
 		var medal := int(best.get("medal", -1))
-		var note := Trials.length(d).trim_prefix("about ").replace("minutes", "min")
+		var note := Trials.short_length(d)
 		_add_card(id, str(d["name"]), "%s %s" % [d["desc"], d["goal"]], Ui.sprite("ui", "scenario/" + id), note, medal)
 	for e in Trials.made():
 		var id := MADE + str(e["id"])
@@ -41,8 +41,8 @@ func build() -> void:
 		if file.is_empty():
 			continue
 		var d := Trials.from_file(file)
-		var note := Trials.length(d).trim_prefix("about ").replace("minutes", "min") if str(d["contest"]) != "none" else ""
-		_add_card(id, str(e["name"]), "An example that came with the game." if bool(e.get("sample", false)) else "Made by a player.",
+		var note := Trials.short_length(d) if str(d["contest"]) != "none" else ""
+		_add_card(id, str(e["name"]), Say.t("An example that came with the game.") if bool(e.get("sample", false)) else Say.t("Made by a player."),
 			pic if pic != null else Ui.icon("workshop/scenario"), note, int(Trials.best_of(d).get("medal", -1)))
 		# After a game we only know what it was called.
 		if _chosen == MADE + "?" + str(e["name"]):
@@ -51,9 +51,9 @@ func build() -> void:
 	left.size_flags_stretch_ratio = 2.0
 	cols.add_child(left)
 	_about = Ui.vbox(7)
-	_friends = Form.check("Open to friends", false)
-	Ui.tip(_friends, "Open to friends\nOthers can drop in over your network. Share the address from the pause menu.")
-	var go := Ui.button("Begin", "", _start, "PrimaryButton")
+	_friends = Form.check(Say.t("Open to friends"), false)
+	Ui.tip(_friends, Say.t("Open to friends\nOthers can drop in over your network. Share the address from the pause menu."))
+	var go := Ui.button(Say.t("Begin"), "", _start, "PrimaryButton")
 	go.custom_minimum_size.x = 130
 	var foot := Ui.hbox(8, [_friends, Ui.spacer(), go])
 	var right := Ui.vbox(6, [Ui.scroll(_about), foot])
@@ -128,13 +128,13 @@ func _choose(id: String) -> void:
 	var best := Trials.best_of(d)
 	if not best.is_empty():
 		var runs := int(best["runs"])
-		_about.add_child(Ui.para("Your best: %s, after %s." % [Trials.best_text(d, best), "one try" if runs == 1 else "%d tries" % runs], "Good"))
+		_about.add_child(Ui.para("%s (%s)" % [Say.t("Your best: {result}", {result = Trials.best_text(d, best)}), Say.n(runs, "{n} try", "{n} tries")], "Good"))
 	var people: Array[Control] = [PeopleRow.new()]
 	if Ui.screen().x >= 1000.0:
-		people.push_front(Ui.label("People", "Muted"))
+		people.push_front(Ui.label(Say.c("a nation with its culture", "People"), "Muted"))
 	_about.add_child(Ui.hbox(8, people))
 	if not str(d["hint"]).is_empty():
-		_about.add_child(Ui.para("A word of advice. " + str(d["hint"])))
+		_about.add_child(Ui.para(Say.t("A word of advice. {advice}", {advice = d["hint"]})))
 
 
 static func _def(id: String) -> Dictionary:
@@ -150,7 +150,7 @@ static func _point(icon_id: String, text: String) -> Control:
 ## What each medal takes, side by side. `got` is the best one that was earned, or -1.
 static func medals(d: Dictionary, got: int) -> Control:
 	if str(d["contest"]) == "none":
-		return Ui.para("Nothing is counted here. The story decides how it ends.")
+		return Ui.para(Say.t("Nothing is counted here. The story decides how it ends."))
 	var row := Ui.hbox(4)
 	for i in 3:
 		var text := Ui.para(Trials.mark(d, i), "")

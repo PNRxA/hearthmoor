@@ -33,6 +33,8 @@ var _scope: Control
 var _mode_was := Control.FOCUS_NONE
 var _sig: Array = []
 var _center := Vector2.ZERO
+## What it was in, from the inside out.
+var _around: Array = []
 var _down: Control
 var _scrolled := Vector2.ZERO
 var _asked := -1
@@ -235,7 +237,8 @@ func _begin(s: Control) -> void:
 		focus(all[0])
 
 
-## What had the focus is gone. Its double takes over, or else its nearest neighbour.
+## What had the focus is gone. Its double takes over, or else its nearest neighbour. Lists reach
+## under other things with what is scrolled away, which only looks near.
 func _recover(s: Control) -> void:
 	var all := stops(s)
 	_leave()
@@ -245,10 +248,17 @@ func _recover(s: Control) -> void:
 	if twin != null:
 		focus(twin, true)
 		return
+	# It stays on the card where it was, if that is still there.
+	for box: Variant in _around:
+		if is_instance_valid(box) and (box as Control).is_visible_in_tree():
+			var beside := all.filter(func(c: Control) -> bool: return (box as Control).is_ancestor_of(c))
+			if not beside.is_empty():
+				all.assign(beside)
+				break
 	var best: Control = null
 	var least := INF
 	for c in all:
-		var d := rect_of(c).get_center().distance_to(_center) + (400.0 if c.has_meta("nav_late") else 0.0)
+		var d := rect_of(c).get_center().distance_to(_center) + (400.0 if c.has_meta("nav_late") or not _in_sight(c) else 0.0)
 		if d < least:
 			least = d
 			best = c
@@ -290,6 +300,11 @@ func focus(c: Control, quiet := false) -> void:
 	c.grab_focus()
 	_began = true
 	_sig = _signature(c)
+	_around.clear()
+	var outside := c.get_parent()
+	while outside is Control:
+		_around.append(outside)
+		outside = outside.get_parent()
 	_center = rect_of(c).get_center()
 	if not quiet:
 		Sound.play("ui_hover")

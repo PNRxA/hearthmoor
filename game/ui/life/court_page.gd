@@ -25,8 +25,8 @@ func _init(hud: Hud) -> void:
 	_offer = Ui.button("", "governor", func() -> void: _hud.open_window(GovernorWin.new()))
 	_offer.add_theme_constant_override("icon_max_width", 16)
 	add_child(Ui.hbox(8, [_title, _offer]))
-	add_child(Ui.para("A governor changes what one town makes, and how the people who live there feel. There is a chair for every town, and one for somebody in waiting. They learn on the job."))
-	_none = Ui.para("Nobody yet. Once a village has a name for itself, people turn up at the hall and offer to help. Some of them do.", "")
+	add_child(Ui.para(Say.t("A governor changes what one town makes, and how the people who live there feel. There is a chair for every town, and one for somebody in waiting. They learn on the job.")))
+	_none = Ui.para(Say.t("Nobody yet. Once a village has a name for itself, people turn up at the hall and offer to help. Some of them do."), "")
 	_none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_list = Ui.vbox(8, [_none])
 	add_child(Ui.scroll(_list))
@@ -35,11 +35,11 @@ func _init(hud: Hud) -> void:
 func refresh() -> void:
 	var l := Life.own()
 	var all: Array = l.get("governors", [])
-	_title.text = "Governors, %d of %d chairs" % [all.size(), int(l.get("seats", 1))]
+	_title.text = Say.t("Governors: {n} of {seats} chairs", {n = all.size(), seats = int(l.get("seats", 1))})
 	var waiting := not (l.get("candidates", []) as Array).is_empty()
 	_offer.visible = waiting
 	if waiting:
-		Ui.set_text(_offer, "Three would like to serve, %s" % Ui.ticks(float(l["candidates_ticks"])))
+		Ui.set_text(_offer, Say.t("Three would like to serve ({time})", {time = Ui.ticks(float(l["candidates_ticks"]))}))
 	_none.visible = all.is_empty()
 	var posts := str((l.get("towns", []) as Array).map(func(t: Dictionary) -> Array:
 		return [t["town"], Life.town_name(int(t["town"])), Life.governor_of(int(t["town"])).get("id")]))
@@ -80,8 +80,8 @@ func _dress(c: Dictionary, g: Dictionary) -> void:
 	var mood: Meter = c["mood"]
 	mood.set_value(loyalty / 100.0)
 	mood.fill = "green" if loyalty >= 50 else ("gold" if loyalty >= 25 else "red")
-	(c["days"] as Label).text = "%d days served" % int(g["days_served"])
-	Ui.set_text(c["go"] as Button, "Really?" if _armed == int(g["id"]) else "Dismiss")
+	(c["days"] as Label).text = Say.n(int(g["days_served"]), "{n} day served", "{n} days served")
+	Ui.set_text(c["go"] as Button, Say.t("Really?") if _armed == int(g["id"]) else Say.t("Dismiss"))
 	if c.has("yes") and g["plea"] != null:
 		(c["yes"] as Button).disabled = not Game.can_afford(c["cost"] as Dictionary)
 		(c["price"] as Tokens).set_cost(c["cost"] as Dictionary)
@@ -95,7 +95,7 @@ func _card(g: Dictionary) -> Dictionary:
 	var grow := Meter.new(8, "blue")
 	grow.custom_minimum_size.x = 60
 	var level := Ui.hbox(6, [Life.studs(int(g["level"]), 5), grow])
-	Ui.tip(level, "Level %d of 5\nTime in office brings the next one. What a governor is good at grows with it." % int(g["level"]))
+	Ui.tip(level, Say.t("Level {level} of 5\nTime in office brings the next one. What a governor is good at grows with it.", {level = int(g["level"])}))
 	var who := Ui.vbox(2, [Ui.label(str(g["name"]), "Head"), Ui.hbox(12, [kind, level]), Ui.para(str(g["quirk"]))])
 	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	who.size_flags_stretch_ratio = 1.5
@@ -107,8 +107,8 @@ func _card(g: Dictionary) -> Dictionary:
 	var heart := Ui.hbox(6, [Ui.img(Ui.icon("happiness"), 16), mood])
 	Ui.tip(heart, func() -> String:
 		var now := (Life.own().get("governors", []) as Array).filter(func(o: Dictionary) -> bool: return int(o["id"]) == id)
-		return "Loyalty %d\nRises when you listen, falls when you do not. A governor with none left resigns." % (int((now[0] as Dictionary)["loyalty"]) if not now.is_empty() else 0))
-	var go := Ui.button("Dismiss", "", _dismiss.bind(id), "SmallButton")
+		return Say.t("Loyalty: {n}\nRises when you listen, falls when you do not. A governor with none left resigns.", {n = int((int((now[0] as Dictionary)["loyalty"]) if not now.is_empty() else 0))}))
+	var go := Ui.button(Say.t("Dismiss"), "", _dismiss.bind(id), "SmallButton")
 	var days := Ui.label("", "Muted")
 	var duty := Ui.vbox(5, [post, heart, Ui.hbox(8, [days, Ui.spacer(), go])])
 	duty.custom_minimum_size.x = 210
@@ -124,10 +124,10 @@ func _card(g: Dictionary) -> Dictionary:
 func _post(id: int, now: Variant) -> OptionButton:
 	var post := OptionButton.new()
 	post.focus_mode = Control.FOCUS_ACCESSIBILITY
-	post.accessibility_name = "Where they serve"
+	post.accessibility_name = Say.t("Where they serve")
 	post.set_meta("nav_id", "post %d" % id)
 	post.clip_text = true
-	post.add_item("In waiting", 0)
+	post.add_item(Say.t("In waiting"), 0)
 	var towns: Array = Life.own().get("towns", [])
 	for i in towns.size():
 		var town := int((towns[i] as Dictionary)["town"])
@@ -143,12 +143,12 @@ func _post(id: int, now: Variant) -> OptionButton:
 
 func _plea(box: VBoxContainer, card: Dictionary, id: int, plea_id: String) -> void:
 	var plea := Db.entry("pleas", plea_id)
-	var text := Ui.para("\"%s\"" % plea["desc"], "")
+	var text := Ui.para(Say.quote(str(plea["desc"])), "")
 	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var price := Tokens.new(true)
-	var yes := Ui.button("Grant it", "check", func() -> void: Game.command("answer_plea", {"governor": id, "grant": true}), "SmallButton")
-	var no := Ui.button("Refuse", "cross", func() -> void: Game.command("answer_plea", {"governor": id, "grant": false}), "SmallButton")
-	var title := Ui.label("Asks for %s" % str(plea["name"]).to_lower(), "Amber")
+	var yes := Ui.button(Say.t("Grant it"), "check", func() -> void: Game.command("answer_plea", {"governor": id, "grant": true}), "SmallButton")
+	var no := Ui.button(Say.t("Refuse"), "cross", func() -> void: Game.command("answer_plea", {"governor": id, "grant": false}), "SmallButton")
+	var title := Ui.label(Say.t("Asks for: {what}", {what = plea["name"]}), "Amber")
 	box.add_child(Ui.box("PageInsetPanel", Ui.hbox(8, [Ui.img(Ui.icon("plea/" + plea_id), 16), title, text, price, yes, no])))
 	card["yes"] = yes
 	card["price"] = price

@@ -3,6 +3,7 @@
 use crate::mods::mult;
 use crate::*;
 use CommandError as Er;
+use hm_words::say;
 
 /// Gold worth of goods that moves a price by a factor of e.
 const DEPTH: f32 = 2600.0;
@@ -278,10 +279,11 @@ impl Sim {
             let at = self.units.get(r.caravan.0).map(|u| u.pos.tile());
             let ship = (self.units.get(r.caravan.0)).is_some_and(|u| u.kind.is_ship());
             self.end_route(id);
-            let text = format!(
-                "A trade route has closed. Its {} is idle.",
-                if ship { "ship" } else { "caravan" }
-            );
+            let text = if ship {
+                say!("A trade route has closed. Its ship is idle.")
+            } else {
+                say!("A trade route has closed. Its caravan is idle.")
+            };
             self.tell(r.civ, NoticeKind::Warning, text, at);
             return;
         };
@@ -302,9 +304,9 @@ impl Sim {
                     let at = Some(self.units[u].pos.tile());
                     self.end_route(id);
                     let text = if by_sea {
-                        "A trade ship can no longer find the way to its destination."
+                        say!("A trade ship can no longer find the way to its destination.")
                     } else {
-                        "A caravan can no longer find the way to its destination."
+                        say!("A caravan can no longer find the way to its destination.")
                     };
                     self.tell(r.civ, NoticeKind::Warning, text, at);
                     return;

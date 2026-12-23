@@ -169,6 +169,9 @@ needs the first two.** Changing costs, names or descriptions needs none.
 - The simulation stays deterministic: the same seed and commands must give the same world. No clocks, threads or files, no
   iteration over hash maps, and randomness only from its own generator.
 - Text for players is short, plain and in British spelling.
+- It is also translated. Write whole sentences with named places, `say!("{town} has fallen.", town)` in Rust and
+  `Say.t("{town} has fallen.", {town = name})` in GDScript, and never glue pieces together. Then run
+  `cargo run --release -p hm-texts -- update`. See [docs/TRANSLATING.md](docs/TRANSLATING.md#for-programmers).
 
 ## Other systems
 

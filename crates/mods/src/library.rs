@@ -13,6 +13,7 @@ use crate::{
     rules, samples,
     scenario::Source,
 };
+use hm_words::say;
 use std::{
     fs, io,
     io::{Read, Write},
@@ -45,21 +46,24 @@ fn no(what: impl Into<String>) -> Problems {
     vec![Problem::plain(what)]
 }
 fn failed(e: &io::Error) -> Problems {
-    no(format!("The file could not be read or written: {e}."))
+    no(say!("The file could not be read or written: {e}.", e = e.to_string()))
 }
 fn all(p: &Problems) -> Vec<String> {
-    p.iter().map(Problem::to_string).collect()
+    p.iter().map(Problem::said).collect()
 }
 
 /// Reads a plain file, but not more of it than `most` bytes.
 fn slurp(path: &Path, most: usize) -> io::Result<Vec<u8>> {
     if !fs::symlink_metadata(path)?.is_file() {
-        return Err(io::Error::other("it is not a plain file"));
+        return Err(io::Error::other(say!("it is not a plain file")));
     }
     let mut out = Vec::new();
     fs::File::open(path)?.take(most as u64 + 1).read_to_end(&mut out)?;
     if out.len() > most {
-        return Err(io::Error::other(format!("it is larger than {} KB", most / 1024)));
+        return Err(io::Error::other(say!(
+            "it is larger than {most} KB",
+            most = most / 1024
+        )));
     }
     Ok(out)
 }
@@ -85,7 +89,9 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     f.sync_all()?;
     drop(f);
     if fs::read(path)? != bytes {
-        return Err(io::Error::other("what was written is not what the disk gives back"));
+        return Err(io::Error::other(say!(
+            "what was written is not what the disk gives back"
+        )));
     }
     Ok(())
 }
@@ -129,7 +135,7 @@ pub fn folder(dir: &Path) -> Result<Files, Problems> {
     let mut files = Files::new();
     let mut sum = 0;
     let mut problems = Problems::new();
-    for sub in ["", "maps/", "scenarios/", "art/"] {
+    for sub in ["", "maps/", "scenarios/", "art/", "lang/"] {
         let inside = dir.join(sub.trim_end_matches('/'));
         // The folder of a mod may itself be a link that its maker has put there. Those within could lead anywhere.
         if !sub.is_empty() && !is_folder(&inside) {
@@ -138,20 +144,31 @@ pub fn folder(dir: &Path) -> Result<Files, Problems> {
         for n in names(&inside, false) {
             let name = format!("{sub}{n}");
             if !belongs(Kind::Mod, &name) {
-                if !n.starts_with('.') && (n.ends_with(".toml") || sub == "art/" && n.ends_with(".png")) {
-                    let what =
-                        "No file of this name belongs here. Names have only small letters, digits and underscores.";
+                if !n.starts_with('.')
+                    && (n.ends_with(".toml")
+                        || sub == "art/" && n.ends_with(".png")
+                        || sub == "lang/" && n.ends_with(".po"))
+                {
+                    let what = say!(
+                        "No file of this name belongs here. Names have only small letters, digits and underscores."
+                    );
                     problems.push(Problem::new(&name, "", what));
                 }
                 continue;
             }
             let bytes = slurp(&dir.join(&name), limits::FILE);
-            let bytes = bytes.map_err(|e| vec![Problem::new(&name, "", format!("This file cannot be read: {e}."))])?;
+            let bytes = bytes.map_err(|e| {
+                vec![Problem::new(
+                    &name,
+                    "",
+                    say!("This file cannot be read: {e}.", e = e.to_string()),
+                )]
+            })?;
             sum += bytes.len();
             if sum > limits::PACK || files.len() >= limits::FILES {
-                return Err(no(format!(
-                    "The folder has more than {} KB in it.",
-                    limits::PACK / 1024
+                return Err(no(say!(
+                    "The folder has more than {most} KB in it.",
+                    most = limits::PACK / 1024
                 )));
             }
             files.insert(name, bytes);
@@ -177,7 +194,7 @@ impl Library {
     /// Where something of this id lies, if it is an id.
     fn path(&self, kind: Kind, id: &str) -> Result<PathBuf, Problems> {
         if !is_id(id) {
-            return Err(no(crate::read::ID_RULE));
+            return Err(no(crate::read::id_rule()));
         }
         let dir = self.dir(kind);
         Ok(if kind == Kind::Mod {
@@ -219,7 +236,13 @@ impl Library {
     fn text(&self, kind: Kind, id: &str) -> Result<Vec<u8>, Problems> {
         let path = self.path(kind, id)?;
         if !path.exists() {
-            let missing = || no(format!("There is no {} \"{id}\" here.", kind.id()));
+            let missing = || {
+                no(match kind {
+                    Kind::Map => say!("There is no map \"{id}\" here.", id),
+                    Kind::Scenario => say!("There is no scenario \"{id}\" here.", id),
+                    Kind::Mod => say!("There is no mod \"{id}\" here.", id),
+                })
+            };
             return samples::text(kind, id).map(<[u8]>::to_vec).ok_or_else(missing);
         }
         slurp(&path, limits::FILE).map_err(|e| failed(&e))
@@ -239,10 +262,10 @@ impl Library {
             let bytes = slurp(&self.packed(id), limits::PACK + 64 * 1024).map_err(|e| failed(&e))?;
             Mod::open(Pack::read(&bytes).map_err(|p| vec![p])?)?
         } else {
-            Mod::from_files(samples::files(id).ok_or_else(|| no(format!("There is no mod \"{id}\" here.")))?)?
+            Mod::from_files(samples::files(id).ok_or_else(|| no(say!("There is no mod \"{id}\" here.", id)))?)?
         };
         if m.info.id != id {
-            let what = format!("The folder is called \"{id}\", so this has to be the same.");
+            let what = say!("The folder is called \"{id}\", so this has to be the same.", id);
             return Err(vec![Problem::new("mod.toml", "id", what)]);
         }
         Ok(m)
@@ -464,7 +487,7 @@ impl Library {
             Kind::Mod => {
                 let m = Mod::open(pack)?;
                 if self.has(Kind::Mod, &m.info.id) && !replace {
-                    return Err(no(ALREADY));
+                    return Err(no(already()));
                 }
                 self.save_mod(&m)?;
                 Ok((Kind::Mod, m.info.id))
@@ -497,7 +520,7 @@ impl Library {
                     ids.push(m.clone());
                     let m = self.a_mod(&m)?;
                     if !m.scenarios().contains(&i) {
-                        return Err(no(format!("There is no scenario \"{s}\" here.")));
+                        return Err(no(say!("There is no scenario \"{s}\" here.", s)));
                     }
                     m.scenario(&i)
                 }
@@ -519,7 +542,7 @@ impl Library {
         let mods = ids.iter().map(|id| {
             self.a_mod(id).map_err(|p| {
                 p.into_iter()
-                    .map(|p| Problem::plain(format!("{id}: {p}")))
+                    .map(|p| Problem::plain(format!("{id}: {}", p.said())))
                     .collect::<Problems>()
             })
         });
@@ -531,7 +554,7 @@ impl Library {
                 let plain = Source::default();
                 Some(match theirs(&id, source.as_ref().unwrap_or(&plain), &mods) {
                     Some(m) => m.clone(),
-                    None if from_mod(&id).is_some() => return Err(no(format!("There is no map \"{id}\" here."))),
+                    None if from_mod(&id).is_some() => return Err(no(say!("There is no map \"{id}\" here.", id))),
                     None => self.map(&id)?,
                 })
             }
@@ -556,4 +579,6 @@ const NEW: &str = ".new_";
 const OLD: &str = ".old_";
 
 /// Said when a mod would replace another one.
-pub const ALREADY: &str = "There is a mod with this id already.";
+pub fn already() -> String {
+    say!("There is a mod with this id already.")
+}

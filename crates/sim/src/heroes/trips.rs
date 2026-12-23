@@ -2,6 +2,7 @@
 //! anybody either: a scene that nobody decides always ends in the careful way, whatever friends have advised.
 
 use super::*;
+use hm_words::{known, many, num, say, signed};
 
 /// How long allies have to join.
 const GATHER: u64 = MINUTE;
@@ -339,7 +340,7 @@ impl Sim {
         if open {
             let realm = self.civs[c].name.clone();
             for f in friends {
-                let text = fill(INVITED, &[("realm", &realm), ("place", quest.name())]);
+                let text = fill(INVITED, &[("realm", &realm), ("place", &quest.word())]);
                 self.tell(f, NoticeKind::Info, text, None);
             }
         } else {
@@ -387,7 +388,7 @@ impl Sim {
         t.ally = Some(civ);
         t.party.extend(who.iter().map(|h| (civ, *h)));
         let realm = self.civs[c].name.clone();
-        let text = fill(JOINED, &[("realm", &realm), ("place", quest.name())]);
+        let text = fill(JOINED, &[("realm", &realm), ("place", &quest.word())]);
         self.tell(host, NoticeKind::Good, text, None);
         self.shift_opinion(host, civ, 4.0);
         self.shift_opinion(civ, host, 4.0);
@@ -436,7 +437,7 @@ impl Sim {
             speed,
         };
         for (civ, who) in self.leaders(i) {
-            let text = fill(SET_OUT, &[("name", &who), ("place", quest.name())]);
+            let text = fill(SET_OUT, &[("name", &who), ("place", &quest.word())]);
             self.tell(
                 civ,
                 NoticeKind::Info,
@@ -613,7 +614,8 @@ impl Sim {
             t.scenes.drain(..t.scenes.len().min(1));
         }
         let (civ, quest, site) = (t.civ, t.quest, t.site);
-        let place = [("place", quest.name())];
+        let place = quest.word();
+        let place = [("place", place.as_str())];
         if let Some(id) = site {
             let c = usize::from(civ.0);
             let there = self.site(id).cloned();
@@ -646,7 +648,7 @@ impl Sim {
         let (civ, quest) = (t.civ, t.quest);
         self.introduce(civ, other);
         let realm = self.civs[usize::from(civ.0)].name.clone();
-        let text = fill(RIVALS, &[("realm", &realm), ("place", quest.name())]);
+        let text = fill(RIVALS, &[("realm", &realm), ("place", &quest.word())]);
         self.tell(other, NoticeKind::Info, text, None);
         let t = &mut self.heroes.trips[i];
         let step = usize::from(t.step).min(t.scenes.len());
@@ -666,7 +668,7 @@ impl Sim {
         (t.since, t.until) = (now, now + PONDER);
         let civ = t.civ;
         let name = (self.leaders(i).into_iter().find(|l| l.0 == civ)).map_or_else(String::new, |l| l.1);
-        let text = fill(DECIDE, &[("name", &name), ("scene", scene.name())]);
+        let text = fill(DECIDE, &[("name", &name), ("scene", &scene.word())]);
         self.tell(civ, NoticeKind::Warning, text, None);
     }
 
@@ -869,7 +871,7 @@ impl Sim {
             let carry = |sim: &mut Self, r: Resource, n: f32, words: &mut Vec<String>| {
                 let n = n.round().max(1.0);
                 *sim.heroes.trips[i].haul.goods.entry(r).or_insert(0.0) += n;
-                words.push(format!("+{n} {}", r.name().to_lowercase()));
+                words.push(r.change(n));
             };
             match *f {
                 Find::Gold(n) => carry(self, Resource::Gold, n * worth, &mut words),
@@ -882,12 +884,12 @@ impl Sim {
                 Find::Knowledge(n) => {
                     let n = (n * grown(age) * near).round();
                     self.heroes.trips[i].haul.knowledge += n;
-                    words.push(format!("+{n} knowledge"));
+                    words.push(say!("{n} knowledge", n = signed(n, 0)));
                 }
                 Find::Culture(n) => {
                     let n = (n * grown(age) * near).round();
                     self.heroes.trips[i].haul.culture += n;
-                    words.push(format!("+{n} culture"));
+                    words.push(say!("{n} culture", n = signed(n, 0)));
                 }
                 Find::Relic(p) => {
                     let lucky = self.heroes.rng.chance(p);
@@ -897,7 +899,7 @@ impl Sim {
                             self.heroes.relics[r.index()] = Lies::Bagged(who.0, id);
                             let c = usize::from(who.0.0);
                             self.folk_road_page(c, who.1, Chapter::FoundRelic, r.index() as u32);
-                            words.push(r.name().to_string());
+                            words.push(r.word());
                         }
                         None => carry(self, Resource::Gold, 14.0 * worth, &mut words),
                     }
@@ -923,9 +925,10 @@ impl Sim {
                 Find::Wound => notes.push(self.wound(i, who, mortal)),
             }
         }
-        let mut text = words.join(", ");
-        if !text.is_empty() {
-            text.push('.');
+        let mut text = String::new();
+        if !words.is_empty() {
+            // translators: a list as a sentence of its own.
+            text = say!("{things}.", things = many(&words));
         }
         for n in notes {
             if !text.is_empty() {
@@ -949,9 +952,10 @@ impl Sim {
         let text = fill(PIECE_FOUND, &[("n", &n), ("most", &most)]);
         self.tell(civ, NoticeKind::Good, text, None);
         if whole {
-            self.tell(civ, NoticeKind::Epic, MAP_WHOLE, None);
+            self.tell(civ, NoticeKind::Epic, known(MAP_WHOLE, &[]), None);
         }
-        let piece = "a piece of the old map".to_string();
+        // translators: in a list of what heroes bring home
+        let piece = say!("a piece of the old map");
         if !words.contains(&piece) {
             words.push(piece);
         }
@@ -975,7 +979,7 @@ impl Sim {
             }
         }
         if !self.heroes.rng.chance(through) {
-            return NO_HARM.into();
+            return known(NO_HARM, &[]);
         }
         let c = usize::from(civ.0);
         let name = self.hero_name(c, id);
@@ -1031,8 +1035,8 @@ impl Sim {
         }
         if early {
             for (civ, who) in self.leaders(i) {
-                let place = self.heroes.trips[i].quest.name();
-                let text = fill(TURNED_BACK, &[("name", &who), ("place", place)]);
+                let place = self.heroes.trips[i].quest.word();
+                let text = fill(TURNED_BACK, &[("name", &who), ("place", &place)]);
                 self.tell(civ, NoticeKind::Info, text, None);
             }
         }
@@ -1042,19 +1046,23 @@ impl Sim {
     pub(super) fn haul_words(&self, t: &Trip, civ: CivId) -> String {
         let share = if t.ally.is_some() { SHARE } else { 1.0 };
         let mut out: Vec<String> = (t.haul.goods.iter())
-            .map(|(r, n)| format!("{} {}", (n * share).round(), r.name().to_lowercase()))
+            .map(|(r, n)| {
+                // translators: how much of something, such as "12 wood".
+                say!("{n} {goods}", n = num(n * share, 0), goods = r.inside())
+            })
             .collect();
-        for (n, what) in [(t.haul.knowledge, "knowledge"), (t.haul.culture, "culture")] {
-            if n > 0.0 {
-                out.push(format!("{} {what}", (n * share).round()));
-            }
+        if t.haul.knowledge > 0.0 {
+            out.push(say!("{n} knowledge", n = num(t.haul.knowledge * share, 0)));
+        }
+        if t.haul.culture > 0.0 {
+            out.push(say!("{n} culture", n = num(t.haul.culture * share, 0)));
         }
         for (r, l) in Relic::ALL.iter().zip(&self.heroes.relics) {
             if *l == Lies::Bagged(civ, t.id) {
-                out.push(r.name().into());
+                out.push(r.word());
             }
         }
-        out.join(", ")
+        many(&out)
     }
 
     fn come_home(&mut self, i: usize) {
@@ -1078,9 +1086,9 @@ impl Sim {
             for k in 0..self.heroes.relics.len() {
                 if self.heroes.relics[k] == Lies::Bagged(civ, t.id) {
                     self.heroes.relics[k] = Lies::Stored(civ);
-                    let thing = Relic::ALL[k].name();
-                    self.folk_road_news(c, News::RelicFound, &leader, thing);
-                    let text = fill(RELIC_FOUND, &[("thing", thing)]);
+                    let thing = Relic::ALL[k].word();
+                    self.folk_road_news(c, News::RelicFound, &leader, &thing);
+                    let text = fill(RELIC_FOUND, &[("thing", &thing)]);
                     self.tell(civ, NoticeKind::Good, text.clone(), None);
                     self.hero_entry(c, text);
                 }
@@ -1114,16 +1122,16 @@ impl Sim {
                     id: t.id,
                     quest: t.quest,
                     tick: self.tick,
-                    names: names.join(", "),
+                    names: hm_words::many(&names),
                     haul: haul.clone(),
                     pages: t.pages.clone(),
                     lost: false,
                 });
-                self.folk_road_news(c, News::HeroHome, &leader, t.quest.name());
+                self.folk_road_news(c, News::HeroHome, &leader, &t.quest.word());
             }
-            let text = fill(HOME_AGAIN, &[("name", &leader), ("place", t.quest.name())]);
+            let text = fill(HOME_AGAIN, &[("name", &leader), ("place", &t.quest.word())]);
             let bag = if haul.is_empty() {
-                NOTHING_FOUND.into()
+                known(NOTHING_FOUND, &[])
             } else {
                 fill(BROUGHT, &[("things", &haul)])
             };
@@ -1164,7 +1172,7 @@ impl Sim {
         }
         if again {
             if line == EMBER_FOUND {
-                let text = fill(RELIC_FOUND, &[("thing", Relic::FirstEmber.name())]);
+                let text = fill(RELIC_FOUND, &[("thing", &Relic::FirstEmber.word())]);
                 self.tell(civ, NoticeKind::Good, text, None);
             }
             return;
@@ -1186,7 +1194,7 @@ impl Sim {
         self.unpack(t.id);
         for r in t.realms() {
             self.remember_lost(r, &t);
-            let text = fill(LOST_PARTY, &[("place", t.quest.name())]);
+            let text = fill(LOST_PARTY, &[("place", &t.quest.word())]);
             self.tell(r, NoticeKind::Danger, text, None);
         }
     }
@@ -1202,7 +1210,7 @@ impl Sim {
                 id: t.id,
                 quest: t.quest,
                 tick,
-                names: names.join(", "),
+                names: hm_words::many(&names),
                 haul: String::new(),
                 pages: t.pages.clone(),
                 lost: true,

@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 hm-content.workspace = true
+hm-words.workspace = true
 hm-protocol.workspace = true
 hm-sim.workspace = true
 png.workspace = true

@@ -265,10 +265,10 @@ impl Sim {
                     _ => d.write(p, Chapter::MovedUp, u32::from(tier)),
                 }
             }
-            let kind = HOUSE_TIERS[usize::from(tier).clamp(1, HOUSE_TIERS.len()) - 1].name;
+            let kind = HOUSE_TIERS[usize::from(tier).clamp(1, HOUSE_TIERS.len()) - 1].word();
             if tier >= 3 && d.rng.chance(0.3) {
                 let town = self.town_named(BuildingId(id));
-                d.news(News::Homes, "", "", kind, &town, 0);
+                d.news(News::Homes, "", "", &kind, &town, 0);
             }
         }
         d.r.ruined.clear();

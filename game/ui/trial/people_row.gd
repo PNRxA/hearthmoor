@@ -17,7 +17,7 @@ func _ready() -> void:
 		crest.set_civ(id, i)
 		b.add_child(crest)
 		Ui.center(crest)
-		Ui.tip(b, "%s\n%s\n---\n%s" % [c["name"], c["desc"], "\n".join((c["effects"] as Array).map(func(e: Variant) -> String: return Ui.colored(str(e), Ui.GOOD)))])
+		Ui.tip(b, "%s\n%s\n---\n%s" % [c["name"], c["desc"], "\n".join((c["effects"] as Array).map(func(e: Dictionary) -> String: return Ui.colored(str(e["text"]), Ui.GOOD)))])
 		add_child(b)
 		_buttons[id] = b
 		i += 1

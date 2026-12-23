@@ -8,6 +8,7 @@ use crate::folk::{Office, Volunteer};
 use crate::mods::TempKind;
 use crate::*;
 use CommandError as Er;
+use hm_words::{known, mark, say};
 
 const SECOND: u64 = TICKS_PER_SECOND as u64;
 const MINUTE: u64 = 60 * SECOND;
@@ -148,7 +149,7 @@ impl Sim {
             let name = a.name();
             let next = match a.post {
                 Post::Learning(t) if t <= now => {
-                    let text = format!("{name} is ready for work, and was never here.");
+                    let text = say!("{name} is ready for work, and was never here.", name);
                     self.tell(me, NoticeKind::Good, text, None);
                     Post::Home
                 }
@@ -157,7 +158,12 @@ impl Sim {
                     if self.called_off(c, &e).is_some() =>
                 {
                     let why = self.called_off(c, &e).unwrap_or_default();
-                    self.tell(me, NoticeKind::Info, format!("{name} is on the way home. {why}"), None);
+                    self.tell(
+                        me,
+                        NoticeKind::Info,
+                        say!("{name} is on the way home. {why}", name, why = known(why, &[])),
+                        None,
+                    );
                     self.way_home(c, &e)
                 }
                 Post::Away(e, t) if t <= now => self.arrive(c, i, e),
@@ -165,7 +171,7 @@ impl Sim {
                 Post::Waiting(e, since) => self.attempt(c, i, e, since),
                 Post::Settled(e, t) if t <= now && e.mission.abroad() => self.glance(c, i, e),
                 Post::Captive { by, until, .. } if until <= now || self.living(by).is_none() => {
-                    let text = format!("{name} has been let go. The cook could not keep up.");
+                    let text = say!("{name} has been let go. The cook could not keep up.", name);
                     self.tell(me, NoticeKind::Good, text, None);
                     Post::Returning(now + 20 * SECOND)
                 }
@@ -309,18 +315,18 @@ impl Sim {
         let me = CivId(c as u16);
         let owner = self.buildings.get(e.town.0).map(|b| b.owner);
         if !e.mission.abroad() {
-            return (owner != Some(me)).then_some("There is nothing left to guard.");
+            return (owner != Some(me)).then_some(mark!("There is nothing left to guard."));
         }
         if self.civs[c].controller == Controller::Steward {
-            return Some("Stewards do not hold with that sort of thing.");
+            return Some(mark!("Stewards do not hold with that sort of thing."));
         }
         if owner != Some(e.owner) {
-            return Some("The town is under new management.");
+            return Some(mark!("The town is under new management."));
         }
         Some(match self.barred(me, e.town)? {
-            Er::RulerAway => "Their ruler has gone away, and it would not be sporting.",
-            Er::Allies => "One does not do that to an ally.",
-            _ => "There is nothing to be done there.",
+            Er::RulerAway => mark!("Their ruler has gone away, and it would not be sporting."),
+            Er::Allies => mark!("One does not do that to an ally."),
+            _ => mark!("There is nothing to be done there."),
         })
     }
 
@@ -362,35 +368,35 @@ impl Sim {
     ) -> Vec<(String, i8)> {
         let them = &self.civs[usize::from(owner.0)];
         let mut out: Vec<(String, i8)> = Vec::new();
-        let mut add = |text: &str, v: i8| out.push((text.into(), v));
+        let mut add = |text: &str, v: i8| out.push((known(text, &[]), v));
         match self.guards(owner, town) {
             _ if !eyes => {}
-            (true, _) => add("One of their own stands guard there", -25),
-            (_, true) => add("Their own agents are about", -10),
+            (true, _) => add(mark!("One of their own stands guard there"), -25),
+            (_, true) => add(mark!("Their own agents are about"), -10),
             _ => {}
         }
         if towers > 0 {
-            add("Watchtowers beside the town", -5 * towers.min(2) as i8);
+            add(mark!("Watchtowers beside the town"), -5 * towers.min(2) as i8);
         }
         let main = |o: CivId| self.faiths.main(usize::from(o.0));
         if let (Some(ours), Some(theirs)) = (main(me), main(owner)) {
             if ours == theirs {
-                add("You know the same songs", 6);
+                add(mark!("You know the same songs"), 6);
             } else if self.fervent(usize::from(owner.0)) {
-                add("They do not know your songs, and say so", -6);
+                add(mark!("They do not know your songs, and say so"), -6);
             }
         }
         if !eyes {
         } else if them.happiness < 40.0 {
-            add("People there are glad to complain", 8);
+            add(mark!("People there are glad to complain"), 8);
         } else if them.happiness > 72.0 {
-            add("People there have nothing to complain of", -5);
+            add(mark!("People there have nothing to complain of"), -5);
         }
         if self.pact(me, owner).trade {
-            add("Your traders know the way in", 5);
+            add(mark!("Your traders know the way in"), 5);
         }
         if eyes && them.life.cloak.peace_until > self.tick {
-            add("The town is still counting its spoons", -8);
+            add(mark!("The town is still counting its spoons"), -8);
         }
         out
     }
@@ -443,9 +449,10 @@ impl Sim {
             return self.failed(c, i, &e, &odds);
         }
         let name = self.civs[c].life.cloak.agents[i].name();
-        let text = format!(
-            "{name} has taken a room in {} with a view of everything.",
-            self.hall_name(e.town)
+        let text = say!(
+            "{name} has taken a room in {town} with a view of everything.",
+            name,
+            town = self.hall_name(e.town)
         );
         let at = self.buildings.get(e.town.0).map(|b| b.at);
         self.tell(CivId(c as u16), NoticeKind::Good, text, at);
@@ -473,18 +480,20 @@ impl Sim {
         let name = self.civs[c].life.cloak.agents[i].name();
         if e.mission.def().harmful && self.harm_barred(me, e.owner, false).is_some() {
             // There is a truce by now.
-            let text = format!(
-                "{name} found every door watched in {}, and left it.",
-                self.hall_name(e.town)
+            let text = say!(
+                "{name} found every door watched in {town}, and left it.",
+                name,
+                town = self.hall_name(e.town)
             );
             self.tell(me, NoticeKind::Info, text, None);
             return self.way_home(c, &e);
         }
         if e.mission.def().harmful && !self.my_turn(c, self.civs[c].life.cloak.agents[i].id, e.owner, since) {
             if since == self.tick {
-                let text = format!(
-                    "Every door is watched in {} after the last visitor. {name} takes a room, and waits for a turn.",
-                    self.hall_name(e.town)
+                let text = say!(
+                    "Every door is watched in {town} after the last visitor. {name} takes a room, and waits for a turn.",
+                    name,
+                    town = self.hall_name(e.town)
                 );
                 self.tell(me, NoticeKind::Info, text, None);
             }
@@ -510,7 +519,7 @@ impl Sim {
         let before = a.level();
         a.done += 1;
         if a.level() > before {
-            let text = format!("{} has become better at this than is comfortable.", a.name());
+            let text = say!("{name} has become better at this than is comfortable.", name = a.name());
             self.tell(CivId(c as u16), NoticeKind::Good, text, None);
         }
     }
@@ -528,29 +537,45 @@ impl Sim {
                 let most = 30.0 + 20.0 * self.civs[v].age.index() as f32;
                 let gold = (self.civs[v].has(Resource::Gold) / 12.0).min(most).floor();
                 if gold < 1.0 {
-                    let text = format!("{name} found the treasury in {place}, and a moth in it. Nothing was taken.");
+                    let text = say!(
+                        "{name} found the treasury in {place}, and a moth in it. Nothing was taken.",
+                        name,
+                        place
+                    );
                     self.tell(me, NoticeKind::Info, text, at);
                     return;
                 }
                 self.civs[v].take(Resource::Gold, gold);
                 self.civs[c].gain(Resource::Gold, gold);
                 (
-                    format!("{name} is back from {place} with a heavier coat: +{gold} gold."),
-                    Some(format!(
-                        "{gold} gold is missing from the treasury in {place}, and the cat flap is swinging."
+                    say!(
+                        "{name} is back from {place} with a heavier coat: +{gold} gold.",
+                        name,
+                        place,
+                        gold
+                    ),
+                    Some(say!(
+                        "{gold} gold is missing from the treasury in {place}, and the cat flap is swinging.",
+                        gold,
+                        place
                     )),
                 )
             }
             Mission::Unrest if self.civs[v].happiness < 30.0 => (
-                format!("{name} tried to spread a rumour in {place}, but people there had worse ones."),
+                say!(
+                    "{name} tried to spread a rumour in {place}, but people there had worse ones.",
+                    name,
+                    place
+                ),
                 None,
             ),
             Mission::Unrest => {
                 self.civs[v].set_temp(TempKind::Rumours, day);
                 (
-                    format!("By evening all of {place} knows it, and nobody knows from whom."),
-                    Some(format!(
-                        "A rumour about your hat is going round {place}: -5 happiness for a day."
+                    say!("By evening all of {place} knows it, and nobody knows from whom.", place),
+                    Some(say!(
+                        "A rumour about your hat is going round {place}: -5 happiness for a day.",
+                        place
                     )),
                 )
             }
@@ -560,7 +585,7 @@ impl Sim {
         self.tell(me, NoticeKind::Good, mine, at);
         let Some(theirs) = theirs else {
             if seen {
-                self.expose(c, e, "was seen taking notes in");
+                self.expose(c, e, Some(Caught::Reading));
             }
             return;
         };
@@ -568,13 +593,21 @@ impl Sim {
         cloak.peace_until = self.tick + u64::from(AGENT_PEACE_SECS) * SECOND;
         cloak.harmed_by.insert(me.0, self.tick);
         let who = if seen {
-            format!("Somebody saw a face, and it belongs to {}.", self.civs[c].name)
+            say!(
+                "Somebody saw a face, and it belongs to {realm}.",
+                realm = self.civs[c].name
+            )
         } else {
-            "Nobody saw a thing. An agent of your own standing guard would help.".into()
+            say!("Nobody saw a thing. An agent of your own standing guard would help.")
         };
-        self.tell(e.owner, NoticeKind::Warning, format!("{theirs} {who}"), at);
+        self.tell(
+            e.owner,
+            NoticeKind::Warning,
+            say!("{news} {who}", news = theirs, who),
+            at,
+        );
         if seen {
-            self.expose(c, e, "was seen leaving");
+            self.expose(c, e, Some(Caught::Leaving));
         }
     }
 
@@ -591,7 +624,10 @@ impl Sim {
         });
         let Some(t) = idea else {
             self.add_knowledge(c, 15.0);
-            return format!("{name} sat through every lecture. They know nothing that you do not: +15 knowledge.");
+            return say!(
+                "{name} sat through every lecture. They know nothing that you do not: +15 knowledge.",
+                name
+            );
         };
         let most = 40.0 + 35.0 * self.civs[c].age.index() as f32;
         let have = self.civs[c].tech_points[t.index()];
@@ -600,9 +636,11 @@ impl Sim {
             .min((t.def().cost - have).max(0.0))
             .round();
         self.civs[c].tech_points[t.index()] += gain;
-        format!(
-            "{name} comes home with ink up to the elbows: +{gain} knowledge towards {}.",
-            t.name()
+        say!(
+            "{name} comes home with ink up to the elbows: +{gain} knowledge towards a discovery, {technology}.",
+            name,
+            gain,
+            technology = t.word()
         )
     }
 
@@ -615,19 +653,30 @@ impl Sim {
             .collect();
         if shops.is_empty() {
             return (
-                format!("{name} looked all over {place} for a machine, and found a mangle."),
+                say!(
+                    "{name} looked all over {place} for a machine, and found a mangle.",
+                    name,
+                    place
+                ),
                 None,
             );
         }
         let b = &mut self.buildings[shops[self.rng.below(shops.len())]];
         b.hp = (b.hp - 0.35).max(b.hp.min(0.3));
         b.progress = 0.0;
-        let shop = b.kind.name().to_lowercase();
+        let shop = b.kind.word();
         self.civs[v].set_temp(TempKind::LooseCogs, day);
         (
-            format!("{name} has a pin in one pocket. The {shop} in {place} has stopped, rather suddenly."),
-            Some(format!(
-                "A pin is missing from the {shop} in {place}. Mend it; your workshops make 12% less for a day."
+            say!(
+                "{name} has a pin in one pocket. Something in {place} has stopped, rather suddenly: {building}.",
+                name,
+                place,
+                building = shop
+            ),
+            Some(say!(
+                "A pin is missing from a building in {place}: {building}. Mend it; your workshops make 12% less for a day.",
+                place,
+                building = shop
             )),
         )
     }
@@ -643,38 +692,53 @@ impl Sim {
             let ransom = 40 + 20 * level + 20 * self.civs[c].age.index() as u32;
             let realm = self.civs[c].name.clone();
             let them = self.civs[usize::from(e.owner.0)].name.clone();
-            let text = format!(
-                "{name} has been caught in {place}. {them} asks {ransom} gold, or will let go once the novelty wears off."
+            let text = say!(
+                "{name} has been caught in {place}. {realm} asks {ransom} gold, or will let go once the novelty wears off.",
+                name,
+                place,
+                realm = them,
+                ransom
             );
             self.tell(me, NoticeKind::Warning, text, at);
-            let text =
-                format!("{name}, an agent of {realm}, was found behind a curtain in {place}, and is in your cells.");
+            let text = say!(
+                "{name}, an agent of {realm}, was found behind a curtain in {place}, and is in your cells.",
+                name,
+                realm,
+                place
+            );
             self.tell(e.owner, NoticeKind::Warning, text, at);
             self.chronicle(
                 Some(e.owner),
                 ChronicleKind::Agent,
-                format!("An agent of {realm} was caught in {place}."),
+                say!("An agent of {realm} was caught in {place}.", realm, place),
             );
-            self.expose(c, e, "");
+            self.expose(c, e, None);
             return Post::Captive {
                 by: e.owner,
                 ransom,
                 until: self.tick + CELL,
             };
         }
-        let text = format!("It did not work out in {place}. {name} left by a window that was thought to be a door.");
+        let text = say!(
+            "It did not work out in {place}. {name} left by a window that was thought to be a door.",
+            place,
+            name
+        );
         self.tell(me, NoticeKind::Info, text, at);
         if self.rng.chance(0.5) {
-            self.expose(c, e, "was chased out of");
+            self.expose(c, e, Some(Caught::Chased));
         } else {
-            let text = format!("The guards in {place} chased a stranger over three roofs, and lost.");
+            let text = say!(
+                "The guards in {place} chased a stranger over three roofs, and lost.",
+                place
+            );
             self.nag(e.owner, Nag::Stranger, 90, NoticeKind::Info, text, at);
         }
         self.way_home(c, e)
     }
 
-    /// The victim knows who it was. Word gets around, too. `how` is empty when they have been told already.
-    fn expose(&mut self, c: usize, e: &Errand, how: &str) {
+    /// The victim knows who it was. Word gets around, too. `how` is nothing when they have been told already.
+    fn expose(&mut self, c: usize, e: &Errand, how: Option<Caught>) {
         let me = CivId(c as u16);
         let harmful = e.mission.def().harmful;
         self.shift_opinion(e.owner, me, if harmful { -18.0 } else { -8.0 });
@@ -686,19 +750,29 @@ impl Sim {
                 }
             }
         }
-        if how.is_empty() {
-            return;
-        }
+        let Some(how) = how else { return };
         let place = self.hall_name(e.town);
         let at = self.buildings.get(e.town.0).map(|b| b.at);
-        let theirs = format!("An agent of {} {how} {place}.", self.civs[c].name);
+        let theirs = {
+            let realm = &self.civs[c].name;
+            match how {
+                Caught::Reading => say!("An agent of {realm} was seen taking notes in {place}.", realm, place),
+                Caught::Leaving => say!("An agent of {realm} was seen leaving {place}.", realm, place),
+                Caught::Chased => say!("An agent of {realm} was chased out of {place}.", realm, place),
+            }
+        };
         if harmful {
             self.tell(e.owner, NoticeKind::Warning, theirs, at);
         } else {
             self.nag(e.owner, Nag::Stranger, 90, NoticeKind::Warning, theirs, at);
         }
         let them = self.civs[usize::from(e.owner.0)].name.clone();
-        self.tell(me, NoticeKind::Info, format!("{them} knows that it was you."), None);
+        self.tell(
+            me,
+            NoticeKind::Info,
+            say!("{realm} knows that it was you.", realm = them),
+            None,
+        );
     }
 
     /// Where agents of a realm keep watch.
@@ -861,7 +935,12 @@ impl Sim {
         let a = &mut self.civs[c].life.cloak.agents[i];
         a.post = Post::Returning(self.tick + 20 * SECOND);
         let (name, realm) = (a.name(), self.civs[c].name.clone());
-        let text = format!("{realm} has paid {ransom} gold for {name}, who shook hands with all the guards.");
+        let text = say!(
+            "{realm} has paid {ransom} gold for {name}, who shook hands with all the guards.",
+            realm,
+            ransom,
+            name
+        );
         self.tell(by, NoticeKind::Good, text, None);
         Ok(())
     }
@@ -878,7 +957,11 @@ impl Sim {
         let from = CivId(o as u16);
         self.shift_opinion(from, me, 12.0);
         let realm = self.civs[c].name.clone();
-        let text = format!("{realm} has let {name} go, with a packed lunch and no hard feelings.");
+        let text = say!(
+            "{realm} has let {name} go, with a packed lunch and no hard feelings.",
+            realm,
+            name
+        );
         self.tell(from, NoticeKind::Good, text, None);
         Ok(())
     }
@@ -912,7 +995,7 @@ impl Sim {
                     id: a.id,
                     name: a.name(),
                     face: a.shown_face(),
-                    quirk: AGENT_QUIRKS[usize::from(a.quirk) % AGENT_QUIRKS.len()].into(),
+                    quirk: known(AGENT_QUIRKS[usize::from(a.quirk) % AGENT_QUIRKS.len()], &[]),
                     level: level as u8,
                     done: a.done,
                     lessons: AGENT_LESSONS.get(level - 1).map_or(0, |n| n - a.done),
@@ -998,4 +1081,12 @@ impl Sim {
         out.sort_by_key(|t| (t.refusal.is_some(), t.owner, t.town));
         out
     }
+}
+
+/// What an agent was seen doing.
+#[derive(Clone, Copy)]
+enum Caught {
+    Reading,
+    Leaving,
+    Chased,
 }

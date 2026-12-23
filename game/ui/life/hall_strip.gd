@@ -30,7 +30,7 @@ func show_town(id: int) -> void:
 	if not visible:
 		return
 	var known: bool = t["focus"] != null
-	Ui.set_text(_focus, "Known for %s" % Db.label("focuses", str(t["focus"])).to_lower() if known else "Choose a focus")
+	Ui.set_text(_focus, Say.t("Known for: {focus}", {focus = Db.label("focuses", str(t["focus"]))}) if known else Say.t("Choose a focus"))
 	_focus.icon = Ui.icon("focus/" + str(t["focus"]) if known else "star")
 	if _rank != int(t["rank"]):
 		_rank = int(t["rank"])
@@ -39,7 +39,7 @@ func show_town(id: int) -> void:
 	_studs.visible = known
 	var busy: Variant = t["work"]
 	_bar.set_value(float((busy as Dictionary)["progress"]) if busy != null else 0.0)
-	_bar.caption = Life.work_name(str((busy as Dictionary)["id"]), id) if busy != null else "The hall has time for a project"
+	_bar.caption = Life.work_name(str((busy as Dictionary)["id"]), id) if busy != null else Say.t("The hall has time for a project")
 
 
 func _open() -> void:
@@ -49,5 +49,5 @@ func _open() -> void:
 
 func _tip() -> String:
 	var g := Life.governor_of(_id)
-	var t := "Town affairs\nIts focus, its hall and its works."
-	return t + ("" if g.is_empty() else "\n---\n[i governor] %s governs here." % g["name"])
+	var t := Say.t("Town affairs\nIts focus, its hall and its works.")
+	return t + ("" if g.is_empty() else "\n---\n[i governor] " + Say.t("{name} governs here.", {name = g["name"]}))

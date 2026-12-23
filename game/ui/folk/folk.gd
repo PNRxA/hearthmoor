@@ -4,7 +4,11 @@ extends RefCounted
 
 static var _heads: Dictionary = {}
 
-const TIES := {"partner": "Married to", "parent": "Child of", "child": "Parent of", "sibling": "Grew up with", "housemate": "Shares a roof with"}
+# translate "what somebody is to another"
+const TIES := {"partner": "Married to: {name}", "parent": "Child of: {name}", "child": "Parent of: {name}", "sibling": "Grew up with: {name}", "housemate": "Shares a roof with: {name}"}
+
+# translate "a relative, before their age"
+const KIN := {"partner": "Partner", "parent": "Parent", "child": "Child", "sibling": "Sibling", "housemate": "Housemate"}
 
 
 static func own() -> Dictionary:
@@ -37,7 +41,7 @@ static func face(hud: Hud, person: Dictionary, tip: String) -> Button:
 	b.custom_minimum_size = Vector2(38, 38)
 	for state: String in ["normal", "hover", "pressed"]:
 		b.add_theme_stylebox_override(state, ThemeBuilder._pad(Ui.panel("slot" if state == "normal" else "slot_hover"), 3, 3, 3, 3))
-	b.accessibility_name = "%s, %d" % [person["name"], int(person["age"])]
+	b.accessibility_name = Say.many([person["name"], int(person["age"])])
 	b.set_meta("nav_id", "person %d" % int(person["id"]))
 	Ui.tip(b, tip)
 	return b
@@ -68,7 +72,7 @@ static func fame_tip(id: String, helps := true) -> String:
 	for e: String in f["effects"]:
 		t += "\n" + Ui.colored(e, Ui.GOOD if helps else Ui.MUTED)
 	if not helps:
-		t += "\n" + Ui.colored("Not at the moment. The six who became known first help the realm, and the others wait their turn.", Ui.MUTED)
+		t += "\n" + Ui.colored(Say.t("Not at the moment. The six who became known first help the realm, and the others wait their turn."), Ui.MUTED)
 	return t
 
 
@@ -86,5 +90,10 @@ static func fly_to(hud: Hud, n: Dictionary) -> void:
 
 static func bond_line(b: Dictionary) -> String:
 	var both: Array = b["families"]
-	var line := "[i feud] The %s and %s families are not speaking, over %s." if bool(b["feud"]) else "[i friends] The %s and %s families are close, thanks to %s."
-	return line % [both[0], both[1], b["cause"]]
+	var who := {one = both[0], other = both[1], cause = b["cause"]}
+	return "[i feud] " + Say.t("The families {one} and {other} are not speaking. The reason: {cause}", who) if bool(b["feud"]) else "[i friends] " + Say.t("The families {one} and {other} are close. The reason: {cause}", who)
+
+
+## "43 years old".
+static func aged(years: int) -> String:
+	return Say.n(years, "{n} year old", "{n} years old") if years > 0 else Say.t("Not a year old")

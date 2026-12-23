@@ -22,6 +22,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	dir = args[1]
 	var settings: Node = root.get_node("Settings")
+	settings.put("language", "en")
 	settings.put("name", "Ana" if args[0] == "host" else "Bob")
 	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)

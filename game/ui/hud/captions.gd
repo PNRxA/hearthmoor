@@ -5,7 +5,8 @@ extends VBoxContainer
 const LIFE := 4.5
 const MOST := 4
 
-## What matters. Sounds that come from a place on the map are captioned even if they are missing here.
+## What matters.
+# translate: what can be heard
 const TEXTS := {
 	"notice_danger": "Alarm", "notice_warning": "A warning bell", "raiders": "War drums. Raiders!", "sword_hit": "Blades clash", "arrow_shot": "Arrows fly",
 	"catapult": "A catapult looses", "cannon": "Cannon fire", "ship_cannon": "Cannon fire at sea", "boulder_hit": "A boulder lands", "unit_death": "Somebody falls",
@@ -17,7 +18,8 @@ const TEXTS := {
 	"chat": "A message", "omen": "The bell of the fire watch", "flood_rush": "Rushing water", "wild_wind": "A howling wind", "locust_hum": "A great humming",
 	"hero_joins": "Somebody knocks", "road_start": "A horn at the gate", "road_scene": "A page is turned", "relic_found": "Something old rings",
 	"road_home": "Donkey bells, coming home",
-	"wolf_howl": "Wolves howl", "earth_rumble": "The ground rumbles",
+	"wolf_howl": "Wolves howl", "earth_rumble": "The ground rumbles", "demolish": "Something is torn down", "build_place": "A place is marked out",
+	"road_place": "A road is laid", "select_unit": "A squad answers", "order_move": "A squad sets out", "order_attack": "A squad attacks",
 }
 ## Heard all the time, and nothing to worry about.
 const QUIET: Array[String] = ["hammer", "chop", "seagulls", "coins", "torch", "house_upgrade", "arrow_hit", "oars", "ship_move"]
@@ -43,10 +45,10 @@ func _on_heard(id: String, at: Vector2) -> void:
 	if not Settings.on("captions") or id in QUIET:
 		return
 	var placed := at.is_finite()
-	if not TEXTS.has(id) and (not placed or id.begins_with("ui_")):
+	if not TEXTS.has(id):
 		return
-	var text := str(TEXTS.get(id, id.replace("_", " ").capitalize()))
-	var where := _where(at) if placed else ""
+	var text := Say.known(str(TEXTS[id]))
+	var where := _where(at) if placed else -1
 	# May have faded and be gone by now, which only a value without a type may be.
 	var known: Variant = _rows.get(text)
 	var row: Label = known if is_instance_valid(known) and not (known as Label).is_queued_for_deletion() else null
@@ -57,7 +59,7 @@ func _on_heard(id: String, at: Vector2) -> void:
 		add_child(row)
 		if get_child_count() > MOST:
 			get_child(0).queue_free()
-	row.text = "[%s%s]" % [text, where]
+	row.text = "[%s]" % _from(text, where)
 	if row.has_meta("fade"):
 		(row.get_meta("fade") as Tween).kill()
 	var t := row.create_tween()
@@ -67,10 +69,17 @@ func _on_heard(id: String, at: Vector2) -> void:
 
 
 ## Where a sound comes from, seen from the middle of the view.
-func _where(at: Vector2) -> String:
+func _where(at: Vector2) -> int:
 	var cam: Rect2 = _hud.view.camera_rect()
 	if cam.has_point(at):
-		return ""
+		return -1
 	var way := at - cam.get_center()
-	const NAMES: Array[String] = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"]
-	return ", to the " + NAMES[posmod(roundi(way.angle() / (PI / 4.0)), 8)]
+	return posmod(roundi(way.angle() / (PI / 4.0)), 8)
+
+
+## The same with the direction in words.
+func _from(what: String, way: int) -> String:
+	# translate: {sound} is what can be heard, such as "Thunder"
+	const FROM: Array[String] = ["{sound}, to the east", "{sound}, to the south-east", "{sound}, to the south", "{sound}, to the south-west",
+		"{sound}, to the west", "{sound}, to the north-west", "{sound}, to the north", "{sound}, to the north-east"]
+	return what if way < 0 else Say.known(FROM[way], {sound = what})

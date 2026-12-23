@@ -1206,6 +1206,7 @@ dependencies = [
  "hm-protocol",
  "hm-server",
  "hm-sim",
+ "hm-words",
  "hmac",
  "iroh-base",
  "lilypad",
@@ -1226,6 +1227,7 @@ dependencies = [
 name = "hm-content"
 version = "0.1.0"
 dependencies = [
+ "hm-words",
  "serde",
 ]
 
@@ -1236,6 +1238,7 @@ dependencies = [
  "hm-content",
  "hm-protocol",
  "hm-sim",
+ "hm-words",
  "png",
  "sha2",
  "toml",
@@ -1246,6 +1249,7 @@ name = "hm-protocol"
 version = "0.1.0"
 dependencies = [
  "hm-content",
+ "hm-words",
  "postcard",
  "serde",
  "thiserror 2.0.21",
@@ -1262,6 +1266,7 @@ dependencies = [
  "hm-mods",
  "hm-protocol",
  "hm-sim",
+ "hm-words",
  "iroh-base",
  "lilypad",
  "lilypad-server",
@@ -1284,10 +1289,24 @@ version = "0.1.0"
 dependencies = [
  "hm-content",
  "hm-protocol",
+ "hm-words",
  "postcard",
  "serde",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "hm-texts"
+version = "0.1.0"
+dependencies = [
+ "hm-content",
+ "hm-words",
+ "toml",
+]
+
+[[package]]
+name = "hm-words"
+version = "0.1.0"
 
 [[package]]
 name = "hmac"

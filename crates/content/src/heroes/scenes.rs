@@ -90,7 +90,7 @@ pub struct SceneDef {
 }
 
 kinds! {
-    Scene {
+    Scene in "scene on the road" {
         // On the way to a place on the map.
         RiverInFlood = "river_in_flood", "The River Is Up";
         TollBridge = "toll_bridge", "A Bridge and Its Keeper";

@@ -7,6 +7,7 @@ use crate::land::gap;
 use crate::mods::mult;
 use crate::*;
 use CommandError as Er;
+use hm_words::say;
 
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
 /// What it takes to pass a tile, for finding a way: ships keep off the rocks and avoid bridges where they can.
@@ -324,7 +325,7 @@ impl Sim {
             u.want = None;
             u.post = pos;
             if let Some(o) = owner.filter(|_| late) {
-                let text = format!("Your {} could not get aboard.", self.units[i].kind.name());
+                let text = say!("Could not get aboard: {unit}.", unit = self.units[i].kind.word());
                 self.nag(o, Nag::NoWay, 10, NoticeKind::Info, text, Some(pos.tile()));
             }
             return;
@@ -435,7 +436,7 @@ impl Sim {
                     Nag::NoWay,
                     10,
                     NoticeKind::Info,
-                    "Your ship found no beach to land on.".into(),
+                    say!("Your ship found no beach to land on."),
                     Some(pos.tile()),
                 );
             }
@@ -722,12 +723,8 @@ impl Sim {
         for _ in 0..n {
             self.add_pirate(camp, phase);
         }
-        let text = match n {
-            1 => "A pirate ship has been sighted, heading for your waters. Archers on the shore or a Galley will see \
-                  it off."
-                .to_string(),
-            _ => format!("Pirates have been sighted: {n} ships are heading for your waters!"),
-        };
+        let text = say!(n => "A pirate ship has been sighted, heading for your waters. Archers on the shore or a Galley will see it off.",
+            "Pirates have been sighted: {n} ships are heading for your waters!");
         self.nag(civ, Nag::RaidSighted, 30, NoticeKind::Danger, text, Some(home.tile()));
     }
 

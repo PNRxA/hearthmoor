@@ -1,5 +1,7 @@
+use hm_words::{say, signed};
+
 kinds! {
-    Age {
+    Age in "age" {
         Hearth = "hearth", "Hearth Age";
         Bronze = "bronze", "Bronze Age";
         Iron = "iron", "Iron Age";
@@ -22,7 +24,7 @@ impl Age {
 }
 
 kinds! {
-    TechBranch {
+    TechBranch in "branch of knowledge" {
         Growth = "growth", "Growth";
         Industry = "industry", "Industry";
         Society = "society", "Society";
@@ -31,7 +33,7 @@ kinds! {
 }
 
 kinds! {
-    Tech {
+    Tech in "technology" {
         // Hearth
         Agriculture = "agriculture", "Agriculture";
         AnimalHusbandry = "animal_husbandry", "Animal Husbandry";
@@ -116,32 +118,32 @@ pub enum Effect {
 }
 
 impl Effect {
-    /// `+15% food output`, ready for a tooltip.
+    /// `+15% food output`, ready for a tooltip. A message, see `hm_words`.
     pub fn describe(self) -> String {
         use Effect::*;
-        let pct = |v: f32, what: &str| format!("{:+.0}% {what}", v * 100.0);
+        let pct = |v: f32| signed(v * 100.0, 0);
         match self {
-            FoodOutput(v) => pct(v, "food output"),
-            GatherOutput(v) => pct(v, "wood, stone, clay and ore output"),
-            IndustryOutput(v) => pct(v, "workshop output"),
-            GoldIncome(v) => pct(v, "gold income"),
-            Knowledge(v) => pct(v, "knowledge"),
-            Culture(v) => pct(v, "culture"),
-            Happiness(v) => format!("{v:+.0} happiness"),
-            Health(v) => format!("{v:+.0} health"),
-            PopGrowth(v) => pct(v, "population growth"),
-            HouseCapacity(v) => pct(v, "house capacity"),
-            Storage(v) => pct(v, "storage"),
-            BuildSpeed(v) => pct(v, "construction speed"),
-            UnitAttack(v) => pct(v, "unit attack"),
-            UnitHp(v) => pct(v, "unit health"),
-            UnitSpeed(v) => pct(v, "unit speed"),
-            TrainSpeed(v) => pct(v, "training speed"),
-            BuildingHp(v) => pct(v, "building strength"),
-            Vision(v) => format!("{v:+.0} vision"),
-            TradeIncome(v) => pct(v, "trade income"),
-            Upkeep(v) => pct(v, "upkeep"),
-            Prepared(v) => pct(v, "readiness for floods, fires and storms"),
+            FoodOutput(v) => say!("{n}% food output", n = pct(v)),
+            GatherOutput(v) => say!("{n}% wood, stone, clay and ore output", n = pct(v)),
+            IndustryOutput(v) => say!("{n}% workshop output", n = pct(v)),
+            GoldIncome(v) => say!("{n}% gold income", n = pct(v)),
+            Knowledge(v) => say!("{n}% knowledge", n = pct(v)),
+            Culture(v) => say!("{n}% culture", n = pct(v)),
+            Happiness(v) => say!("{n} happiness", n = signed(v, 0)),
+            Health(v) => say!("{n} health", n = signed(v, 0)),
+            PopGrowth(v) => say!("{n}% population growth", n = pct(v)),
+            HouseCapacity(v) => say!("{n}% house capacity", n = pct(v)),
+            Storage(v) => say!("{n}% storage", n = pct(v)),
+            BuildSpeed(v) => say!("{n}% construction speed", n = pct(v)),
+            UnitAttack(v) => say!("{n}% unit attack", n = pct(v)),
+            UnitHp(v) => say!("{n}% unit health", n = pct(v)),
+            UnitSpeed(v) => say!("{n}% unit speed", n = pct(v)),
+            TrainSpeed(v) => say!("{n}% training speed", n = pct(v)),
+            BuildingHp(v) => say!("{n}% building strength", n = pct(v)),
+            Vision(v) => say!("{n} vision", n = signed(v, 0)),
+            TradeIncome(v) => say!("{n}% trade income", n = pct(v)),
+            Upkeep(v) => say!("{n}% upkeep", n = pct(v)),
+            Prepared(v) => say!("{n}% readiness for floods, fires and storms", n = pct(v)),
         }
     }
 

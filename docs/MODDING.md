@@ -283,6 +283,7 @@ tea_and_trouble/
   art/<name>.png      pictures of buildings
   maps/<id>.toml      maps
   scenarios/<id>.toml scenarios
+  lang/<code>.po      what the mod says in another language
 ```
 
 ### mod.toml
@@ -501,6 +502,29 @@ towns = ["Teabridge"]
 The names are added to those of the game, each with up to 24 letters. With `replace = true` they take their place, and then there have to be at
 least 12 women, men and families, and 6 towns, in each list you give.
 
+### lang/de.po
+
+Your mod is shown as you wrote it, in whatever language that is. If you want, add it in others: one file for each, called like the code of
+the language in small letters, such as `de`, `pt-br` or `zh-cn`. Each text of your files stands behind `msgid`, exactly as it is there,
+and its translation behind `msgstr`. Whoever plays in that language sees it, and everybody else sees the text of your files.
+
+```po
+# lang/de.po
+msgid ""
+msgstr ""
+"Language: de\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Tea House"
+msgstr "Teehaus"
+
+msgid "Leaves, hot water and opinions."
+msgstr "Blätter, heißes Wasser und Meinungen."
+```
+
+Texts that your mod does not have itself are left out: the words of the game are translated by the game. These files are the common
+gettext format, so editors such as Poedit open them. [TRANSLATING.md](TRANSLATING.md) says more about it.
+
 ## When and then
 
 Stories and happenings use the same words.
@@ -575,7 +599,7 @@ If you run a server, see [HOSTING.md](HOSTING.md#maps-scenarios-and-mods).
 | Herds on one map | 120 |
 | Names in one list | 256 |
 
-A text file may have 1 MB, a picture 256 KB and 128 by 128 pixels, a mod 2 MB, and all mods of a world 8 MB together. Names have up to 40
+A text file may have 1 MB, a picture 256 KB and 128 by 128 pixels, a mod 2 MB, and all mods of a world 8 MB together. A file of translations may have 1 MB as well. Names have up to 40
 characters, taglines 160 and longer texts 700.
 
 ## Ids

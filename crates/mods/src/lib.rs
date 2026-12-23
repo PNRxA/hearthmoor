@@ -16,6 +16,7 @@ pub mod read;
 mod rules;
 pub mod samples;
 pub mod scenario;
+mod speech;
 
 pub use library::Library;
 pub use loadout::{Loadout, Ref};

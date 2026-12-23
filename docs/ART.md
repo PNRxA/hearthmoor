@@ -29,9 +29,14 @@ antialiasing, hinting and subpixel positioning; sizes other than these multiples
 | `HearthmoorBody.ttf` | Jersey 10 | **16**, 32, 48 | body text, tooltips, every number |
 | `HearthmoorHeading.ttf` | Jersey 15 | **24**, 48 | window titles, buttons, HUD values that need weight |
 | `HearthmoorDisplay.ttf` | Jacquard 24 | **40**, 80 | blackletter for big moments: age banners, dilemma titles, menu |
+| `HearthmoorSC.ttf` | Fusion Pixel 12px, Simplified Chinese | **16**, 32 | Chinese signs, behind Body |
+| `HearthmoorJP.ttf` | Fusion Pixel 12px, Japanese | **16**, 32 | Japanese signs, behind Body |
 | `PixelifySans.ttf` | Pixelify Sans, untouched | 11, 22, 33 | alternative heading; its B reads as G and its 5 as S, so avoid it for numbers |
 
 The first three are the originals with only units-per-em changed (and renamed), which moves their crisp sizes to whole numbers.
+Body and Heading also got Cyrillic letters, which `tools/art/ui_cyrillic.py` draws in the manner of their Latin ones. Display has none: great titles
+use Heading in languages it lacks letters for (`ThemeBuilder`). In headings the Chinese and Japanese fonts are scaled to two screen pixels
+for each of their own, which `ThemeBuilder.for_headings` does. `cargo test -p hm-texts` checks that the letters of all languages are there.
 Use 16 and 32, never 20. Text colours: ink `1f1b2e` or wood `3a2430` on parchment and cards; ivory `fcf8e8` on wood, dark panels,
 ribbons and buttons; gold `fbdf6b` for tooltip titles.
 

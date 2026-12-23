@@ -1,5 +1,6 @@
 use super::*;
 use BuildingKind as B;
+use hm_words::english;
 
 const A: CivId = CivId(0);
 const Z: CivId = CivId(1);
@@ -197,7 +198,7 @@ fn soldiers_leave_home_and_come_back() {
     assert_eq!(gone.len(), 2);
     let v = sim.person(A, PersonId(gone[0])).unwrap().detail.unwrap();
     assert!(
-        v.unit == Some(squad) && v.home.is_none() && v.job.contains("militia"),
+        v.unit == Some(squad) && v.home.is_none() && english(&v.job).contains("militia"),
         "{}",
         v.job
     );
@@ -238,7 +239,7 @@ fn the_fallen_are_mourned_and_buried() {
     let at = r.stones[0].at;
     assert!(sim.land.building_at(at).is_none() && sim.tile(at).owner == Some(A));
     let told = sim.drain_events().into_iter().any(|e| {
-        matches!(e, SimEvent::Notice(Audience::Civ(A), n) if n.kind == NoticeKind::Danger && n.text.contains("aged"))
+        matches!(e, SimEvent::Notice(Audience::Civ(A), n) if n.kind == NoticeKind::Danger && english(&n.text).contains("aged"))
     });
     assert!(told, "bad news is told, and kept for whoever is away");
 }
@@ -371,7 +372,7 @@ fn a_ruler_follows_a_few() {
     let told = sim
         .drain_events()
         .into_iter()
-        .any(|e| matches!(e, SimEvent::Notice(_, n) if n.text.starts_with(&name)));
+        .any(|e| matches!(e, SimEvent::Notice(_, n) if english(&n.text).starts_with(&name)));
     assert!(told);
 }
 
@@ -385,7 +386,7 @@ fn thoughts_fit_the_times() {
         .filter(|p| p.grown(0))
         .cloned()
         .collect();
-    let all: Vec<String> = grown.iter().map(|p| sim.thought(0, p)).collect();
+    let all: Vec<String> = grown.iter().map(|p| english(&sim.thought(0, p))).collect();
     let of = |c: Cue| all.iter().filter(|t| c.lines().contains(&t.as_str())).count();
     assert!(of(Cue::Hunger) * 5 > all.len(), "{} of {}", of(Cue::Hunger), all.len());
     assert!(of(Cue::HarshTaxes) > 2);
@@ -439,7 +440,7 @@ fn feuds_end_in_front_of_the_ruler() {
     assert!(sim.folk_dilemma_fits(0, Dilemma::TwoFences));
     sim.civs[0].dilemma = Some((Dilemma::TwoFences, u64::MAX));
     sim.cast(0, Dilemma::TwoFences);
-    assert!(sim.about_text(0).contains(" and "));
+    assert!(english(&sim.about_text(0)).contains(" and "));
     sim.answer_dilemma(0, Dilemma::TwoFences, 1).unwrap();
     let r = &sim.folk.realms[0];
     assert!(!r.bonds[0].feud);
@@ -478,7 +479,7 @@ fn statues_and_famous_people() {
     sim.at_desk(0, |sim, d| assert!(sim.honour(0, who, Fame::HundredthTool, "", d)));
     assert_eq!(sim.folk.effects(0).count(), 1);
     assert_eq!(sim.folk_cast(0, Dilemma::EmptyPlinth), [who]);
-    let text = sim.folk_story(0, Dilemma::EmptyPlinth, 0, &[who]);
+    let text = english(&sim.folk_story(0, Dilemma::EmptyPlinth, 0, &[who]));
     assert!(text.starts_with(&sim.person_name(0, who).unwrap()), "{text}");
     let v = sim.folk_view(A);
     assert!(v.stones.iter().any(|s| s.statue && s.ours && s.id.0 == who));
@@ -547,6 +548,7 @@ fn the_gazette_comes_out_every_season() {
             .chain(&g.register)
             .chain(&g.ads);
         for line in all.chain([&g.letter, &g.weather, &g.name]) {
+            let line = english(line);
             assert!(!line.contains('{') && !line.is_empty(), "{line}");
         }
     }
@@ -699,7 +701,7 @@ fn known(sim: &mut Sim, c: usize) -> u32 {
 fn notices(sim: &mut Sim, civ: CivId) -> Vec<(NoticeKind, String)> {
     let all = sim.drain_events().into_iter();
     all.filter_map(|e| match e {
-        SimEvent::Notice(Audience::Civ(c), n) if c == civ => Some((n.kind, n.text)),
+        SimEvent::Notice(Audience::Civ(c), n) if c == civ => Some((n.kind, english(&n.text))),
         _ => None,
     })
     .collect()
@@ -992,6 +994,7 @@ fn one_is_not_several() {
         let page = sim.folk.realms[0].gazettes.last().unwrap();
         assert_eq!(page.register.len(), 4);
         for l in &page.register {
+            let l = english(l);
             assert!(l.contains("one") && !l.contains('1'), "{l}");
         }
     }

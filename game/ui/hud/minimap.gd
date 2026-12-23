@@ -126,7 +126,7 @@ func _diamond(at: Vector2, r: float, color: Color) -> void:
 func _on_ping(from: String, color: int, at: Vector2) -> void:
 	_pings.append({"at": at, "color": Ui.banner(color, 3), "at_time": Time.get_ticks_msec() / 1000.0})
 	Sound.play("ping")
-	_hud.notices.push("info", "%s points here" % from, Vector2i(at))
+	_hud.notices.push("info", Say.t("{from} points here", {from = from}), Vector2i(at))
 
 
 func _input_map(event: InputEvent) -> void:

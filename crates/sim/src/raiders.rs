@@ -1,6 +1,7 @@
 //! Raider camps: they recruit while left alone, and send raids in proportion to what there is to steal.
 
 use crate::*;
+use hm_words::say;
 
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
 const MAX_GUARDS: usize = 9;
@@ -192,12 +193,8 @@ impl Sim {
             };
             self.add_raider(kind, camp, at, phase);
         }
-        let text = match n {
-            1 => "A small band of raiders has been sighted, heading for your lands. Your town hall and a few militia \
-                  should see them off."
-                .to_string(),
-            _ => format!("Raiders have been sighted: {n} bands are heading for your lands!"),
-        };
+        let text = say!(n => "A small band of raiders has been sighted, heading for your lands. Your town hall and a few militia should see them off.",
+            "Raiders have been sighted: {n} bands are heading for your lands!");
         let tile = Some(at.tile());
         self.nag(civ, Nag::RaidSighted, 30, NoticeKind::Danger, text, tile);
     }
@@ -298,12 +295,17 @@ impl Sim {
         self.civs[c].gain(Resource::Gold, gold);
         self.add_culture(c, 15.0);
         self.coins(at, gold);
-        let what = if cove {
-            "Pirate cove burnt out"
+        let text = if cove {
+            say!(
+                "Pirate cove burnt out! You recovered {gold} gold of stolen goods.",
+                gold
+            )
         } else {
-            "Raider camp destroyed"
+            say!(
+                "Raider camp destroyed! You recovered {gold} gold of stolen goods.",
+                gold
+            )
         };
-        let text = format!("{what}! You recovered {gold} gold of stolen goods.");
         self.tell(civ, NoticeKind::Good, text, Some(at));
         // The neighbours sleep better too.
         for o in 0..self.civs.len() {

@@ -1,6 +1,7 @@
 //! The gazette: one page at the end of each season, put together from what the register has seen.
 
 use super::*;
+use hm_words::known;
 
 /// Issues kept to read again.
 const ISSUES: usize = 4;
@@ -13,7 +14,9 @@ const TURN_SMALL: u8 = 100;
 fn unread(d: &mut Desk, lines: &'static [&'static str], page: &[String]) -> &'static str {
     let old = |l: &str| {
         let kept = d.r.gazettes.iter().flat_map(|g| g.small.iter().chain(&g.ads));
-        kept.chain(page).any(|k| k == l)
+        // Issues from before there were translations have the line itself.
+        let said = known(l, &[]);
+        kept.chain(page).any(|k| *k == said || k == l)
     };
     let new: Vec<&'static str> = lines.iter().copied().filter(|l| !old(l)).collect();
     let from = if new.is_empty() { lines } else { &new };
@@ -84,11 +87,12 @@ impl Sim {
         }
         if stories.is_empty() {
             let q = QUIET[say(d, TURN_SMALL, QUIET.len())];
-            stories.push((q.0.into(), q.1.into()));
+            stories.push((known(q.0, &[]), known(q.1, &[])));
         }
         let mut small: Vec<String> = Vec::new();
         for _ in 0..if stories.len() < 3 { 3 } else { 1 } {
-            small.push(unread(d, SMALL_NEWS, &small).into());
+            let line = unread(d, SMALL_NEWS, &small);
+            small.push(known(line, &[]));
         }
 
         let mut register: Vec<String> = Vec::new();
@@ -109,15 +113,16 @@ impl Sim {
             register.push(fill(line, &[("n", &n.to_string())]));
         }
         if register.is_empty() {
-            register.push(REGISTER_NOBODY.into());
+            register.push(known(REGISTER_NOBODY, &[]));
         }
 
         let letter = self.letter(c, d);
         let lines = letter.lines();
-        let letter = lines[say(d, TURN_SMALL + 10 + letter as u8, lines.len())].to_string();
+        let letter = known(lines[say(d, TURN_SMALL + 10 + letter as u8, lines.len())], &[]);
         let mut ads: Vec<String> = Vec::new();
         while ads.len() < 3 {
-            ads.push(unread(d, ADS, &ads).into());
+            let line = unread(d, ADS, &ads);
+            ads.push(known(line, &[]));
         }
         // It is about the season to come.
         let weather = forecasts(self.season());
@@ -126,13 +131,13 @@ impl Sim {
             issue: d.r.issue,
             tick: self.tick,
             name: fill(MASTHEADS[head], &[("town", &home)]),
-            motto: MOTTOES[head % MOTTOES.len()].into(),
+            motto: known(MOTTOES[head % MOTTOES.len()], &[]),
             stories,
             small,
             register,
             letter,
             ads,
-            weather: weather.into(),
+            weather: known(weather, &[]),
         }
     }
 

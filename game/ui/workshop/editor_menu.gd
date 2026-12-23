@@ -6,7 +6,7 @@ var _editor: MapEditor
 
 
 func _init(editor: MapEditor) -> void:
-	super("Map editor", Vector2(380, 560))
+	super(Say.t("Map editor"), Vector2(380, 560))
 	_editor = editor
 
 
@@ -14,14 +14,14 @@ func build() -> void:
 	var v := Ui.vbox(8)
 	v.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_child(_entry("Back to the map", "play", Callable(), "PrimaryButton"))
-	v.add_child(_entry("Save", "save", _editor.save))
-	v.add_child(_entry("Name and description", "edit", _editor.describe))
-	v.add_child(_entry("Make the land anew", "rotate", _editor.scramble))
-	v.add_child(_entry("Share it", "workshop/give_away", _editor.share))
-	v.add_child(_entry("Settings", "settings", func() -> void: _editor._open(SettingsWin.new())))
-	v.add_child(_entry("How to draw a map", "help", func() -> void: _editor._open(EditorHelp.new())))
-	v.add_child(_entry("Back to the Workshop", "exit", _editor.leave))
+	v.add_child(_entry(Say.t("Back to the map"), "play", Callable(), "PrimaryButton"))
+	v.add_child(_entry(Say.t("Save"), "save", _editor.save))
+	v.add_child(_entry(Say.t("Name and description"), "edit", _editor.describe))
+	v.add_child(_entry(Say.t("Make the land anew"), "rotate", _editor.scramble))
+	v.add_child(_entry(Say.t("Share it"), "workshop/give_away", _editor.share))
+	v.add_child(_entry(Say.t("Settings"), "settings", func() -> void: _editor._open(SettingsWin.new())))
+	v.add_child(_entry(Say.t("How to draw a map"), "help", func() -> void: _editor._open(EditorHelp.new())))
+	v.add_child(_entry(Say.t("Back to the Workshop"), "exit", _editor.leave))
 	body.add_child(Ui.scroll(v))
 
 

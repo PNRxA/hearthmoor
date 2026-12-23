@@ -90,6 +90,11 @@ jobs:
         run: |
           bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^ui' "Every window opens" \
             godot --headless --path game --script res://tests/ui.gd
+      # A made-up language of long words with accents: shows text that is cut, and text that nobody can translate.
+      - name: Every window opens in another language
+        run: |
+          bash .github/scripts/run.sh -t 15 -f "$BROKEN" -n '^ui' "Another language" \
+            godot --headless --path game --script res://tests/ui.gd -- --language=en-XA
       - name: Every window can be used with a gamepad
         run: |
           bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^pad' "Gamepad" \

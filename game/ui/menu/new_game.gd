@@ -3,6 +3,8 @@ extends Win
 ## Everything needed to found a solo world, with sensible defaults already filled in.
 
 const SIZES := {"small": 160, "medium": 256, "large": 384}
+# translate "size of a world"
+const SIZE_NAMES := {"small": "Small", "medium": "Medium", "large": "Large"}
 
 var _menu: MainMenu
 var _ruler: LineEdit
@@ -19,7 +21,7 @@ var _online: OnlineChoice
 
 
 func _init(menu: MainMenu) -> void:
-	super("New Solo Game", Vector2(872, 500))
+	super(Say.t("New Solo Game"), Vector2(872, 500))
 	_menu = menu
 
 
@@ -32,7 +34,7 @@ func build() -> void:
 	var left := Ui.vbox(6)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_stretch_ratio = 1.42
-	left.add_child(Ui.label("Choose your people", "Head"))
+	left.add_child(Ui.label(Say.t("Choose your people"), "Head"))
 	var picker := CulturePicker.new()
 	picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(picker)
@@ -40,9 +42,9 @@ func build() -> void:
 	var right := Ui.vbox(8)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var pages := Segments.new(4)
-	pages.add("world", "World", "", "", "TabButton")
-	pages.add("rules", "Rules", "", "", "TabButton")
-	pages.add("extras", "Extras", "", "", "TabButton")
+	pages.add("world", Say.t("World"), "", "", "TabButton")
+	pages.add("rules", Say.t("Rules"), "", "", "TabButton")
+	pages.add("extras", Say.t("Extras"), "", "", "TabButton")
 	pages.select("world")
 	right.add_child(pages)
 	var world := Ui.vbox(8)
@@ -57,27 +59,28 @@ func build() -> void:
 		_extras.visible = id == "extras"
 		if id == "extras":
 			_extras.fill())
-	_ruler = Form.line(Settings.text("name"), "Your name", 24)
-	world.add_child(Form.row("Ruler", _ruler))
-	_world = Form.line(_world_name(), "World name", 32)
-	world.add_child(Form.row("World", _world))
-	_seed = Form.line("", "Random", 18)
-	_seed.accessibility_name = "Seed"
+	_ruler = Form.line(Settings.text("name"), Say.t("Your name"), 24)
+	world.add_child(Form.row(Say.t("Ruler"), _ruler))
+	_world = Form.line(_world_name(), Say.t("World name"), 32)
+	world.add_child(Form.row(Say.t("World"), _world))
+	_seed = Form.line("", Say.t("Random"), 18)
+	_seed.accessibility_name = Say.t("Seed")
 	var dice := Ui.button("", "rotate", func() -> void: _seed.text = str(randi() % 1000000), "IconButton")
-	Ui.tip(dice, "Roll a seed\nThe same seed always grows the same land.")
-	world.add_child(Form.row("Seed", Ui.hbox(4, [_seed, dice])))
+	Ui.tip(dice, Say.t("Roll a seed\nThe same seed always grows the same land."))
+	world.add_child(Form.row(Say.t("Seed"), Ui.hbox(4, [_seed, dice])))
 	_size = Segments.new()
 	for id: String in SIZES:
-		var b := _size.add(id, id.capitalize(), "", "%s\n%d by %d tiles" % [id.capitalize(), SIZES[id], SIZES[id]])
+		var name := Say.known(str(SIZE_NAMES[id]), {}, "size of a world")
+		var b := _size.add(id, name, "", name + "\n" + Say.t("{width} by {height} tiles", {width = int(SIZES[id]), height = int(SIZES[id])}))
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_size.select("medium")
-	var size_row := Form.row("Size", _size)
+	var size_row := Form.row(Say.t("Size"), _size)
 	world.add_child(size_row)
 	for d: Dictionary in Db.list("maps"):
 		var b := _land.add(str(d["id"]), "", "map/" + str(d["id"]), "%s\n%s" % [d["name"], d["desc"]])
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_land.select("continent")
-	var land_row := Form.row("Land", _land)
+	var land_row := Form.row(Say.t("Land"), _land)
 	world.add_child(land_row)
 	# A map made by hand has both already.
 	_extras.map_picked.connect(func(id: String) -> void:
@@ -86,15 +89,15 @@ func build() -> void:
 	_rivals = Stepper.new(40)
 	_rivals.stepped.connect(_set_rivals)
 	_set_rivals(0)
-	world.add_child(Form.row("Rivals", _rivals))
-	_open = Form.check("Open to friends", false)
-	Ui.tip(_open, "Open to friends\nOthers can drop in over your network while you play. You can share the address from the pause menu.")
+	world.add_child(Form.row(Say.t("Rivals"), _rivals))
+	_open = Form.check(Say.t("Open to friends"), false)
+	Ui.tip(_open, Say.t("Open to friends\nOthers can drop in over your network while you play. You can share the address from the pause menu."))
 	world.add_child(_open)
 	_online = OnlineChoice.new()
 	world.add_child(_online)
 	cols.add_child(right)
 	body.add_child(Ui.scroll(cols))
-	var go := Ui.button("Found your realm", "", _start, "PrimaryButton")
+	var go := Ui.button(Say.t("Found your realm"), "", _start, "PrimaryButton")
 	go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	body.add_child(go)
 
@@ -114,7 +117,7 @@ func _world_name() -> String:
 	for n: Variant in names:
 		if not Game.save_exists(str(n)):
 			return str(n)
-	return "World %d" % (randi() % 1000)
+	return Say.t("World {n}", {n = str(randi() % 1000)})
 
 
 func _start() -> void:
@@ -129,11 +132,11 @@ func _start() -> void:
 		_world.select_all()
 		Ui.flash(_world, Color(1.6, 0.8, 0.8))
 		Sound.play("ui_error")
-		set_title("That name is taken")
+		set_title(Say.t("That name is taken"))
 		return
 	var trouble := _extras.trouble()
 	if not trouble.is_empty():
-		var note := NoticeWin.new("These do not go together", trouble, [["Back", Callable(), true]] as Array[Array])
+		var note := NoticeWin.new(Say.t("These do not go together"), trouble, [[Say.t("Back"), Callable(), true]] as Array[Array])
 		SubWin.put_over(self, note)
 		return
 	var text := _seed.text.strip_edges()

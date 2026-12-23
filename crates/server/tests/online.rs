@@ -666,7 +666,7 @@ async fn some_seats_are_kept_for_those_who_come_by_address() {
         eves.push(eve);
     }
     assert_eq!(
-        last.unwrap_err(),
+        hm_words::english(&last.unwrap_err()),
         "All places for players who join with a code are taken"
     );
     Client::play(server.addr, 1, "Ana", JoinMode::Auto).await;
@@ -748,7 +748,9 @@ async fn removal_holds_for_every_window_they_have_open() {
     let mut again = Client::connect(two.addr).await;
     again.sign_in(2, "Eve", &two.host()).await;
     let bye = again.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
-    assert!(matches!(bye, ServerMsg::Goodbye { reason, back_soon: false } if reason.contains("removed you")));
+    assert!(
+        matches!(bye, ServerMsg::Goodbye { reason, back_soon: false } if hm_words::english(&reason).contains("removed you"))
+    );
     assert_eq!(timeout(PATIENCE, two.joining.ended()).await.unwrap(), Error::Kicked);
 
     // Their seat is gone, and their realm is for somebody else to have.
@@ -841,7 +843,7 @@ async fn a_password_is_shown_to_be_known_but_not_told() {
         c.until(|c, m| c.lobby.is_some() || matches!(m, ServerMsg::Refused { .. }))
             .await
     };
-    let refused = |m: &ServerMsg, why: &str| matches!(m, ServerMsg::Refused { reason } if reason.contains(why));
+    let refused = |m: &ServerMsg, why: &str| matches!(m, ServerMsg::Refused { reason } if hm_words::english(reason).contains(why));
     assert!(refused(&try_with(None).await, "needs a password"));
     assert!(refused(&try_with(Some("fern")).await, "Wrong password"));
     assert!(matches!(try_with(Some("moss")).await, ServerMsg::Lobby(_)));

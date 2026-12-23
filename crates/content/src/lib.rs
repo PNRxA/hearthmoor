@@ -24,6 +24,7 @@ mod scenario;
 mod tale;
 mod tech;
 mod terrain;
+pub mod texts;
 mod unit;
 
 pub use agent::*;

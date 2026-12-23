@@ -4,6 +4,7 @@ extends Control
 
 signal cancelled
 
+# translate
 const TIPS := [
 	"Wells and shrines turn huts into cottages. Cottages pay more tax.",
 	"A steward keeps your realm running while you are away. It never starts wars.",
@@ -58,7 +59,7 @@ func _ready() -> void:
 	_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	v.add_child(_tip)
-	_cancel = Ui.button("Cancel", "", func() -> void: cancelled.emit())
+	_cancel = Ui.button(Say.t("Cancel"), "", func() -> void: cancelled.emit())
 	_cancel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(_cancel)
 	var p := Ui.box("TipPanel", v)
@@ -77,7 +78,7 @@ func _ready() -> void:
 func open(text: String, over_game: bool, reason := "") -> void:
 	_title.text = text
 	_dim.color.a = 0.35 if over_game else 0.55
-	_cancel.text = "Leave" if over_game else "Cancel"
+	_cancel.text = Say.t("Leave") if over_game else Say.t("Cancel")
 	_over_game = over_game
 	if visible:
 		return
@@ -109,8 +110,8 @@ func _process(_delta: float) -> void:
 		return
 	var f: Dictionary = Game.fetching()
 	if not f.is_empty():
-		_title.text = "Fetching what this world needs"
-		_tip.text = "%s: %s of %s" % [f["name"], LobbyWin.size_text(int(f["got"])), LobbyWin.size_text(int(f["of"]))]
+		_title.text = Say.t("Fetching what this world needs")
+		_tip.text = Say.t("{name}: {done} of {all}", {name = f["name"], done = LobbyWin.size_text(int(f["got"])), all = LobbyWin.size_text(int(f["of"]))})
 
 
 ## Nobody can press what they cannot see. And what appears over a running game is never answered by a press meant for the map.
@@ -145,4 +146,4 @@ func close() -> void:
 
 
 func _next_tip() -> void:
-	_tip.text = Ui.keyed(str(TIPS.pick_random()))
+	_tip.text = Ui.keyed(Say.known(str(TIPS.pick_random())))

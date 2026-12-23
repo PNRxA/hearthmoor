@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 hm-content.workspace = true
+hm-words.workspace = true
 serde.workspace = true
 postcard.workspace = true
 thiserror.workspace = true

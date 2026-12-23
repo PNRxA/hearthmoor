@@ -738,7 +738,7 @@ mod tests {
     }
 
     /// Three quarters of an hour of realms with heroes: nobody is told about the band, the relics or the roads of others, and
-    /// clocks that run are not news.
+    /// clocks that run are not news. Messages with their parts take a third more than finished sentences did.
     #[test]
     fn heroes_are_private_and_cheap_to_send() {
         let mut sim = Sim::new(SimConfig {
@@ -789,7 +789,7 @@ mod tests {
         }
         println!("{bytes:?} bytes in {minutes} minutes, strangers seen on {met} occasions");
         assert!(
-            bytes.iter().all(|b| *b > 0 && b / (minutes as usize * 60) < 250),
+            bytes.iter().all(|b| *b > 0 && b / (minutes as usize * 60) < 350),
             "{bytes:?}"
         );
         // Whoever comes back after the world was saved finds everything as it was.

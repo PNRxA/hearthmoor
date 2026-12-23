@@ -6,6 +6,7 @@ Python-generated art and sound. Details: `docs/ARCHITECTURE.md` (also the full R
 
 ## Layout
 
+- `crates/words` messages and languages: `say!`, `known`, `.po` files. `crates/texts` collects all texts and checks translations
 - `crates/content` static tables, no behaviour
 - `crates/protocol` wire types, `PROTOCOL_VERSION`
 - `crates/sim` the rules; `Sim::step`, `Sim::command`; `ai/` for computer realms and stewards
@@ -26,6 +27,8 @@ godot --headless --path game --import         # after a fresh clone, new assets 
 godot --headless --path game --script res://tests/smoke.gd
 godot --headless --path game --script res://tests/ui.gd    # opens every window, fails on script errors
 godot --headless --path game --script res://tests/pad.gd   # the same with a gamepad: nothing unreachable, focus never lost
+godot --headless --path game --script res://tests/ui.gd -- --language=en-XA   # longer words with accents: finds cut and untranslatable text
+cargo run --release -p hm-texts -- update     # after any change to a text for players
 scripts/online.sh                             # two real games, one hosting with a code and one joining, all on this computer
 python3 tools/licences/build.py               # after any change to Cargo.lock
 python3 tools/art/build.py [atlas ...]
@@ -51,6 +54,8 @@ Run the game without a screen: `xvfb-run -a -s "-screen 0 1280x720x24" godot --p
   Lilypad must never hear of `ServerHandle::addr` or of the door for the network. The address a code leads to is never shown or kept.
 - No test may talk to the real Lilypad server: set `LILYPAD_SERVER` to `off` or to one of your own, also for a library that was built
   with an address.
+- Players of one server have different languages. Rust writes messages (`say!`), never finished sentences (`format!`), and only the client
+  puts them into words. GDScript says everything with `Say`. Whole sentences, named places, no glue. See `docs/TRANSLATING.md`.
 - Bridge changes go into `docs/ARCHITECTURE.md`.
 
 ## Gamepad, keys and comfort

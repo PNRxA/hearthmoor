@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::land::gap;
+use hm_words::{known, mark, say, signed};
 use std::collections::BTreeSet;
 
 /// Quiet minutes between two dangers for the same realm.
@@ -398,15 +399,23 @@ impl Sim {
         self.count_toll(&mut e);
         let struck: Vec<(u16, Toll)> = e.toll.iter().map(|(c, t)| (*c, *t)).collect();
         for (c, t) in struck {
-            let state = match (t.exposed, t.ready) {
-                (0, _) => String::new(),
-                (n, r) if r >= n => " You are ready for it.".into(),
-                (n, 0) if kind == Hazard::Gale => format!(" {} out in it.", ships(n)),
-                (n, r) if kind == Hazard::Gale => format!(" {} in its path, {r} of them in port.", ships(n)),
-                (n, 0) => format!(" {} in its path.", buildings(n)),
-                (n, r) => format!(" {} in its path, {r} of them protected.", buildings(n)),
+            let omen = known(d.omen, &[]);
+            let text = match (t.exposed, t.ready) {
+                (0, _) => omen,
+                (n, r) if r >= n => say!("{omen} You are ready for it.", omen),
+                (n, 0) if kind == Hazard::Gale => {
+                    say!(n => "{omen} One ship out in it.", "{omen} {n} ships out in it.", omen)
+                }
+                (n, ready) if kind == Hazard::Gale => {
+                    // translators: {n} is all ships and never 1 here, {ready} those that are safe.
+                    say!(n => "{omen} {n} ship in its path, {ready} of them in port.", "{omen} {n} ships in its path, {ready} of them in port.", omen, ready)
+                }
+                (n, 0) => say!(n => "{omen} One building in its path.", "{omen} {n} buildings in its path.", omen),
+                (n, ready) => {
+                    // translators: {n} is all buildings and never 1 here, {ready} those that are safe.
+                    say!(n => "{omen} {n} building in its path, {ready} of them protected.", "{omen} {n} buildings in its path, {ready} of them protected.", omen, ready)
+                }
             };
-            let text = format!("{}.{state}", d.omen);
             self.tell(CivId(c), NoticeKind::Warning, text, Some(at));
             // One trouble at a time.
             let rest = self.nature.rng.range(REST.0, REST.1) * 0.7;
@@ -575,11 +584,12 @@ impl Sim {
             let shut = e.kind == Hazard::Gale
                 && (self.buildings.iter())
                     .any(|b| b.owner.0 == c && b.done && harbour(b.kind) && e.reaches(b.center()));
+            let news = known(d.news, &[]);
             let text = match (e.kind, t.exposed, t.ready) {
-                (_, 0, _) if shut => format!("{}.", d.news),
-                (_, n, r) if n > 0 && r >= n => format!("{}. You saw it coming, and it shows.", d.news),
-                (_, 0, _) => format!("{}. You have little to lose here.", d.news),
-                _ => format!("{}!", d.news),
+                (_, 0, _) if shut => news,
+                (_, n, r) if n > 0 && r >= n => say!("{news} You saw it coming, and it shows.", news),
+                (_, 0, _) => say!("{news} You have little to lose here.", news),
+                _ => news,
             };
             let kind = if t.exposed > t.ready {
                 NoticeKind::Danger
@@ -826,7 +836,7 @@ impl Sim {
         }
         let secs = (16.0 * e.bite * self.softened(b.owner)).clamp(6.0, 26.0) as u16;
         self.harm(e, i, 0.0);
-        self.ignite(id, secs, "The wildfire has reached a roof");
+        self.ignite(id, secs, mark!("The wildfire has reached a roof"));
     }
 
     /// Burning tiles lose some seconds. What has burnt is ash.
@@ -984,21 +994,21 @@ impl Sim {
                 continue;
             }
             self.fate(ci).weathered += 1;
-            let mut gain = String::new();
+            let mut gain = None;
             match e.kind {
                 Hazard::Drought => {
                     let gold = 35.0 + 15.0 * self.civs[ci].age.index() as f32;
                     self.civs[ci].gain(Resource::Gold, gold);
-                    gain = format!(" (+{gold:.0} gold)");
+                    gain = Some(Resource::Gold.change(gold));
                 }
                 Hazard::Blizzard => {
                     let art = 15.0 + 10.0 * self.civs[ci].age.index() as f32;
                     self.add_culture(ci, art);
-                    gain = format!(" (+{art:.0} culture)");
+                    gain = Some(say!("{n} culture", n = signed(art, 0)));
                 }
                 Hazard::Gale => {
                     self.civs[ci].gain(Resource::Wood, 50.0);
-                    gain = " (+50 wood)".into();
+                    gain = Some(Resource::Wood.change(50.0));
                 }
                 Hazard::Locusts => {
                     self.civs[ci].set_temp(TempKind::FatGeese, now + 3 * TICKS_PER_DAY);
@@ -1010,25 +1020,29 @@ impl Sim {
                 _ => {}
             }
             let well = t.exposed >= 2 && t.ready * 10 >= t.exposed * 7;
-            let fared = match t.harmed {
-                _ if well => " You were ready, and people have noticed.".into(),
-                0 => String::new(),
-                n => format!(" {} took harm.", buildings(n)),
-            };
             if well {
                 self.civs[ci].set_temp(TempKind::WellPrepared, now + 2 * TICKS_PER_DAY);
                 self.civs[ci].life.prestige += 3;
             }
-            let text = format!("{}{gain}.{fared}", d.after);
+            let mut text = known(d.after, &[]);
+            if let Some(gain) = gain {
+                // translators: how a danger ended, and what it brought: "The rain is back. (+50 gold)"
+                text = say!("{news} ({gain})", news = text, gain);
+            }
+            text = match t.harmed {
+                _ if well => say!("{news} You were ready, and people have noticed.", news = text),
+                0 => text,
+                n => say!(n => "{news} One building took harm.", "{news} {n} buildings took harm.", news = text),
+            };
             self.tell(id, NoticeKind::Good, text, Some(e.at));
             if t.harmed >= 3 || well {
                 let name = &self.civs[ci].name;
-                let how = if well {
-                    "and hardly noticed"
+                let danger = e.kind.word();
+                let text = if well {
+                    say!("{name} came through and hardly noticed: {danger}.", name, danger)
                 } else {
-                    "and mended the roof"
+                    say!("{name} came through and mended the roof: {danger}.", name, danger)
                 };
-                let text = format!("{name} came through {} {how}.", article(e.kind));
                 self.chronicle(Some(id), ChronicleKind::Wild, text);
             }
         }
@@ -1127,32 +1141,5 @@ impl Sim {
             }
         }
         best
-    }
-}
-
-fn buildings(n: u16) -> String {
-    match n {
-        1 => "One building".into(),
-        n => format!("{n} buildings"),
-    }
-}
-
-fn ships(n: u16) -> String {
-    match n {
-        1 => "One ship".into(),
-        n => format!("{n} ships"),
-    }
-}
-
-/// For the middle of a sentence.
-pub(super) fn article(h: Hazard) -> &'static str {
-    match h {
-        Hazard::Flood => "a flood",
-        Hazard::Drought => "a drought",
-        Hazard::Wildfire => "a wildfire",
-        Hazard::Blizzard => "a blizzard",
-        Hazard::Gale => "a great storm",
-        Hazard::Locusts => "a plague of locusts",
-        Hazard::Quake => "an earthquake",
     }
 }

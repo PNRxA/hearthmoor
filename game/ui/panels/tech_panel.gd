@@ -19,7 +19,7 @@ var _drag := false
 
 
 func _init(owner_hud: Hud) -> void:
-	super(owner_hud, "Technologies", Vector2(1262, 690))
+	super(owner_hud, Say.t("Technologies"), Vector2(1262, 690))
 	wide = true
 
 
@@ -64,7 +64,7 @@ func _place_nodes() -> void:
 				var node := TechNode.new(list[j] as Dictionary)
 				node.position = Vector2(LEFT + i * COL + 6.0, y + j * ROW + 1.0)
 				node.pressed.connect(func() -> void: _choose(node.id, Input.is_key_pressed(KEY_SHIFT)))
-				Pad.second(node, "Plan it", _choose.bind(node.id, true))
+				Pad.second(node, Say.t("Plan it"), _choose.bind(node.id, true))
 				node.focus_entered.connect(_set_hot.bind(node.id))
 				node.focus_exited.connect(_set_hot.bind(""))
 				node.mouse_entered.connect(_set_hot.bind(node.id))
@@ -92,7 +92,8 @@ func _draw_tree() -> void:
 		_tree.draw_texture_rect(Ui.icon("age/" + str(a["id"])), Rect2(x + 6, 3, 16, 16), false)
 		_tree.draw_string(f, Vector2(x + 28, 17), str(a["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.font_px(16), Ui.INK)
 		if i > now:
-			var need := "at %d" % int(a["techs_needed"])
+			# translators: how many technologies an age needs, beside its name
+			var need := Say.t("at {n}", {n = int(a["techs_needed"])})
 			_tree.draw_string(f, Vector2(x + 6, 17), need, HORIZONTAL_ALIGNMENT_RIGHT, TechNode.size_now().x, Ui.font_px(16), Ui.INK_MUTED)
 	for lane in _lanes:
 		var y := float(lane["y"])
@@ -182,12 +183,12 @@ func _refresh_plan(own: Dictionary, now: String, queue: Array) -> void:
 	_plan_key = key
 	clear(_plan)
 	_plan.add_child(Ui.img(Ui.icon("knowledge"), 16))
-	_plan.add_child(Ui.label("%s per minute" % Ui.signed(rate)))
+	_plan.add_child(Ui.label(Say.t("{n} per minute", {n = Ui.signed(rate)})))
 	_plan.add_child(VSeparator.new())
 	if Db.tech(now).is_empty():
-		_plan.add_child(Ui.label("Pick something to study", "Amber"))
+		_plan.add_child(Ui.label(Say.t("Pick something to study"), "Amber"))
 	else:
-		_plan.add_child(Ui.label("Studying", "Muted"))
+		_plan.add_child(Ui.label(Say.t("Studying"), "Muted"))
 		_plan.add_child(Ui.img(Ui.icon("tech/" + now), 16))
 		_plan.add_child(Ui.label(Db.label("techs", now)))
 	if not queue.is_empty():
@@ -195,14 +196,14 @@ func _refresh_plan(own: Dictionary, now: String, queue: Array) -> void:
 	for q: String in queue:
 		var b := Ui.button(Db.label("techs", q) if queue.size() < 5 else "", "tech/" + q, func() -> void:
 			Game.command("queue_research", {"techs": plan(without(queue, q), own.get("known", []) as Array, now)}), "SmallButton")
-		Ui.tip(b, "%s\n<<Click|Press>> to take it off the plan, with all that builds on it." % Db.label("techs", q))
+		Ui.tip(b, Db.label("techs", q) + "\n" + Say.t("<<Click|Press>> to take it off the plan, with all that builds on it."))
 		_plan.add_child(b)
 	_plan.add_child(Ui.spacer())
 	if Ui.screen().x >= 1000.0:
 		var how := Rich.new()
 		how.add_theme_color_override("default_color", Color("97684a"))
 		how.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		how.set_rich(Ui.keyed("<<Shift + click|{nav_second}>> plans ahead"))
+		how.set_rich(Ui.keyed(Say.t("<<Shift + click|{nav_second}>> plans ahead")))
 		_plan.add_child(how)
 
 
@@ -230,9 +231,9 @@ func _choose(id: String, later := false) -> void:
 		Game.command("research", {"tech": first})
 		now = first
 	elif not _age_reached(id):
-		hud.toast("Planned. It has to wait for the %s." % Db.label("ages", str(Db.tech(id)["age"])), false)
+		hud.toast(Say.t("Planned. It has to wait for this age: {age}", {age = Db.label("ages", str(Db.tech(id)["age"]))}), false)
 	elif path.size() > 1:
-		hud.toast("Planned. It follows %s." % Db.label("techs", path[path.size() - 2]), false)
+		hud.toast(Say.t("Planned. First comes: {tech}", {tech = Db.label("techs", path[path.size() - 2])}), false)
 	Game.command("queue_research", {"techs": plan([id] + queue, known, now)})
 
 

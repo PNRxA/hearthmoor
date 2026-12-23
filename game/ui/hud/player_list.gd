@@ -34,11 +34,11 @@ func _fill() -> void:
 		_list.remove_child(c)
 		c.queue_free()
 	var all: Array[Dictionary] = Game.players()
-	_list.add_child(Ui.label("Players (%d)" % all.size(), "Gold"))
+	_list.add_child(Ui.label(Say.t("Players ({n})", {n = all.size()}), "Gold"))
 	for p in all:
 		var h := Ui.hbox(8)
 		var crest := Crest.new(24)
-		var realm := "Choosing a realm"
+		var realm := Say.t("Choosing a realm")
 		if p.get("civ") != null:
 			var c := _hud.civ(int(p["civ"]))
 			if not c.is_empty():

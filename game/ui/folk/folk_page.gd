@@ -21,11 +21,11 @@ func _init(hud: Hud) -> void:
 	_pins = Ui.vbox(6)
 	_bonds = Ui.vbox(4)
 	_stones = Ui.vbox(6)
-	var left := Ui.vbox(6, [Ui.label("The talk of the town", "Head"), Ui.scroll(_famous)])
+	var left := Ui.vbox(6, [Ui.para(Say.t("The talk of the town"), "Head"), Ui.scroll(_famous)])
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_stretch_ratio = 1.25
-	var right := Ui.vbox(6, [Ui.label("Lives you follow", "Head"), _pins, Ui.label("Who is speaking to whom", "Head"), _bonds,
-		Ui.label("In stone", "Head"), _stones])
+	var right := Ui.vbox(6, [Ui.para(Say.t("Lives you follow"), "Head"), _pins, Ui.para(Say.t("Who is speaking to whom"), "Head"), _bonds,
+		Ui.para(Say.t("In stone"), "Head"), _stones])
 	var cols := Ui.hbox(16, [left, Ui.scroll(right)])
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(cols)
@@ -38,36 +38,31 @@ func refresh() -> void:
 	if key == _key:
 		return
 	_key = key
-	_count.text = "%s, %s, %s, and %d away with the squads. Everyone here has a birthday every season, which makes for a good deal of cake." % [
-		_some(f["children"], "1 child", "%d children"), _some(f["elders"], "1 elder", "%d elders"), _some(f["couples"], "1 couple", "%d couples"),
-		int(f["away"])]
+	_count.text = "%s, %s, %s, %s. %s" % [Say.n(int(f["children"]), "{n} child", "{n} children"), Say.n(int(f["elders"]), "{n} elder", "{n} elders"), Say.n(int(f["couples"]), "{n} couple", "{n} couples"),
+		Say.n(int(f["away"]), "{n} away with the squads", "{n} away with the squads"), Say.t("Everyone here has a birthday every season, which makes for a good deal of cake.")]
 	HudWin.clear(_famous)
 	for n: Dictionary in f["notables"]:
 		_famous.add_child(_card(n))
 	if (f["notables"] as Array).is_empty():
-		_famous.add_child(Ui.para("Nobody has made a name yet. Give them time, tools and something to find."))
+		_famous.add_child(Ui.para(Say.t("Nobody has made a name yet. Give them time, tools and something to find.")))
 	HudWin.clear(_pins)
 	for n: Dictionary in f["pins"]:
 		_pins.add_child(_card(n))
 	if (f["pins"] as Array).is_empty():
-		_pins.add_child(Ui.para("Nobody yet. <<Click|Pick>> anyone in the street and choose Follow to hear how they get on.".replace("<<Click|Pick>>", Ui.keyed("<<Click|Pick>>"))))
+		_pins.add_child(Ui.para(Ui.keyed(Say.t("Nobody yet. <<Click|Pick>> anyone in the street and choose Follow to hear how they get on."))))
 	HudWin.clear(_bonds)
 	for b: Dictionary in f["bonds"]:
 		var line := Rich.new().wrap()
 		line.set_rich(Folk.bond_line(b))
 		_bonds.add_child(line)
 	if (f["bonds"] as Array).is_empty():
-		_bonds.add_child(Ui.para("Everybody, so far. It cannot last."))
+		_bonds.add_child(Ui.para(Say.t("Everybody, so far. It cannot last.")))
 	HudWin.clear(_stones)
 	for s: Dictionary in f["stones"]:
 		if bool(s["ours"]):
 			_stones.add_child(_stone(s))
 	if _stones.get_child_count() == 0:
-		_stones.add_child(Ui.para("No graves and no statues. Everyone worth remembering is still here to be asked."))
-
-
-static func _some(n: int, one: String, many: String) -> String:
-	return one if n == 1 else many % n
+		_stones.add_child(Ui.para(Say.t("No graves and no statues. Everyone worth remembering is still here to be asked.")))
 
 
 func _card(n: Dictionary) -> Control:
@@ -76,8 +71,8 @@ func _card(n: Dictionary) -> Control:
 		Folk.fly_to(_hud, n), "CardButton")
 	b.accessibility_name = str(n["name"])
 	b.set_meta("nav_id", "person %d" % int(n["id"]))
-	var titles := ", ".join((n["fame"] as Array).map(func(f: String) -> String: return Db.label("fame", f)))
-	var name := Ui.label("%s, %d" % [n["name"], int(n["age"])], "Head")
+	var titles := Say.many((n["fame"] as Array).map(func(f: String) -> String: return Db.label("fame", f)))
+	var name := Ui.label(Say.many([n["name"], int(n["age"])]), "Head")
 	name.clip_text = true
 	var words := Ui.vbox(0, [name])
 	if not titles.is_empty():
@@ -99,11 +94,11 @@ func _card(n: Dictionary) -> Control:
 
 
 func _stone(s: Dictionary) -> Control:
-	var words := Ui.vbox(0, [Ui.para("%s, %d" % [s["name"], int(s["age"])], ""), Ui.para("\"%s\"" % s["words"])])
+	var words := Ui.vbox(0, [Ui.para(Say.many([s["name"], int(s["age"])]), ""), Ui.para(Say.quote(str(s["words"])))])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var go := Ui.button("", "search", func() -> void:
 		_hud.close_panels()
 		_hud.view.focus_tile(s["at"] as Vector2i), "SmallButton")
 	go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	Ui.tip(go, "Visit")
+	Ui.tip(go, Say.t("Visit"))
 	return Ui.hbox(8, [Ui.img(Ui.icon("statue" if bool(s["statue"]) else "tomb"), 32), words, go])

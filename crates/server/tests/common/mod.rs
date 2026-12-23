@@ -291,7 +291,7 @@ impl Client {
 
     pub async fn refused(&mut self) -> String {
         match self.until(|_, m| matches!(m, ServerMsg::Refused { .. })).await {
-            ServerMsg::Refused { reason } => reason,
+            ServerMsg::Refused { reason } => hm_words::english(&reason),
             _ => unreachable!(),
         }
     }
@@ -347,7 +347,7 @@ impl Client {
             ServerMsg::Folk(f) => self.folk = Some(*f),
             ServerMsg::World(w) => self.world = w,
             ServerMsg::PlayerList(p) => self.players = p,
-            ServerMsg::Notices(n) => self.notices.extend(n.into_iter().map(|n| n.text)),
+            ServerMsg::Notices(n) => self.notices.extend(n.into_iter().map(|n| hm_words::english(&n.text))),
             _ => {}
         }
     }

@@ -11,6 +11,7 @@ use crate::{
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt, stream::SplitSink, stream::SplitStream};
 use hm_protocol::*;
+use hm_words::{known, mark, say};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -503,7 +504,7 @@ async fn read_loop<S: AsyncRead + AsyncWrite + Unpin>(
             () = out.kill.cancelled() => return Ok(()),
         };
         if !frames.take(1.0) {
-            out.goodbye("Your game is sending too much");
+            out.goodbye(&say!("Your game is sending too much"));
             return Ok(());
         }
         let bytes = match frame {
@@ -520,14 +521,14 @@ async fn read_loop<S: AsyncRead + AsyncWrite + Unpin>(
             Some(Ok(Message::Binary(b))) => b,
             Some(Ok(Message::Ping(_))) => continue,
             Some(Ok(_)) => {
-                out.goodbye("Your game sent something this server does not understand");
+                out.goodbye(&say!("Your game sent something this server does not understand"));
                 return Ok(());
             }
         };
         match decode::<ClientMsg>(&bytes) {
             Err(e) => {
                 tracing::debug!("connection {id}: {e}");
-                out.goodbye("Your game sent something this server does not understand");
+                out.goodbye(&say!("Your game sent something this server does not understand"));
                 return Ok(());
             }
             Ok(ClientMsg::Ping { nonce }) => out.send(&ServerMsg::Pong { nonce }),
@@ -613,6 +614,7 @@ fn check_hello(
     };
     if version != PROTOCOL_VERSION {
         let who = if version < PROTOCOL_VERSION {
+            // In plain English: another version may not know how to read messages.
             "Your game is older than this server. Please update your game"
         } else {
             "This server is older than your game. Its owner has to update it"
@@ -621,20 +623,20 @@ fn check_hello(
         return Err(format!("{who}. (Game protocol {version}, server {PROTOCOL_VERSION})"));
     }
     let Ok(ClientMsg::Hello(hello)) = decode(frame) else {
-        return Err("Your game sent something this server does not understand".into());
+        return Err(say!("Your game sent something this server does not understand"));
     };
-    const WANTED: &str = "This server needs a password";
-    const WRONG: &str = "Wrong password";
+    const WANTED: &str = mark!("This server needs a password");
+    const WRONG: &str = mark!("Wrong password");
     let token = match riddle {
         None => {
             match (&shared.password, &hello.password) {
                 (None, _) => {}
                 (Some(want), Some(got)) if want.is(got) => {}
-                (Some(_), None) => return Err(WANTED.into()),
-                (Some(_), Some(_)) => return Err(WRONG.into()),
+                (Some(_), None) => return Err(known(WANTED, &[])),
+                (Some(_), Some(_)) => return Err(known(WRONG, &[])),
             }
             if hello.signature.is_some() {
-                return Err("Nobody has asked for a signature here".into());
+                return Err(say!("Nobody has asked for a signature here"));
             }
             Sha256::digest(hello.token).into()
         }
@@ -643,8 +645,8 @@ fn check_hello(
             match (key, &hello.watchword) {
                 (None, _) => {}
                 (Some(key), Some(said)) if r.knows(key, said) => {}
-                (Some(_), None) => return Err(WANTED.into()),
-                (Some(_), Some(_)) => return Err(WRONG.into()),
+                (Some(_), None) => return Err(known(WANTED, &[])),
+                (Some(_), Some(_)) => return Err(known(WRONG, &[])),
             }
             token
         }
@@ -670,7 +672,9 @@ impl Riddle<'_> {
         // be glad of one.
         let fits = |host| has_signed(&hello.token, &oath(&self.world, &self.nonce, &host), signature);
         if !(self.guests.host)().is_some_and(fits) {
-            return Err("This world could not make sure who you are. Check the code, and join again.".into());
+            return Err(say!(
+                "This world could not make sure who you are. Check the code, and join again."
+            ));
         }
         let mut hash = Sha256::new_with_prefix(b"hearthmoor guest key\0");
         hash.update(hello.token);

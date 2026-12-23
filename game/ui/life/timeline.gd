@@ -70,7 +70,7 @@ static func _age_of(text: String) -> String:
 
 static func when(tick: int) -> String:
 	var seasons := Db.list("seasons")
-	return "%s of year %d" % [str((seasons[tick / 2700 % 4] as Dictionary)["name"]), tick / 10800 + 1]
+	return Say.t("{season}, year {year}", {season = (seasons[tick / 2700 % 4] as Dictionary)["name"], year = str(tick / 10800 + 1)})
 
 
 func _gui_input(e: InputEvent) -> void:

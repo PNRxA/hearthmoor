@@ -1,6 +1,7 @@
 //! The memory of the world: what happened, how each realm fared, and the eras named after the greatest.
 
 use crate::*;
+use hm_words::say;
 
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
 const MAX_POINTS: usize = 160;
@@ -153,9 +154,10 @@ impl Sim {
         let era = self.annals.era;
         self.civs[w].life.laurels = self.civs[w].life.laurels.saturating_add(1);
         self.civs[w].life.prestige += ERA_PRESTIGE;
-        let text = format!(
-            "The {} era closes. It will be remembered as the Era of {name}.",
-            ordinal(era)
+        let text = say!(
+            "Era {n} closes. It will be remembered as the Era of {name}.",
+            n = era,
+            name
         );
         self.chronicle(Some(winner), ChronicleKind::Era, text);
         let a = &mut self.annals;
@@ -170,16 +172,7 @@ impl Sim {
             a.deeds[d.index()] = None;
         }
         self.raise_goals();
-        let text = "A new era begins. Great deeds that can be outdone are open to all again.";
+        let text = say!("A new era begins. Great deeds that can be outdone are open to all again.");
         self.notice(Audience::All, NoticeKind::Info, text, None);
-    }
-}
-
-fn ordinal(n: u32) -> String {
-    match n {
-        1 => "first".into(),
-        2 => "second".into(),
-        3 => "third".into(),
-        n => format!("{n}th"),
     }
 }

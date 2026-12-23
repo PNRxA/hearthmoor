@@ -21,7 +21,7 @@ pub use words::*;
 
 kinds! {
     /// What a choice on the road asks of whoever makes it.
-    Craft {
+    Craft in "craft of a hero" {
         Might = "might", "Might";
         Lore = "lore", "Lore";
         Wilds = "wilds", "Wilds";
@@ -43,7 +43,7 @@ impl Craft {
 }
 
 kinds! {
-    Calling {
+    Calling in "calling of a hero" {
         Captain = "captain", "Captain";
         Ranger = "ranger", "Ranger";
         Scholar = "scholar", "Loremaster";
@@ -169,7 +169,7 @@ impl Calling {
 
 kinds! {
     /// Picks on reaching a new level, one out of two each time.
-    Knack {
+    Knack in "knack of a hero" {
         HoldTheLine = "hold_the_line", "Hold the Line";
         QuickMarch = "quick_march", "Quick March";
         FirstThrough = "first_through", "First Through the Door";
@@ -358,7 +358,7 @@ impl Knack {
 
 kinds! {
     /// What a party can pack. Each helps with some choices along the way.
-    Kit {
+    Kit in "luggage" {
         Ropes = "ropes", "Ropes and Hooks";
         Lamps = "lamps", "Lamps and Oil";
         Remedies = "remedies", "Remedies";

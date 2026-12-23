@@ -2,7 +2,7 @@
 
 kinds! {
     /// What an agent can be sent to do. The last is done at home.
-    Mission {
+    Mission in "errand of an agent" {
         Watch = "watch", "Keep Watch";
         Borrow = "borrow", "Borrow an Idea";
         Purse = "purse", "Lift a Purse";

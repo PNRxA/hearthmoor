@@ -20,9 +20,9 @@ func build() -> void:
 	var list := Ui.vbox(6)
 	var has: Variant = (h["gear"] as Dictionary)[_slot]
 	if has != null:
-		var line := Ui.hbox(8, [Ui.img(Ui.icon("home"), 32), Ui.para("Leave it at home: %s" % Db.label("relics", str(has)), "")])
+		var line := Ui.hbox(8, [Ui.img(Ui.icon("home"), 32), Ui.para(Say.t("Leave it at home: {relic}", {relic = Db.label("relics", str(has))}), "")])
 		var leave := Heroes.card(line, _take.bind(str(has), null))
-		leave.accessibility_name = "Leave it at home: %s" % Db.label("relics", str(has))
+		leave.accessibility_name = Say.t("Leave it at home: {relic}", {relic = Db.label("relics", str(has))})
 		leave.set_meta("nav_id", "leave")
 		list.add_child(leave)
 	for r: Dictionary in Heroes.own()["relics"]:
@@ -33,9 +33,9 @@ func build() -> void:
 		var by := Heroes.hero(int(r["with"])) if str(r["place"]) == "carried" else {}
 		var v := Ui.vbox(-2, [Ui.para(str(d["name"]), ""), Ui.para(str(d["gain"]), "Good")])
 		if not by.is_empty():
-			v.add_child(Ui.para("%s has it now." % by["name"]))
+			v.add_child(Ui.para(Say.t("{hero} has it now.", {hero = by["name"]})))
 		elif str(r["place"]) == "shown":
-			v.add_child(Ui.para("It is on display now."))
+			v.add_child(Ui.para(Say.t("It is on display now.")))
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var c := Heroes.card(Ui.hbox(8, [Ui.img(Ui.icon("relic/" + id), 32), v]), _take.bind(id, _hero))
 		c.disabled = not by.is_empty() and str(by["post"]) != "home"
@@ -44,8 +44,8 @@ func build() -> void:
 		Ui.tip(c, Heroes.relic_tip(id))
 		list.add_child(c)
 	if list.get_child_count() == 0:
-		list.add_child(Ui.para("There is nothing for this place at home. Expeditions sometimes find something."))
-	body.add_child(Ui.para("What does %s take along?" % h["name"], ""))
+		list.add_child(Ui.para(Say.t("There is nothing for this place at home. Expeditions sometimes find something.")))
+	body.add_child(Ui.para(Say.t("What does {hero} take along?", {hero = h["name"]}), ""))
 	body.add_child(Ui.scroll(list))
 
 

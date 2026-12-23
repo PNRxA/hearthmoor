@@ -11,11 +11,11 @@ static var _longest := 0.0
 
 
 func _init() -> void:
-	super("Three at the Gate", Vector2(900, 540))
+	super(Say.t("Three at the Gate"), Vector2(900, 540))
 
 
 func build() -> void:
-	var intro := Ui.para("Each would like to run a town for you. Whoever you choose brings their good side and their other side. The rest will find work elsewhere.")
+	var intro := Ui.para(Say.t("Each would like to run a town for you. Whoever you choose brings their good side and their other side. The rest will find work elsewhere."))
 	intro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_cards = Ui.hbox(10)
 	_cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -41,10 +41,10 @@ func refresh() -> void:
 	var left := float(l["candidates_ticks"])
 	_longest = maxf(_longest, left)
 	_left.set_value(left / _longest)
-	_left.caption = "They will wait another %s" % Ui.ticks(left)
+	_left.caption = Say.t("They will wait another {time}", {time = Ui.ticks(left)})
 	var full := (l["governors"] as Array).size() >= int(l["seats"])
 	_note.visible = full
-	_note.text = "Every chair is taken. Found another town, or say goodbye to somebody in the Realm window."
+	_note.text = Say.t("Every chair is taken. Found another town, or say goodbye to somebody in the Realm window.")
 	var fee := int(l["fee"])
 	for b in _hire:
 		b.disabled = full or not Game.can_afford({"gold": fee})
@@ -77,7 +77,7 @@ func _card(g: Dictionary, fee: int, full: bool) -> Control:
 	quirk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var does := Rich.new().wrap()
 	does.set_rich("[center]%s[/center]" % Life.reach(g))
-	var hire := Ui.button("Take on for %d" % fee, "resource/gold", func() -> void:
+	var hire := Ui.button(Say.t("Take on for {n}", {n = int(fee)}), "resource/gold", func() -> void:
 		Game.command("hire_governor", {"choice": int(g["id"])})
 		close())
 	hire.disabled = full or not Game.can_afford({"gold": fee})

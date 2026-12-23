@@ -14,6 +14,8 @@ const WIDTH := 270.0
 var _column: GridContainer
 var _logo: TextureRect
 var _win: Win
+## A corner of its own, a globe and the name a language gives itself: whoever cannot read the rest finds this.
+var _language: Button
 ## The saves the column was made for.
 var _saves: Array[Dictionary] = []
 ## The choices were made for other letters.
@@ -33,6 +35,9 @@ func _ready() -> void:
 	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	add_child(_logo)
+	_language = Ui.button("", "language", func() -> void: _open(LanguageWin.new()), "SmallButton")
+	add_child(_language)
+	_name_language()
 	_fill_column(_list_saves())
 	Ui.scale_changed.connect(_layout)
 	Ui.theme_changed.connect(func() -> void: _stale = true)
@@ -42,6 +47,12 @@ func _ready() -> void:
 	if not Trials.again.is_empty():
 		_open(ScenarioWin.new(self, Trials.again))
 		Trials.again = ""
+
+
+func _name_language() -> void:
+	Ui.set_text(_language, str(Say.languages().get(Say.language(), Say.language())))
+	Ui.tip(_language, Say.t("Language"))
+	_language.reset_size()
 
 
 func _list_saves() -> Array[Dictionary]:
@@ -57,18 +68,18 @@ func _fill_column(saves: Array[Dictionary]) -> void:
 		b.queue_free()
 	if not saves.is_empty():
 		var latest := str(saves[0]["name"])
-		var b := _add("Continue", "play", func() -> void: start_solo.emit(latest, {}), "PrimaryButton")
-		Ui.tip(b, "%s\nLast played %s" % [Ui.plain(latest), ago(int(saves[0]["modified"]))])
-	_add("Learn to play", "learn", func() -> void: _open(LearnWin.new(self)), "" if not saves.is_empty() else "PrimaryButton")
-	_add("New Solo Game", "town", func() -> void: _open(NewGame.new(self)))
-	_add("Scenarios", "scenarios", func() -> void: _open(ScenarioWin.new(self)))
+		var b := _add(Say.t("Continue"), "play", func() -> void: start_solo.emit(latest, {}), "PrimaryButton")
+		Ui.tip(b, Ui.plain(latest) + "\n" + Say.t("Last played: {when}", {when = ago(int(saves[0]["modified"]))}))
+	_add(Say.t("Learn to play"), "learn", func() -> void: _open(LearnWin.new(self)), "" if not saves.is_empty() else "PrimaryButton")
+	_add(Say.t("New Solo Game"), "town", func() -> void: _open(NewGame.new(self)))
+	_add(Say.t("Scenarios"), "scenarios", func() -> void: _open(ScenarioWin.new(self)))
 	if not saves.is_empty():
-		_add("Load Game", "save", func() -> void: _open(LoadGame.new(self)))
-	_add("Workshop", "workshop/bench", open_workshop.bind("map"))
-	_add("Join Game", "players", open_join)
-	_add("Settings", "settings", func() -> void: _open(SettingsWin.new()))
-	_add("Credits", "score", func() -> void: _open(CreditsWin.new()))
-	_add("Quit", "exit", func() -> void: get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST))
+		_add(Say.t("Load Game"), "save", func() -> void: _open(LoadGame.new(self)))
+	_add(Say.t("Workshop"), "workshop/bench", open_workshop.bind("map"))
+	_add(Say.t("Join Game"), "players", open_join)
+	_add(Say.t("Settings"), "settings", func() -> void: _open(SettingsWin.new()))
+	_add(Say.t("Credits"), "score", func() -> void: _open(CreditsWin.new()))
+	_add(Say.t("Quit"), "exit", func() -> void: get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST))
 
 
 func _add(text: String, icon_id: String, action: Callable, variation := "") -> Button:
@@ -98,6 +109,7 @@ func _layout() -> void:
 	var h := logo.y + 20.0 + _column.get_combined_minimum_size().y
 	var y := roundf(maxf(8.0, (s.y - h) * 0.42))
 	_logo.position = Vector2(x, y)
+	_language.position = Vector2(s.x - _language.get_combined_minimum_size().x - 12.0, 12.0)
 	_column.position = Vector2(roundf((s.x - _column.get_combined_minimum_size().x) * 0.5), y + logo.y + 20.0)
 
 
@@ -135,6 +147,7 @@ func in_workshop() -> bool:
 func _make_room() -> void:
 	_column.visible = _win == null
 	_logo.visible = _win == null
+	_language.visible = _win == null
 
 
 ## True if there was one to close.
@@ -151,6 +164,7 @@ func close_window() -> bool:
 	_make_room()
 	if _stale:
 		_stale = false
+		_name_language()
 		_fill_column(_saves)
 		_layout()
 	return true
@@ -166,9 +180,9 @@ func _unhandled_input(event: InputEvent) -> void:
 static func ago(unix: int) -> String:
 	var s := int(Time.get_unix_time_from_system()) - unix
 	if s < 90:
-		return "just now"
+		return Say.t("just now")
 	if s < 5400:
-		return "%d minutes ago" % roundi(s / 60.0)
+		return Say.n(roundi(s / 60.0), "{n} minute ago", "{n} minutes ago")
 	if s < 129600:
-		return "%d hours ago" % maxi(1, roundi(s / 3600.0))
-	return "%d days ago" % roundi(s / 86400.0)
+		return Say.n(maxi(1, roundi(s / 3600.0)), "{n} hour ago", "{n} hours ago")
+	return Say.n(roundi(s / 86400.0), "{n} day ago", "{n} days ago")

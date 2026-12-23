@@ -21,11 +21,11 @@ func _init(window_title: String, name: String, value: String, limit: int, done: 
 func build() -> void:
 	body.add_child(Form.row(_field.placeholder_text, _field))
 	if _field.has_meta("lines"):
-		body.add_child(Ui.para("%s begins a new line." % BREAK))
+		body.add_child(Ui.para(Say.t("{sign} begins a new line.", {sign = BREAK})))
 	_trouble = Ui.para("", "Bad")
 	_trouble.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(_trouble)
-	var ok := Ui.button("Save", "", _send, "PrimaryButton")
+	var ok := Ui.button(Say.t("Save"), "", _send, "PrimaryButton")
 	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	body.add_child(ok)
 	_field.text_submitted.connect(func(_text: String) -> void: _send())

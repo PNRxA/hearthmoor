@@ -124,14 +124,18 @@ fn height_has_steps() {
 #[test]
 fn it_says_what_is_wrong() {
     let mut e = new();
-    let said = |e: &Editor| check::obstacle(e.map()).map(|f| f.text).unwrap_or_default();
+    let said = |e: &Editor| {
+        check::obstacle(e.map())
+            .map(|f| hm_words::english(&f.text))
+            .unwrap_or_default()
+    };
     assert!(said(&e).starts_with("There is no starting place."));
     stroke(&mut e, Tool::Start, &[(48, 48)]);
     assert_eq!(said(&e), "");
     assert!(
         check::check(e.map())
             .iter()
-            .any(|f| f.text.contains("no stone near starting place 1"))
+            .any(|f| hm_words::english(&f.text).contains("no stone near starting place 1"))
     );
     stroke(&mut e, Tool::Start, &[(58, 48)]);
     assert!(said(&e).contains("too close to each other"));

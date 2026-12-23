@@ -8,6 +8,13 @@ pub struct JobDef {
     pub lines: &'static [&'static str],
 }
 
+impl JobDef {
+    /// For players to read.
+    pub fn word(&self) -> String {
+        hm_words::known_in(crate::texts::JOB, self.title, &[])
+    }
+}
+
 const fn job(title: &'static str, lines: &'static [&'static str]) -> JobDef {
     JobDef { title, lines }
 }

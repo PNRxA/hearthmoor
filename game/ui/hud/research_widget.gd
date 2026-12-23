@@ -52,10 +52,10 @@ func refresh() -> void:
 	var id: Variant = own.get("researching")
 	if id == null:
 		_icon.texture = Ui.icon("research")
-		_name.text = "Choose a technology"
+		_name.text = Say.t("Choose a technology")
 		_name.theme_type_variation = "Amber"
 		_bar.set_value(0.0)
-		_bar.caption = Ui.keyed("<<Press {panel_tech}|Pick one>>")
+		_bar.caption = Ui.keyed(Say.t("<<Press {panel_tech}|Pick one>>"))
 	else:
 		var d := Db.tech(str(id))
 		var cost := float(d["cost"])
@@ -65,10 +65,10 @@ func refresh() -> void:
 		_name.text = str(d["name"])
 		_name.theme_type_variation = ""
 		_bar.set_value(got / cost)
-		_bar.caption = Ui.clock((cost - got) / rate * 60.0) if rate > 0.01 else "No scholars"
+		_bar.caption = Ui.clock((cost - got) / rate * 60.0) if rate > 0.01 else Say.t("No scholars")
 	var at := age_progress()
 	_age_icon.texture = Ui.icon("age/" + str(at["age"]))
-	_age.text = "%d / %d" % [at["known"], at["goal"]] if int(at["goal"]) > 0 else "Final age"
+	_age.text = "%d / %d" % [at["known"], at["goal"]] if int(at["goal"]) > 0 else Say.t("Final age")
 	_age_bar.set_value(float(at["value"]))
 
 
@@ -93,14 +93,14 @@ static func age_progress() -> Dictionary:
 func _tip() -> String:
 	var own := Db.own()
 	var at := age_progress()
-	var t := "Research\n[i knowledge] %s knowledge per minute" % Ui.delta(float(own["knowledge_rate"]))
+	var t := Say.t("Research") + "\n[i knowledge] " + Say.t("{n} knowledge per minute", {n = Ui.delta(float(own["knowledge_rate"]))})
 	if own.get("researching") != null:
 		var d := Db.tech(str(own["researching"]))
-		t += "\n%s: %d of %d" % [d["name"], int(own["research_points"]), int(d["cost"])]
+		t += "\n" + Say.t("{tech}: {points} of {cost}", {tech = d["name"], points = int(own["research_points"]), cost = int(d["cost"])})
 	var queue: Array = own["research_queue"]
 	if not queue.is_empty():
-		t += "\nThen " + ", ".join(queue.map(func(q: Variant) -> String: return Db.label("techs", str(q))))
+		t += "\n" + Say.t("Then: {techs}", {techs = Say.many(PackedStringArray(queue.map(func(q: Variant) -> String: return Db.label("techs", str(q)))))})
 	t += "\n---\n%s" % Db.label("ages", str(at["age"]))
 	if int(at["goal"]) > 0:
-		t += "\n%d more technologies until the %s" % [int(at["goal"]) - int(at["known"]), at["next"]]
-	return t + "\n" + Ui.colored(Ui.keyed("Open technologies ({panel_tech})"), Ui.MUTED)
+		t += "\n" + Say.n(int(at["goal"]) - int(at["known"]), "{n} more technology until the next age: {age}", "{n} more technologies until the next age: {age}", {age = at["next"]})
+	return t + "\n" + Ui.colored(Ui.keyed(Say.t("Open technologies ({panel_tech})")), Ui.MUTED)

@@ -137,7 +137,7 @@ fn names_and_looks_hold_together() {
 fn famous_people_help_only_a_little() {
     for f in Fame::ALL {
         for e in f.def().effects {
-            let text = e.describe();
+            let text = hm_words::english(&e.describe());
             let n: f32 = text[1..].split(['%', ' ']).next().unwrap().parse().unwrap();
             assert!(text.starts_with('+') && (1.0..=3.0).contains(&n), "{f:?}: {text}");
         }
@@ -148,7 +148,8 @@ fn famous_people_help_only_a_little() {
 #[test]
 fn filling_in() {
     let with = [("name", "Tom"), ("n", "4")];
-    assert_eq!(fill("{name} is {n}, says {name}.", &with), "Tom is 4, says Tom.");
-    assert_eq!(fill("{who}? {", &with), "{who}? {");
-    assert_eq!(fill("plain", &with), "plain");
+    let say = |line| hm_words::english(&fill(line, &with));
+    assert_eq!(say("{name} is {n}, says {name}."), "Tom is 4, says Tom.");
+    assert_eq!(say("{who}? {"), "{who}? {");
+    assert_eq!(say("plain"), "plain");
 }

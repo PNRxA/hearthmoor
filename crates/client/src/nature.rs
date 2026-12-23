@@ -1,9 +1,10 @@
 //! The wild as Godot dictionaries, and its part of the catalogue.
 
-use crate::dict::{amounts, dict_of, dicts, or_null, strings};
+use crate::dict::{amounts, dict_of, dicts, effects, or_null, strings, texts};
 use godot::prelude::*;
 use hm_content::*;
 use hm_protocol::*;
+use hm_words::known;
 
 fn tile(p: TilePos) -> Vector2i {
     Vector2i::new(p.x.into(), p.y.into())
@@ -40,15 +41,11 @@ pub fn nature(n: &NatureView) -> VarDictionary {
     }
 }
 
-fn effects(list: &[Effect]) -> Array<GString> {
-    list.iter().map(|e| GString::from(&e.describe())).collect()
-}
-
 pub fn catalog(into: &mut VarDictionary) {
     let hazards = Hazard::ALL.iter().map(|h| {
         let d = h.def();
         dict_of! {
-            "id": h.id(), "name": h.name(), "desc": d.desc, "advice": strings(d.advice.iter().copied()),
+            "id": h.id(), "name": h.word(), "desc": known(d.desc, &[]), "advice": texts(d.advice),
             "helps": strings(d.helps.iter().map(|b| b.id())), "seasons": strings(d.seasons.iter().map(|s| s.id())),
             "warning": d.warning, "lasts": d.lasts,
         }
@@ -57,25 +54,25 @@ pub fn catalog(into: &mut VarDictionary) {
     let legends = Legend::ALL.iter().map(|l| {
         let d = l.def();
         dict_of! {
-            "id": l.id(), "name": l.name(), "desc": d.desc, "hunted": effects(d.hunted), "tamed": effects(d.tamed),
-            "spared": effects(d.spared),
+            "id": l.id(), "name": l.word(), "desc": known(d.desc, &[]), "hunted": effects(d.hunted.iter().copied()), "tamed": effects(d.tamed.iter().copied()),
+            "spared": effects(d.spared.iter().copied()),
         }
     });
     into.set("legends", &dicts(legends));
     let fates = LegendFate::ALL
         .iter()
-        .map(|f| dict_of! { "id": f.id(), "name": f.name(), "desc": "" });
+        .map(|f| dict_of! { "id": f.id(), "name": f.word(), "desc": "" });
     into.set("legend_fates", &dicts(fates));
     let beasts = Beast::ALL
         .iter()
-        .map(|b| dict_of! { "id": b.id(), "name": b.name(), "desc": b.def().desc });
+        .map(|b| dict_of! { "id": b.id(), "name": b.word(), "desc": known(b.def().desc, &[]) });
     into.set("beasts", &dicts(beasts));
     let troubles = Trouble::ALL
         .iter()
-        .map(|t| dict_of! { "id": t.id(), "name": t.name(), "desc": t.desc() });
+        .map(|t| dict_of! { "id": t.id(), "name": t.word(), "desc": known(t.desc(), &[]) });
     into.set("troubles", &dicts(troubles));
     let covers = Cover::ALL
         .iter()
-        .map(|k| dict_of! { "id": k.id(), "name": k.name(), "desc": k.desc() });
+        .map(|k| dict_of! { "id": k.id(), "name": k.word(), "desc": known(k.desc(), &[]) });
     into.set("covers", &dicts(covers));
 }

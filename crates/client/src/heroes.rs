@@ -1,11 +1,12 @@
 //! Heroes, relics and expeditions as Godot dictionaries, and their part of the catalogue.
 
-use crate::dict::{dict_of, dicts, or_null, strings, tile};
+use crate::dict::{dict_of, dicts, or_null, shown, strings, tile};
 use crate::folk::face;
 use crate::mirror::Mirror;
 use godot::prelude::*;
 use hm_content::*;
 use hm_protocol::*;
+use hm_words::{known, known_in};
 
 fn crafts(all: &[u8; Craft::COUNT]) -> VarDictionary {
     let mut d = VarDictionary::new();
@@ -144,34 +145,34 @@ pub fn cost(m: &Mirror, quest: &str, depth: i64, heroes: &Array<i64>, kit: &Arra
 pub fn catalog(into: &mut VarDictionary) {
     let plain = Craft::ALL
         .iter()
-        .map(|c| dict_of! { "id": c.id(), "name": c.name(), "desc": c.desc() });
+        .map(|c| dict_of! { "id": c.id(), "name": c.word(), "desc": known(c.desc(), &[]) });
     into.set("crafts", &dicts(plain));
     let callings = Calling::ALL.iter().map(|c| {
         let d = c.def();
         let rungs = d.knacks.iter().map(|k| strings(k.iter().map(|k| k.id())).to_variant());
         dict_of! {
-            "id": c.id(), "name": c.name(), "desc": d.desc, "crafts": crafts(&d.crafts), "main": d.main.id(),
+            "id": c.id(), "name": c.word(), "desc": known(d.desc, &[]), "crafts": crafts(&d.crafts), "main": d.main.id(),
             "knacks": rungs.collect::<VarArray>(),
         }
     });
     into.set("callings", &dicts(callings));
     let knacks = Knack::ALL
         .iter()
-        .map(|k| dict_of! { "id": k.id(), "name": k.name(), "desc": k.def().desc, "gain": k.def().gain });
+        .map(|k| dict_of! { "id": k.id(), "name": k.word(), "desc": known(k.def().desc, &[]), "gain": known(k.def().gain, &[]) });
     into.set("knacks", &dicts(knacks));
     let kits = Kit::ALL
         .iter()
-        .map(|k| dict_of! { "id": k.id(), "name": k.name(), "desc": k.def().desc, "gain": k.def().gain });
+        .map(|k| dict_of! { "id": k.id(), "name": k.word(), "desc": known(k.def().desc, &[]), "gain": known(k.def().gain, &[]) });
     into.set("kits", &dicts(kits));
     let slots = Slot::ALL
         .iter()
-        .map(|s| dict_of! { "id": s.id(), "name": s.name(), "desc": "" });
+        .map(|s| dict_of! { "id": s.id(), "name": s.word(), "desc": "" });
     into.set("slots", &dicts(slots));
     let relics = Relic::ALL.iter().map(|r| {
         let d = r.def();
-        let shown = d.shown.iter().map(|e| GString::from(&e.describe()));
+        let shown = d.shown.iter().map(|e| shown(&e.describe()));
         dict_of! {
-            "id": r.id(), "name": r.name(), "desc": d.desc, "slot": d.slot.id(), "gain": d.gain,
+            "id": r.id(), "name": r.word(), "desc": known(d.desc, &[]), "slot": d.slot.id(), "gain": known(d.gain, &[]),
             "shown": shown.collect::<Array<GString>>(),
         }
     });
@@ -179,7 +180,7 @@ pub fn catalog(into: &mut VarDictionary) {
     let quests = Quest::ALL.iter().map(|q| {
         let d = q.def();
         dict_of! {
-            "id": q.id(), "name": q.name(), "desc": d.desc, "crafts": strings(d.crafts.iter().map(|c| c.id())),
+            "id": q.id(), "name": q.word(), "desc": known(d.desc, &[]), "crafts": strings(d.crafts.iter().map(|c| c.id())),
             "on_map": q.on_map(),
         }
     });
@@ -188,11 +189,11 @@ pub fn catalog(into: &mut VarDictionary) {
         let d = s.def();
         let choices = d.choices.iter().map(|c| {
             dict_of! {
-                "label": c.label, "craft": or_null(c.craft.map(Craft::id)), "kit": or_null(c.kit.map(Kit::id)),
+                "label": known_in(texts::ANSWER, c.label, &[]), "craft": or_null(c.craft.map(Craft::id)), "kit": or_null(c.kit.map(Kit::id)),
                 "deadly": c.deadly,
             }
         });
-        dict_of! { "id": s.id(), "name": s.name(), "desc": d.text, "choices": dicts(choices) }
+        dict_of! { "id": s.id(), "name": s.word(), "desc": known(d.text, &[]), "choices": dicts(choices) }
     });
     into.set("scenes", &dicts(scenes));
     let rules = dict_of! {

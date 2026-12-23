@@ -5,6 +5,7 @@
 use hm_content::Book;
 use hm_mods::{Hash, Loadout, Looks, pack::ENDING};
 use hm_protocol::*;
+use hm_words::{known, mark, say};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -25,6 +26,8 @@ pub struct Cargo {
     pub looks: Looks,
     /// The mods by name and version.
     pub names: Vec<(String, String)>,
+    /// What the mods say in other languages.
+    pub speech: Vec<hm_words::po::File>,
 }
 
 impl std::fmt::Debug for Cargo {
@@ -66,7 +69,8 @@ pub enum Next {
     Ready(Option<Box<Cargo>>),
 }
 
-const NOT_AS_SAID: &str = "The server sent mods that are not what it said they were, so this game does not use them";
+const NOT_AS_SAID: &str =
+    mark!("The server sent mods that are not what it said they were, so this game does not use them");
 
 impl Luggage {
     pub fn new(shelf: Option<PathBuf>) -> Self {
@@ -113,10 +117,12 @@ impl Luggage {
             return Ok(Next::Ask(Vec::new()));
         }
         if self.ever && self.wanted != packs {
-            return Err("This server now plays with other mods. Please join it again".into());
+            return Err(say!("This server now plays with other mods. Please join it again"));
         }
         if !acceptable(packs) {
-            return Err("This server wants to send more than this game accepts, so you cannot join it".into());
+            return Err(say!(
+                "This server wants to send more than this game accepts, so you cannot join it"
+            ));
         }
         if self.wanted != packs {
             self.wanted = packs.to_vec();
@@ -133,18 +139,18 @@ impl Luggage {
         let n = usize::from(pack);
         let Some(info) = self.wanted.get(n).filter(|_| !self.open) else {
             // Nobody has asked. An honest server does not do this.
-            return Err(NOT_AS_SAID.into());
+            return Err(known(NOT_AS_SAID, &[]));
         };
         let left = info.size as usize - self.have[n].len();
         let next = self.have[n].len() / PACK_PART;
         if self.done[n] || usize::from(part) != next || bytes.len() != left.min(PACK_PART) {
-            return Err(NOT_AS_SAID.into());
+            return Err(known(NOT_AS_SAID, &[]));
         }
         self.have[n].extend(bytes);
         self.heard = Some(Instant::now());
         if bytes.len() == left {
             if Hash::of(&self.have[n]).0 != info.hash {
-                return Err(NOT_AS_SAID.into());
+                return Err(known(NOT_AS_SAID, &[]));
             }
             self.done[n] = true;
             self.put_away(n);
@@ -170,8 +176,11 @@ impl Luggage {
 
     fn unpack(&mut self) -> Result<Cargo, String> {
         let words = |p: hm_mods::Problems| {
-            let first = p.first().map(ToString::to_string).unwrap_or_default();
-            format!("This server plays with mods that this game cannot use. {first}")
+            let first = p.first().map(|p| p.said()).unwrap_or_default();
+            say!(
+                "This server plays with mods that this game cannot use. {why}",
+                why = first
+            )
         };
         let l = Loadout::from_packs(&self.have).map_err(words)?;
         self.ever = true;
@@ -183,6 +192,7 @@ impl Luggage {
             names: (l.mods().iter())
                 .map(|m| (m.info.name.clone(), m.info.version.clone()))
                 .collect(),
+            speech: l.mods().iter().flat_map(|m| m.speech.clone()).collect(),
         })
     }
 

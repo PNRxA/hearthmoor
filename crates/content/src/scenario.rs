@@ -6,7 +6,7 @@ use crate::{
 };
 
 kinds_with_room! {
-    Scenario {
+    Scenario in "scenario" {
         LongWinter = "long_winter", "The Long Winter";
         GoldenIsles = "golden_isles", "The Golden Isles";
         HighWalls = "high_walls", "High Walls";
@@ -21,7 +21,7 @@ kinds_with_room! {
 }
 
 kinds! {
-    Medal {
+    Medal in "medal" {
         Bronze = "bronze", "Bronze";
         Silver = "silver", "Silver";
         Gold = "gold", "Gold";

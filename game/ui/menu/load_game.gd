@@ -9,7 +9,7 @@ var _online: OnlineChoice
 
 
 func _init(menu: MainMenu) -> void:
-	super("Load Game", Vector2(560, 460))
+	super(Say.t("Load Game"), Vector2(560, 460))
 	_menu = menu
 
 
@@ -27,16 +27,16 @@ func _fill() -> void:
 	var saves: Array[Dictionary] = Game.list_saves()
 	saves.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["modified"]) > int(b["modified"]))
 	if saves.is_empty():
-		_list.add_child(Ui.para("No saved worlds yet."))
+		_list.add_child(Ui.para(Say.t("No saved worlds yet.")))
 	for s in saves:
 		var id := str(s["name"])
 		var name := Ui.label(id)
 		name.clip_text = true
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var play := Ui.button("Play", "", func() -> void: _menu.start_solo.emit(id, {"online": _online.is_on()}), "SmallButton")
+		var play := Ui.button(Say.t("Play"), "", func() -> void: _menu.start_solo.emit(id, {"online": _online.is_on()}), "SmallButton")
 		var sure := _confirm == id
-		var bin := Ui.button("Really delete?" if sure else "", "" if sure else "trash", _delete.bind(id), "SmallButton")
-		Ui.tip(bin, "Delete this world\nThis cannot be undone.")
+		var bin := Ui.button(Say.t("Really delete?") if sure else "", "" if sure else "trash", _delete.bind(id), "SmallButton")
+		Ui.tip(bin, Say.t("Delete this world\nThis cannot be undone."))
 		_list.add_child(Ui.box("CardPanel", Ui.hbox(8, [
 			Ui.img(Ui.icon("save")), name, Ui.label(MainMenu.ago(int(s["modified"])), "Muted"), play, bin])))
 

@@ -72,7 +72,10 @@ fn spoil(d: &mut Dice, good: &[u8]) -> Vec<u8> {
 fn in_words(p: &[read::Problem]) {
     assert!(!p.is_empty() && p.len() <= limits::PROBLEMS + 1);
     for p in p {
-        assert!(p.what.ends_with('.') && p.what.len() < 3000, "{p:?}");
+        assert!(
+            hm_words::english(&p.what).ends_with('.') && p.what.len() < 3000,
+            "{p:?}"
+        );
     }
 }
 

@@ -9,6 +9,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+hm-words = { path = "crates/words" }
 hm-content = { path = "crates/content" }
 hm-protocol = { path = "crates/protocol" }
 hm-sim = { path = "crates/sim" }

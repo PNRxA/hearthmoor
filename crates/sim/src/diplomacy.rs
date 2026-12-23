@@ -1,5 +1,6 @@
 use crate::*;
 use CommandError as Er;
+use hm_words::say;
 
 const OFFER_TICKS: u64 = 120 * TICKS_PER_SECOND as u64;
 /// Peace holds for a season's third at the very least.
@@ -15,14 +16,14 @@ fn key(a: CivId, b: CivId) -> (u16, u16) {
     (a.0.min(b.0), a.0.max(b.0))
 }
 
-fn deal_name(d: &Deal) -> &'static str {
+fn deal_name(d: &Deal) -> String {
     match d {
-        Deal::Peace => "peace",
-        Deal::NonAggression => "a non-aggression pact",
-        Deal::TradePact => "a trade pact",
-        Deal::Alliance => "an alliance",
-        Deal::Exchange { .. } => "an exchange of goods",
-        Deal::Relic { .. } => "the sale of a relic",
+        Deal::Peace => say!(in "deal"; "peace"),
+        Deal::NonAggression => say!(in "deal"; "a non-aggression pact"),
+        Deal::TradePact => say!(in "deal"; "a trade pact"),
+        Deal::Alliance => say!(in "deal"; "an alliance"),
+        Deal::Exchange { .. } => say!(in "deal"; "an exchange of goods"),
+        Deal::Relic { .. } => say!(in "deal"; "the sale of a relic"),
     }
 }
 
@@ -124,7 +125,11 @@ impl Sim {
         let heralds = &mut self.civs[usize::from(to.0)].heralds;
         if heralds.get(&from.0).is_none_or(|t| *t <= self.tick) {
             heralds.insert(from.0, self.tick + HERALD_TICKS);
-            let text = format!("{} proposes {}.", self.civs[usize::from(from.0)].name, deal_name(deal));
+            let text = say!(
+                "{name} proposes a deal: {deal}.",
+                name = self.civs[usize::from(from.0)].name,
+                deal = deal_name(deal)
+            );
             self.tell(to, NoticeKind::Info, text, None);
         }
         Ok(())
@@ -165,7 +170,7 @@ impl Sim {
         let me = self.civs[usize::from(civ.0)].name.clone();
         if !accept {
             self.offers.remove(id.0);
-            let text = format!("{me} has declined {}.", deal_name(&o.deal));
+            let text = say!("{name} has declined: {deal}.", name = me, deal = deal_name(&o.deal));
             self.tell(o.from, NoticeKind::Info, text, None);
             return Ok(());
         }
@@ -208,10 +213,14 @@ impl Sim {
                 self.notice(
                     Audience::All,
                     NoticeKind::Good,
-                    format!("{an} and {bn} have made peace."),
+                    say!("{one} and {other} have made peace.", one = an, other = bn),
                     None,
                 );
-                self.chronicle(Some(a), ChronicleKind::Peace, format!("{an} and {bn} made peace."));
+                self.chronicle(
+                    Some(a),
+                    ChronicleKind::Peace,
+                    say!("{one} and {other} made peace.", one = an, other = bn),
+                );
             }
             Deal::NonAggression => self.pact_mut(a, b).relation = Relation::NonAggression,
             Deal::TradePact => self.pact_mut(a, b).trade = true,
@@ -221,12 +230,16 @@ impl Sim {
                 self.notice(
                     Audience::All,
                     NoticeKind::Info,
-                    format!("{an} and {bn} are now allies."),
+                    say!("{one} and {other} are now allies.", one = an, other = bn),
                     None,
                 );
                 // Two who break up and make up all day are not worth the ink.
                 if !self.told_lately(ChronicleKind::Peace, [&an, &bn]) {
-                    self.chronicle(Some(a), ChronicleKind::Peace, format!("{an} and {bn} became allies."));
+                    self.chronicle(
+                        Some(a),
+                        ChronicleKind::Peace,
+                        say!("{one} and {other} became allies.", one = an, other = bn),
+                    );
                 }
             }
             // Below, as it is the only one that needs no words of its own.
@@ -259,7 +272,7 @@ impl Sim {
         for (x, y, n) in [(a, b, &bn), (b, a, &an)] {
             self.shift_opinion(x, y, warmth);
             if !matches!(deal, Deal::Peace | Deal::Alliance) {
-                let text = format!("You and {n} have agreed on {}.", deal_name(deal));
+                let text = say!("You and {name} have agreed: {deal}.", name = n, deal = deal_name(deal));
                 self.tell(x, NoticeKind::Good, text, None);
             }
         }
@@ -313,18 +326,18 @@ impl Sim {
         self.chronicle(
             Some(me),
             ChronicleKind::War,
-            format!("{mine} declared war on {theirs}."),
+            say!("{mine} declared war on {theirs}.", mine, theirs),
         );
         self.notice(
             Audience::All,
             NoticeKind::Warning,
-            format!("{mine} has declared war on {theirs}!"),
+            say!("{mine} has declared war on {theirs}!", mine, theirs),
             None,
         );
         self.tell(
             on,
             NoticeKind::Danger,
-            format!("{mine} marches against you. To arms!"),
+            say!("{mine} marches against you. To arms!", mine),
             at,
         );
         self.shift_opinion(on, me, -60.0);
@@ -347,7 +360,7 @@ impl Sim {
                 self.introduce(other, me);
                 self.civs[c].protected_until = 0;
                 self.go_to_war(other, me);
-                let text = format!("{} joins the war in defence of its ally.", self.civs[c].name);
+                let text = say!("{name} joins the war in defence of its ally.", name = self.civs[c].name);
                 self.notice(Audience::All, NoticeKind::Warning, text, None);
             }
         }
@@ -384,7 +397,12 @@ impl Sim {
         p.truce_until = p.truce_until.max(now + NOTICE_TICKS);
         self.shift_opinion(with, me, hurt);
         let name = self.civs[usize::from(me.0)].name.clone();
-        self.tell(with, NoticeKind::Warning, format!("{name} has ended your pact."), None);
+        self.tell(
+            with,
+            NoticeKind::Warning,
+            say!("{name} has ended your pact.", name),
+            None,
+        );
         // Word gets around.
         for c in 0..self.civs.len() {
             let o = CivId(c as u16);
@@ -419,10 +437,10 @@ impl Sim {
         let thanks = |worth: f32| (worth / 6.0).sqrt() * 2.2;
         let warmth = (thanks(*recent) - thanks(before)) * (1.0 - self.opinion(to, me).max(0.0) / 130.0);
         self.shift_opinion(to, me, warmth.min(25.0));
-        let text = format!(
-            "{} sends you a gift: {n} {}.",
-            self.civs[usize::from(me.0)].name,
-            r.name()
+        let text = say!(
+            "{name} sends you a gift: {goods}.",
+            name = self.civs[usize::from(me.0)].name,
+            goods = r.change(n)
         );
         self.tell(to, NoticeKind::Good, text, None);
         Ok(())

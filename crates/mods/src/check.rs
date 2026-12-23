@@ -3,6 +3,7 @@
 use crate::map::MapFile;
 use hm_content::{Feature, PoiKind, Terrain};
 use hm_protocol::TilePos;
+use hm_words::{known, mark, num, say};
 
 /// Town halls closer than this do not fit beside each other.
 pub const APART: f32 = 22.0;
@@ -88,41 +89,50 @@ pub fn check(m: &MapFile) -> Vec<Finding> {
     let mut out = Vec::new();
     let mut say = |fatal: bool, at: Option<TilePos>, text: String| out.push(Finding { fatal, text, at });
     if m.starts.is_empty() {
-        let text =
-            "There is no starting place. Every realm needs one, so put down at least one, or better four or more.";
-        say(true, None, text.into());
+        let text = say!(
+            "There is no starting place. Every realm needs one, so put down at least one, or better four or more."
+        );
+        say(true, None, text);
     } else if m.starts.len() < 3 {
         let n = m.starts.len();
         say(
             false,
             None,
-            format!("There are only {n} starting places. Further realms have to look for any patch of free land."),
+            say!(
+                "There are only {n} starting places. Further realms have to look for any patch of free land.",
+                n
+            ),
         );
     }
     let (land, size) = lands(m);
     for (k, p) in m.starts.iter().enumerate() {
         let n = k + 1;
         if !hall_fits(m, *p) {
-            let text = format!(
-                "Starting place {n} has no room for a town hall. It needs three by three tiles of open ground without water, peaks or deposits, and four tiles to the edge of the map."
+            let text = say!(
+                "Starting place {n} has no room for a town hall. It needs three by three tiles of open ground without water, peaks or deposits, and four tiles to the edge of the map.",
+                n
             );
             say(true, Some(*p), text);
             continue;
         }
         let home = land[m.idx(*p)];
         if size[home as usize] < LAND {
-            let text = format!(
-                "Starting place {n} is cut off: water or mountains leave it {} tiles of land, and a realm needs {LAND}.",
-                size[home as usize]
+            let text = say!(
+                "Starting place {place} is cut off. Tiles of land that water or mountains leave it: {land}. A realm needs {most}.",
+                place = n,
+                land = size[home as usize],
+                most = LAND
             );
             say(true, Some(*p), text);
             continue;
         }
         let close = |q: &TilePos| q.center().dist(p.center()) < APART;
         if let Some(o) = m.starts[..k].iter().position(close) {
-            let text = format!(
-                "Starting places {} and {n} are too close to each other. There have to be {APART:.0} tiles between them.",
-                o + 1
+            let text = say!(
+                "Starting places {one} and {other} are too close to each other. There have to be {tiles} tiles between them.",
+                one = o + 1,
+                other = n,
+                tiles = num(APART, 0)
             );
             say(true, Some(*p), text);
         }
@@ -130,28 +140,28 @@ pub fn check(m: &MapFile) -> Vec<Finding> {
         let fields = near(m, *p, REACH, |i| m.terrain[i].fertility() >= 0.7);
         let mut lacks = |short: bool, text: &str| {
             if short {
-                say(false, Some(*p), text.replace("{n}", &n.to_string()));
+                say(false, Some(*p), known(text, &[("n", &n)]));
             }
         };
         lacks(
             grows(&[Feature::Forest, Feature::Pine, Feature::Palm]) < 14,
-            "There are hardly any woods near starting place {n}. Without wood nobody gets far.",
+            mark!("There are hardly any woods near starting place {n}. Without wood nobody gets far."),
         );
         lacks(
             grows(&[Feature::StoneDeposit]) < 2,
-            "There is no stone near starting place {n}.",
+            mark!("There is no stone near starting place {n}."),
         );
         lacks(
             fields < 40,
-            "There is little fertile ground near starting place {n}. Grassland and meadows feed a town best.",
+            mark!("There is little fertile ground near starting place {n}. Grassland and meadows feed a town best."),
         );
         lacks(
             grows(&[Feature::ClayDeposit]) < 2,
-            "There is no clay near starting place {n}.",
+            mark!("There is no clay near starting place {n}."),
         );
         lacks(
             grows(&[Feature::OreDeposit]) < 2,
-            "There is no ore near starting place {n}.",
+            mark!("There is no ore near starting place {n}."),
         );
     }
     // Roads cross the shallows as bridges.
@@ -164,20 +174,25 @@ pub fn check(m: &MapFile) -> Vec<Finding> {
     };
     let (homes, shores) = (homes_on(&land), homes_on(&across));
     if shores.len() > 1 {
-        let text = format!(
-            "The starting places lie on {} lands with deep water or peaks between them. Realms can only meet by ship, which takes them a while to learn.",
-            shores.len()
+        let text = say!(
+            "The starting places lie on {lands} lands with deep water or peaks between them. Realms can only meet by ship, which takes them a while to learn.",
+            lands = shores.len()
         );
         say(false, None, text);
     } else if homes.len() > 1 {
-        let text = "Shallow water parts the starting places. Realms can only meet on foot once somebody builds a road across it.";
-        say(false, None, text.into());
+        let text = say!(
+            "Shallow water parts the starting places. Realms can only meet on foot once somebody builds a road across it."
+        );
+        say(false, None, text);
     }
     for (kind, p) in &m.sites {
         let i = m.idx(*p);
-        let name = kind.name();
+        let name = kind.word();
         if m.terrain[i].move_cost().is_none() {
-            let text = format!("Nobody can reach this site, because it lies in water or on a peak: {name}.");
+            let text = say!(
+                "Nobody can reach this site, because it lies in water or on a peak: {name}.",
+                name
+            );
             say(true, Some(*p), text);
             continue;
         }
@@ -186,36 +201,41 @@ pub fn check(m: &MapFile) -> Vec<Finding> {
             say(
                 true,
                 Some(*p),
-                "A pirate cove has to lie on the coast of the sea.".into(),
+                say!("A pirate cove has to lie on the coast of the sea."),
             );
             continue;
         }
         let camp = matches!(kind, PoiKind::RaiderCamp | PoiKind::PirateCove);
         let close = |r: f32| m.starts.iter().position(|s| s.center().dist(p.center()) < r);
         if let Some(s) = close(2.5).filter(|_| !camp) {
-            let text = format!(
-                "This site is in the way of the town hall of starting place {}: {name}.",
-                s + 1
+            let text = say!(
+                "This site is in the way of the town hall of starting place {place}: {name}.",
+                place = s + 1,
+                name
             );
             say(true, Some(*p), text);
         } else if let Some(s) = close(CAMP).filter(|_| camp) {
-            let text = format!(
-                "This camp is close to starting place {}. It disappears when somebody settles there: {name}.",
-                s + 1
+            let text = say!(
+                "This camp is close to starting place {place}. It disappears when somebody settles there: {name}.",
+                place = s + 1,
+                name
             );
             say(false, Some(*p), text);
         } else if !homes.is_empty() && !homes.contains(&land[i]) && *kind != PoiKind::PirateCove {
             let text = if shores.contains(&across[i]) {
-                format!("This site can only be reached by ship, or by a road across the shallows: {name}.")
+                say!(
+                    "This site can only be reached by ship, or by a road across the shallows: {name}.",
+                    name
+                )
             } else {
-                format!("This site can only be reached by ship: {name}.")
+                say!("This site can only be reached by ship: {name}.", name)
             };
             say(false, Some(*p), text);
         }
     }
     for h in &m.herds {
         if m.terrain[m.idx(h.at)].move_cost().is_none() {
-            let text = format!("This herd stands in water or on a peak: {}.", h.kind.name());
+            let text = say!("This herd stands in water or on a peak: {name}.", name = h.kind.word());
             say(true, Some(h.at), text);
         }
     }
@@ -223,7 +243,7 @@ pub fn check(m: &MapFile) -> Vec<Finding> {
         say(
             false,
             None,
-            "There is no grassland anywhere. It will be a hungry world.".into(),
+            say!("There is no grassland anywhere. It will be a hungry world."),
         );
     }
     out.sort_by_key(|f| !f.fatal);

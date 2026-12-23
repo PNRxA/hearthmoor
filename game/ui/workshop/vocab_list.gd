@@ -21,28 +21,28 @@ func _init(words: Array[Array], box: Dictionary, change: Callable, inner := fals
 
 func _fill() -> void:
 	HudWin.clear(self)
-	var left: Array[Array] = [["", "Add something", "plus"]]
+	var left: Array[Array] = [["", Say.t("Add something"), "plus"]]
 	for spec in _words:
 		var key := str(spec[0])
 		if _box.has(key):
 			add_child(_card(spec))
 		elif not (_inner and key == "chance") and Vocab.fresh(spec) != null:
-			left.append([key, spec[1], ""])
+			left.append([key, Vocab.title(spec), ""])
 	var add := Vocab.option(left, "", _add)
-	add.accessibility_name = "Add something"
+	add.accessibility_name = Say.t("Add something")
 	add.set_meta("nav_id", "add")
 	add_child(add)
 
 
 func _card(spec: Array) -> Control:
 	var f := Vocab.field(spec, _box, _change)
-	f.accessibility_name = str(spec[1])
+	f.accessibility_name = Vocab.title(spec)
 	var off := Ui.button("", "close", _remove.bind(str(spec[0])), "SmallButton")
 	off.add_theme_constant_override("icon_max_width", 16)
-	off.accessibility_name = "Take away: %s" % spec[1]
+	off.accessibility_name = Say.t("Take away: {what}", {what = Vocab.title(spec)})
 	off.remove_meta("nav_late")
 	off.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var name := Ui.para(str(spec[1]), "")
+	var name := Ui.para(Vocab.title(spec), "")
 	var small := str(spec[2]) in ["num", "flag"]
 	if small:
 		return Ui.box("CardPanel", Ui.hbox(6, [name, f, off]))

@@ -3,6 +3,7 @@ extends Win
 ## Our world on the internet: the code that friends type, who has come in with it, and the way back out.
 
 ## What everybody should know before they host, wherever they do it.
+# translate
 const PRIVACY := "Guests can find out your IP address, and the game may ask your router to open a port (UPnP), so that they can connect directly. If you do not want that, hide your address."
 ## In place of a code that is covered.
 const COVER := "\u2022\u2022\u2022\u2022-\u2022\u2022\u2022\u2022"
@@ -37,7 +38,7 @@ var _sure := ""
 
 
 func _init() -> void:
-	super("Host online", Vector2(560, 470))
+	super(Say.t("Host online"), Vector2(560, 470))
 	_covered = _covered or Settings.on("hide_codes")
 
 
@@ -51,14 +52,14 @@ func build() -> void:
 	_code.add_theme_font_size_override("font_size", Ui.font_px(48))
 	_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_copy = Ui.button("Copy", "copy", _copy_code, "PrimaryButton")
+	_copy = Ui.button(Say.t("Copy"), "copy", _copy_code, "PrimaryButton")
 	_copy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	Ui.tip(_copy, "Copy the code\nSend it to your friends. They choose Join Game and type it.")
-	_cover = Ui.button("Hide", "", func() -> void:
+	Ui.tip(_copy, Say.t("Copy the code\nSend it to your friends. They choose Join Game and type it."))
+	_cover = Ui.button(Say.t("Hide"), "", func() -> void:
 		_covered = not _covered
 		_refresh())
 	_cover.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	Ui.tip(_cover, "Cover the code\nFor when others can see your screen. You can still copy it. In the settings you can have it covered from the start.")
+	Ui.tip(_cover, Say.t("Cover the code\nFor when others can see your screen. You can still copy it. In the settings you can have it covered from the start."))
 	_code_row = Ui.box("CardPanel", Ui.hbox(8, [_code, _cover, _copy]))
 	v.add_child(_code_row)
 	_privacy = Ui.para("", "Muted")
@@ -66,29 +67,29 @@ func build() -> void:
 	_message = Ui.para("", "Bad")
 	_message.accessibility_live = AccessibilityServer.LIVE_POLITE
 	v.add_child(_message)
-	_shut = Ui.button("Let nobody else in", "", func() -> void:
+	_shut = Ui.button(Say.t("Let nobody else in"), "", func() -> void:
 		Game.set_online_open(false)
 		_say("")
 		_refresh())
 	_shut.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(_shut)
-	_open = Form.check("Let new guests in", true)
-	Ui.tip(_open, "Let new guests in\nWhile this is off, the code lets nobody in. Whoever is here already stays.")
+	_open = Form.check(Say.t("Let new guests in"), true)
+	Ui.tip(_open, Say.t("Let new guests in\nWhile this is off, the code lets nobody in. Whoever is here already stays."))
 	_open.toggled.connect(func(on: bool) -> void: Game.set_online_open(on))
 	v.add_child(_open)
-	_guests_head = Ui.label("Guests", "Head")
+	_guests_head = Ui.label(Say.t("Guests"), "Head")
 	v.add_child(_guests_head)
 	_guests = Ui.vbox(4)
 	v.add_child(_guests)
 	_hide = hide_box()
 	v.add_child(_hide)
 	body.add_child(Ui.scroll(v))
-	_go = Ui.button("Host online", "players", _start, "PrimaryButton")
-	_stop = Ui.button("Stop hosting online", "", func() -> void:
+	_go = Ui.button(Say.t("Host online"), "players", _start, "PrimaryButton")
+	_stop = Ui.button(Say.t("Stop hosting online"), "", func() -> void:
 		Game.stop_online()
 		_say("")
 		_refresh())
-	Ui.tip(_stop, "Stop hosting online\nGuests who came with the code have to leave. You play on.")
+	Ui.tip(_stop, Say.t("Stop hosting online\nGuests who came with the code have to leave. You play on."))
 	for b: Button in [_go, _stop]:
 		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		body.add_child(b)
@@ -103,8 +104,8 @@ func build() -> void:
 
 ## For the windows in which somebody is about to host or to join.
 static func hide_box() -> CheckBox:
-	var c := Form.check("Hide my IP address", Settings.on("hide_ip"))
-	Ui.tip(c, "Hide my IP address\nPlayers who meet with a code can find out each other's IP address, because their computers talk to each other directly. The game may also ask your router to open a port for that.\nWith this on, neither happens: everything goes through a relay instead, which is slower. The server that knows the codes sees your address in any case.")
+	var c := Form.check(Say.t("Hide my IP address"), Settings.on("hide_ip"))
+	Ui.tip(c, Say.t("Hide my IP address\nPlayers who meet with a code can find out each other's IP address, because their computers talk to each other directly. The game may also ask your router to open a port for that.\nWith this on, neither happens: everything goes through a relay instead, which is slower. The server that knows the codes sees your address in any case."))
 	c.toggled.connect(func(on: bool) -> void: Settings.put("hide_ip", on))
 	return c
 
@@ -113,15 +114,15 @@ static func hide_box() -> CheckBox:
 static func way_text(route: String, ping: int) -> String:
 	match route:
 		"direct":
-			return "Connected directly, %d ms" % ping
+			return Say.t("Connected directly, {ping} ms", {ping = int(ping)})
 		"relayed":
-			return "Connected through a relay, %d ms" % ping
-	return "Looking for the way"
+			return Say.t("Connected through a relay, {ping} ms", {ping = int(ping)})
+	return Say.t("Looking for the way")
 
 
 ## One letter at a time, or a screen reader would try to pronounce it.
 static func spelled(code: String) -> String:
-	return "The code is %s" % ", ".join(code.replace("-", "").split(""))
+	return Say.t("The code is {code}", {code = ", ".join(code.replace("-", "").split(""))})
 
 
 func _start() -> void:
@@ -132,10 +133,10 @@ func _start() -> void:
 
 func _copy_code() -> void:
 	DisplayServer.clipboard_set(str((ask.call() as Dictionary)["code"]))
-	_copy.text = "Copied"
+	_copy.text = Say.t("Copied")
 	await get_tree().create_timer(1.5).timeout
 	if is_instance_valid(_copy):
-		_copy.text = "Copy"
+		_copy.text = Say.t("Copy")
 
 
 ## Something went wrong, or "". With `offer` there is something to be done about it.
@@ -152,13 +153,13 @@ func _refresh() -> void:
 	var on := status != "off"
 	match status:
 		"off":
-			_state.text = "Your world is not online. Host it, and friends anywhere can join you with a code. While they are here, the world does not pause.\n%s" % PRIVACY
+			_state.text = Say.t("Your world is not online. Host it, and friends anywhere can join you with a code. While they are here, the world does not pause.") + "\n" + Say.known(PRIVACY)
 		"starting":
-			_state.text = "Asking for a code for your world."
+			_state.text = Say.t("Asking for a code for your world.")
 		"online":
-			_state.text = "Your world is online. Friends choose Join Game and type this code:"
+			_state.text = Say.t("Your world is online. Friends choose Join Game and type this code:")
 		"retrying":
-			_state.text = "%s\nYour game keeps trying by itself. Guests who are here can play on, but nobody new can come in for now." % str(o["reason"])
+			_state.text = str(o["reason"]) + "\n" + Say.t("Your game keeps trying by itself. Guests who are here can play on, but nobody new can come in for now.")
 		_:
 			_state.text = str(o["reason"])
 	_state.theme_type_variation = "Bad" if status == "failed" else ("Amber" if status == "retrying" else "Ink")
@@ -166,16 +167,17 @@ func _refresh() -> void:
 	var shown := COVER if _covered else code
 	if _code.text != shown:
 		_code.text = shown
-		_code.accessibility_name = "The code is covered" if _covered else spelled(code)
-	_cover.text = "Show" if _covered else "Hide"
-	_cover.accessibility_name = "Show the code" if _covered else "Hide the code"
+		_code.accessibility_name = Say.t("The code is covered") if _covered else spelled(code)
+	# translators: a button that uncovers the code, or covers it
+	_cover.text = Say.t("Show") if _covered else Say.t("Hide")
+	_cover.accessibility_name = Say.t("Show the code") if _covered else Say.t("Hide the code")
 	_privacy.visible = on and status != "failed"
-	_privacy.text = "Your IP address is hidden from guests. Everything goes through a relay." if bool(o["hidden"]) else "Guests can find out your IP address. To hide it, stop hosting, choose \"Hide my IP address\" and host again."
+	_privacy.text = Say.t("Your IP address is hidden from guests. Everything goes through a relay.") if bool(o["hidden"]) else Say.t("Guests can find out your IP address. To hide it, stop hosting, choose \"Hide my IP address\" and host again.")
 	_open.visible = on and status != "failed"
 	_open.set_pressed_no_signal(bool(o["open"]))
 	_hide.visible = not on
 	_go.visible = not on or status == "failed"
-	_go.text = "Try again" if on else "Host online"
+	_go.text = Say.t("Try again") if on else Say.t("Host online")
 	_stop.visible = on
 	_guests_head.visible = on
 	_guests.visible = on
@@ -199,33 +201,33 @@ func _fill(guests: Array) -> void:
 			_add(id)
 		var players: Array = g["players"]
 		var row: Array = _rows[id]
-		var names := ", ".join(players.map(func(p: Dictionary) -> String: return str(p["name"])))
-		var who := "Somebody who is still arriving" if players.is_empty() else names
+		var names := Say.many(players.map(func(p: Dictionary) -> String: return str(p["name"])))
+		var who := Say.t("Somebody who is still arriving") if players.is_empty() else names
 		(row[1] as Label).text = who if players.is_empty() else "\n".join(players.map(describe))
 		(row[2] as Label).text = way_text(str(g["route"]), int(g["ping_ms"]))
 		var bin: Button = row[3]
-		bin.text = "Really remove?" if _sure == id else "Remove"
-		bin.accessibility_name = ("Really remove %s" if _sure == id else "Remove %s") % who
+		bin.text = Say.t("Really remove?") if _sure == id else Say.t("Remove")
+		bin.accessibility_name = Say.t("Really remove: {name}", {name = who}) if _sure == id else Say.t("Remove: {name}", {name = who})
 	if here[0] == "nobody" and not _rows.has("nobody"):
-		_rows["nobody"] = [Ui.para("Nobody is here at the moment." if _had_guests else "Nobody has come in yet.")]
+		_rows["nobody"] = [Ui.para(Say.t("Nobody is here at the moment.") if _had_guests else Say.t("Nobody has come in yet."))]
 		_guests.add_child(_rows["nobody"][0] as Control)
 
 
 ## Names in a world are unique, and the realm helps to tell who is who.
 static func describe(p: Dictionary) -> String:
 	if str(p["realm"]).is_empty():
-		return "%s, at the door" % p["name"]
-	return "%s, ruler of %s" % [p["name"], p["realm"]]
+		return Say.t("{name}, at the door", {name = p["name"]})
+	return Say.t("{name}, ruler of {realm}", {name = p["name"], realm = p["realm"]})
 
 
 func _add(id: String) -> void:
 	var name := Ui.para("")
 	var way := Ui.label("", "Muted")
 	way.clip_text = true
-	var bin := Ui.button("Remove", "", _remove.bind(id), "SmallButton")
+	var bin := Ui.button(Say.t("Remove"), "", _remove.bind(id), "SmallButton")
 	bin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bin.set_meta("nav_id", "remove " + id)
-	Ui.tip(bin, "Remove this guest\nThey have to leave at once and lose their seat, also on your own throne if you shared it. The code changes so that they cannot come back with it, and their game is not let in again while this world is open. Everybody else stays.")
+	Ui.tip(bin, Say.t("Remove this guest\nThey have to leave at once and lose their seat, also on your own throne if you shared it. The code changes so that they cannot come back with it, and their game is not let in again while this world is open. Everybody else stays."))
 	var text := Ui.vbox(0, [name, way])
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := Ui.box("CardPanel", Ui.hbox(8, [text, bin]))
@@ -243,5 +245,5 @@ func _remove(id: String) -> void:
 	if trouble.is_empty():
 		_say("")
 	else:
-		_say("%s\nThe guest is gone, but the code is still the same, and they could come back with it as somebody new." % trouble, bool((ask.call() as Dictionary)["open"]))
+		_say(trouble + "\n" + Say.t("The guest is gone, but the code is still the same, and they could come back with it as somebody new."), bool((ask.call() as Dictionary)["open"]))
 	_refresh()

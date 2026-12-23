@@ -78,7 +78,7 @@ func _fill(p: Dictionary, h: Dictionary) -> void:
 		note.text = Wild.readiness(h)
 	else:
 		var to := _hud.civ(Wild.needy(h))
-		note.text = "%s could use help" % str(to.get("name", "A neighbour"))
+		note.text = Say.t("{realm} could use help", {realm = str(to.get("name", Say.t("A neighbour")))})
 	var bar: Meter = p["bar"]
 	bar.visible = mine and n > 0
 	var share := float(h["ready"]) / maxf(1.0, n)
@@ -89,7 +89,7 @@ func _fill(p: Dictionary, h: Dictionary) -> void:
 func _tip(i: int) -> String:
 	if i >= _list.size():
 		return ""
-	return Wild.tip(_list[i]) + "\n---\n" + Ui.colored("<<Click|Press>> for all of it.", Ui.MUTED)
+	return Wild.tip(_list[i]) + "\n---\n" + Ui.colored(Say.t("<<Click|Press>> for all of it."), Ui.MUTED)
 
 
 func _open() -> void:

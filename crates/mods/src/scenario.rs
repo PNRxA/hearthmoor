@@ -7,6 +7,7 @@ use crate::{
     rules::{self, Names, ids, techs},
 };
 use hm_content::*;
+use hm_words::say;
 use std::collections::BTreeMap;
 use toml::{Table, Value};
 
@@ -63,7 +64,7 @@ impl Source {
             mods: p.texts("mods", limits::MODS, limits::ID).unwrap_or_default(),
         };
         if c.mods.iter().any(|m| !crate::read::is_id(m)) {
-            p.wrong("mods", crate::read::ID_RULE);
+            p.wrong("mods", crate::read::id_rule());
         }
         desk.sign(c)
     }
@@ -108,7 +109,11 @@ impl Source {
         let n = map.starts.len();
         let wrong = |at: String, v: Option<&Value>| {
             let k = v?.as_integer()?;
-            let what = format!("There is no starting place {k} on the map. It has {n}.");
+            let what = say!(
+                "There is no starting place {place} on the map. It has {n}.",
+                place = k,
+                n
+            );
             (!(1..=n as i64).contains(&k)).then(|| Problem::new(&self.file, &at, what))
         };
         let start = |v: &'_ Value| v.as_table().and_then(|t| t.get("start")).cloned();
@@ -188,12 +193,12 @@ fn contest(p: &Page, d: &mut ScenarioDef, names: &Names) {
         if rank {
             c.wrong(
                 "counts",
-                "A race cannot be about a place among the realms. Count something that grows.",
+                say!("A race cannot be about a place among the realms. Count something that grows."),
             );
         }
         let minutes = c.three("minutes", 240).unwrap_or([60, 45, 30]);
         if !(minutes[0] >= minutes[1] && minutes[1] >= minutes[2] && minutes[2] > 0) {
-            let what = "Bronze gives the most minutes and gold the fewest, such as [60, 45, 30].";
+            let what = say!("Bronze gives the most minutes and gold the fewest, such as [60, 45, 30].");
             c.wrong("minutes", what);
         }
         d.minutes = minutes[0];
@@ -212,9 +217,9 @@ fn contest(p: &Page, d: &mut ScenarioDef, names: &Names) {
         let falling = m[0] >= m[1] && m[1] >= m[2];
         if m.contains(&0) || if rank { !falling } else { !rising } {
             let what = if rank {
-                "These are places among the realms, and the best is 1, such as [4, 2, 1]."
+                say!("These are places among the realms, and the best is 1, such as [4, 2, 1].")
             } else {
-                "Gold has to take at least as much as silver, and silver as bronze, such as [40, 60, 80]."
+                say!("Gold has to take at least as much as silver, and silver as bronze, such as [40, 60, 80].")
             };
             c.wrong("marks", what);
         }
@@ -335,7 +340,7 @@ pub fn write(s: &Source, mut names: Names, book: &mut Book, desk: &Desk, pen: &P
     let mut taken: Vec<u16> = realms.iter().filter_map(|r| r.start).chain(d.start).collect();
     taken.sort_unstable();
     if taken.windows(2).any(|w| w[0] == w[1]) {
-        p.wrong("realm", "Two realms are to start in the same place.");
+        p.wrong("realm", say!("Two realms are to start in the same place."));
     }
     d.rivals = d.rivals.max(realms.len() as u16);
     d.realms = pen.list(realms);
@@ -346,12 +351,12 @@ pub fn write(s: &Source, mut names: Names, book: &mut Book, desk: &Desk, pen: &P
     for h in p.pages("happening", limits::HAPPENINGS) {
         let when = rules::triggers(&h, &names);
         if when.is_empty() {
-            h.wrong("when", rules::NEVER);
+            h.wrong("when", rules::never());
         }
         let text = h.text("text", limits::TEXT).unwrap_or_default();
         let outcomes = rules::outcomes(&h, "then", &names, true, true, pen);
         if text.is_empty() && outcomes.is_empty() {
-            h.wrong("", rules::NOTHING);
+            h.wrong("", rules::nothing());
         }
         all.push(Happening {
             when: pen.list(when),

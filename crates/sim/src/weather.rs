@@ -1,14 +1,18 @@
 use crate::*;
+use hm_words::{known, mark, say};
 
 impl Sim {
     pub(crate) fn weather_step(&mut self) {
         if self.tick.is_multiple_of(TICKS_PER_SEASON) {
             let (text, kind) = match self.season() {
-                Season::Spring => ("Spring is here. The fields wake up.", NoticeKind::Info),
-                Season::Summer => ("Summer arrives, long and bright.", NoticeKind::Info),
-                Season::Autumn => ("Autumn begins. Farms give their best harvest now.", NoticeKind::Good),
+                Season::Spring => (mark!("Spring is here. The fields wake up."), NoticeKind::Info),
+                Season::Summer => (mark!("Summer arrives, long and bright."), NoticeKind::Info),
+                Season::Autumn => (
+                    mark!("Autumn begins. Farms give their best harvest now."),
+                    NoticeKind::Good,
+                ),
                 Season::Winter => (
-                    "Winter settles in. Farms slow to a crawl, so mind the food stores.",
+                    mark!("Winter settles in. Farms slow to a crawl, so mind the food stores."),
                     NoticeKind::Warning,
                 ),
             };
@@ -47,10 +51,10 @@ impl Sim {
     /// What the calendar says while the snow says otherwise.
     fn late_spring(&self) -> &'static str {
         match self.tick / TICKS_PER_SEASON % 4 {
-            0 => "By the calendar it is spring. The calendar is under the snow.",
-            1 => "Midsummer's Eve. The bonfire has been moved indoors and is now called a stove.",
-            2 => "Harvest home. The harvest was one parsnip, and it was carried in with honours.",
-            _ => "Winter begins. Several people laughed, then stopped.",
+            0 => mark!("By the calendar it is spring. The calendar is under the snow."),
+            1 => mark!("Midsummer's Eve. The bonfire has been moved indoors and is now called a stove."),
+            2 => mark!("Harvest home. The harvest was one parsnip, and it was carried in with honours."),
+            _ => mark!("Winter begins. Several people laughed, then stopped."),
         }
     }
 
@@ -67,20 +71,24 @@ impl Sim {
         if spared || sheltered {
             return;
         }
-        self.ignite(id, 25, "Lightning has set a building on fire");
+        self.ignite(id, 25, mark!("Lightning has set a building on fire"));
     }
 
     /// Sets a building on fire for some seconds.
     pub(crate) fn ignite(&mut self, id: BuildingId, secs: u16, why: &str) {
         let Some(b) = self.buildings.get_mut(id.0) else { return };
         b.burning = b.burning.max(secs);
-        let (owner, at, name) = (b.owner, b.at, b.kind.name());
+        let (owner, at, kind) = (b.owner, b.at, b.kind);
         self.nag(
             owner,
             Nag::Fire,
             30,
             NoticeKind::Warning,
-            format!("{why}: {name}. Repairing it puts out the flames."),
+            say!(
+                "{why}: {building}. Repairing it puts out the flames.",
+                why = known(why, &[]),
+                building = kind.word()
+            ),
             Some(at),
         );
     }

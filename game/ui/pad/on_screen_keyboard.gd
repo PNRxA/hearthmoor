@@ -4,8 +4,10 @@ extends PanelContainer
 ## A field with the meta "lines" takes several lines, and says with it which sign stands for a new one.
 
 const ROWS: Array[String] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-", ":/_!?&@#()"]
+# translate "key on the keyboard on screen"
 const WIDE: Array[Array] = [["Shift", 2], ["Space", 4], ["Delete", 2], ["Done", 2]]
 ## With a field that takes several lines.
+# translate "key on the keyboard on screen"
 const WIDE_LINES: Array[Array] = [["Shift", 2], ["Space", 2], ["New line", 2], ["Delete", 2], ["Done", 2]]
 const CELL := Vector2(44, 38)
 
@@ -59,6 +61,7 @@ func _ready() -> void:
 	var cells: Array[Button] = []
 	for w in WIDE_LINES if _line.has_meta("lines") else WIDE:
 		var b := _key(str(w[0]), int(w[1]))
+		b.text = Say.known(b.text, {}, "key on the keyboard on screen")
 		last.add_child(b)
 		cells.append(b)
 	_keys.append(cells)
@@ -75,7 +78,9 @@ func _ready() -> void:
 
 
 func _key(text: String, span: int) -> Button:
-	var b := Ui.button(text, "", _press_key.bind(text), "SlotButton")
+	var b := Ui.button(text, "", Callable(), "SlotButton")
+	# The letters change with Shift, and the words with the language.
+	b.pressed.connect(func() -> void: _press_key(text if text.length() > 1 else b.text))
 	b.custom_minimum_size = Vector2(CELL.x * span + 2.0 * (span - 1), CELL.y)
 	return b
 
@@ -97,8 +102,9 @@ func _on_pad() -> void:
 
 
 func pad_hints() -> Array[Array]:
-	var out: Array[Array] = [["nav_accept", "Type"], ["nav_second", "Delete"], ["nav_tips", "Space"], ["pad_menu", "Done"], ["back", "Cancel"],
-		["nav_prev_window", "Capitals"], ["nav_prev_tab+nav_next_tab", "Move"]]
+	# translators: what buttons of the gamepad do: write a letter, move over the keys
+	var out: Array[Array] = [["nav_accept", Say.t("Type")], ["nav_second", Say.t("Delete")], ["nav_tips", Say.t("Space")], ["pad_menu", Say.t("Done")], ["back", Say.t("Cancel")],
+		["nav_prev_window", Say.t("Capitals")], ["nav_prev_tab+nav_next_tab", Say.t("Move")]]
 	if not _choice().is_empty():
 		out.push_front(["nav_next_window", str((_choice()[0] as Callable).call())])
 	return out
@@ -123,7 +129,7 @@ func pad_action(action: String, pressed: bool) -> bool:
 		"nav_right":
 			_at.x = posmod(_at.x + 1, _keys[_at.y].size())
 		"nav_accept":
-			_press_key((_keys[_at.y][_at.x] as Button).text)
+			(_keys[_at.y][_at.x] as Button).pressed.emit()
 		"nav_second":
 			_press_key("Delete")
 		"nav_tips":
@@ -193,12 +199,12 @@ func _refresh() -> void:
 		t = "*".repeat(t.length())
 	_shown.text = t.insert(clampi(_line.caret_column, 0, t.length()), "|")
 	if not _choice().is_empty():
-		_shown.text = "%s: %s" % [(_choice()[0] as Callable).call(), _shown.text]
+		_shown.text = Say.pair((_choice()[0] as Callable).call(), _shown.text)
 	for y in _keys.size():
 		for x in _keys[y].size():
 			var b: Button = _keys[y][x]
 			var here := Vector2i(x, y) == _at
-			b.theme_type_variation = "PickedButton" if here else ("ToggledButton" if b.text == "Shift" and _shift else "SlotButton")
+			b.theme_type_variation = "PickedButton" if here else ("ToggledButton" if _shift and y == ROWS.size() and x == 0 else "SlotButton")
 
 
 ## `done` sends the text off, where the field does something with that.

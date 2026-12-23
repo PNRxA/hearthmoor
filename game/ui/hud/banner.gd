@@ -11,7 +11,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	Game.age_reached.connect(func(id: String) -> void:
-		show_event("The %s" % Db.label("ages", id).trim_prefix("The "), Ui.keyed("A new law may be passed. <<Open the realm with {panel_realm}.|You find the laws in the Realm window.>>"), "age/" + id)
+		show_event(Db.label("ages", id), Ui.keyed(Say.t("A new law may be passed. <<Open the realm with {panel_realm}.|You find the laws in the Realm window.>>")), "age/" + id)
 		Sound.sting("age_up"))
 
 

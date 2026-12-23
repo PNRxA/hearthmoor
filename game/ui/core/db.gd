@@ -15,10 +15,14 @@ func _ready() -> void:
 	Game.own_updated.connect(_own_changed)
 	Game.state_changed.connect(func(_state: String) -> void: _own_changed())
 	# A world with mods brings a book of its own.
-	Game.book_changed.connect(func() -> void:
-		_lists = {}
-		_by_id = {}
-		_own_changed())
+	Game.book_changed.connect(forget)
+
+
+## Everything is asked for anew, because another world or another language calls it something else.
+func forget() -> void:
+	_lists = {}
+	_by_id = {}
+	_own_changed()
 
 
 func _own_changed() -> void:

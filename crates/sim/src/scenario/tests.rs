@@ -1,4 +1,5 @@
 use super::*;
+use hm_words::english;
 
 const ME: &str = "Player";
 
@@ -125,7 +126,7 @@ fn winter_stays_until_the_bell() {
         run(&mut sim, 1);
         for e in sim.drain_events() {
             if let SimEvent::Notice(_, n) = e {
-                told += &n.text;
+                told += &english(&n.text);
             }
         }
     }
@@ -206,7 +207,7 @@ fn contests() -> impl Iterator<Item = Scenario> {
 }
 fn news(sim: &mut Sim) -> String {
     let told = sim.drain_events().into_iter().filter_map(|e| match e {
-        SimEvent::Notice(_, n) => Some(n.text + "\n"),
+        SimEvent::Notice(_, n) => Some(english(&n.text) + "\n"),
         _ => None,
     });
     told.collect()
@@ -353,7 +354,12 @@ fn an_ember_starts_last_and_works_harder() {
     assert_eq!(trial(&sim, me).value, 5);
     assert!(sim.civs[c].temp(TempKind::NothingToLose).is_some());
     assert!(sim.civs[c].tech_count() < sim.civs[0].tech_count());
-    assert!(sim.own(me).modifiers.iter().any(|m| m.0 == "Nothing left to lose"));
+    assert!(
+        sim.own(me)
+            .modifiers
+            .iter()
+            .any(|m| english(&m.0) == "Nothing left to lose")
+    );
 }
 
 #[test]
@@ -480,7 +486,7 @@ fn gentle_rivals_keep_the_peace_and_raiders_vary() {
         run(&mut sim, 1);
         for e in sim.drain_events() {
             if let SimEvent::Notice(_, n) = e {
-                assert!(!n.text.contains("declared war"), "{}", n.text);
+                assert!(!english(&n.text).contains("declared war"), "{}", n.text);
             }
         }
     }

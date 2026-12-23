@@ -3,6 +3,7 @@
 use crate::land::center;
 use crate::state::Civ;
 use crate::*;
+use hm_words::say;
 use std::collections::BTreeSet;
 
 /// Starting stock of a realm in a young world.
@@ -346,10 +347,10 @@ impl Sim {
         self.chronicle(
             Some(id),
             ChronicleKind::Founded,
-            format!("{name} was founded at {town_name}."),
+            say!("{name} was founded at {town_name}.", name, town_name),
         );
         if self.tick > 0 {
-            let text = format!("A new realm has been founded: {name}, at {town_name}.");
+            let text = say!("A new realm has been founded: {name}, at {town_name}.", name, town_name);
             self.notice(Audience::All, NoticeKind::Info, text, None);
         }
         if human {
@@ -358,9 +359,13 @@ impl Sim {
         if human && self.cfg.protection_ticks > 0 {
             let mins = self.cfg.protection_ticks / (60 * TICKS_PER_SECOND);
             let text = if self.scenario().is_some_and(Scenario::is_lesson) {
-                format!("Welcome to {town_name}. It is a quiet valley, for now.")
+                say!("Welcome to {town_name}. It is a quiet valley, for now.", town_name)
             } else {
-                format!("Welcome to {town_name}. For {mins} minutes no realm or raider will touch you.")
+                say!(
+                    "Welcome to {town_name}. For {mins} minutes no realm or raider will touch you.",
+                    town_name,
+                    mins
+                )
             };
             self.tell(id, NoticeKind::Good, text, Some(at));
         }

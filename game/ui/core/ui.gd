@@ -28,7 +28,15 @@ const CONTRAST := {"MUTED": "ece2d2", "DIM": "d8ccbc", "INK_MUTED": "2e1c28", "I
 
 var NOTICE_COLORS := {}
 var RELATION_COLORS := {}
+# translate "how two realms stand"
 const RELATION_NAMES := {"war": "At war", "neutral": "Neutral", "non_aggression": "Non-aggression", "allied": "Allied"}
+## What a button is called that has no words, unless its tooltip says it better.
+# translate "a button with a picture, for screen readers"
+const ICON_NAMES := {
+	"agent": "Agents", "close": "Close", "copy": "Copy", "cross": "Remove", "demolish": "Demolish", "dilemma": "A question", "disband": "Disband", "edit": "Change",
+	"expedition": "Expedition", "eye": "Show", "governor": "Governor", "menu": "Menu", "rally": "Rally point", "repair": "Repair", "rotate": "Do it again", "search": "Find",
+	"stop": "Stop", "town": "Town", "trash": "Delete", "workshop/redo": "Redo", "workshop/undo": "Undo",
+}
 const AGE_ROMAN := ["I", "II", "III", "IV", "V"]
 
 signal scale_changed
@@ -57,6 +65,10 @@ func _ready() -> void:
 	Settings.changed.connect(func(key: String) -> void:
 		if key == "ui_scale":
 			_fit_roots()
+		elif key == "language":
+			hide_tip()
+			Db.forget()
+			_restyle()
 		elif key in ["text_size", "plain_font", "high_contrast", "palette"]:
 			_restyle())
 	Game.book_changed.connect(func() -> void:
@@ -141,10 +153,16 @@ func _fit(root: Control) -> void:
 	# Pixel fonts are only clean without smoothing at whole multiples of their grid.
 	var drawn := final * Settings.num("text_size")
 	var whole := is_equal_approx(drawn, roundf(drawn)) and not Settings.on("plain_font")
-	for path: String in [ThemeBuilder.FONT_BODY, ThemeBuilder.FONT_HEADING, ThemeBuilder.FONT_DISPLAY]:
+	for path: String in [ThemeBuilder.FONT_BODY, ThemeBuilder.FONT_HEADING, ThemeBuilder.FONT_DISPLAY,
+			ThemeBuilder.FONT_CHINESE, ThemeBuilder.FONT_JAPANESE]:
 		var f := load(path) as FontFile
-		if f != null:
-			f.antialiasing = TextServer.FONT_ANTIALIASING_NONE if whole else TextServer.FONT_ANTIALIASING_GRAY
+		if f == null:
+			continue
+		var all: Array[FontFile] = [f]
+		if path in [ThemeBuilder.FONT_CHINESE, ThemeBuilder.FONT_JAPANESE]:
+			all.append(ThemeBuilder.for_headings(f))
+		for one in all:
+			one.antialiasing = TextServer.FONT_ANTIALIASING_NONE if whole else TextServer.FONT_ANTIALIASING_GRAY
 
 
 ## A font size as the player wants it. Everything that draws text by itself asks here.
@@ -434,7 +452,7 @@ func button(text: String, icon_id := "", action := Callable(), variation := "") 
 		b.icon = icon(icon_id)
 		if text.is_empty():
 			b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			b.accessibility_name = icon_id.get_file().capitalize()
+			b.accessibility_name = Say.known(ICON_NAMES[icon_id], {}, "a button with a picture, for screen readers") if ICON_NAMES.has(icon_id) else ""
 		if icon_id == "close":
 			b.set_meta("nav_late", true)
 	if action.is_valid():
@@ -526,26 +544,27 @@ func flash(c: CanvasItem, color := Color(1.6, 1.4, 1.0)) -> void:
 
 func num(v: float) -> String:
 	var a := absf(v)
-	if a >= 100000.0:
-		return "%dk" % roundi(v / 1000.0)
 	if a >= 10000.0:
-		return "%.1fk" % (v / 1000.0)
-	var n := str(roundi(a))
-	if n.length() > 3:
-		n = n.insert(n.length() - 3, ",")
-	return ("-" if v < 0.0 and n != "0" else "") + n
+		# translators: thousands, as short as can be
+		return Say.t("{n}k", {n = Say.num(v / 1000.0, 0 if a >= 100000.0 else 1)})
+	return Say.num(roundf(v))
 
 
 ## Signed, with a decimal only for small values.
 func signed(v: float) -> String:
 	if absf(v) < 0.05:
 		return "+0"
-	var n := "%.1f" % absf(v) if absf(v) < 9.95 else num(absf(v))
-	return ("-" if v < 0.0 else "+") + n.trim_suffix(".0")
+	if absf(v) < 9.95:
+		var tenth := roundf(v * 10.0) / 10.0
+		return Say.signed(tenth, 0 if is_equal_approx(tenth, roundf(tenth)) else 1)
+	return ("-" if v < 0.0 else "+") + num(absf(v))
 
 
 func trim(v: float) -> String:
-	return ("%.2f" % v).trim_suffix("0").trim_suffix("0").trim_suffix(".")
+	for digits: int in 2:
+		if is_equal_approx(v, snappedf(v, pow(0.1, digits))):
+			return Say.num(v, digits)
+	return Say.num(v, 2)
 
 
 func clock(seconds: float) -> String:
@@ -555,7 +574,12 @@ func clock(seconds: float) -> String:
 
 ## A rough duration in words: "40 sec", "3 min".
 func about(seconds: float) -> String:
-	return "%d sec" % (ceili(seconds / 5.0) * 5) if seconds < 58.0 else "%d min" % roundi(seconds / 60.0)
+	return Say.t("{n} sec", {n = ceili(seconds / 5.0) * 5}) if seconds < 58.0 else Say.t("{n} min", {n = roundi(seconds / 60.0)})
+
+
+## "At war", for a relation from `Game.civs()`.
+func relation(id: String) -> String:
+	return Say.known(str(RELATION_NAMES[id]), {}, "how two realms stand")
 
 
 func ticks(t: float) -> String:
@@ -577,6 +601,14 @@ func delta(v: float, light := false) -> String:
 	if v > 0.0:
 		return colored(signed(v), INK_GOOD if light else GOOD)
 	return colored(signed(v), INK_BAD if light else BAD)
+
+
+## A long text from a table, which translators get line by line.
+func known_lines(text: String) -> String:
+	var out := PackedStringArray()
+	for line in text.split("\n"):
+		out.append(line if line == "---" else Say.known(line))
+	return "\n".join(out)
 
 
 ## Player text is shown inside BBCode, so brackets must be made harmless.

@@ -179,9 +179,9 @@ fn added_things_work() {
 fn stories_say_what_they_do() {
     let l = library().loadout(&["ferry_tales".into()], None, None).unwrap();
     let _open = book::borrow(l.book().unwrap());
-    let hints = |name: &str| -> Vec<&str> {
+    let hints = |name: &str| -> Vec<String> {
         let d = Dilemma::in_play().find(|d| d.name() == name).unwrap();
-        d.def().options.iter().map(|o| o.1).collect()
+        d.def().options.iter().map(|o| hm_words::english(o.1)).collect()
     };
     assert_eq!(
         hints("The Ferryman's Purse"),

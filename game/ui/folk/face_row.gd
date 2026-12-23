@@ -43,8 +43,8 @@ func show_place(id: int, home: bool) -> void:
 	if key == _key:
 		return
 	_key = key
-	_title.text = "Look inside" if home else "At work here"
+	_title.text = Say.t("Look inside") if home else Say.t("At work here")
 	HudWin.clear(_faces)
 	for p: Dictionary in all:
-		_faces.add_child(Folk.face(_hud, p, "%s\n%s" % [p["name"], "Aged %d" % int(p["age"]) if int(p["age"]) > 0 else "Not a year old"]))
+		_faces.add_child(Folk.face(_hud, p, "%s\n%s" % [p["name"], Folk.aged(int(p["age"]))]))
 	_hud.layout.call_deferred()

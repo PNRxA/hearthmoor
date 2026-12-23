@@ -26,57 +26,57 @@ func _init(owner_hud: Hud) -> void:
 
 
 func _write() -> void:
-	_step("hello", "Good morning. Perpetua Quill, adviser. I have served three rulers. Two of them listened, and one of those is still spoken of. This is your village. It is small, but so was I once.", Callable(), Callable(), "Good morning")
-	_step("pan", "First, have a look around. <<Hold {cam_up} {cam_left} {cam_down} {cam_right}, push the mouse against an edge of the screen, or drag with the middle button.|Push {cam} and your golden brackets wander over the land. Whatever they stand on is what your buttons are about.>> The dark parts are not night. They are places nobody has told you about yet.",
+	_step("hello", Say.t("Good morning. Perpetua Quill, adviser. I have served three rulers. Two of them listened, and one of those is still spoken of. This is your village. It is small, but so was I once."), Callable(), Callable(), Say.t("Good morning"))
+	_step("pan", Say.t("First, have a look around. <<Hold {cam_up} {cam_left} {cam_down} {cam_right}, push the mouse against an edge of the screen, or drag with the middle button.|Push {cam} and your golden brackets wander over the land. Whatever they stand on is what your buttons are about.>> The dark parts are not night. They are places nobody has told you about yet."),
 		func() -> bool: return _camera().distance_to(_from) > 6.0)
-	_step("zoom", "<<Turn the wheel|Tilt the other stick up and down>> to look closer, or to pretend you are above it all.",
+	_step("zoom", Say.t("<<Turn the wheel|Tilt the other stick up and down>> to look closer, or to pretend you are above it all."),
 		func() -> bool: return hud.view.zoom_level() != _zoom)
-	_step("home", "When you get lost, and you will, <<this button brings you home. So does {home}.|press {home} and you are home.>> Try it.",
+	_step("home", Say.t("When you get lost, and you will, <<this button brings you home. So does {home}.|press {home} and you are home.>> Try it."),
 		func() -> bool: return hud.view.is_home(),
 		func() -> Variant: return _small_button("home"))
-	_step("lumber", "Now to work. A village is a pile of wood that has been talked into something. <<Open Gathering, take the Lumber Camp|Press {pad_build} for the shelf, turn to Gathering with {pad_prev_town} and {pad_next_town}, take the Lumber Camp>> and put it down where I point. It wants trees around it.",
+	_step("lumber", Say.t("Now to work. A village is a pile of wood that has been talked into something. <<Open Gathering, take the Lumber Camp|Press {pad_build} for the shelf, turn to Gathering with {pad_prev_town} and {pad_next_town}, take the Lumber Camp>> and put it down where I point. It wants trees around it."),
 		_has.bind("lumber_camp"), _build.bind("lumber_camp"))
-	_step("food", "People also insist on eating. A Forager's Hut lives off bushes and woods, in every season. Same drawer as before.",
+	_step("food", Say.t("People also insist on eating. A Forager's Hut lives off bushes and woods, in every season. Same drawer as before."),
 		_has.bind("forager"), _build.bind("forager"))
-	_step("houses", "Your people only multiply when there are empty beds. Two Houses, please, from Homes. <<Hold Shift to place more than one at a time.|You keep the plan in hand until you press {back}.>>",
+	_step("houses", Say.t("Your people only multiply when there are empty beds. Two Houses, please, from Homes. <<Hold Shift to place more than one at a time.|You keep the plan in hand until you press {back}.>>"),
 		_has.bind("house", 2), _build.bind("house"))
-	_step("workplace", "While they hammer: <<click|go and press {pad_select} on>> your Lumber Camp. Every building will tell you what is the matter with it, if you ask.",
+	_step("workplace", Say.t("While they hammer: <<click|go and press {pad_select} on>> your Lumber Camp. Every building will tell you what is the matter with it, if you ask."),
 		func() -> bool: return _selected_workplace(), func() -> Variant: return _building_rect("lumber_camp"))
-	_step("workers", "Here is who works in it. <<|Press {focus_hud} to get to the card, and {back} to leave it.>> They come and go by themselves, which is usually wiser than we are. Take one away with minus or add one with plus, just to have done it.",
+	_step("workers", Say.t("Here is who works in it. <<|Press {focus_hud} to get to the card, and {back} to leave it.>> They come and go by themselves, which is usually wiser than we are. Take one away with minus or add one with plus, just to have done it."),
 		func() -> bool: return _fixed_crew(), func() -> Variant: return _card("_staff", "lumber_camp"))
-	_step("auto", "Splendid. From now on that number is an order, and they will stand by it until they starve. Press Auto to give them their freedom back. They always know where they are needed.",
+	_step("auto", Say.t("Splendid. From now on that number is an order, and they will stand by it until they starve. Press Auto to give them their freedom back. They always know where they are needed."),
 		func() -> bool: return not _fixed_crew(), _auto)
-	_step("larder", "Up here is your larder: what is in it, and what comes in or goes out each minute. A green number is a good number. Anything red here is tomorrow's shouting.",
-		Callable(), func() -> Variant: return _chip("food"), "Noted")
-	_step("seasons", "And this is the year. Farms do best in autumn and next to nothing in winter, so nobody should meet the snow with an empty larder. <<The buttons beside it pause time or hurry it along. {pause_game} and + work too.|Hold {pad_wheel} for a wheel that can pause time or hurry it along.>>",
-		Callable(), func() -> Variant: return _calendar(), "Winter. Noted")
-	_step("research", "Your people know things. Not many, so let us add one. Open the book of technologies<<| on the wheel of {pad_windows}>> and pick Agriculture.",
+	_step("larder", Say.t("Up here is your larder: what is in it, and what comes in or goes out each minute. A green number is a good number. Anything red here is tomorrow's shouting."),
+		Callable(), func() -> Variant: return _chip("food"), Say.t("Noted"))
+	_step("seasons", Say.t("And this is the year. Farms do best in autumn and next to nothing in winter, so nobody should meet the snow with an empty larder. <<The buttons beside it pause time or hurry it along. {pause_game} and + work too.|Hold {pad_wheel} for a wheel that can pause time or hurry it along.>>"),
+		Callable(), func() -> Variant: return _calendar(), Say.t("Winter. Noted"))
+	_step("research", Say.t("Your people know things. Not many, so let us add one. Open the book of technologies<<| on the wheel of {pad_windows}>> and pick Agriculture."),
 		func() -> bool: return _studies("agriculture"), func() -> Variant: return _tech("agriculture"))
 	_step("plan", _plan_text, func() -> bool: return _studies("carpentry") and _studies("agriculture"), _plan)
-	_step("scouts", "Close the book. You have one squad of scouts, and they are bored. <<Click them.|Press {next_idle} and there they are.>>",
+	_step("scouts", Say.t("Close the book. You have one squad of scouts, and they are bored. <<Click them.|Press {next_idle} and there they are.>>"),
 		func() -> bool: return _exploring() or _selected_unit("scout"), func() -> Variant: return _scout())
-	_step("explore", "Tell them to explore on their own<<|, with {pad_wheel}>>. They like nothing better, and it keeps them out of the pantry.",
+	_step("explore", Say.t("Tell them to explore on their own<<|, with {pad_wheel}>>. They like nothing better, and it keeps them out of the pantry."),
 		func() -> bool: return _exploring() or Game.my_units("scout").is_empty(), func() -> Variant: return _explore())
-	_step("law", "You may also pass a law. It costs nothing the first time, which is how it starts. Open the realm<<| on the wheel of {pad_windows}>>, turn to Laws and choose one that sounds like you.",
+	_step("law", Say.t("You may also pass a law. It costs nothing the first time, which is how it starts. Open the realm<<| on the wheel of {pad_windows}>>, turn to Laws and choose one that sounds like you."),
 		func() -> bool: return (Db.own()["policies"] as Array).any(func(p: Variant) -> bool: return p != null), func() -> Variant: return _law())
-	_step("well", "Now for comfort. Huts turn into cottages by themselves once they have clean water and somewhere to be grateful. Water first: a Well, in reach of your houses.",
+	_step("well", Say.t("Now for comfort. Huts turn into cottages by themselves once they have clean water and somewhere to be grateful. Water first: a Well, in reach of your houses."),
 		_has.bind("well"), _build.bind("well"))
-	_step("shrine", "And a Shrine, for the being grateful. Keep it near the houses too. The circle shows how far it is heard.",
+	_step("shrine", Say.t("And a Shrine, for the being grateful. Keep it near the houses too. The circle shows how far it is heard."),
 		_has.bind("shrine"), _build.bind("shrine"))
 	_step("farm", _farm_text, _has.bind("farm"), _farm)
-	_step("cottage", "Watch your houses. Those with water, faith and enough people inside will grow into cottages, which hold more people and pay more tax. It takes some planks, and I have put a few aside for you.",
+	_step("cottage", Say.t("Watch your houses. Those with water, faith and enough people inside will grow into cottages, which hold more people and pay more tax. It takes some planks, and I have put a few aside for you."),
 		func() -> bool: return _cottage(), func() -> Variant: return _best_home())
-	_step("idle", "Your scholars have run out of things to think about, and it shows. Pick anything you like. Pottery is useful and Storytelling is cheap. Five technologies bring a new age, and with it another law.",
+	_step("idle", Say.t("Your scholars have run out of things to think about, and it shows. Pick anything you like. Pottery is useful and Storytelling is cheap. Five technologies bring a new age, and with it another law."),
 		func() -> bool: return Db.own().get("researching") != null or (Db.own()["known"] as Array).size() >= 5, func() -> Variant: return _any_tech())
 	_step("neighbour", _neighbour_text, func() -> bool: return _friend() >= 0, _look_for_neighbour)
-	_step("pact", "So there you have neighbours, and nice ones. They have already shown your people how a market works, for nothing, which I find suspicious but useful. Open Diplomacy and offer them a trade pact.",
+	_step("pact", Say.t("So there you have neighbours, and nice ones. They have already shown your people how a market works, for nothing, which I find suspicious but useful. Open Diplomacy and offer them a trade pact."),
 		func() -> bool: return _pact(), func() -> Variant: return _pact_button())
 	_step("market", _market_text, _has.bind("market"), _market)
 	_step("deal", _deal_text, func() -> bool: return _dealt, func() -> Variant: return _sell())
 	_step("militia", _militia_text, func() -> bool: return _militia() >= MILITIA or _raid_over(), func() -> Variant: return _train_militia())
 	_step("raid", _raid_text, func() -> bool: return _raid_over(), func() -> Variant: return _raiders())
-	_step("bye", "That is all I know that fits on a page. The list on the left will always have something useful for you to do, and the question mark up there has the long version. The world goes on from here, and it is yours. I shall be in the archive, being right about things.",
-		Callable(), func() -> Variant: return hud._goals, "Thank you, Mistress Quill")
+	_step("bye", Say.t("That is all I know that fits on a page. The list on the left will always have something useful for you to do, and the question mark up there has the long version. The world goes on from here, and it is yours. I shall be in the archive, being right about things."),
+		Callable(), func() -> Variant: return hud._goals, Say.t("Thank you, Mistress Quill"))
 
 
 func _step(id: String, say: Variant, done := Callable(), show := Callable(), button := "") -> void:
@@ -106,9 +106,9 @@ func watch() -> void:
 ## Something that comes up in the middle of a step and is worth a word. Empty most of the time.
 func aside() -> String:
 	if hud.dilemma_open():
-		return "Ah, one of these. People will bring you things to decide. There is no wrong answer, only consequences, and if you say nothing for long enough they will choose the cheapest one for you."
+		return Say.t("Ah, one of these. People will bring you things to decide. There is no wrong answer, only consequences, and if you say nothing for long enough they will choose the cheapest one for you.")
 	if _early and _raid_on() and _militia() < MILITIA:
-		return "Raiders, and they have not even knocked. <<Click|Select>> your Town Hall and train two squads of Militia. It shoots arrows as well, so stay close to it. They only want what is in the larder. The rest of the lesson can wait."
+		return Say.t("Raiders, and they have not even knocked. <<Click|Select>> your Town Hall and train two squads of Militia. It shoots arrows as well, so stay close to it. They only want what is in the larder. The rest of the lesson can wait.")
 	return ""
 
 
@@ -199,53 +199,53 @@ func _raid_on() -> bool:
 func _plan_text() -> String:
 	if not _studies("agriculture"):
 		if _studies("carpentry"):
-			return "Ah. <<Without Shift|Unless you tell them to plan it>>, scholars drop one book to open another, and now nobody is studying Agriculture. <<Hold Shift and click|Go and press {nav_second} on>> it, and it goes back on the pile."
-		return "Agriculture first, since we do like to eat. <<Click|Pick>> it, and then we shall make a plan."
-	return "Scholars dislike surprises. <<Hold Shift and click|Press {nav_second} on>> Carpentry, and they will study it next without being asked."
+			return Say.t("Ah. <<Without Shift|Unless you tell them to plan it>>, scholars drop one book to open another, and now nobody is studying Agriculture. <<Hold Shift and click|Go and press {nav_second} on>> it, and it goes back on the pile.")
+		return Say.t("Agriculture first, since we do like to eat. <<Click|Pick>> it, and then we shall make a plan.")
+	return Say.t("Scholars dislike surprises. <<Hold Shift and click|Press {nav_second} on>> Carpentry, and they will study it next without being asked.")
 
 
 func _market_text() -> String:
 	if not _known("trade") and not _has("market"):
-		return "A market would be next, but nobody here knows how to keep one. The neighbours do, and they like to show off. " + ("Your scouts will find them soon." if _exploring() else "Send your scouts exploring until they find them.")
-	return "A Market Square next, from Homes. It earns gold, and it lets you turn what you have into what you need."
+		return Say.t("A market would be next, but nobody here knows how to keep one. The neighbours do, and they like to show off.") + " " + (Say.t("Your scouts will find them soon.") if _exploring() else Say.t("Send your scouts exploring until they find them."))
+	return Say.t("A Market Square next, from Homes. It earns gold, and it lets you turn what you have into what you need.")
 
 
 func _farm_text() -> String:
 	if not _studies("agriculture"):
-		return "A Farm would be next, but nobody is studying Agriculture. Open the book of technologies and pick it. <<Hold Shift|Use {nav_second}>> if you do not want to interrupt anybody."
+		return Say.t("A Farm would be next, but nobody is studying Agriculture. Open the book of technologies and pick it. <<Hold Shift|Use {nav_second}>> if you do not want to interrupt anybody.")
 	if not _known("agriculture") and str(Db.own().get("researching")) != "agriculture":
-		return "Agriculture is on your scholars' list, right after what they are reading now. Do as you please until then. I will be here, not tapping my foot."
+		return Say.t("Agriculture is on your scholars' list, right after what they are reading now. Do as you please until then. I will be here, not tapping my foot.")
 	if not _known("agriculture"):
-		return "Your scholars are nearly done with Agriculture. The bar on the left shows how nearly. Do as you please until then. I will be here, not tapping my foot."
-	return "Agriculture! The idea is that food stays where you put it. Build a Farm on good soil, light green if you can get it."
+		return Say.t("Your scholars are nearly done with Agriculture. The bar on the left shows how nearly. Do as you please until then. I will be here, not tapping my foot.")
+	return Say.t("Agriculture! The idea is that food stays where you put it. Build a Farm on good soil, light green if you can get it.")
 
 
 func _neighbour_text() -> String:
 	if Game.my_units("scout").is_empty():
-		return "Ah. The scouts are no more. It happens to the curious. <<Click|Select>> your Town Hall and train new ones, and tell them to explore."
+		return Say.t("Ah. The scouts are no more. It happens to the curious. <<Click|Select>> your Town Hall and train new ones, and tell them to explore.")
 	if not _exploring():
-		return "Somebody else lives in this valley. I have seen their smoke. Send your scouts exploring until they find out who it is."
-	return "Somebody else lives in this valley. I have seen their smoke. Your scouts will run into them any moment now. Use the time: more houses are never wrong, and neither is a Quarry on a stone outcrop."
+		return Say.t("Somebody else lives in this valley. I have seen their smoke. Send your scouts exploring until they find out who it is.")
+	return Say.t("Somebody else lives in this valley. I have seen their smoke. Your scouts will run into them any moment now. Use the time: more houses are never wrong, and neither is a Quarry on a stone outcrop.")
 
 
 func _deal_text() -> String:
 	if not _has("market"):
-		return "To sell anything we need a market first. " + _market_text()
+		return Say.t("To sell anything we need a market first.") + " " + _market_text()
 	if not _built("market"):
-		return "They are putting up the stalls. Once it stands, open the market and sell something you have too much of."
-	return "The market is open. Sell a little of something you have plenty of, or buy what you lack. Every deal moves the price, so do not be greedy all at once."
+		return Say.t("They are putting up the stalls. Once it stands, open the market and sell something you have too much of.")
+	return Say.t("The market is open. Sell a little of something you have plenty of, or buy what you lack. Every deal moves the price, so do not be greedy all at once.")
 
 
 func _militia_text() -> String:
 	if _raid_on():
-		return "Somebody has heard about your market. Never mind the timing. <<Click|Select>> your Town Hall and train two squads of Militia, now would be good."
-	return "One unpleasant matter. A village with a market is a village worth robbing. <<Click|Select>> your Town Hall and train two squads of Militia. They are bakers with clubs, but they are your bakers."
+		return Say.t("Somebody has heard about your market. Never mind the timing. <<Click|Select>> your Town Hall and train two squads of Militia, now would be good.")
+	return Say.t("One unpleasant matter. A village with a market is a village worth robbing. <<Click|Select>> your Town Hall and train two squads of Militia. They are bakers with clubs, but they are your bakers.")
 
 
 func _raid_text() -> String:
 	if not _raid_on():
-		return "Good. There is a band of ruffians in the hills who will want to meet them. Your Town Hall shoots arrows, so stay close to it. <<Drag a box around your squads to select them.|Tap {pad_box} to select every soldier in view, or hold it to draw a box around them.>>"
-	return "There they are! Select your Militia and <<right-click|press {pad_order} on>> the raiders. Fight near the Town Hall, which has archers in the attic."
+		return Say.t("Good. There is a band of ruffians in the hills who will want to meet them. Your Town Hall shoots arrows, so stay close to it. <<Drag a box around your squads to select them.|Tap {pad_box} to select every soldier in view, or hold it to draw a box around them.>>")
+	return Say.t("There they are! Select your Militia and <<right-click|press {pad_order} on>> the raiders. Fight near the Town Hall, which has archers in the attic.")
 
 
 # --- What she points at -------------------------------------------------------------
@@ -433,7 +433,7 @@ func _pact_button() -> Variant:
 	if hud._panel_id != "diplomacy":
 		return hud._shortcuts["diplomacy"] if hud._right.visible else _way_out()
 	for b: Button in hud._windows[0].body.find_children("*", "Button", true, false):
-		if b.text == str((DiplomacyPanel.DEALS["trade_pact"] as Array)[0]):
+		if b.text == Say.known(str((DiplomacyPanel.DEALS["trade_pact"] as Array)[0])):
 			return b
 	return null
 

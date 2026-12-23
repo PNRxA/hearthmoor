@@ -8,6 +8,7 @@ use hm_server::{
     online::{Error, GuestDoor, HostStatus, Lilypad, Online, Route, lilypad, wanted},
     proof::{Watchword, has_signed},
 };
+use hm_words::say;
 use lilypad::{Code, JoinOptions, JoinStatus, Joining};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use std::{
@@ -35,33 +36,61 @@ fn server_address() -> Option<String> {
 pub fn trouble() -> String {
     match server_address().map(|a| a.parse::<lilypad::ServerAddr>()) {
         Some(Ok(_)) => String::new(),
-        Some(Err(e)) => e.to_string(),
-        None => "Online play is not set up in this build of the game. Everything else works as usual.".into(),
+        Some(Err(e)) => said(&e),
+        None => say!("Online play is not set up in this build of the game. Everything else works as usual."),
     }
 }
 
-/// What went wrong, in words for players. Lilypad has them too, but does not know which of two versions is the older one.
+/// What went wrong, in words for players. Lilypad has them too, but only in English, and it does not know which of two versions is
+/// the older one.
 pub fn said(e: &Error) -> String {
-    let Error::VersionMismatch { host } = e else {
-        return e.to_string();
+    let host = match e {
+        Error::VersionMismatch { host } => host,
+        Error::BadServerAddress => return say!("The online server address in the settings is not valid."),
+        Error::ServerUnreachable => {
+            return say!("The online server can't be reached. Check your internet connection and try again.");
+        }
+        Error::ServerNotTrusted => {
+            return say!(
+                "The online server is not the one this game expects. Update the game or check the server address."
+            );
+        }
+        Error::ServerFull => return say!("The online server is full right now. Try again later."),
+        Error::TooManyAttempts => return say!("Too many attempts. Wait a minute and try again."),
+        Error::BadCode => return say!("That is not a valid code. Codes look like {code}.", code = "7K3M-QX9D"),
+        Error::CodeNotFound => {
+            return say!(
+                "No game with that code is online. Check the code, and that your friend's game is still open."
+            );
+        }
+        Error::WrongGame => return say!("That code belongs to a different game."),
+        Error::HostFull => return say!("That game is full."),
+        Error::HostNotOpen => return say!("That game is not letting anybody new in at the moment."),
+        Error::Kicked => return say!("The host removed you from the game."),
+        Error::HostGone => return say!("The host has closed the game or lost their connection."),
+        Error::TimedOut => return say!("The host could not be reached. Try again in a moment."),
+        Error::CodeIsPermanent => return say!("This server always keeps its code."),
+        Error::ServerTooOld => return say!("The online server is too old to give out a new code."),
+        Error::Local(why) => return say!("Something went wrong on this computer: {why}", why),
+        e => return e.to_string(),
     };
     match host.parse::<u32>() {
         Ok(host) if host < PROTOCOL_VERSION => {
-            "Your friend's game is older than yours. They have to update it, then you can play together.".into()
+            say!("Your friend's game is older than yours. They have to update it, then you can play together.")
         }
         Ok(host) if host > PROTOCOL_VERSION => {
-            "Your game is older than your friend's. Update it, then you can play together.".into()
+            say!("Your game is older than your friend's. Update it, then you can play together.")
         }
-        _ => "Your friend has another version of the game. Both of you need the newest one.".into(),
+        _ => say!("Your friend has another version of the game. Both of you need the newest one."),
     }
 }
 
 /// The same for a host whose game keeps trying by itself. Lilypad would ask them to try again, for which there is no button.
 pub fn said_while_trying(e: &Error) -> String {
     match e {
-        Error::ServerUnreachable => "The online server can't be reached at the moment.".into(),
-        Error::ServerFull => "The online server is full at the moment.".into(),
-        Error::TooManyAttempts => "The online server is too busy at the moment.".into(),
+        Error::ServerUnreachable => say!("The online server can't be reached at the moment."),
+        Error::ServerFull => say!("The online server is full at the moment."),
+        Error::TooManyAttempts => say!("The online server is too busy at the moment."),
         e => said(e),
     }
 }
@@ -251,7 +280,7 @@ impl Desk {
         if let Some((_, lily)) = self.lily.as_ref().filter(|l| l.0 == address) {
             return Ok(lily.clone());
         }
-        let lily = Arc::new(lilypad(&address).map_err(|e| e.to_string())?);
+        let lily = Arc::new(lilypad(&address).map_err(|e| said(&e))?);
         self.lily = Some((address, lily.clone()));
         Ok(lily)
     }
@@ -259,7 +288,7 @@ impl Desk {
     pub fn join(&mut self, typed: &str, hide_ip: bool, root: [u8; 32]) -> Result<Invitation, String> {
         let options = JoinOptions { relay_only: hide_ip };
         let lily = self.lily()?;
-        Invitation::new(lily, typed, options, root).map_err(|e| e.to_string())
+        Invitation::new(lily, typed, options, root).map_err(|e| said(&e))
     }
 
     /// Puts our world online, on a door of its own that nobody but Lilypad is told about.
@@ -268,7 +297,7 @@ impl Desk {
         if self.hosted.is_none() {
             let door = GuestDoor::open(door.clone(), lily, OPEN_GAME_PLAYERS, OPEN_GAME_PLAYERS - 1, false);
             self.hosted = Some(Hosted {
-                door: door.map_err(|e| format!("Could not open your world: {e:#}"))?,
+                door: door.map_err(|e| say!("Could not open your world: {why}", why = format!("{e:#}")))?,
                 online: None,
                 hidden: hide_ip,
                 was: HostStatus::Starting,
@@ -296,7 +325,7 @@ impl Desk {
     /// Guests are told, and cut off. The game goes on.
     pub fn stop(&mut self) {
         if let Some(online) = self.hosted.as_mut().and_then(|h| h.online.take()) {
-            Arc::new(online).close("Your friend has stopped hosting online.");
+            Arc::new(online).close(&say!("Your friend has stopped hosting online."));
         }
     }
 
@@ -453,7 +482,7 @@ mod tests {
         assert!(!invitation.is_lasting());
         assert!(matches!(invitation.status(), JoinStatus::Connected { .. }));
         online.kick(online.guests()[0].id);
-        assert_eq!(ended(&guest), Error::Kicked.to_string());
+        assert_eq!(ended(&guest), said(&Error::Kicked));
         assert_eq!(invitation.status(), JoinStatus::Ended(Error::Kicked));
         // The code is still good, but whoever was thrown out does not knock again by themselves.
         std::thread::sleep(Duration::from_secs(3));
@@ -473,16 +502,16 @@ mod tests {
         let (guest, _) = link(&at, &code.to_string());
         play(&guest);
         drop(online);
-        assert_eq!(ended(&guest), Error::HostGone.to_string());
+        assert_eq!(ended(&guest), said(&Error::HostGone));
 
         let (nobody, _) = link(&at, &code.to_string());
-        assert_eq!(ended(&nobody), Error::CodeNotFound.to_string());
+        assert_eq!(ended(&nobody), said(&Error::CodeNotFound));
         let friend = lily(&at);
         rt.block_on(at.shut_down());
         let options = JoinOptions::default();
         let gone = Arc::new(Invitation::new(friend, &code.to_string(), options, ROOT).unwrap());
         let nobody = open(gone);
-        assert_eq!(ended(&nobody), Error::ServerUnreachable.to_string());
+        assert_eq!(ended(&nobody), said(&Error::ServerUnreachable));
     }
 
     /// Somebody else's program behind a code, which may say anything.
@@ -731,7 +760,7 @@ mod tests {
             if !lasting {
                 // A friend who does not come back gets another code next time.
                 let since = Instant::now();
-                assert_eq!(ended(&link), Error::HostGone.to_string());
+                assert_eq!(ended(&link), said(&Error::HostGone));
                 assert!(since.elapsed() < Duration::from_secs(12));
             }
         }

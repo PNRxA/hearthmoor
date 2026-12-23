@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::governors::Governor;
+use hm_words::english;
 
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
 
@@ -110,7 +111,7 @@ fn governors_ask_and_leave_when_nobody_listens() {
     run(&mut sim, 2);
     assert!(sim.civs[0].life.governors.is_empty() && sim.civs[0].life.prestige > 0);
     let told = sim.chronicle_for(A).events;
-    assert!(told.iter().filter(|e| e.text.contains(g.name())).count() >= 2);
+    assert!(told.iter().filter(|e| english(&e.text).contains(g.name())).count() >= 2);
 }
 
 #[test]
@@ -162,7 +163,7 @@ fn halls_do_one_thing_at_a_time() {
         sim.civs[0]
             .happiness_factors
             .iter()
-            .any(|f| f.0 == "Town life" && f.1 == 2.0)
+            .any(|f| english(&f.0) == "Town life" && f.1 == 2.0)
     );
     assert_eq!(sim.command(A, &start(Project::VillageGreen)), Err(Er::LimitReached));
 
@@ -306,7 +307,7 @@ fn only_the_first_does_a_great_deed() {
     // Everyone hears of it, but not where they live.
     let events = sim.drain_events();
     let told = events.iter().find_map(|e| match e {
-        SimEvent::Notice(Audience::All, n) if n.text.starts_with("Great deed") => Some(n),
+        SimEvent::Notice(Audience::All, n) if english(&n.text).starts_with("Great deed") => Some(n),
         _ => None,
     });
     assert_eq!(told.expect("news of the deed").at, None);
@@ -336,7 +337,12 @@ fn the_hearth_tree_ends_an_era_and_the_world_goes_on() {
         1,
         "strangers know nothing of each other"
     );
-    assert!(!sim.chronicle_for(Z).events.iter().any(|e| e.text.contains("feast")));
+    assert!(
+        !sim.chronicle_for(Z)
+            .events
+            .iter()
+            .any(|e| english(&e.text).contains("feast"))
+    );
     sim.civs[0].camps_cleared = 8;
     sim.deeds_step(0);
 
@@ -352,7 +358,7 @@ fn the_hearth_tree_ends_an_era_and_the_world_goes_on() {
     let told = sim.chronicle_for(Z);
     assert_eq!((told.era, told.past.len(), told.past[0].winner), (2, 1, A));
     assert_eq!(told.lines.len(), 2, "the book is read out to everyone");
-    assert!(told.events.iter().any(|e| e.text.contains("feast")));
+    assert!(told.events.iter().any(|e| english(&e.text).contains("feast")));
     assert_eq!(sim.civs_for(Z)[0].laurels, 1);
     assert!(sim.annals.deeds[Deed::QuietRoads.index()].is_none(), "open again");
     // The largest realm there is does not end the new era by being what it already was.

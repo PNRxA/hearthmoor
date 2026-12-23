@@ -2,10 +2,11 @@ class_name BuildingCard
 extends VBoxContainer
 ## Everything about one building, and the orders its owner can give.
 
+# translate
 const STATES := {
 	"constructing": ["Under construction", "Amber", "builders"], "working": ["Working", "Good", "check"], "passive": ["In good order", "Muted", "check"],
-	"paused": ["Paused", "Amber", "pause"], "no_workers": ["No workers", "Bad", "workers"], "missing_input": ["Waiting for %s", "Bad", "warning"],
-	"storage_full": ["Stores are full of %s", "Amber", "storage"], "burning": ["On fire!", "Bad", "danger"],
+	"paused": ["Paused", "Amber", "pause"], "no_workers": ["No workers", "Bad", "workers"], "missing_input": ["Waiting for: {goods}", "Bad", "warning"],
+	"storage_full": ["The stores are full: {goods}", "Amber", "storage"], "burning": ["On fire!", "Bad", "danger"],
 }
 const RAISABLE: Array[String] = ["town_center"]
 
@@ -69,9 +70,9 @@ func _ready() -> void:
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rename = Ui.button("", "edit", _begin_rename, "SmallButton")
 	_rename.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	Ui.tip(_rename, "Rename this town")
+	Ui.tip(_rename, Say.t("Rename this town"))
 	_rename.set_meta("nav_late", true)
-	_edit = Form.line("", "Town name", 24)
+	_edit = Form.line("", Say.t("Town name"), 24)
 	_edit.visible = false
 	_edit.set_meta("type_now", true)
 	_edit.text_submitted.connect(_finish_rename)
@@ -87,7 +88,7 @@ func _ready() -> void:
 	_hp.size_flags_horizontal = Control.SIZE_FILL
 	_hp.custom_minimum_size.x = 90
 	_hp.mouse_filter = Control.MOUSE_FILTER_PASS
-	Ui.tip(_hp, func() -> String: return "Condition\n%d of %d" % [int(_view.get("hp", 0)), int(_view.get("max_hp", 0))])
+	Ui.tip(_hp, func() -> String: return Say.t("Condition\n{hp} of {max_hp}", {hp = int(_view.get("hp", 0)), max_hp = int(_view.get("max_hp", 0))}))
 	add_child(Ui.hbox(6, [_state_icon, _state, _hp]))
 	_progress = Meter.new(16, "gold")
 	add_child(_progress)
@@ -114,16 +115,16 @@ func _ready() -> void:
 func _build_staff() -> void:
 	_workers = Stepper.new(50)
 	_workers.stepped.connect(_step_workers)
-	_auto = Ui.button("Auto", "", func() -> void:
+	_auto = Ui.button(Say.t("Auto"), "", func() -> void:
 		_order("set_workers", {"workers": null if _auto.button_pressed else _workers_now()}), "SmallButton")
 	_auto.toggle_mode = true
-	Ui.tip(_auto, "Automatic staffing\nWorkers come and go as the realm needs them.")
+	Ui.tip(_auto, Say.t("Automatic staffing\nWorkers come and go as the realm needs them."))
 	_priority = Segments.new(0)
-	for p: Array in [["0", "arrow_down", "Low priority\nStaffed last"], ["1", "workers", "Normal priority"], ["2", "arrow_up", "High priority\nStaffed first"]]:
+	for p: Array in [["0", "arrow_down", Say.t("Low priority\nStaffed last")], ["1", "workers", Say.t("Normal priority")], ["2", "arrow_up", Say.t("High priority\nStaffed first")]]:
 		_priority.add(str(p[0]), "", str(p[1]), p[2], "SpeedButton")
 	_priority.picked.connect(func(id: String) -> void: _order("set_priority", {"priority": id.to_int()}))
 	var icon := Ui.img(Ui.icon("workers"), 16)
-	Ui.tip(icon, "Workers")
+	Ui.tip(icon, Say.t("Workers"))
 	_staff = Ui.hbox(6, [icon, _workers, _auto, Ui.spacer(), _priority])
 	_detail.add_child(_staff)
 
@@ -132,7 +133,7 @@ func _build_output() -> void:
 	_flows = Tokens.new()
 	_flows.mouse_filter = Control.MOUSE_FILTER_PASS
 	Ui.tip(_flows, func() -> String:
-		var out := "Goods per minute"
+		var out := Say.t("Goods per minute")
 		var flows: Dictionary = _det().get("flows", {})
 		for r: String in flows:
 			out += "\n[i resource/%s] %s  %s" % [r, Db.label("resources", r), Ui.delta(float(flows[r]))]
@@ -140,7 +141,7 @@ func _build_output() -> void:
 	_efficiency = Ui.label("")
 	Ui.tip(_efficiency, _efficiency_tip)
 	_cycle = Meter.new(8, "blue")
-	_output = Ui.hbox(8, [_flows, Ui.label("per min", "Dim"), _cycle, _efficiency])
+	_output = Ui.hbox(8, [_flows, Ui.label(Say.t("per min"), "Dim"), _cycle, _efficiency])
 	_detail.add_child(_output)
 	_offers = Rich.new().wrap()
 	_detail.add_child(_offers)
@@ -163,24 +164,25 @@ func _build_training() -> void:
 	_queue_row = Ui.hbox(4)
 	_queue_bar = Meter.new(16, "blue")
 	_rally = Ui.button("", "rally", _set_rally, "SmallButton")
-	Ui.tip(_rally, "Rally point\nNew units walk here. <<Right click|{nav_second}>> to clear.")
-	Pad.second(_rally, "Clear", func() -> void: Game.command("set_rally", {"building": _id, "at": null}))
+	Ui.tip(_rally, Say.t("Rally point\nNew units walk here. <<Right click|{nav_second}>> to clear."))
+	# translators: a button that takes the rally point or the key away
+	Pad.second(_rally, Say.t("Clear"), func() -> void: Game.command("set_rally", {"building": _id, "at": null}))
 	_rally.gui_input.connect(func(e: InputEvent) -> void:
 		var b := e as InputEventMouseButton
 		if b != null and b.pressed and b.button_index == MOUSE_BUTTON_RIGHT:
 			Game.command("set_rally", {"building": _id, "at": null}))
-	var top := Ui.hbox(6, [Ui.label("Train", "Muted"), Ui.spacer(), _rally])
+	var top := Ui.hbox(6, [Ui.label(Say.t("Train"), "Muted"), Ui.spacer(), _rally])
 	_train = Ui.vbox(4, [top, _train_row, _queue_row, _queue_bar])
 	_detail.add_child(_train)
 
 
 func _build_footer() -> void:
-	_pause = Ui.button("Pause", "pause", func() -> void:
+	_pause = Ui.button(Say.t("Pause"), "pause", func() -> void:
 		_order("set_paused", {"paused": str((_view["state"] as Dictionary)["type"]) != "paused"}), "SmallButton")
-	_repair = Ui.button("Repair", "repair", func() -> void: _order("repair", {}), "SmallButton")
-	Ui.tip(_repair, "Repair\nBuilders mend the damage for a share of the building's cost.")
+	_repair = Ui.button(Say.t("Repair"), "repair", func() -> void: _order("repair", {}), "SmallButton")
+	Ui.tip(_repair, Say.t("Repair\nBuilders mend the damage for a share of the building's cost."))
 	_raze = Ui.button("", "demolish", _demolish, "SmallButton")
-	Ui.tip(_raze, "Demolish\nTear it down for some of the materials.")
+	Ui.tip(_raze, Say.t("Demolish\nTear it down for some of the materials."))
 	_detail.add_child(Ui.hbox(4, [_pause, _repair, Ui.spacer(), _raze]))
 
 
@@ -233,10 +235,10 @@ func refresh() -> void:
 		var c := _hud.civ(int(b["owner"]))
 		if not c.is_empty():
 			_owner_crest.set_civ(str(c["culture"]), int(c["color"]))
-			_owner_name.text = "%s, %s" % [c["name"], str(Ui.RELATION_NAMES[str(c["relation"])]).to_lower()]
+			_owner_name.text = Say.pair(c["name"], Ui.relation(str(c["relation"])))
 	_faith.visible = b.get("faith") != null
 	if _faith.visible:
-		_faith.set_rich("[i faith/%s] Keeps %s" % [b["faith"], Db.label("faiths", str(b["faith"]))])
+		_faith.set_rich("[i faith/%s] %s" % [b["faith"], Say.t("Faith: {faith}", {faith = Db.label("faiths", str(b["faith"]))})])
 	var home := kind == "house" or town
 	_folk.show_place(_id if _ids.size() == 1 and (home or mine) else -1, home and str((b["state"] as Dictionary)["type"]) != "constructing")
 	var d := _det()
@@ -250,12 +252,10 @@ func _refresh_state(b: Dictionary) -> void:
 	var st: Dictionary = b["state"]
 	var type := str(st["type"])
 	var spec: Array = STATES.get(type, [type.capitalize(), "Muted", "info"])
-	var text := str(spec[0])
-	if text.contains("%s"):
-		text = text % Db.label("resources", str(st["value"])).to_lower()
+	var text := Say.known(str(spec[0]), {goods = Db.label("resources", str(st.get("value", "")))})
 	var hp := float(b["hp"]) / maxf(1.0, float(b["max_hp"]))
 	if type == "passive" and hp < 0.95:
-		text = "Damaged"
+		text = Say.t("Damaged")
 		spec = ["", "Amber", "repair"]
 	var det: Variant = b.get("detail")
 	var trouble: Variant = (det as Dictionary).get("trouble") if det is Dictionary else null
@@ -309,7 +309,7 @@ func _refresh_detail(b: Dictionary, d: Dictionary, def: Dictionary) -> void:
 		_refresh_training(d)
 	_pause.visible = built and (jobs > 0 or def.get("recipe") != null)
 	var paused := type == "paused"
-	_pause.text = "Resume" if paused else "Pause"
+	_pause.text = Say.t("Resume") if paused else Say.t("Pause")
 	_pause.icon = Ui.icon("play" if paused else "pause")
 	_repair.visible = built and float(b["hp"]) < float(b["max_hp"]) - 0.5
 
@@ -328,7 +328,7 @@ func _step_workers(dir: int) -> void:
 
 func _efficiency_tip() -> String:
 	var def := Db.building(_kind)
-	var t := "Efficiency\n%s" % Ui.colored("Staff, surroundings and realm bonuses together.", Ui.MUTED)
+	var t := Say.t("Efficiency") + "\n" + Ui.colored(Say.t("Staff, surroundings and realm bonuses together."), Ui.MUTED)
 	if not str(def.get("site", "")).is_empty():
 		t += "\n" + str(def["site"])
 	return t
@@ -350,19 +350,19 @@ func _offer_text(def: Dictionary) -> String:
 
 
 func _refresh_home(b: Dictionary, d: Dictionary) -> void:
-	_residents.text = "%d of %d live here" % [int(d["residents"]), int(d["capacity"])]
+	_residents.text = Say.t("{residents} of {capacity} live here", {residents = int(d["residents"]), capacity = int(d["capacity"])})
 	var tier := int(b["tier"])
 	var top := tier >= Db.list("house_tiers").size()
 	var next := Db.house_tier(tier + 1)
 	var missing: Array = d["missing"]
 	var shown: Array = Db.house_tier(tier)["needs"] if top else next["needs"]
 	if top:
-		_needs_title.text = "As fine as homes get. Keep it supplied:"
+		_needs_title.text = Say.t("As fine as homes get. Keep it supplied:")
 	elif missing.is_empty():
 		var ready: bool = Game.can_afford(next["upgrade_cost"] as Dictionary)
-		_needs_title.text = ("Growing into a %s soon" if ready else "Short of goods to become a %s:") % next["name"]
+		_needs_title.text = Say.t("Soon it grows: {house}", {house = next["name"]}) if ready else Say.t("Goods are missing for the next home: {house}", {house = next["name"]})
 	else:
-		_needs_title.text = "To become a %s:" % next["name"]
+		_needs_title.text = Say.t("For the next home: {house}", {house = next["name"]})
 	Ui.tip(_needs_title, "" if top else Tips.house_needs(tier))
 	_upgrade.visible = not top and missing.is_empty()
 	if _upgrade.visible:
@@ -379,7 +379,8 @@ func _refresh_home(b: Dictionary, d: Dictionary) -> void:
 		var service := Db.entry("services", s)
 		var row := Ui.hbox(4, [Ui.img(Ui.icon("check" if has else "cross"), 16), Ui.img(Ui.icon("service/" + s), 16),
 			Ui.label(str(service["name"]), "" if has else "Bad")])
-		Ui.tip(row, "%s\n%s\n%s" % [service["name"], Ui.colored("In reach", Ui.GOOD) if has else Ui.colored("Missing", Ui.BAD), service["desc"]])
+		# translators: whether a service reaches a house
+		Ui.tip(row, "%s\n%s\n%s" % [service["name"], Ui.colored(Say.t("In reach"), Ui.GOOD) if has else Ui.colored(Say.t("Missing"), Ui.BAD), service["desc"]])
 		_needs.add_child(row)
 
 
@@ -410,7 +411,7 @@ func _refresh_training(d: Dictionary) -> void:
 		var b := Ui.button("", "", func() -> void: Game.command("cancel_train", {"building": _id, "index": i}), "SlotButton")
 		b.custom_minimum_size = Vector2(28, 28)
 		b.expand_icon = true
-		Ui.tip(b, "Cancel\nYou get the full cost back.")
+		Ui.tip(b, Say.t("Cancel\nYou get the full cost back."))
 		_queue_icons.append(b)
 		_queue_row.add_child(b)
 	for i in _queue_icons.size():
@@ -427,7 +428,7 @@ func _refresh_training(d: Dictionary) -> void:
 
 func _set_rally() -> void:
 	var id := _id
-	_hud.pick_target("rally", "[i rally] <<Click|Pick>> where new units should gather.", func(tile: Vector2i, _u: int, _b: int) -> void:
+	_hud.pick_target("rally", "[i rally] " + Say.t("<<Click|Pick>> where new units should gather."), func(tile: Vector2i, _u: int, _b: int) -> void:
 		Game.command("set_rally", {"building": id, "at": Vector2(tile) + Vector2(0.5, 0.5)}))
 
 
@@ -437,7 +438,7 @@ func _demolish() -> void:
 		_disarm()
 		return
 	_raze_armed = true
-	Ui.set_text(_raze, "Really?")
+	Ui.set_text(_raze, Say.t("Really?"))
 	get_tree().create_timer(2.5).timeout.connect(_disarm)
 
 

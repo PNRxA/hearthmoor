@@ -19,6 +19,7 @@ pub use hm_mods::{Library, Loadout};
 pub use hm_sim::{Rules, SimConfig};
 
 use anyhow::{Context, Result};
+use hm_words::say;
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
@@ -283,7 +284,8 @@ impl Door {
 }
 
 fn listen(bind: SocketAddr) -> Result<std::net::TcpListener> {
-    let listener = std::net::TcpListener::bind(bind).with_context(|| format!("cannot listen on {bind}"))?;
+    let listener = std::net::TcpListener::bind(bind)
+        .with_context(|| say!("cannot listen on {address}", address = bind.to_string()))?;
     listener.set_nonblocking(true)?;
     Ok(listener)
 }

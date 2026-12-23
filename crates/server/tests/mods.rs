@@ -118,7 +118,7 @@ async fn saves_remember_their_mods() {
     let before = std::fs::read(dir.path().join("world.hearth")).unwrap();
     let why = || match spawn_with(cfg(Loadout::default()), quick()) {
         Ok(_) => panic!("it started"),
-        Err(e) => format!("{e:#}"),
+        Err(e) => hm_words::english(&format!("{e:#}")),
     };
     // Changed.
     files.insert(
@@ -217,7 +217,7 @@ async fn a_saved_world_needs_neither_its_map_nor_its_scenario() {
     }
     let why = match spawn_with(cfg(), quick()) {
         Ok(_) => panic!("it started"),
-        Err(e) => format!("{e:#}"),
+        Err(e) => hm_words::english(&format!("{e:#}")),
     };
     assert!(why.contains("There is no map \"home\" here."), "{why}");
 }

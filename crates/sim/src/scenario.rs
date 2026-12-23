@@ -9,6 +9,7 @@
 
 use crate::mods::TempKind;
 use crate::*;
+use hm_words::{known, mark, say};
 use std::collections::BTreeSet;
 
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
@@ -20,14 +21,14 @@ const MUSTER: u64 = 2 * MINUTE;
 /// Warbands in each attack.
 const WAVES: [usize; 12] = [1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 17, 20];
 const SIDES: [&str; 8] = [
-    "east",
-    "south-east",
-    "south",
-    "south-west",
-    "west",
-    "north-west",
-    "north",
-    "north-east",
+    mark!("They come from the east."),
+    mark!("They come from the south-east."),
+    mark!("They come from the south."),
+    mark!("They come from the south-west."),
+    mark!("They come from the west."),
+    mark!("They come from the north-west."),
+    mark!("They come from the north."),
+    mark!("They come from the north-east."),
 ];
 /// When raiders look in on the guided game, whether or not anybody is ready for them.
 const LESSON_RAID: u64 = 16 * MINUTE;
@@ -346,9 +347,9 @@ impl Sim {
                     .any(|afar| self.starter_work(civ, at, *kind, *afar).is_some());
                 if !stands {
                     self.civs[c].refund(kind.def().cost, 1.0);
-                    let text = format!(
-                        "There is no good place for this near your town: {}. You have been given what it costs instead.",
-                        kind.name()
+                    let text = say!(
+                        "There is no good place for this near your town: {building}. You have been given what it costs instead.",
+                        building = kind.word()
                     );
                     self.tell(civ, NoticeKind::Info, text, Some(at));
                 }
@@ -367,9 +368,9 @@ impl Sim {
         if t.scenario == Scenario::TwoHearths {
             self.befriend(t, civ);
         }
-        let text = format!(
-            "{} began before you came. Play along as you please: there is no medal in it for you, and your realm counts in nobody's result.",
-            t.scenario.name()
+        let text = say!(
+            "{scenario} began before you came. Play along as you please: there is no medal in it for you, and your realm counts in nobody's result.",
+            scenario = t.scenario.word()
         );
         self.tell(civ, NoticeKind::Info, text, self.capital(civ));
     }
@@ -555,7 +556,8 @@ impl Sim {
             if rival && !t.beaten {
                 t.beaten = true;
                 for c in t.runs.iter().filter(|r| r.1.done.is_none()).map(|r| CivId(*r.0)) {
-                    let text = "A rival has got there first. Finish anyway: second place still has a medal in it.";
+                    let text =
+                        say!("A rival has got there first. Finish anyway: second place still has a medal in it.");
                     self.tell(c, NoticeKind::Warning, text, None);
                 }
             }
@@ -605,9 +607,11 @@ impl Sim {
         if t.over() && def.winter {
             // The trial that `self` still holds is about to be replaced by `t`, which is over.
             self.trial = Some(t.clone());
-            let season = self.season().name().to_lowercase();
-            let text =
-                format!("The thaw! Water drips from every roof. By the calendar it is {season}, and nobody minds.");
+            let season = self.season().inside();
+            let text = say!(
+                "The thaw! Water drips from every roof. By the calendar it is {season}, and nobody minds.",
+                season
+            );
             self.notice(Audience::All, NoticeKind::Epic, text, None);
             // Whatever the sky was up to, it is spring now.
             self.weather_until = self.tick;
@@ -639,17 +643,28 @@ impl Sim {
         let (kind, text) = match medal {
             Some(m) => (
                 NoticeKind::Good,
-                format!("{}: {name} has earned {}.", t.scenario.name(), m.name().to_lowercase()),
+                say!(
+                    "{scenario}: {name} has earned a medal, {medal}.",
+                    scenario = t.scenario.word(),
+                    name,
+                    medal = m.word()
+                ),
             ),
             None => (
                 NoticeKind::Warning,
-                format!("{}: {name} goes home without a medal.", t.scenario.name()),
+                say!(
+                    "{scenario}: {name} goes home without a medal.",
+                    scenario = t.scenario.word(),
+                    name
+                ),
             ),
         };
         self.tell(civ, kind, text.clone(), None);
         self.chronicle(Some(civ), ChronicleKind::Deed, text);
         if !t.def().banned.is_empty() && !self.civs[c].fallen {
-            let text = "Your oath has been kept for as long as it was sworn. From now on your people may plough what they like.";
+            let text = say!(
+                "Your oath has been kept for as long as it was sworn. From now on your people may plough what they like."
+            );
             self.tell(civ, NoticeKind::Info, text, None);
         }
     }
@@ -740,12 +755,10 @@ impl Sim {
             let Some(side) = self.send_warbands(CivId(c), n, t.waves.is_multiple_of(4), until) else {
                 continue;
             };
-            let bands = if n == 1 { "one warband" } else { "warbands" };
-            let text = format!(
-                "Attack {} of {}: {}{bands} from the {side}.",
-                t.waves,
-                WAVES.len(),
-                if n == 1 { String::new() } else { format!("{n} ") },
+            let text = say!(
+                n => "Attack {wave} of {waves}: one warband. {side}",
+                "Attack {wave} of {waves}: {n} warbands. {side}",
+                wave = t.waves, waves = WAVES.len(), side = known(side, &[])
             );
             self.tell(CivId(c), NoticeKind::Danger, text, self.capital(CivId(c)));
         }
@@ -809,7 +822,10 @@ impl Sim {
             && !self.civs[c].knows(Tech::Trade)
         {
             let name = self.civs[usize::from(f)].name.clone();
-            let text = format!("{name} is delighted to have a neighbour, and shows your people how to keep a market.");
+            let text = say!(
+                "{name} is delighted to have a neighbour, and shows your people how to keep a market.",
+                name
+            );
             self.tell(civ, NoticeKind::Good, text, self.capital(CivId(f)));
             self.learn(c, Tech::Trade, false);
         }
@@ -819,8 +835,10 @@ impl Sim {
                 .count();
             if (squads >= 2 || ran >= LESSON_RAID) && ran > 3 * MINUTE {
                 if let Some(side) = self.send_warbands(civ, 1, false, self.tick + 4 * MINUTE) {
-                    let text =
-                        format!("A small band of raiders has been sighted, heading for your lands from the {side}.");
+                    let text = say!(
+                        "A small band of raiders has been sighted, heading for your lands. {side}",
+                        side = known(side, &[])
+                    );
                     self.tell(civ, NoticeKind::Danger, text, self.capital(civ));
                 }
                 t.waves = 1;

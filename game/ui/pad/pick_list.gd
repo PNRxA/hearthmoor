@@ -14,7 +14,7 @@ static func open(from: OptionButton) -> void:
 
 
 func _init(from: OptionButton) -> void:
-	super("Choose", Vector2(360, clampf(76.0 + from.item_count * 44.0, 140.0, 460.0)))
+	super(Say.t("Choose"), Vector2(360, clampf(76.0 + from.item_count * 44.0, 140.0, 460.0)))
 	_from = from
 
 

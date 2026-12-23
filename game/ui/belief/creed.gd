@@ -41,16 +41,16 @@ static func tenet_tip(tenet: Dictionary) -> String:
 ## Everything about a faith: what they say, what they ask, and how far it has come.
 static func tip(hud: Hud, faith: String) -> String:
 	var f := Db.entry("faiths", faith)
-	var t := "%s\n%s\n\"%s\"" % [f["name"], Ui.colored(str(f["desc"]), Ui.MUTED), f["saying"]]
+	var t := "%s\n%s\n%s" % [f["name"], Ui.colored(str(f["desc"]), Ui.MUTED), Say.quote(str(f["saying"]))]
 	var c := of(faith)
 	if c.is_empty():
 		return t
 	for id: String in c["tenets"]:
 		var tenet := Db.entry("tenets", id)
 		t += "\n---\n[i tenet/%s] %s\n%s" % [id, tenet["name"], does(tenet, false)]
-	t += "\n---\nFounded by %s%s" % [Ui.plain(who(hud, c["founder"])), "" if str(c["cradle"]).is_empty() else " at " + Ui.plain(str(c["cradle"]))]
+	t += "\n---\n" + (Say.t("Founded by: {realm}", {realm = Ui.plain(who(hud, c["founder"]))}) if str(c["cradle"]).is_empty() else Say.t("Founded by: {realm} ({town})", {realm = Ui.plain(who(hud, c["founder"])), town = Ui.plain(str(c["cradle"]))}))
 	if c["keeper"] != null and int(c["keeper"]) != int(c["founder"]):
-		t += "\n%s holds that place now, and gets the letters" % Ui.plain(who(hud, c["keeper"]))
+		t += "\n" + Say.t("Holds that place now, and gets the letters: {realm}", {realm = Ui.plain(who(hud, c["keeper"]))})
 	return t
 
 

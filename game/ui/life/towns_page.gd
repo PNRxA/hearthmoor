@@ -67,7 +67,7 @@ func _dress(t: Dictionary) -> void:
 	_busy.visible = busy != null
 	if busy != null:
 		_work.set_value(float((busy as Dictionary)["progress"]))
-		_work.caption = "Under way: %s" % Life.work_name(str((busy as Dictionary)["id"]), chosen)
+		_work.caption = Say.t("Under way: {what}", {what = Life.work_name(str((busy as Dictionary)["id"]), chosen)})
 	for p in _projects:
 		(p["button"] as Button).disabled = bool(p["locked"]) or busy != null or not Game.can_afford(p["cost"] as Dictionary)
 		(p["tokens"] as Tokens).set_cost(p["cost"] as Dictionary, not bool(p["locked"]))
@@ -79,7 +79,7 @@ func _dress(t: Dictionary) -> void:
 	for f in _focuses:
 		var on: bool = known and str(t["focus"]) == str(f["id"])
 		(f["button"] as Button).disabled = known and not on and not Game.can_afford({"gold": float(t["change_fee"])})
-		(f["name"] as Label).text = "Really?" if _armed == str(f["id"]) else str(f["title"])
+		(f["name"] as Label).text = Say.t("Really?") if _armed == str(f["id"]) else str(f["title"])
 	if known:
 		_stand(t)
 
@@ -141,11 +141,11 @@ static func _name(card: Button, title: String, about: String) -> void:
 
 func _known_for(box: VBoxContainer, t: Dictionary) -> void:
 	var none: bool = t["focus"] == null
-	box.add_child(Ui.label("What shall it be known for?" if none else "Known for", "Head"))
+	box.add_child(Ui.para(Say.t("What shall it be known for?") if none else Say.t("Known for"), "Head"))
 	_standing = Ui.vbox(0)
 	var page := Ui.vbox(6, [_standing])
 	if none:
-		page.add_child(Ui.para("A town that puts its heart into one thing becomes good at it. The more buildings fit, the faster its name spreads and the higher it can rise. The first choice is free."))
+		page.add_child(Ui.para(Say.t("A town that puts its heart into one thing becomes good at it. The more buildings fit, the faster its name spreads and the higher it can rise. The first choice is free.")))
 	var grid := CardFlow.new(Ui.em(170.0), 2)
 	for f: Dictionary in Db.list("focuses"):
 		var id := str(f["id"])
@@ -197,9 +197,9 @@ func _pick_focus(id: String) -> void:
 
 func _focus_tip(f: Dictionary) -> String:
 	var t := _town()
-	var tip := "%s\n%s\n---\n%s make its name.\n---\nAt rank 5\n%s" % [f["name"], Ui.colored(str(f["desc"]), Ui.MUTED), f["wants"], _at_rank(f, 5)]
+	var tip := "%s\n%s\n---\n%s\n---\n%s\n%s" % [f["name"], Ui.colored(str(f["desc"]), Ui.MUTED), Say.t("What counts: {buildings}", {buildings = f["wants"]}), Say.t("At rank {n}", {n = 5}), _at_rank(f, 5)]
 	if t.get("focus") != null and str(t["focus"]) != str(f["id"]):
-		tip += "\n---\nChanging a town's mind costs [i resource/gold] %d and all its renown." % int(t["change_fee"])
+		tip += "\n---\n" + Say.t("Changing a town's mind costs [i resource/gold] {n} and all its renown.", {n = int(t["change_fee"])})
 	return tip
 
 
@@ -231,11 +231,11 @@ func _standing_box(t: Dictionary) -> Control:
 		v.add_child(does)
 	if rank < 5:
 		_renown = Meter.new(16, "violet")
-		_renown.caption = "On the way to rank %d" % (rank + 1)
+		_renown.caption = Say.t("On the way to rank {n}", {n = int((rank + 1))})
 		v.add_child(_renown)
 		var have := int(t["weight"])
 		var need := int(t["needed"])
-		v.add_child(Ui.para("%d of the %d points in fitting buildings that rank %d needs. %s count." % [have, need, rank + 1, f["wants"]], "Muted" if have >= need else "Bad"))
+		v.add_child(Ui.para(Say.t("Points in fitting buildings: {have} of the {need} that rank {rank} needs. What counts: {buildings}", {have = int(have), need = int(need), rank = int(rank + 1), buildings = f["wants"]}), "Muted" if have >= need else "Bad"))
 	return Ui.box("PageInsetPanel", v)
 
 
@@ -243,26 +243,24 @@ func _hall(box: VBoxContainer, t: Dictionary) -> void:
 	var level := int(t["hall"])
 	var town := int(t["town"])
 	var next := Life.hall(level + 1)
-	var title := Ui.label(str(Life.hall(level)["name"]), "Head")
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.clip_text = true
+	var title := Ui.para(str(Life.hall(level)["name"]), "Head")
 	var gov := Life.governor_of(town)
-	var who := Ui.button(str(gov["name"]) if not gov.is_empty() else "No governor", "governor", func() -> void: _hud.open_realm("court"), "SmallButton")
+	var who := Ui.button(str(gov["name"]) if not gov.is_empty() else Say.t("No governor"), "governor", func() -> void: _hud.open_realm("court"), "SmallButton")
 	box.add_child(Ui.hbox(8, [title, who]))
 	_work = Meter.new(16, "gold")
 	var stop := Ui.button("", "close", func() -> void: Game.command("cancel_project", {"town": town}), "SmallButton")
-	Ui.tip(stop, "Give up\nYou get everything back.")
+	Ui.tip(stop, Say.t("Give up\nYou get everything back."))
 	_busy = Ui.hbox(8, [_work, stop])
 	box.add_child(_busy)
 	if next.is_empty():
 		return
 	var why := Life.hall_refusal(next)
-	_up = Ui.button("Raise a %s" % next["name"], "arrow_up", func() -> void: Game.command("upgrade_hall", {"town": town}))
+	_up = Ui.button(Say.t("Raise: {hall}", {hall = next["name"]}), "arrow_up", func() -> void: Game.command("upgrade_hall", {"town": town}))
 	_up.add_theme_constant_override("icon_max_width", 16)
 	Ui.tip(_up, func() -> String:
-		return "%s\n%s\n---\n[i housing] Beds for %d more\n[i storage] +%d storage\n[i culture] +%s culture per minute\nOpens the next row of works.\n---\n%s   [i time] %s" % [
-			next["name"], Ui.colored(str(next["desc"]), Ui.MUTED), int(next["beds"]), int(next["storage"]), Ui.trim(float(next["culture"])),
-			Tips.cost_line(next["cost"] as Dictionary), Ui.about(float(next["secs"]))])
+		return "%s\n%s\n---\n[i housing] %s\n[i storage] %s\n[i culture] %s\n%s\n---\n%s   [i time] %s" % [next["name"], Ui.colored(str(next["desc"]), Ui.MUTED),
+			Say.n(int(next["beds"]), "Beds for {n} more", "Beds for {n} more"), Say.t("+{n} storage", {n = int(next["storage"])}), Say.t("{n} culture per minute", {n = "+" + Ui.trim(float(next["culture"]))}),
+			Say.t("Opens the next row of works."), Tips.cost_line(next["cost"] as Dictionary), Ui.about(float(next["secs"]))])
 	_up_price = Tokens.new(true)
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation", 8)
@@ -273,7 +271,7 @@ func _hall(box: VBoxContainer, t: Dictionary) -> void:
 
 
 func _works(box: VBoxContainer, t: Dictionary) -> void:
-	box.add_child(Ui.label("Works of the town", "Head"))
+	box.add_child(Ui.para(Say.t("Works of the town"), "Head"))
 	var grid := CardFlow.new(Ui.em(170.0), 2)
 	var level := int(t["hall"])
 	var done: Array = t["done"]
@@ -292,7 +290,7 @@ func _works(box: VBoxContainer, t: Dictionary) -> void:
 		var names: Array[String] = []
 		for id: String in done:
 			names.append(Db.label("projects", id))
-		page.add_child(Ui.para("Done: %s." % ", ".join(names)))
+		page.add_child(Ui.para(Say.t("Done: {works}", {works = ", ".join(names)})))
 	var list := Ui.scroll(page)
 	_lists.append(list)
 	box.add_child(list)
@@ -307,7 +305,7 @@ func _project(p: Dictionary, t: Dictionary) -> Control:
 	b.size_flags_vertical = Control.SIZE_FILL
 	var name := Ui.para(str(p["name"]), "")
 	var does := Rich.new().wrap()
-	does.set_rich(Ui.colored("+%d culture, +%d prestige" % [int(p["culture"]), int(p["prestige"])], Ui.INK_GOOD) if bool(p["again"]) else Life.reach(p))
+	does.set_rich(Ui.colored(Say.t("+{culture} culture, +{prestige} prestige", {culture = int(p["culture"]), prestige = int(p["prestige"])}), Ui.INK_GOOD) if bool(p["again"]) else Life.reach(p))
 	var price := Tokens.new(true).compact()
 	var v := Ui.vbox(1, [name, does, price])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -327,9 +325,9 @@ func _project(p: Dictionary, t: Dictionary) -> Control:
 func _project_tip(p: Dictionary, locked: bool) -> String:
 	var tip := "%s\n%s%s\n---\n%s   [i time] %s" % [p["name"], Ui.colored(str(p["desc"]), Ui.MUTED), Life.reach_tip(p), Tips.cost_line(p["cost"] as Dictionary), Ui.about(float(p["secs"]))]
 	if bool(p["again"]):
-		tip += "\nCan be done again and again."
+		tip += "\n" + Say.t("Can be done again and again.")
 	if locked:
-		tip += "\n" + Ui.colored("Needs a %s" % Life.hall(int(p["hall"]))["name"], Ui.BAD)
+		tip += "\n" + Ui.colored(Say.t("Needs: {what}", {what = Life.hall(int(p["hall"]))["name"]}), Ui.BAD)
 	elif _town().get("work") != null:
-		tip += "\n" + Ui.colored("The hall is busy", Ui.BAD)
+		tip += "\n" + Ui.colored(Say.t("The hall is busy"), Ui.BAD)
 	return tip

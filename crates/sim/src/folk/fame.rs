@@ -5,6 +5,7 @@ use super::places::Map;
 use super::*;
 use crate::mods::TempKind as T;
 use Dilemma as D;
+use hm_words::say;
 
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
 /// Between two people becoming known in the same realm.
@@ -150,7 +151,7 @@ impl Sim {
         let at = self.buildings.get(home).map(|b| b.at).or(self.capital(CivId(c as u16)));
         d.book.push(text.clone());
         d.out.push((NoticeKind::Good, text, at));
-        d.news(News::Famous, &name, "", fame.name(), "", age);
+        d.news(News::Famous, &name, "", &fame.word(), "", age);
         true
     }
 
@@ -159,9 +160,9 @@ impl Sim {
         let age = p.age(d.day);
         if let Some(f) = fame {
             let text = p.name.text();
-            d.news(News::FamousDied, &text, "", f.name(), "", age);
+            d.news(News::FamousDied, &text, "", &f.word(), "", age);
             let (n, k) = (age.to_string(), mix(p.id, 31) as usize % BOOK_DIED.len());
-            let of = [("name", text.as_str()), ("thing", f.name()), ("n", n.as_str())];
+            let of = [("name", text.as_str()), ("thing", &f.word()), ("n", n.as_str())];
             d.book.push(fill(BOOK_DIED[k], &of));
         }
         let near = self.resting_ground(c, p.home);
@@ -308,11 +309,11 @@ impl Sim {
                 }
             }
             for w in wonders.iter().filter(|w| !s.wonders.contains(w)) {
-                d.news(News::Wonder, "", "", w.name(), &town, 0);
+                d.news(News::Wonder, "", "", &w.word(), &town, 0);
                 s.fresh.push((*w, day.max(0) as u32));
                 let hands = self.pick(d, |p, sim| p.duty == Duty::Free && sim.is_adult(p, day));
                 if let Some(who) = hands {
-                    self.honour(c, who, Fame::LastStone, w.name(), d);
+                    self.honour(c, who, Fame::LastStone, &w.word(), d);
                 }
                 for _ in 0..3 {
                     if let Some(p) = self.pick(d, |p, sim| !p.away() && sim.is_adult(p, day)) {
@@ -321,21 +322,21 @@ impl Sim {
                 }
             }
             if civ.age.index() as u8 > s.age {
-                d.news(News::NewAge, "", "", civ.age.name(), "", 0);
+                d.news(News::NewAge, "", "", &civ.age.word(), "", 0);
                 let shelves = [BuildingKind::Library, BuildingKind::University];
                 if let Some(who) = self.at_work(map, d, &shelves) {
-                    self.honour(c, who, Fame::FirstScholar, civ.age.name(), d);
+                    self.honour(c, who, Fame::FirstScholar, &civ.age.word(), d);
                 }
             }
             let new = civ.tech_mask & !s.techs;
             if let Some(t) = Tech::ALL.iter().find(|t| new >> t.index() & 1 == 1) {
-                d.news(News::Learnt, "", "", t.name(), "", 0);
+                d.news(News::Learnt, "", "", &t.word(), "", 0);
             }
             for k in BuildingKind::in_play().filter(|k| (civ.built & !s.built) >> k.index() & 1 == 1) {
                 if !k.is_wonder() && !matches!(k, BuildingKind::Wall | BuildingKind::Gate | BuildingKind::TownCenter) {
                     let there = (self.buildings.iter()).rfind(|b| b.owner == id && b.kind == k && b.done);
                     let town = there.map_or_else(|| town.clone(), |b| self.hall_name(b.town));
-                    d.news(News::NewBuilding, "", "", k.name(), &town, 0);
+                    d.news(News::NewBuilding, "", "", &k.word(), &town, 0);
                     s.fresh.push((k, day.max(0) as u32));
                 }
             }
@@ -351,7 +352,7 @@ impl Sim {
                 let name = self.hall_name(BuildingId(k.0));
                 let cradle = self.faiths.creed(k.1).is_some_and(|f| f.cradle.0 == k.0);
                 let what = if cradle { News::FaithFounded } else { News::FaithArrived };
-                d.news(what, "", "", k.1.name(), &name, 0);
+                d.news(what, "", "", &k.1.word(), &name, 0);
                 if cradle && let Some(p) = self.pick(d, |p, sim| !p.away() && sim.is_adult(p, day)) {
                     d.write(p, Chapter::Turned, 0);
                 }
@@ -418,8 +419,8 @@ impl Sim {
                     self.honour(c, who, Fame::LongRoad, "", d);
                 }
             }
-            let feast = civ.life.feast.map(|f| f.0.name());
-            if let Some(what) = feast.filter(|_| !s.feasting) {
+            let feast = civ.life.feast.map(|f| f.0.word());
+            if let Some(what) = feast.as_ref().filter(|_| !s.feasting) {
                 d.news(News::Festival, "", "", what, "", 0);
             }
             s.feasting = feast.is_some();
@@ -450,7 +451,7 @@ impl Sim {
             for r in &d.r.ruined.clone() {
                 // A burnt house has a page in every story from under its roof already.
                 if d.r.houses.contains_key(r) {
-                    d.news(News::Burnt, "", "", "House", &town, 0);
+                    d.news(News::Burnt, "", "", &BuildingKind::House.word(), &town, 0);
                 }
             }
         }
@@ -831,16 +832,16 @@ impl Sim {
         match (d, option) {
             (D::TwoFences, 0) => {
                 self.civs[c].gain(Resource::Gold, 60.0);
-                "One family keeps the ladder. The other has bought a taller one: +60 gold.".into()
+                say!("One family keeps the ladder. The other has bought a taller one: +60 gold.")
             }
             (D::TwoFences, 1) => {
                 self.settle_feud(c, about, true);
                 self.civs[c].set_temp(T::SharedWall, long);
-                "It takes both families four days. By the third they are arguing about somebody else.".into()
+                say!("It takes both families four days. By the third they are arguing about somebody else.")
             }
             (D::TwoFences, _) => {
                 self.civs[c].set_temp(T::ShortLadders, long);
-                "The hall now has two ladders. The street has none, and several cats on roofs.".into()
+                say!("The hall now has two ladders. The street has none, and several cats on roofs.")
             }
             (D::AcrossTheFence, 0 | 1) => {
                 let wed = about.to_vec();
@@ -852,44 +853,56 @@ impl Sim {
                 });
                 if option == 0 {
                     self.civs[c].set_temp(T::FenceWedding, long);
-                    "The two families sit on two sides of the hall until the dancing. After that nobody can find the middle.".into()
+                    say!(
+                        "The two families sit on two sides of the hall until the dancing. After that nobody can find the middle."
+                    )
                 } else {
                     self.add_culture(c, 20.0);
-                    "Two witnesses, one cockerel and a very pink sky. The families find out at breakfast, and cry: +20 culture.".into()
+                    say!(
+                        "Two witnesses, one cockerel and a very pink sky. The families find out at breakfast, and cry: +20 culture."
+                    )
                 }
             }
             (D::AcrossTheFence, _) => {
                 self.civs[c].set_temp(T::ShortLadders, short);
-                "They wait until Tuesday. Then there is a ladder at a window, and a note.".into()
+                say!("They wait until Tuesday. Then there is a ladder at a window, and a note.")
             }
             (D::EmptyPlinth, 0) => {
                 self.add_culture(c, 90.0);
                 let who = about.first().copied().unwrap_or(0);
                 let name = self.at_desk(c, |sim, d| sim.unveil(c, who, d)).flatten();
                 match name {
-                    Some(n) => fill(
-                        "{name} is up there now, life size and a little over. The pigeons have been told: +90 culture.",
-                        &[("name", &n)],
-                    ),
-                    None => "The likeness is good. It is a likeness of the mason: +90 culture.".into(),
+                    Some(name) => {
+                        say!(
+                            "{name} is up there now, life size and a little over. The pigeons have been told: +90 culture.",
+                            name
+                        )
+                    }
+                    None => say!("The likeness is good. It is a likeness of the mason: +90 culture."),
                 }
             }
             (D::EmptyPlinth, 1) => {
                 self.civs[c].set_temp(T::NamedBench, long);
-                "It faces west. There is somebody on it every evening, and usually somebody else waiting.".into()
+                say!("It faces west. There is somebody on it every evening, and usually somebody else waiting.")
             }
             (D::EmptyPlinth, _) => {
-                "You say it at supper, in front of everybody. There is a silence, and then somebody has something in one eye.".into()
+                say!(
+                    "You say it at supper, in front of everybody. There is a silence, and then somebody has something in one eye."
+                )
             }
             (D::LongestMemory, 0) => {
                 self.add_knowledge(c, 100.0);
-                "Eleven volumes. The scribe has asked for more ink and a cushion, and is not to be interrupted: +100 knowledge.".into()
+                say!(
+                    "Eleven volumes. The scribe has asked for more ink and a cushion, and is not to be interrupted: +100 knowledge."
+                )
             }
             (D::LongestMemory, 1) => {
                 self.add_culture(c, 60.0);
-                "They sit on the floor with their mouths open. By evening the whole street knows the bit about the pig: +60 culture.".into()
+                say!(
+                    "They sit on the floor with their mouths open. By evening the whole street knows the bit about the pig: +60 culture."
+                )
             }
-            _ => "You get as far as the door by midnight. It was a very good bit about a pig, at that.".into(),
+            _ => say!("You get as far as the door by midnight. It was a very good bit about a pig, at that."),
         }
     }
 
@@ -932,7 +945,7 @@ impl Sim {
         match (d, option) {
             (D::Foundling, o) => r.basket = o + 1,
             (d, _) if d.feast().is_some() => {}
-            _ => r.report(Item::new(News::Settled, "", "", d.name(), "", 0)),
+            _ => r.report(Item::new(News::Settled, "", "", &d.word(), "", 0)),
         }
     }
 

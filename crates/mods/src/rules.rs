@@ -6,6 +6,7 @@ use crate::{
     read::{Page, Pen},
 };
 use hm_content::*;
+use hm_words::say;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -94,7 +95,7 @@ fn recipe(p: &Page, pen: &Pen) -> Option<(Vec<Amount>, Vec<Amount>, Recipe)> {
     let makes = r.goods("makes", 500.0).unwrap_or_default();
     let secs = r.num("seconds", 1.0, 600.0).unwrap_or(1.0);
     if makes.is_empty() || makes.iter().any(|m| m.1 <= 0.0) {
-        r.wrong("makes", "A recipe has to make something.");
+        r.wrong("makes", say!("A recipe has to make something."));
     }
     r.done();
     let recipe = Recipe {
@@ -125,7 +126,10 @@ pub fn new_building(p: &Page, names: &Names, pen: &Pen) -> (&'static str, Buildi
     d.limit = p.whole("limit", 0, 99).unwrap_or(0);
     d.recipe = recipe(p, pen).map(|r| r.2);
     if d.recipe.is_some() && d.workers == 0 {
-        p.wrong("workers", "A building with a recipe needs somebody to work in it.");
+        p.wrong(
+            "workers",
+            say!("A building with a recipe needs somebody to work in it."),
+        );
     }
     if let Some(s) = p.picks(
         "services",
@@ -147,7 +151,7 @@ pub fn new_building(p: &Page, names: &Names, pen: &Pen) -> (&'static str, Buildi
         if features.is_empty() {
             s.wrong(
                 "any_of",
-                "This has to name at least one thing that the building has to be near.",
+                say!("This has to name at least one thing that the building has to be near."),
             );
         }
         let radius = s.whole("radius", 1, 8).unwrap_or(4);
@@ -161,15 +165,15 @@ pub fn new_building(p: &Page, names: &Names, pen: &Pen) -> (&'static str, Buildi
     }
     match (p.flag("on_shore"), p.flag("on_fields")) {
         (false, false) => {}
-        _ if !matches!(d.site, Site::Any) => p.wrong("near", "A building can have only one kind of site."),
-        (true, true) => p.wrong("on_shore", "A building can have only one kind of site."),
+        _ if !matches!(d.site, Site::Any) => p.wrong("near", say!("A building can have only one kind of site.")),
+        (true, true) => p.wrong("on_shore", say!("A building can have only one kind of site.")),
         (true, false) => d.site = Site::Shore,
         (false, true) => d.site = Site::Fertile,
     }
     if matches!(d.site, Site::Near { .. } | Site::Fertile) && d.recipe.is_none() {
         p.wrong(
             "recipe",
-            "A building that lives off the land needs a recipe that says what it brings home.",
+            say!("A building that lives off the land needs a recipe that says what it brings home."),
         );
     }
     if let Some(t) = p.picks(
@@ -190,9 +194,9 @@ pub fn new_building(p: &Page, names: &Names, pen: &Pen) -> (&'static str, Buildi
     p.needs("looks_like");
     let akin = p.pick("looks_like", alike, &kinds).unwrap_or(BuildingKind::Storehouse);
     if !p.has("picture") && p.has("looks_like") && akin.usual().size != d.size {
-        let what = format!(
-            "This building of the game covers {0} by {0} tiles. The new one has to be of the same size, or have a picture of its own.",
-            akin.usual().size
+        let what = say!(
+            "This building of the game covers {n} by {n} tiles. The new one has to be of the same size, or have a picture of its own.",
+            n = akin.usual().size
         );
         p.wrong("looks_like", what);
     }
@@ -215,18 +219,21 @@ pub fn changed_building(
     if old.tech.is_none() && p.has("tech") {
         p.wrong(
             "tech",
-            "Everybody can build this from the start, and has to be able to.",
+            say!("Everybody can build this from the start, and has to be able to."),
         );
     }
     if let Some(n) = p.whole("workers", 1, 30) {
         if old.workers == 0 {
-            p.wrong("workers", "Nobody works in this building, and that cannot be changed.");
+            p.wrong(
+                "workers",
+                say!("Nobody works in this building, and that cannot be changed."),
+            );
         }
         d.workers = n;
     }
     if let Some(n) = p.whole("limit", 1, 99) {
         if kind.is_wonder() || kind == BuildingKind::TownCenter {
-            p.wrong("limit", "How many there can be of this cannot be changed.");
+            p.wrong("limit", say!("How many there can be of this cannot be changed."));
         }
         d.limit = n;
     }
@@ -247,9 +254,12 @@ pub fn changed_building(
             }
             Some(_) => p.wrong(
                 "recipe",
-                "The amounts and the time can be changed, but the goods have to stay the same ones.",
+                say!("The amounts and the time can be changed, but the goods have to stay the same ones."),
             ),
-            None => p.wrong("recipe", "This building makes nothing, and that cannot be changed."),
+            None => p.wrong(
+                "recipe",
+                say!("This building makes nothing, and that cannot be changed."),
+            ),
         }
     }
     let own: Vec<&str> = names.units.keys().map(String::as_str).collect();
@@ -257,7 +267,7 @@ pub fn changed_building(
         if old.trains.is_empty() || kind == BuildingKind::Shipyard {
             p.wrong(
                 "trains_also",
-                "No soldiers are trained in this building, and that cannot be changed.",
+                say!("No soldiers are trained in this building, and that cannot be changed."),
             );
         }
         names.trained.borrow_mut().extend(&t);
@@ -326,24 +336,28 @@ pub fn changed_unit(p: &Page, (name, d): &mut (&'static str, UnitDef), pen: &Pen
     if old.tech.is_none() && p.has("tech") {
         p.wrong(
             "tech",
-            "Everybody can train this from the start, and has to be able to.",
+            say!("Everybody can train this from the start, and has to be able to."),
         );
     }
     if matches!(old.class, UnitClass::Civilian | UnitClass::Ship)
         && (old.attack == 0.0 && p.has("attack") || old.range == 0.0 && p.has("range"))
     {
-        p.wrong("attack", "This unit does not fight, and that cannot be changed.");
+        p.wrong("attack", say!("This unit does not fight, and that cannot be changed."));
     }
 }
 
 // -- moods, stories and what they do --
 
-pub const NEVER: &str = "This has to say when it happens, such as { after_minutes = 5 }.";
-pub const NOTHING: &str = "Nothing happens here. It needs a text, or something under \"then\", or both.";
+pub fn never() -> String {
+    say!("This has to say when it happens, such as { after_minutes = 5 }.")
+}
+pub fn nothing() -> String {
+    say!("Nothing happens here. It needs a text, or something under \"then\", or both.")
+}
 
 /// Whether this can come from nothing but the lack of a mod that would know some name.
 pub fn may_need_a_mod(p: &crate::read::Problem) -> bool {
-    p.what.starts_with(crate::read::UNKNOWN) || p.what == NEVER || p.what == NOTHING
+    hm_words::english(&p.what).starts_with(crate::read::UNKNOWN) || p.what == never() || p.what == nothing()
 }
 
 type MakeEffect = fn(f32) -> Effect;
@@ -397,7 +411,10 @@ pub fn moods(p: &Page, names: &mut Names, book: &mut Book, pen: &Pen) {
                 effects: pen.list(effects),
             });
         } else {
-            p.wrong("mood", format!("There may be {} moods in one world.", limits::MOODS));
+            p.wrong(
+                "mood",
+                say!("There may be {most} moods in one world.", most = limits::MOODS),
+            );
         }
     }
 }
@@ -507,11 +524,11 @@ pub fn outcomes(p: &Page, key: &'static str, names: &Names, ending: bool, chance
             add(Some(Outcome::Chance(percent, pen.list(yes), pen.list(no))));
         }
     } else if t.has("chance") {
-        t.wrong("chance", "There cannot be a chance within a chance.");
+        t.wrong("chance", say!("There cannot be a chance within a chance."));
     }
     if t.has("ends") {
         if !ending {
-            t.wrong("ends", "Only a happening of a scenario can end it.");
+            t.wrong("ends", say!("Only a happening of a scenario can end it."));
         }
         let medal = |s: &str| {
             if s == "nothing" {
@@ -528,7 +545,10 @@ pub fn outcomes(p: &Page, key: &'static str, names: &Names, ending: bool, chance
     if out.len() > limits::OUTCOMES {
         p.wrong(
             key,
-            format!("Too much happens at once. There may be {} outcomes.", limits::OUTCOMES),
+            say!(
+                "Too much happens at once. There may be {most} outcomes.",
+                most = limits::OUTCOMES
+            ),
         );
     }
     out
@@ -543,7 +563,7 @@ pub fn story(p: &Page, names: &Names, book: &Book, pen: &Pen) -> (&'static str, 
     let akin = p.pick("looks_like", Dilemma::from_id, &ids(Dilemma::ALL, Dilemma::id));
     let pages = p.pages("answer", limits::ANSWERS);
     if pages.len() < 2 {
-        p.wrong("answer", "A story needs at least two answers to choose from.");
+        p.wrong("answer", say!("A story needs at least two answers to choose from."));
     }
     let last = pages.len().saturating_sub(1);
     let (mut answers, mut options) = (Vec::new(), Vec::new());
@@ -551,7 +571,7 @@ pub fn story(p: &Page, names: &Names, book: &Book, pen: &Pen) -> (&'static str, 
         let label = pen.text(a.needs_text("text", 44));
         let price = a.goods("price", 5000.0).unwrap_or_default();
         if i == last && !price.is_empty() {
-            let what = "The last answer must not cost anything. It is what happens if nobody decides.";
+            let what = say!("The last answer must not cost anything. It is what happens if nobody decides.");
             a.wrong("price", what);
         }
         let outcomes = outcomes(&a, "then", names, false, true, pen);
@@ -597,17 +617,17 @@ pub fn people(p: &Page, k: Culture, book: &mut Book, pen: &Pen) {
             old.iter().copied().chain(new).collect()
         };
         if all.len() > limits::NAMES {
-            let what = format!(
-                "There would be {} names in this list. There may be {}.",
-                all.len(),
-                limits::NAMES
+            let what = say!(
+                "There would be {n} names in this list. There may be {most}.",
+                n = all.len(),
+                most = limits::NAMES
             );
             p.wrong(key, what);
         }
         if replace && n < least {
             p.wrong(
                 key,
-                format!("A list that replaces the old one needs at least {least} names."),
+                say!("A list that replaces the old one needs at least {least} names.", least),
             );
         }
         *old = pen.list(all);

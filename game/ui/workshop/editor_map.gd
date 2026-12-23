@@ -22,7 +22,7 @@ func _ready() -> void:
 	theme_type_variation = "MapPanel"
 	_map.clip_contents = true
 	_map.mouse_default_cursor_shape = Control.CURSOR_CROSS
-	_map.accessibility_name = "Small map"
+	_map.accessibility_name = Say.t("Small map")
 	_map.draw.connect(_draw_map)
 	_map.gui_input.connect(_input_map)
 	add_child(_map)

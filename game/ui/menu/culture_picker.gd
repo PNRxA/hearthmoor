@@ -59,9 +59,9 @@ func _pick(id: String) -> void:
 	var c := Db.entry("cultures", id)
 	_portrait.texture = Ui.sprite("ui", "portrait/" + id)
 	_name.text = str(c["name"])
-	_leader.text = "%s. \"%s\"" % [c["leader"], c["motto"]]
+	_leader.text = "%s. %s" % [c["leader"], Say.quote(str(c["motto"]))]
 	_desc.text = str(c["desc"])
 	var lines: Array[String] = []
-	for e: Variant in c["effects"]:
-		lines.append(Ui.colored(str(e), Ui.INK_GOOD))
+	for e: Dictionary in c["effects"]:
+		lines.append(Ui.colored(str(e["text"]), Ui.INK_GOOD))
 	_effects.set_rich("\n".join(lines))

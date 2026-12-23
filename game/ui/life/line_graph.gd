@@ -54,7 +54,7 @@ func _draw() -> void:
 	while n * year - 1.0 <= _count - 1:
 		var x := roundf(area.position.x + (n * year - 1.0) * across)
 		draw_rect(Rect2(x, area.end.y, 2, 5), Ui.INK_MUTED)
-		draw_string(f, Vector2(x - 40.0, size.y - 3.0), "Year %d" % (n + 1), HORIZONTAL_ALIGNMENT_CENTER, 80, Ui.font_px(16), Ui.INK_MUTED)
+		draw_string(f, Vector2(x - 40.0, size.y - 3.0), Say.t("Year {year}", {year = str(n + 1)}), HORIZONTAL_ALIGNMENT_CENTER, 80, Ui.font_px(16), Ui.INK_MUTED)
 		n += skip
 	for m in _marks:
 		var x := roundf(area.position.x + (float(m) / _every - 1.0) * across)

@@ -876,7 +876,9 @@ async fn solo_games_can_be_opened_while_playing() {
     let door = s.door();
     let stopping = tokio::task::spawn_blocking(move || s.stop());
     let bye = bob.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
-    assert!(matches!(bye, ServerMsg::Goodbye { reason, back_soon: false } if reason.contains("host has closed")));
+    assert!(
+        matches!(bye, ServerMsg::Goodbye { reason, back_soon: false } if hm_words::english(&reason).contains("host has closed"))
+    );
     stopping.await.unwrap();
     // A door to a server that is gone leads nowhere, quietly.
     let _ = door.open(([127, 0, 0, 1], 0).into(), 4);
@@ -947,7 +949,7 @@ async fn returning_rulers_hear_what_happened() {
         .find(|n| n.starts_with("While you were away, "))
         .unwrap();
     assert!(
-        text.contains("day") && text.contains("people") && text.contains("buildings"),
+        text.contains("day") && text.contains("Citizens") && text.contains("Buildings"),
         "{text}"
     );
     assert!(ana.world.tick > left_at + TICKS_PER_DAY);
@@ -1080,7 +1082,7 @@ async fn a_scenario_waits_for_its_players_and_keeps_a_seat_for_a_friend() {
     let mut z = Client::lobby(s.addr, hello(9, "Zed")).await;
     let town = z.lobby.as_ref().unwrap().civs[0].id;
     z.send(ClientMsg::Join(JoinMode::TakeOver(town))).await;
-    z.until(|_, m| matches!(m, ServerMsg::Refused { reason } if reason.contains("has not begun")))
+    z.until(|_, m| matches!(m, ServerMsg::Refused { reason } if hm_words::english(reason).contains("has not begun")))
         .await;
     drop(z);
     a.join(JoinMode::Auto).await;

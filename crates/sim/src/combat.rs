@@ -5,6 +5,7 @@ use crate::land::gap;
 use crate::mods::{TempKind, mult};
 use crate::naval::can_strike;
 use crate::*;
+use hm_words::say;
 
 pub(crate) struct Hit {
     attacker: Option<UnitId>,
@@ -423,7 +424,7 @@ impl Sim {
             self.reward(h.attacker, 25.0);
             self.kill_unit(id, h.owner);
         } else if let Some(o) = owner {
-            let text = format!("Your {} under attack.", with_verb(kind, "is", "are"));
+            let text = say!("Under attack: {unit}!", unit = kind.word());
             self.nag(o, Nag::UnderAttack, 30, NoticeKind::Danger, text, Some(pos.tile()));
         }
     }
@@ -454,22 +455,25 @@ impl Sim {
         if u.kind.trades() {
             let ship = u.kind.is_ship();
             if let Some(b) = by {
-                let (prize, gold) = if ship { ("trade ship", 60.0) } else { ("caravan", 30.0) };
+                let gold = if ship { 60.0 } else { 30.0 };
                 self.civs[usize::from(b.0)].gain(Resource::Gold, gold);
                 self.tell(
                     b,
                     NoticeKind::Good,
-                    format!("You plundered a {prize} for {gold} gold."),
+                    if ship {
+                        say!("You plundered a trade ship for {gold} gold.", gold)
+                    } else {
+                        say!("You plundered a caravan for {gold} gold.", gold)
+                    },
                     at,
                 );
             }
             if let Some(o) = u.owner {
                 let text = if ship {
-                    "One of your trade ships was lost at sea."
+                    say!("One of your trade ships was lost at sea.")
                 } else {
-                    "One of your caravans was lost on the road."
-                }
-                .into();
+                    say!("One of your caravans was lost on the road.")
+                };
                 self.nag(o, Nag::CaravanLost, 20, NoticeKind::Danger, text, at);
             }
         } else if let Some(o) = u.owner {
@@ -479,15 +483,15 @@ impl Sim {
                 self.civs[usize::from(o.0)].pop += back;
             }
             if u.cargo.is_empty() {
-                let fate = if u.kind.is_ship() { "gone down" } else { "fallen" };
-                let text = format!("Your {} {fate}.", with_verb(u.kind, "has", "have"));
+                let text = if u.kind.is_ship() {
+                    say!("Lost at sea: {ship}.", ship = u.kind.word())
+                } else {
+                    say!("Fallen: {unit}.", unit = u.kind.word())
+                };
                 self.nag(o, Nag::UnitLost, 15, NoticeKind::Danger, text, at);
             } else {
                 // Too grave to be swallowed by an earlier, smaller loss.
-                let text = match u.cargo.len() {
-                    1 => format!("Your {} has gone down with a squad aboard.", u.kind.name()),
-                    n => format!("Your {} has gone down with {n} squads aboard.", u.kind.name()),
-                };
+                let text = say!(u.cargo.len() => "Lost at sea with a squad aboard: {ship}.", "Lost at sea with {n} squads aboard: {ship}.", ship = u.kind.word());
                 self.tell(o, NoticeKind::Danger, text, at);
             }
         }
@@ -500,7 +504,7 @@ impl Sim {
             self.tell(
                 b,
                 NoticeKind::Good,
-                "Pirate ship sunk! You fished 40 gold out of the wreck.",
+                say!("Pirate ship sunk! You fished 40 gold out of the wreck."),
                 at,
             );
         }
@@ -508,7 +512,10 @@ impl Sim {
             && let Some(b) = by
         {
             self.civs[usize::from(b.0)].gain(Resource::Gold, 60.0);
-            let text = format!("{} has slain a raider warlord!", self.civs[usize::from(b.0)].name);
+            let text = say!(
+                "{name} has slain a raider warlord!",
+                name = self.civs[usize::from(b.0)].name
+            );
             self.notice(Audience::Seen(u.pos), NoticeKind::Good, text, at);
         }
     }
@@ -548,7 +555,7 @@ impl Sim {
                 self.destroy(id, h.owner);
             }
         } else {
-            let text = format!("Your {} is under attack!", kind.name());
+            let text = say!("Under attack: {building}!", building = kind.word());
             self.nag(owner, Nag::UnderAttack, 30, NoticeKind::Danger, text, Some(at));
         }
     }
@@ -572,10 +579,13 @@ impl Sim {
         let lost = (b.residents / 4).min(civ.pop.saturating_sub(4));
         civ.pop -= lost;
         if b.kind.is_wonder() && b.done {
-            let text = format!("{} has been destroyed. The world is poorer for it.", b.kind.name());
+            let text = say!(
+                "A wonder has been destroyed: {wonder}. The world is poorer for it.",
+                wonder = b.kind.word()
+            );
             self.notice(Audience::All, NoticeKind::Epic, text, Some(b.at));
         } else if !matches!(b.kind, BuildingKind::Wall) {
-            let text = format!("Your {} was destroyed.", b.kind.name());
+            let text = say!("Destroyed: {building}.", building = b.kind.word());
             self.tell(b.owner, NoticeKind::Danger, text, Some(b.at));
         }
         if let Some(by) = by {
@@ -624,7 +634,10 @@ impl Sim {
                     u.order = Order::Idle;
                 }
             }
-            let text = format!("Raiders have sacked {town} and made off with a quarter of your stores!");
+            let text = say!(
+                "Raiders have sacked {town} and made off with a quarter of your stores!",
+                town
+            );
             self.tell(loser, NoticeKind::Danger, text, Some(at));
             return;
         };
@@ -671,12 +684,12 @@ impl Sim {
         self.land_dirty = true;
         self.roads_dirty = true;
         let (victor, victim) = (self.civs[w].name.clone(), self.civs[l].name.clone());
-        let text = format!("{victor} has captured {town} from {victim}!");
+        let text = say!("{victor} has captured {town} from {victim}!", victor, town, victim);
         self.notice(Audience::All, NoticeKind::Epic, text, Some(at));
         self.chronicle(
             Some(winner),
             ChronicleKind::Conquest,
-            format!("{victor} captured {town} from {victim}."),
+            say!("{victor} captured {town} from {victim}.", victor, town, victim),
         );
         self.folk_captured(l, w, id, &taken);
         self.shift_opinion(loser, winner, -30.0);
@@ -721,14 +734,15 @@ impl Sim {
         self.heroes_fall(civ);
         self.pacts.retain(|(a, b), _| *a != civ.0 && *b != civ.0);
         self.land_dirty = true;
-        let text = format!("{} has fallen. Its people take to the roads.", self.civs[c].name);
-        self.chronicle(Some(civ), ChronicleKind::Fallen, format!("{} fell.", self.civs[c].name));
+        let text = say!(
+            "{name} has fallen. Its people take to the roads.",
+            name = self.civs[c].name
+        );
+        self.chronicle(
+            Some(civ),
+            ChronicleKind::Fallen,
+            say!("{name} fell.", name = self.civs[c].name),
+        );
         self.notice(Audience::All, NoticeKind::Epic, text, None);
     }
-}
-
-/// "Trade Caravan is" but "Archers are".
-fn with_verb(kind: UnitKind, one: &str, many: &str) -> String {
-    let single = kind.is_ship() || matches!(kind, UnitKind::Caravan | UnitKind::Catapult | UnitKind::Cannon);
-    format!("{} {}", kind.name(), if single { one } else { many })
 }

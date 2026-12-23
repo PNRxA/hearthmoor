@@ -1,9 +1,10 @@
 //! Faiths and agents as Godot dictionaries, and their part of the catalogue.
 
-use crate::dict::{dict_of, dicts, or_null, strings};
+use crate::dict::{dict_of, dicts, effects, or_null, strings, texts};
 use godot::prelude::*;
 use hm_content::*;
 use hm_protocol::*;
+use hm_words::known;
 
 /// The colour each faith has on the map and in bars.
 pub const fn color(f: Faith) -> [u8; 3] {
@@ -30,7 +31,7 @@ pub const fn safe_color(f: Faith) -> [u8; 3] {
 }
 
 fn why(e: &Option<CommandError>) -> String {
-    e.as_ref().map(ToString::to_string).unwrap_or_default()
+    e.as_ref().map(CommandError::word).unwrap_or_default()
 }
 
 pub fn faith(v: &FaithView) -> VarDictionary {
@@ -125,7 +126,7 @@ pub fn faiths() -> Array<VarDictionary> {
         let [r, g, b] = color(*f);
         let [sr, sg, sb] = safe_color(*f);
         dict_of! {
-            "id": f.id(), "name": f.name(), "desc": f.def().desc, "saying": f.def().saying,
+            "id": f.id(), "name": f.word(), "desc": known(f.def().desc, &[]), "saying": known(f.def().saying, &[]),
             "color": Color::from_rgba8(r, g, b, 255), "safe_color": Color::from_rgba8(sr, sg, sb, 255),
         }
     }))
@@ -133,15 +134,15 @@ pub fn faiths() -> Array<VarDictionary> {
 
 pub fn tenets() -> Array<VarDictionary> {
     dicts((Tenet::ALL.iter()).map(|t| {
-        let effects: Array<GString> = (t.def().effects.iter()).map(|e| GString::from(&e.describe())).collect();
-        dict_of! { "id": t.id(), "name": t.name(), "desc": t.def().desc, "effects": effects, "rule": t.def().rule }
+        let effects = effects(t.def().effects.iter().copied());
+        dict_of! { "id": t.id(), "name": t.word(), "desc": known(t.def().desc, &[]), "effects": effects, "rule": known(t.def().rule, &[]) }
     }))
 }
 
 pub fn stances() -> Array<VarDictionary> {
     dicts((FaithStance::ALL.iter()).map(|s| {
         dict_of! {
-            "id": s.id(), "name": s.name(), "desc": s.desc(), "rules": strings(s.rules().iter().copied()),
+            "id": s.id(), "name": s.word(), "desc": known(s.desc(), &[]), "rules": texts(s.rules()),
         }
     }))
 }
@@ -150,7 +151,7 @@ pub fn missions() -> Array<VarDictionary> {
     dicts((Mission::ALL.iter()).map(|m| {
         let d = m.def();
         dict_of! {
-            "id": m.id(), "name": m.name(), "desc": d.desc, "gain": d.gain, "secs": d.secs, "cost": d.cost,
+            "id": m.id(), "name": m.word(), "desc": known(d.desc, &[]), "gain": known(d.gain, &[]), "secs": d.secs, "cost": d.cost,
             "harmful": d.harmful, "abroad": m.abroad(),
         }
     }))

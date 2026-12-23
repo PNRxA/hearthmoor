@@ -17,7 +17,7 @@ func build() -> void:
 	var nature := Db.entry("natures", str(d["nature"]))
 	var face := Folk.portrait(int(_p["face"]), 192.0)
 	face.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var side := Ui.vbox(8, [face, Ui.para("%s, aged %d" % [d["job"], int(_p["age"])], ""),
+	var side := Ui.vbox(8, [face, Ui.para(Say.many([d["job"], Folk.aged(int(_p["age"]))]), ""),
 		Ui.para(str(nature["desc"]))])
 	side.custom_minimum_size.x = Ui.em(210.0)
 	side.size_flags_horizontal = Control.SIZE_FILL
@@ -41,13 +41,13 @@ func build() -> void:
 		who.custom_minimum_size.y = Ui.em(44.0)
 		who.accessibility_name = str(k["name"])
 		var pic := Ui.img(Folk.head(int(k["face"])), 32)
-		var row := Ui.hbox(8, [pic, Ui.label(str(k["name"])), Ui.spacer(), Ui.label("%s, %d" % [str(k["tie"]).capitalize(), int(k["age"])], "Muted")])
+		var row := Ui.hbox(8, [pic, Ui.label(str(k["name"])), Ui.spacer(), Ui.label(Say.many([Say.known(str(Folk.KIN[k["tie"]]), {}, "a relative, before their age"), int(k["age"])]), "Muted")])
 		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
 		who.add_child(row)
 		kin.add_child(who)
-	var right := Ui.vbox(8, [Ui.label("The story so far", "Head"), tale])
+	var right := Ui.vbox(8, [Ui.label(Say.t("The story so far"), "Head"), tale])
 	if kin.get_child_count() > 0:
-		right.add_child(Ui.label("Family", "Head"))
+		right.add_child(Ui.label(Say.t("Family"), "Head"))
 		right.add_child(kin)
 	for b: Dictionary in d["bonds"]:
 		var line := Rich.new().wrap()

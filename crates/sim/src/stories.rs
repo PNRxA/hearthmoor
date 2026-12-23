@@ -5,6 +5,7 @@ use crate::mods::TempKind as T;
 use crate::*;
 use Dilemma as D;
 use Resource::*;
+use hm_words::{num, say};
 
 const DAY: u64 = TICKS_PER_DAY;
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
@@ -205,7 +206,7 @@ impl Sim {
         );
         let people = &civ.life.about.people;
         names.extend(people.iter().filter_map(|id| self.person_name(c, *id)));
-        names.join(" and ")
+        hm_words::words(&names)
     }
 
     fn governor_name(&self, c: usize, id: u32) -> Option<String> {
@@ -242,163 +243,165 @@ impl Sim {
         match (d, option) {
             (D::Foundling, 0) => {
                 feel(self, T::HallChild, 2);
-                "The clerk has been sick on, twice, and is smiling. The child stays.".into()
+                say!("The clerk has been sick on, twice, and is smiling. The child stays.")
             }
             (D::Foundling, _) => {
                 feel(self, T::HallChild, 1);
-                "The cooper and the weaver take the child home. They bring the spoon back, to be fair.".into()
+                say!("The cooper and the weaver take the child home. They bring the spoon back, to be fair.")
             }
             (D::FoundlingGrown, 0) => {
                 self.add_knowledge(c, 120.0);
-                "Three years of study in one winter, and a list of corrections for the teachers: +120 knowledge.".into()
+                say!("Three years of study in one winter, and a list of corrections for the teachers: +120 knowledge.")
             }
             (D::FoundlingGrown, 1) => {
                 self.recruits(c, 1);
-                "The child from the basket now leads a squad. They have painted a spoon on their shields.".into()
+                say!("The child from the basket now leads a squad. They have painted a spoon on their shields.")
             }
             (D::FoundlingGrown, _) => {
                 self.add_culture(c, 60.0);
-                "To sit on the hall steps, it turns out, and tell anyone who stops how it all began: +60 culture."
-                    .into()
+                say!("To sit on the hall steps, it turns out, and tell anyone who stops how it all began: +60 culture.")
             }
             (D::TwinInventors, 0) => {
                 feel(self, T::CarefulCrank, 3);
-                "The careful crank turns quietly in every workshop. The loud inventor has moved next door to it.".into()
+                say!("The careful crank turns quietly in every workshop. The loud inventor has moved next door to it.")
             }
             (D::TwinInventors, 1) => {
                 if self.rng.chance(0.5) {
                     self.civs[c].gain(Tools, 25.0);
-                    "It works! Nobody is more surprised than the inventor: +25 tools.".into()
+                    say!("It works! Nobody is more surprised than the inventor: +25 tools.")
                 } else {
                     let spent = self.civs[c].take(Wood, 30.0);
-                    format!("The crank left through the roof at noon. Mending it took {spent:.0} wood.")
+                    say!(
+                        "The crank left through the roof at noon. Mending it took {spent} wood.",
+                        spent = num(spent, 0)
+                    )
                 }
             }
             (D::TwinInventors, _) => {
                 self.add_knowledge(c, 30.0);
-                "They share a bench, a crank and a silence. Notes are being taken: +30 knowledge.".into()
+                say!("They share a bench, a crank and a silence. Notes are being taken: +30 knowledge.")
             }
             (D::RightfulOwner, 0) => {
                 for o in self.neighbours(c).collect::<Vec<_>>() {
                     self.shift_opinion(o, id, 6.0);
                 }
-                "She counts them, nods, and tells everyone on the way home that you are honest.".into()
+                say!("She counts them, nods, and tells everyone on the way home that you are honest.")
             }
-            (D::RightfulOwner, 1) => "She bites the coins, shakes your hand and shows the smiths a better grip.".into(),
+            (D::RightfulOwner, 1) => say!("She bites the coins, shakes your hand and shows the smiths a better grip."),
             (D::RightfulOwner, _) => {
                 feel(self, T::Initials, 2);
-                "Files are heard late into the night. Everyone knows. Nobody says it.".into()
+                say!("Files are heard late into the night. Everyone knows. Nobody says it.")
             }
             (D::DebtRepaid, 0) => {
                 self.civs[c].gain(Food, 140.0);
-                "Sack after sack, stacked by people who once had none: +140 food.".into()
+                say!("Sack after sack, stacked by people who once had none: +140 food.")
             }
             (D::DebtRepaid, 1) => {
                 self.civs[c].gain(Wood, 100.0);
                 self.civs[c].gain(Stone, 60.0);
-                "They know what a wall is worth. The yard is full by evening: +100 wood, +60 stone.".into()
+                say!("They know what a wall is worth. The yard is full by evening: +100 wood, +60 stone.")
             }
             (D::DebtRepaid, _) => {
                 self.add_culture(c, 60.0);
-                "The songs are sad for three verses and then very much not: +60 culture.".into()
+                say!("The songs are sad for three verses and then very much not: +60 culture.")
             }
             (D::WeddingOak, 0) => {
                 feel(self, T::OakWedding, 2);
-                "They dance until the oak drops acorns on them. This is held to be lucky.".into()
+                say!("They dance until the oak drops acorns on them. This is held to be lucky.")
             }
             (D::WeddingOak, _) => {
                 feel(self, T::Lanterns, 2);
-                "Forty lanterns in one tree. It is seen from three villages, and envied from two.".into()
+                say!("Forty lanterns in one tree. It is seen from three villages, and envied from two.")
             }
-            (D::SameRope, 0) => "The rope comes down for good. They have saved up and are opening an inn.".into(),
+            (D::SameRope, 0) => say!("The rope comes down for good. They have saved up and are opening an inn."),
             (D::SameRope, 1) => {
                 self.recruits(c, 2);
-                "They know every hiding place on the road, having used them. Two squads join you.".into()
+                say!("They know every hiding place on the road, having used them. Two squads join you.")
             }
             (D::SameRope, _) => {
                 self.bandits(c);
-                "The rope is cut. The feelings of the bandits are hurt, and they are on their way to say so.".into()
+                say!("The rope is cut. The feelings of the bandits are hurt, and they are on their way to say so.")
             }
             (D::BearInMarket, 0) => {
                 feel(self, T::MarketBear, 2);
-                "The bear eats, belches and goes. The stall now sells honey with a picture of a bear on it.".into()
+                say!("The bear eats, belches and goes. The stall now sells honey with a picture of a bear on it.")
             }
             (D::BearInMarket, 1) => {
                 self.civs[c].gain(Food, 90.0);
                 feel(self, T::BearMissed, 2);
-                "It is over quickly. There is stew for everyone, and not much talk over it: +90 food.".into()
+                say!("It is over quickly. There is stew for everyone, and not much talk over it: +90 food.")
             }
             (D::BearInMarket, _) => {
                 feel(self, T::ShutStalls, 1);
-                "The market is shut on account of bear. The bear is very comfortable.".into()
+                say!("The market is shut on account of bear. The bear is very comfortable.")
             }
             (D::LongTailedStar, 0) => {
                 self.add_knowledge(c, 110.0);
-                "It is ice and dust, say the scholars, and very far away. Nobody buys a bag: +110 knowledge.".into()
+                say!("It is ice and dust, say the scholars, and very far away. Nobody buys a bag: +110 knowledge.")
             }
             (D::LongTailedStar, 1) => {
                 self.add_culture(c, 70.0);
-                "Songs are written and a cheese is named after it: +70 culture.".into()
+                say!("Songs are written and a cheese is named after it: +70 culture.")
             }
             (D::LongTailedStar, _) => {
                 feel(self, T::BadOmen, 2);
-                "In the absence of an answer, people have made one up. It is not a good one.".into()
+                say!("In the absence of an answer, people have made one up. It is not a good one.")
             }
             (D::SitDown, 0) => {
                 feel(self, T::FairPay, 2);
-                "The picks are up again by noon, and swung with something like affection.".into()
+                say!("The picks are up again by noon, and swung with something like affection.")
             }
             (D::SitDown, 1) => {
                 feel(self, T::ShortDays, 2);
-                "They go home while it is light. Some of them had forgotten the colour of the door.".into()
+                say!("They go home while it is light. Some of them had forgotten the colour of the door.")
             }
             (D::SitDown, _) => {
                 feel(self, T::Grumbling, 2);
-                "They stand up, slowly, and look at you for slightly too long.".into()
+                say!("They stand up, slowly, and look at you for slightly too long.")
             }
             (D::FrostFair, 0) => {
                 feel(self, T::IceFair, 2);
-                "Roast chestnuts, a bear on skates and a wedding by accident. The ice holds.".into()
+                say!("Roast chestnuts, a bear on skates and a wedding by accident. The ice holds.")
             }
             (D::FrostFair, 1) => {
                 self.civs[c].gain(Food, 110.0);
-                "Rows of people sit on buckets and stare at holes. It works: +110 food.".into()
+                say!("Rows of people sit on buckets and stare at holes. It works: +110 food.")
             }
-            (D::FrostFair, _) => "Signs go up. The children read them carefully, on their way to the ice.".into(),
+            (D::FrostFair, _) => say!("Signs go up. The children read them carefully, on their way to the ice."),
             (D::LowWells, 0) => {
                 feel(self, T::DeepWells, 3);
-                "Six yards further down the water is cold, clear and a little smug.".into()
+                say!("Six yards further down the water is cold, clear and a little smug.")
             }
             (D::LowWells, 1) => {
                 feel(self, T::Rationing, 2);
-                "Every bucket is counted. The turnips have been told to manage.".into()
+                say!("Every bucket is counted. The turnips have been told to manage.")
             }
             (D::LowWells, _) => {
                 feel(self, T::Thirst, 2);
-                "Everyone looks at the sky. The sky looks back.".into()
+                say!("Everyone looks at the sky. The sky looks back.")
             }
             (D::GoatBorder, 0) => {
                 self.shift_about(&about, id, 12.0);
-                "The goat goes home in a ribbon, which it eats. The envoy writes you a poem.".into()
+                say!("The goat goes home in a ribbon, which it eats. The envoy writes you a poem.")
             }
             (D::GoatBorder, 1) => {
                 self.civs[c].gain(Food, 40.0);
                 self.shift_about(&about, id, -10.0);
-                "Cheese, mostly. Across the border they have begun to count their goats loudly: +40 food.".into()
+                say!("Cheese, mostly. Across the border they have begun to count their goats loudly: +40 food.")
             }
             (D::GoatBorder, _) => {
                 if self.rng.chance(0.5) {
                     self.civs[c].gain(Food, 40.0);
-                    "The goat thinks about it for an hour and lies down on your side: +40 food.".into()
+                    say!("The goat thinks about it for an hour and lies down on your side: +40 food.")
                 } else {
                     self.shift_about(&about, id, 5.0);
-                    "The goat walks home with great dignity. Both sides applaud.".into()
+                    say!("The goat walks home with great dignity. Both sides applaud.")
                 }
             }
             (D::GiftThatEats, 0) => {
                 self.add_culture(c, 90.0);
                 self.shift_about(&about, id, 8.0);
-                "The elephant likes its house, and people like the elephant: +90 culture.".into()
+                say!("The elephant likes its house, and people like the elephant: +90 culture.")
             }
             (D::GiftThatEats, 1) => {
                 self.shift_about(&about, id, -8.0);
@@ -407,43 +410,48 @@ impl Sim {
                     Some(o) => {
                         self.shift_opinion(*o, id, 10.0);
                         let name = &self.civs[usize::from(o.0)].name;
-                        format!("{name} is overwhelmed, in several senses. The elephant is becoming well travelled.")
+                        say!(
+                            "{name} is overwhelmed, in several senses. The elephant is becoming well travelled.",
+                            name
+                        )
                     }
-                    None => "It is led over the hill at dawn. By dusk it is back, and has brought a friend. Both leave when the hay runs out.".into(),
+                    None => say!(
+                        "It is led over the hill at dawn. By dusk it is back, and has brought a friend. Both leave when the hay runs out."
+                    ),
                 }
             }
             (D::GiftThatEats, _) => {
                 self.civs[c].gain(Gold, 120.0);
                 self.shift_about(&about, id, -12.0);
-                "It is hard to sell an elephant quietly. It is hard to do anything with one quietly: +120 gold.".into()
+                say!("It is hard to sell an elephant quietly. It is hard to do anything with one quietly: +120 gold.")
             }
             (D::Prisoner, 0) => {
                 self.civs[c].gain(Gold, 100.0);
-                "They pay at once, and seem to have expected a higher figure: +100 gold.".into()
+                say!("They pay at once, and seem to have expected a higher figure: +100 gold.")
             }
             (D::Prisoner, 1) => {
                 if let Some(at) = about.realm.and_then(|r| self.capital(r)) {
                     self.reveal(c, at.center(), 22.0);
                 }
-                "Over the second egg the officer corrects your map, out of professional pride.".into()
+                say!("Over the second egg the officer corrects your map, out of professional pride.")
             }
             (D::Prisoner, _) => {
                 self.civs[c].weariness /= 2;
                 self.shift_about(&about, id, 8.0);
-                "The officer is seen off with a loaf. The next day the arrows fly a little higher.".into()
+                say!("The officer is seen off with a loaf. The next day the arrows fly a little higher.")
             }
             (D::LongList, 0) => {
                 self.add_culture(c, 60.0);
                 self.civs[c].weariness /= 2;
-                "Every name is cut deep enough to be found by hand: +60 culture.".into()
+                say!("Every name is cut deep enough to be found by hand: +60 culture.")
             }
             (D::LongList, 1) => {
                 feel(self, T::LookedAfter, 2);
-                "Nobody at those tables will go short. It does not mend it. It is noticed.".into()
+                say!("Nobody at those tables will go short. It does not mend it. It is noticed.")
             }
             (D::LongList, _) => {
                 feel(self, T::Mourning, 2);
-                "You say a few words. They are the right ones, and there are too few of them.".into()
+                say!("You say a few words. They are the right ones, and there are too few of them.")
             }
             (D::TwoChairs, 2) => {
                 let friends = self.rng.chance(0.5);
@@ -451,9 +459,9 @@ impl Sim {
                     self.please(c, *g, if friends { 15.0 } else { -10.0 });
                 }
                 if friends {
-                    "By the cheese they are finishing each other's sentences, and correcting them.".into()
+                    say!("By the cheese they are finishing each other's sentences, and correcting them.")
                 } else {
-                    "The soup is on the ceiling. Opinions differ on who put it there.".into()
+                    say!("The soup is on the ceiling. Opinions differ on who put it there.")
                 }
             }
             (D::TwoChairs, o) => {
@@ -462,28 +470,32 @@ impl Sim {
                 }
                 let winner = about.governors.get(usize::from(o));
                 match winner.and_then(|g| self.governor_name(c, *g)) {
-                    Some(name) => format!("{name} is gracious in victory, and hums."),
-                    None => "By the time you decide, one of them has gone home.".into(),
+                    Some(name) => say!("{name} is gracious in victory, and hums.", name),
+                    None => say!("By the time you decide, one of them has gone home."),
                 }
             }
             (D::MissingSilver, 0) => {
                 let who = about.governors.first().copied();
                 let name = who
                     .and_then(|g| self.governor_name(c, g))
-                    .unwrap_or_else(|| "The governor".into());
+                    .unwrap_or_else(|| say!("The governor"));
                 if self.rng.chance(0.65) {
                     self.civs[c].gain(Gold, 90.0);
                     if let Some(g) = who {
                         self.please(c, g, -5.0);
                     }
-                    format!(
-                        "It was the cat. There is a nest behind the ledgers: +90 gold. {name} would like an apology."
+                    say!(
+                        "It was the cat. There is a nest behind the ledgers: +90 gold. {name} would like an apology.",
+                        name
                     )
                 } else {
                     if let Some(g) = who {
                         self.farewell(c, g, true);
                     }
-                    format!("It was not the cat. {name} has left by a window, without the cat.")
+                    say!(
+                        "It was not the cat. {name} has left by a window, without the cat.",
+                        name
+                    )
                 }
             }
             (D::MissingSilver, _) => {
@@ -491,125 +503,125 @@ impl Sim {
                     self.please(c, *g, 20.0);
                 }
                 feel(self, T::PoorCat, 1);
-                "The cat is found guilty in its absence. The cat attends the verdict and yawns.".into()
+                say!("The cat is found guilty in its absence. The cat attends the verdict and yawns.")
             }
             (D::MillersThumb, 0) => {
                 self.civs[c].gain(Gold, 90.0);
                 feel(self, T::SlowMill, 1);
-                "The fine is paid in small coins, one at a time. The flour is slower too: +90 gold.".into()
+                say!("The fine is paid in small coins, one at a time. The flour is slower too: +90 gold.")
             }
             (D::MillersThumb, 1) => {
                 feel(self, T::HonestScales, 2);
-                "A queue forms. Some are owed a pound, one is owed a loaf from before the flood.".into()
+                say!("A queue forms. Some are owed a pound, one is owed a loaf from before the flood.")
             }
             (D::MillersThumb, _) => {
                 feel(self, T::HeavyThumb, 2);
-                "It is a fine ceiling. The loaves stay small.".into()
+                say!("It is a fine ceiling. The loaves stay small.")
             }
             (D::SingingWell, 0) => {
                 self.civs[c].gain(Gold, 80.0);
                 feel(self, T::WellTolls, 1);
-                "Two coppers to listen, three for silence: +80 gold.".into()
+                say!("Two coppers to listen, three for silence: +80 gold.")
             }
             (D::SingingWell, _) => {
                 self.add_culture(c, 50.0);
-                "On warm nights people bring chairs. Somebody has started on the harmony: +50 culture.".into()
+                say!("On warm nights people bring chairs. Somebody has started on the harmony: +50 culture.")
             }
             (D::Wolves, 0) => {
                 feel(self, T::RoadFires, 2);
-                "A line of fires from gate to gate. The wolves watch it as well, and seem to enjoy it.".into()
+                say!("A line of fires from gate to gate. The wolves watch it as well, and seem to enjoy it.")
             }
             (D::Wolves, 1) => {
                 if self.rng.chance(0.5) {
                     self.civs[c].gain(Food, 80.0);
-                    "They met the wolves, and also a great many deer: +80 food.".into()
+                    say!("They met the wolves, and also a great many deer: +80 food.")
                 } else {
                     let civ = &mut self.civs[c];
                     civ.pop -= 2.min(civ.pop.saturating_sub(4));
-                    "Two did not come back. The wolves have moved on to the next valley.".into()
+                    say!("Two did not come back. The wolves have moved on to the next valley.")
                 }
             }
             (D::Wolves, _) => {
                 feel(self, T::BarredDoors, 2);
-                "The doors hold. Nobody sleeps, least of all the sheep.".into()
+                say!("The doors hold. Nobody sleeps, least of all the sheep.")
             }
             (D::Pamphlets, 0) => {
                 feel(self, T::FreePress, 3);
-                "Everyone is reading, arguing and looking at your hat.".into()
+                say!("Everyone is reading, arguing and looking at your hat.")
             }
             (D::Pamphlets, 1) => {
                 self.add_culture(c, 120.0);
-                "The press prints poetry now. The author of the pamphlets turns out to rhyme: +120 culture.".into()
+                say!("The press prints poetry now. The author of the pamphlets turns out to rhyme: +120 culture.")
             }
             (D::Pamphlets, _) => {
                 feel(self, T::BurntPaper, 2);
-                "It burns well. The second edition is out by morning.".into()
+                say!("It burns well. The second edition is out by morning.")
             }
             (D::PaintersBill, 0) => {
                 self.add_culture(c, 110.0);
-                "It hangs in the hall, and its eyes follow people who owe taxes: +110 culture.".into()
+                say!("It hangs in the hall, and its eyes follow people who owe taxes: +110 culture.")
             }
             (D::PaintersBill, 1) => {
                 self.add_culture(c, 40.0);
                 feel(self, T::SmallNose, 2);
-                "The new nose is charming, and belongs to somebody else entirely: +40 culture.".into()
+                say!("The new nose is charming, and belongs to somebody else entirely: +40 culture.")
             }
-            (D::PaintersBill, _) => "The painter hangs it outside the tavern. The likeness is widely praised.".into(),
+            (D::PaintersBill, _) => say!("The painter hangs it outside the tavern. The likeness is widely praised."),
             (D::TwoHymns, 0) => {
                 feel(self, T::TwoPorches, 2);
-                "Two doors, two choirs, one roof. They have started complimenting each other's cakes.".into()
+                say!("Two doors, two choirs, one roof. They have started complimenting each other's cakes.")
             }
             (D::TwoHymns, 1) => {
                 if self.rng.chance(0.5) {
                     self.add_culture(c, 80.0);
-                    "It should have been dreadful. People wept, and asked for it again: +80 culture.".into()
+                    say!("It should have been dreadful. People wept, and asked for it again: +80 culture.")
                 } else {
                     feel(self, T::Headache, 1);
-                    "It was exactly as dreadful as it sounds. The organist has gone to live by the sea.".into()
+                    say!("It was exactly as dreadful as it sounds. The organist has gone to live by the sea.")
                 }
             }
             (D::TwoHymns, _) => {
                 feel(self, T::Headache, 1);
-                "Heads. Tails would like to see the coin.".into()
+                say!("Heads. Tails would like to see the coin.")
             }
             (D::FortyPilgrims, 0) => {
                 self.add_culture(c, 70.0);
-                "They sing for it. The kettle has never been so moved: +70 culture.".into()
+                say!("They sing for it. The kettle has never been so moved: +70 culture.")
             }
             (D::FortyPilgrims, 1) => {
                 self.civs[c].gain(Gold, 50.0);
-                "Forty bowls at a fair price, and one at an unfair one: +50 gold.".into()
+                say!("Forty bowls at a fair price, and one at an unfair one: +50 gold.")
             }
-            (D::FortyPilgrims, _) => "They thank you warmly and set off, all forty, to the north.".into(),
+            (D::FortyPilgrims, _) => say!("They thank you warmly and set off, all forty, to the north."),
             (D::HonestSpy, 0) => {
                 self.add_knowledge(c, 110.0);
-                "They start on the archives, know where everything is already, and label it: +110 knowledge.".into()
+                say!("They start on the archives, know where everything is already, and label it: +110 knowledge.")
             }
             (D::HonestSpy, 1) => {
                 self.shift_about(&about, id, 10.0);
-                "The letter is very polite. So is the answer, which arrives with a cheese.".into()
+                say!("The letter is very polite. So is the answer, which arrives with a cheese.")
             }
-            (D::HonestSpy, _) => "All present. There is one spoon too many.".into(),
+            (D::HonestSpy, _) => say!("All present. There is one spoon too many."),
             (D::LooseTalk, 0) => {
                 if let Some(at) = about.realm.and_then(|r| self.capital(r)) {
                     self.reveal(c, at.center(), 20.0);
                 }
-                "The landlord hears a great deal, and draws you a map of it on a beer mat.".into()
+                say!("The landlord hears a great deal, and draws you a map of it on a beer mat.")
             }
             (D::LooseTalk, 1) => {
                 self.add_culture(c, 50.0);
-                "Tickets are being sold for the jetty. The monster has a name, and a waistcoat: +50 culture.".into()
+                say!("Tickets are being sold for the jetty. The monster has a name, and a waistcoat: +50 culture.")
             }
             (D::LooseTalk, _) => {
                 feel(self, T::Whispering, 1);
-                "Everyone whispers. It is much louder, and now the tavern has to guess.".into()
+                say!("Everyone whispers. It is much louder, and now the tavern has to guess.")
             }
             (d, option) if d.feast().is_some() => self.hold_feast(c, d, option),
             (D::TwoFences | D::AcrossTheFence | D::EmptyPlinth | D::LongestMemory, o) => {
                 self.folk_story(c, d, o, &about.people)
             }
             (d, option) if d.is_wild() => self.wild_story(c, d, option),
-            _ => "Time passes.".into(),
+            _ => say!("Time passes."),
         }
     }
 
@@ -636,29 +648,29 @@ impl Sim {
     fn hold_feast(&mut self, c: usize, d: D, option: u8) -> String {
         let now = self.tick;
         if option > 1 {
-            return "The year goes by without it. Somebody has hung up one ribbon anyway.".into();
+            return say!("The year goes by without it. Somebody has hung up one ribbon anyway.");
         }
         let grand = option == 0;
         let (kind, big, small) = match d {
             D::BlossomFair => (
                 T::BlossomFair,
-                "Petals in the ale, petals in the ledgers. Two engagements and one duel, with cakes.",
-                "Blankets on the grass, ants in the pie. A good day.",
+                say!("Petals in the ale, petals in the ledgers. Two engagements and one duel, with cakes."),
+                say!("Blankets on the grass, ants in the pie. A good day."),
             ),
             D::MidsummerFires => (
                 T::MidsummerFires,
-                "Every hill has its fire. From the hall it looks as if the stars had come to visit.",
-                "One fire, a fiddle, and people jumping over it who should know better.",
+                say!("Every hill has its fire. From the hall it looks as if the stars had come to visit."),
+                say!("One fire, a fiddle, and people jumping over it who should know better."),
             ),
             D::HarvestHome => (
                 T::HarvestHome,
-                "One table from gate to gate. The scarecrow sits at the head and is toasted often.",
-                "A basket on every step. Nobody knows who left them. Everybody knows.",
+                say!("One table from gate to gate. The scarecrow sits at the head and is toasted often."),
+                say!("A basket on every step. Nobody knows who left them. Everybody knows."),
             ),
             _ => (
                 T::WinterLights,
-                "The longest night of the year, and nobody can find the dark.",
-                "Soup, seven carols and an eighth nobody can quite remember.",
+                say!("The longest night of the year, and nobody can find the dark."),
+                say!("Soup, seven carols and an eighth nobody can quite remember."),
             ),
         };
         let until = now + if grand { 3 } else { 2 } * DAY;
@@ -667,13 +679,17 @@ impl Sim {
         civ.life.feast = Some((d, until));
         civ.life.prestige += if grand { 6 } else { 2 };
         if grand {
-            let entry = format!("{} held {}.", self.civs[c].name, d.name());
+            let entry = say!(
+                "{name} held a festival: {festival}.",
+                name = self.civs[c].name,
+                festival = d.word()
+            );
             self.chronicle(Some(CivId(c as u16)), ChronicleKind::Feast, entry);
         }
         let text = if grand { big } else { small };
         match self.folk_feast(c) {
             Some(line) => format!("{text} {line}"),
-            None => text.into(),
+            None => text,
         }
     }
 }

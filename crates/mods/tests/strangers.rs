@@ -41,7 +41,7 @@ fn run(sim: &mut Sim, me: CivId, seconds: u32) -> Vec<String> {
         sim.step();
         for e in sim.drain_events() {
             match e {
-                SimEvent::Notice(Audience::Civ(c), n) if c == me => out.push(n.text),
+                SimEvent::Notice(Audience::Civ(c), n) if c == me => out.push(hm_words::english(&n.text)),
                 _ => {}
             }
         }
@@ -563,7 +563,10 @@ fn broken_scenarios_are_said_to_be_broken() {
     let pack = Pack::new(Kind::Scenario, files).unwrap().write();
     let (_, id) = other.import(&pack, false).unwrap();
     let e = other.entry(Kind::Scenario, &id);
-    assert!(e.problems[0].contains("There is no mod \"tea\""), "{e:?}");
+    assert!(
+        hm_words::english(&e.problems[0]).contains("There is no mod \"tea\""),
+        "{e:?}"
+    );
 }
 
 #[test]
@@ -585,7 +588,10 @@ fn a_scenario_on_the_map_of_a_mod() {
     // One that is not there.
     lib.save_scenario("lost", &scenario("map = \"sea/nowhere\"\n")).unwrap();
     let e = lib.entry(Kind::Scenario, "lost");
-    assert_eq!(e.problems, ["There is no map \"sea/nowhere\" here."]);
+    assert_eq!(
+        [hm_words::english(&e.problems[0])],
+        ["There is no map \"sea/nowhere\" here."]
+    );
     assert!(scenario("map = \"sea/../x\"\n").card().is_err());
 }
 
@@ -599,7 +605,7 @@ fn a_map_knows_who_needs_it() {
     assert!(lib.entry(Kind::Scenario, "regatta").problems.is_empty());
     lib.delete(Kind::Map, "bay").unwrap();
     let e = lib.entry(Kind::Scenario, "regatta");
-    assert_eq!(e.problems, ["There is no map \"bay\" here."]);
+    assert_eq!([hm_words::english(&e.problems[0])], ["There is no map \"bay\" here."]);
 }
 
 /// The tiles around a starting place on a tiny map with one of them, where three others want to live as well.

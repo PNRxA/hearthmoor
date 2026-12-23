@@ -3,6 +3,7 @@
 use crate::folk::{Office, Volunteer};
 use crate::*;
 use CommandError as Er;
+use hm_words::{known, say};
 
 const SECOND: u64 = TICKS_PER_SECOND as u64;
 const MINUTE: u64 = 60 * SECOND;
@@ -57,7 +58,7 @@ impl Governor {
             name: self.name().into(),
             face: self.own.as_ref().map_or(self.face, |o| o.face),
             character: self.character,
-            quirk: GOVERNOR_QUIRKS[usize::from(self.quirk) % GOVERNOR_QUIRKS.len()].into(),
+            quirk: known(GOVERNOR_QUIRKS[usize::from(self.quirk) % GOVERNOR_QUIRKS.len()], &[]),
             level: self.level,
             progress,
             town: self.town,
@@ -109,13 +110,20 @@ impl Sim {
             if grown > g.level {
                 g.level = grown;
                 changed = true;
-                let text = format!("{} has grown into the job, and is now of level {grown}.", g.name());
+                let text = say!(
+                    "{name} has grown into the job, and is now of level {level}.",
+                    name = g.name(),
+                    level = grown
+                );
                 news.push((NoticeKind::Good, text, g.town));
             }
             if g.plea.is_some_and(|p| p.1 <= now) {
                 g.plea = None;
                 g.loyalty -= 12.0;
-                let text = format!("{} waited for an answer, and has drawn conclusions.", g.name());
+                let text = say!(
+                    "{name} waited for an answer, and has drawn conclusions.",
+                    name = g.name()
+                );
                 news.push((NoticeKind::Info, text, g.town));
             }
             if g.loyalty <= 0.5 {
@@ -126,7 +134,7 @@ impl Sim {
                 g.next_plea = now + (self.rng.range(9.0, 16.0) * MINUTE as f32) as u64;
                 let plea = Plea::ALL[self.rng.below(Plea::COUNT)];
                 g.plea = Some((plea, now + PLEA_PATIENCE));
-                let text = format!("{} asks for {}.", g.name(), plea.name().to_lowercase());
+                let text = say!("{name} has a request: {plea}.", name = g.name(), plea = plea.word());
                 news.push((NoticeKind::Info, text, g.town));
             }
         }
@@ -174,7 +182,7 @@ impl Sim {
         life.candidates = candidates;
         life.candidates_until = now + PATIENCE;
         let civ = CivId(c as u16);
-        let text = "Three people are waiting at the hall. Each would like to govern a town for you.";
+        let text = say!("Three people are waiting at the hall. Each would like to govern a town for you.");
         self.tell(civ, NoticeKind::Info, text, self.capital(civ));
     }
 
@@ -260,11 +268,19 @@ impl Sim {
             .map(|b| b.id)
             .find(|id| !(self.civs[c].life.governors.iter()).any(|o| o.town == Some(*id)));
         let text = match g.town {
-            Some(t) => format!("{} takes office in {}.", g.name(), self.hall_name(t)),
-            None => format!("{} joins your court, and waits for a town.", g.name()),
+            Some(t) => say!(
+                "{name} takes office in {town}.",
+                name = g.name(),
+                town = self.hall_name(t)
+            ),
+            None => say!("{name} joins your court, and waits for a town.", name = g.name()),
         };
         let at = g.town.and_then(|t| self.buildings.get(t.0)).map(|b| b.at);
-        let entry = format!("{} entered the service of {}.", g.name(), self.civs[c].name);
+        let entry = say!(
+            "{name} entered the service of {realm}.",
+            name = g.name(),
+            realm = self.civs[c].name
+        );
         if let Some(own) = &g.own {
             self.folk_office(c, own.id, Office::Governor);
         }
@@ -305,7 +321,7 @@ impl Sim {
         }
         let next = &mut self.civs[c].life.next_candidates;
         *next = (*next).min(now + 2 * MINUTE);
-        let text = format!("{} packs a small bag and a large silence.", g.name());
+        let text = say!("{name} packs a small bag and a large silence.", name = g.name());
         self.tell(CivId(c as u16), NoticeKind::Info, text, None);
         Ok(())
     }
@@ -323,10 +339,13 @@ impl Sim {
             g.loyalty = (g.loyalty + 18.0).min(100.0);
             // Whoever feels heard works a little harder.
             g.service += 1.5;
-            format!("{} is touched, and says so at length.", g.name())
+            say!("{name} is touched, and says so at length.", name = g.name())
         } else {
             g.loyalty -= 22.0;
-            format!("{} understands completely, and repeats it several times.", g.name())
+            say!(
+                "{name} understands completely, and repeats it several times.",
+                name = g.name()
+            )
         };
         self.tell(CivId(c as u16), NoticeKind::Info, text, None);
         Ok(())
@@ -341,7 +360,7 @@ impl Sim {
         let g = all.remove(i);
         self.civs[c].mods_dirty = true;
         let civ = CivId(c as u16);
-        let place = g.town.map_or_else(|| "your court".into(), |t| self.hall_name(t));
+        let place = g.town.map(|t| self.hall_name(t));
         let at = g.town.and_then(|t| self.buildings.get(t.0)).map(|b| b.at);
         let next = self.tick + MINUTE;
         let wait = &mut self.civs[c].life.next_candidates;
@@ -352,7 +371,17 @@ impl Sim {
             self.folk_office(c, own.id, if dies { Office::Dead } else { Office::None });
         }
         if angry {
-            let text = format!("{} has resigned from {place}, loudly, from the balcony.", g.name());
+            let text = match &place {
+                Some(town) => say!(
+                    "{name} has resigned from {town}, loudly, from the balcony.",
+                    name = g.name(),
+                    town
+                ),
+                None => say!(
+                    "{name} has resigned from your court, loudly, from the balcony.",
+                    name = g.name()
+                ),
+            };
             self.tell(civ, NoticeKind::Warning, text, at);
             return;
         }
@@ -360,19 +389,33 @@ impl Sim {
         self.add_culture(c, 15.0 * f32::from(g.level));
         let (text, entry) = if dies {
             (
-                format!(
-                    "{} has died in office, in a favourite chair. All of {place} walked behind the cart.",
-                    g.name()
-                ),
-                format!("{} died in office, much missed.", g.name()),
+                match &place {
+                    Some(town) => say!(
+                        "{name} has died in office, in a favourite chair. All of {town} walked behind the cart.",
+                        name = g.name(),
+                        town
+                    ),
+                    None => say!(
+                        "{name} has died in office, in a favourite chair. All of your court walked behind the cart.",
+                        name = g.name()
+                    ),
+                },
+                say!("{name} died in office, much missed.", name = g.name()),
             )
         } else {
             (
-                format!(
-                    "{} retires from {place} with a clock, a pension and the good spoons.",
-                    g.name()
-                ),
-                format!("{} retired with honours.", g.name()),
+                match &place {
+                    Some(town) => say!(
+                        "{name} retires from {town} with a clock, a pension and the good spoons.",
+                        name = g.name(),
+                        town
+                    ),
+                    None => say!(
+                        "{name} retires from your court with a clock, a pension and the good spoons.",
+                        name = g.name()
+                    ),
+                },
+                say!("{name} retired with honours.", name = g.name()),
             )
         };
         self.tell(civ, NoticeKind::Info, text, at);
@@ -395,7 +438,7 @@ impl Sim {
         }
         let (name, town) = &posted[self.rng.below(posted.len())];
         let line = GOSSIP[self.rng.below(GOSSIP.len())];
-        let text = line.replace("{g}", name).replace("{t}", &self.hall_name(*town));
+        let text = known(line, &[("g", name), ("t", &self.hall_name(*town))]);
         let at = self.buildings.get(town.0).map(|b| b.at);
         self.tell(CivId(c as u16), NoticeKind::Info, text, at);
     }

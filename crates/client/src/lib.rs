@@ -16,6 +16,7 @@ mod net;
 mod online;
 mod order;
 mod packs;
+mod say;
 mod trial;
 mod view;
 mod workshop;

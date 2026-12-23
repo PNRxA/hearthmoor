@@ -4,7 +4,7 @@ use super::Craft as C;
 use super::Scene;
 
 kinds! {
-    Quest {
+    Quest in "expedition" {
         FallenHall = "fallen_hall", "Fallen Hall";
         DeepCave = "deep_cave", "Deep Cave";
         Wreck = "wreck", "Stranded Wreck";

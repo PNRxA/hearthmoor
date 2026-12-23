@@ -8,6 +8,7 @@ use crate::{
     save::{Lock, with_suffix},
 };
 use anyhow::{Context, Result};
+use hm_words::say;
 pub use lilypad::{Code, Error, HostOptions, HostStatus, Lilypad, PeerId, Route};
 use lilypad::{Config, Hosting};
 use std::{
@@ -298,7 +299,7 @@ impl Dedicated {
         fs::rename(&self.identity, &old)
             .with_context(|| format!("the code stays, because {} cannot be moved", self.identity.display()))?;
         if let Some(online) = now.take() {
-            online.close("This server has another code now. Ask its owner for it.");
+            online.close(&say!("This server has another code now. Ask its owner for it."));
         }
         let online = Arc::new(self.door.host(false, Some(self.identity.clone())));
         *now = Some(online.clone());

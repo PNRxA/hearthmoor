@@ -15,6 +15,7 @@ use hm_content::{Culture, TICKS_PER_SECOND, book};
 use hm_mods::{Library, Loadout};
 use hm_protocol::*;
 use hm_sim::{Audience, CivSpec, Controller, Sim, SimEvent};
+use hm_words::{english, known, mark, say, words};
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
     net::IpAddr,
@@ -48,9 +49,9 @@ const MESSAGE_TIME: Duration = Duration::from_millis(20);
 const MAX_FX: usize = 128;
 /// The world is beyond repair when this many steps in a row fail.
 const MAX_FAILED_STEPS: u32 = 20;
-const SERVER_FULL: &str = "The server is full";
-const CODE_FULL: &str = "All places for players who join with a code are taken";
-const BANISHED: &str = "The host has removed you from this world.";
+const SERVER_FULL: &str = mark!("The server is full");
+const CODE_FULL: &str = mark!("All places for players who join with a code are taken");
+const BANISHED: &str = mark!("The host has removed you from this world.");
 /// Realms that all who come with a code may found or take over in [`CLAIMS_WINDOW`], and seats that newcomers among them may share.
 /// Whoever joins again is somebody else to us, so limits for each of them stop nobody who means it. Half their seats if that is more.
 const CLAIMS_BY_CODE: usize = 8;
@@ -198,7 +199,7 @@ impl Game {
         let saved = store.as_ref().map(Store::load).transpose()?.flatten();
         // This thread keeps the book of this world open for as long as it runs. See "Made by players" in docs/ARCHITECTURE.md.
         let open = |l: &Loadout| -> Result<()> {
-            book::turn_to(l.book().map_err(|p| anyhow::anyhow!("{}", in_words(&p)))?);
+            book::turn_to(l.book().map_err(|p| anyhow::anyhow!(in_words(&p)))?);
             Ok(())
         };
         let (sim, sessions, loadout) = match saved {
@@ -210,8 +211,8 @@ impl Game {
                 }
                 let loadout = sessions.kept.find(&Library::new(&cfg.library))?;
                 open(&loadout)?;
-                let mut sim =
-                    Sim::load(&world).context("the save was left untouched, but its world cannot be loaded")?;
+                let mut sim = Sim::load(&world)
+                    .with_context(|| say!("the save was left untouched, but its world cannot be loaded"))?;
                 // Nobody is connected yet, whatever the save remembers.
                 for c in sim.lobby().iter().filter(|c| c.ruler == Ruler::Human) {
                     sim.set_controller(c.id, Controller::Steward);
@@ -229,7 +230,7 @@ impl Game {
             }
             None => {
                 if let Some(t) = &cfg.trouble {
-                    anyhow::bail!("this world cannot be made:\n{t}");
+                    anyhow::bail!(say!("this world cannot be made: {why}", why = t.as_str()));
                 }
                 open(&cfg.loadout)?;
                 let world = cfg.loadout.config(cfg.sim.clone());
@@ -300,7 +301,7 @@ impl Game {
         if let Some(store) = &game.store {
             store
                 .write(&game.pack_sessions()?, &game.sim.save())
-                .context("the world cannot be saved")?;
+                .with_context(|| say!("the world cannot be saved"))?;
         }
         Ok(game)
     }
@@ -699,7 +700,7 @@ impl Game {
     }
 
     fn announce(&self, except: PlayerId, text: String) {
-        tracing::info!("{text}");
+        tracing::info!("{}", english(&text));
         let notice = Notice {
             kind: NoticeKind::Info,
             text,
@@ -716,7 +717,8 @@ impl Game {
     }
 
     fn civ_name(&self, civ: CivId) -> String {
-        self.civ_info(civ).map_or_else(|| "a lost realm".into(), |c| c.name)
+        // translators: stands where the name of a realm would
+        self.civ_info(civ).map_or_else(|| say!("a lost realm"), |c| c.name)
     }
 
     // ---- messages ----
@@ -803,7 +805,7 @@ impl Game {
                     return;
                 }
                 if !c.chat.take(1.0) {
-                    let text = "You are talking too fast for the heralds".into();
+                    let text = say!("You are talking too fast for the heralds");
                     let notice = Notice {
                         kind: NoticeKind::Warning,
                         text,
@@ -856,7 +858,7 @@ impl Game {
                 let Some((&asking, _)) = self.conns.iter().find(|(_, c)| asks(c)) else {
                     // A co-ruler may have been quicker to let them in.
                     if accept && self.players.get(&asker).is_none_or(|p| p.civ != civ) {
-                        let text = "They are no longer waiting to share your throne".into();
+                        let text = say!("They are no longer waiting to share your throne");
                         let notice = Notice {
                             kind: NoticeKind::Info,
                             text,
@@ -869,13 +871,13 @@ impl Game {
                 let peer = self.conns[&asking].hello.peer;
                 if accept {
                     // Others may have taken the free seats since they asked.
-                    let room = self.room_for(asker, peer.guest).map_err(String::from);
+                    let room = self.room_for(asker, peer.guest);
                     match room.and_then(|()| self.share(asking)) {
                         Ok(()) => self.admit(asking, civ, Entry::CoRules),
                         Err(reason) => self.refuse_join(asking, &reason),
                     }
                 } else {
-                    self.refuse_join(asking, "Your request to share the throne was declined");
+                    self.refuse_join(asking, &say!("Your request to share the throne was declined"));
                 }
             }
             ClientMsg::SetSpeed(speed @ 0..=HALF_SPEED) => {
@@ -926,7 +928,7 @@ impl Game {
     }
 
     fn show_out(&self, hello: &Greeting) {
-        hello.out.goodbye(BANISHED);
+        hello.out.goodbye(&known(BANISHED, &[]));
         let mut unwelcome = self.shared.unwelcome.lock().unwrap_or_else(|e| e.into_inner());
         unwelcome.push(hello.peer.ip);
     }
@@ -1012,7 +1014,7 @@ impl Game {
         }
         let Some(c) = self.conns.get_mut(&conn) else { return };
         if !c.joins.take(1.0) || c.hello.peer.guest && !self.joins_by_code.take(1.0) {
-            return self.refuse_join(conn, "One moment, please try again shortly");
+            return self.refuse_join(conn, &say!("One moment, please try again shortly"));
         }
         if let Err(reason) = self.try_join(conn, mode) {
             self.refuse_join(conn, &reason);
@@ -1025,9 +1027,9 @@ impl Game {
         self.room_for(me, peer.guest)?;
         let account = self.sessions.accounts.get(&c.hello.token).cloned().unwrap_or_default();
         let living = |civ: CivId| {
-            let info = self.civ_info(civ).ok_or("That realm does not exist")?;
+            let info = self.civ_info(civ).ok_or_else(|| say!("That realm does not exist"))?;
             if info.ruler == Ruler::Fallen {
-                Err("That realm has fallen")
+                Err(say!("That realm has fallen"))
             } else {
                 Ok(info)
             }
@@ -1040,12 +1042,12 @@ impl Game {
                     Some(civ) => (civ, Entry::Founded),
                     // On the throne of a neighbour they would sit in a world that stands still.
                     None if self.sim.waiting() => {
-                        return Err("This scenario leaves no room for a realm of your own, so it cannot begin".into());
+                        return Err(say!(
+                            "This scenario leaves no room for a realm of your own, so it cannot begin"
+                        ));
                     }
                     None => {
-                        let civ = self.vacant_realm().ok_or(
-                            "The world is full and every realm has a ruler. Ask one of them to let you rule alongside them",
-                        )?;
+                        let civ = self.vacant_realm().ok_or_else(|| say!("The world is full and every realm has a ruler. Ask one of them to let you rule alongside them"))?;
                         self.claim(peer)?;
                         (civ, Entry::Assigned)
                     }
@@ -1053,13 +1055,18 @@ impl Game {
             },
             JoinMode::NewCiv if self.sim.open_seat().is_some() => (self.take_seat(peer)?, Entry::TookOver),
             JoinMode::NewCiv => {
-                let full =
-                    "There is no room left for another realm. You can still take one over or rule alongside someone";
-                (self.found(peer, culture)?.ok_or(full)?, Entry::Founded)
+                let full = || {
+                    say!(
+                        "There is no room left for another realm. You can still take one over or rule alongside someone"
+                    )
+                };
+                (self.found(peer, culture)?.ok_or_else(full)?, Entry::Founded)
             }
             // Its clock starts with a founder. On any other throne they would sit in a world that stands still.
             JoinMode::TakeOver(_) if self.sim.waiting() => {
-                return Err("This scenario has not begun yet. Found a realm of your own to start it".into());
+                return Err(say!(
+                    "This scenario has not begun yet. Found a realm of your own to start it"
+                ));
             }
             JoinMode::TakeOver(civ) => match living(civ)?.ruler {
                 // Theirs once, abandoned since, and still free.
@@ -1069,10 +1076,10 @@ impl Game {
                     (civ, Entry::TookOver)
                 }
                 Ruler::Human if account.civ != Some(civ) => {
-                    return Err("That realm has a ruler. You can ask to rule alongside them".into());
+                    return Err(say!("That realm has a ruler. You can ask to rule alongside them"));
                 }
                 Ruler::Steward if !account.ruled.contains(&civ) => {
-                    return Err("That realm is waiting for its ruler to return".into());
+                    return Err(say!("That realm is waiting for its ruler to return"));
                 }
                 _ => (civ, Entry::Returned),
             },
@@ -1084,9 +1091,9 @@ impl Game {
                 } else if anyone_home {
                     return self.ask_to_co_rule(conn, civ);
                 } else if info.ruler == Ruler::Ai {
-                    return Err("Nobody rules there yet. You can take it over".into());
+                    return Err(say!("Nobody rules there yet. You can take it over"));
                 } else {
-                    return Err("None of its rulers are here to let you in".into());
+                    return Err(say!("None of its rulers are here to let you in"));
                 }
             }
         };
@@ -1098,15 +1105,19 @@ impl Game {
         // Only those who did not choose need to be told what happened.
         let mut news = Vec::new();
         if let (JoinMode::Auto, Some(old)) = (&mode, fallen) {
-            news.push(format!("{} has fallen, so you start afresh.", old.name));
+            news.push(say!("{name} has fallen, so you start afresh.", name = old.name));
         }
         if let (JoinMode::Auto, Some(lost)) = (&mode, account.lost) {
-            news.push(format!(
-                "{lost} was given to a new ruler while you were away, so you start afresh."
+            news.push(say!(
+                "{lost} was given to a new ruler while you were away, so you start afresh.",
+                lost
             ));
         }
         if entry == Entry::Assigned {
-            news.push(format!("The world is full, so you now rule {}.", self.civ_name(civ)));
+            news.push(say!(
+                "The world is full, so you now rule {realm}.",
+                realm = self.civ_name(civ)
+            ));
         }
         if let (false, Some(c)) = (news.is_empty(), self.conns.get(&conn)) {
             let at = self.sim.capital(civ);
@@ -1123,12 +1134,12 @@ impl Game {
     }
 
     /// Rulers in their grace period still count: their seat is waiting for them.
-    fn room_for(&self, id: PlayerId, guest: bool) -> Result<(), &'static str> {
+    fn room_for(&self, id: PlayerId, guest: bool) -> Result<(), String> {
         let others = || self.players.iter().filter(|(other, _)| **other != id);
         if others().count() >= self.max_players() as usize {
-            Err(SERVER_FULL)
+            Err(known(SERVER_FULL, &[]))
         } else if guest && others().filter(|(_, p)| p.guest).count() >= self.guest_seats() {
-            Err(CODE_FULL)
+            Err(known(CODE_FULL, &[]))
         } else {
             Ok(())
         }
@@ -1160,7 +1171,7 @@ impl Game {
         let times = self.claims.entry(subnet(peer.ip)).or_default();
         times.retain(recent);
         if times.len() >= self.shared.tuning.claims_per_ip {
-            return Err("You have claimed several realms already. Take a short rest first".into());
+            return Err(say!("You have claimed several realms already. Take a short rest first"));
         }
         if peer.guest {
             self.claim_by_code()?;
@@ -1175,7 +1186,9 @@ impl Game {
         let limit = limit.max(self.shared.tuning.claims_per_ip);
         self.claims_by_code.retain(|t| t.elapsed() < CLAIMS_WINDOW);
         if self.claims_by_code.len() >= limit {
-            return Err("Many new players have come with the code just now. Try again in a few minutes".into());
+            return Err(say!(
+                "Many new players have come with the code just now. Try again in a few minutes"
+            ));
         }
         self.claims_by_code.push_back(Instant::now());
         Ok(())
@@ -1193,7 +1206,7 @@ impl Game {
 
     /// The realm that a scenario keeps for the next one to come.
     fn take_seat(&mut self, peer: Peer) -> Result<CivId, String> {
-        let seat = self.sim.open_seat().ok_or("Somebody else was quicker")?;
+        let seat = self.sim.open_seat().ok_or_else(|| say!("Somebody else was quicker"))?;
         self.claim(peer)?;
         Ok(seat)
     }
@@ -1238,7 +1251,7 @@ impl Game {
         }
         if c.stage == Stage::Playing {
             // Asking means letting go of the old throne first would be a trap; keep it and send them to the lobby.
-            return Err("Leave your realm before asking to share another".into());
+            return Err(say!("Leave your realm before asking to share another"));
         }
         if !c.hello.peer.local {
             let now = Instant::now();
@@ -1249,7 +1262,7 @@ impl Game {
             // Whoever joins with the code again has another address.
             let by_code = self.asked.iter().filter(|(k, a)| k.1 == civ && a.guest).count();
             if self.asked.contains_key(&key) || guest && by_code >= ASKED_BY_CODE {
-                return Err("They were asked only a moment ago. Give them a little time".into());
+                return Err(say!("They were asked only a moment ago. Give them a little time"));
             }
             self.asked.insert(key, Asked { at: now, guest });
         }
@@ -1277,7 +1290,7 @@ impl Game {
             if let Link::Up { conn: stale, out, .. } = &old.link
                 && *stale != conn
             {
-                out.goodbye("You joined from somewhere else");
+                out.goodbye(&say!("You joined from somewhere else"));
                 self.conns.remove(stale);
             }
             seamless = old.civ == civ;
@@ -1379,10 +1392,15 @@ impl Game {
         self.announce(
             id,
             match entry {
-                Entry::Returned => format!("{name} has returned to {realm}"),
-                Entry::Founded => format!("{name} has founded {realm}"),
-                Entry::TookOver | Entry::Assigned => format!("{name} now rules {realm}"),
-                Entry::CoRules => format!("{name} now rules {realm} alongside {}", others.join(" and ")),
+                Entry::Returned => say!("{name} has returned to {realm}", name, realm),
+                Entry::Founded => say!("{name} has founded {realm}", name, realm),
+                Entry::TookOver | Entry::Assigned => say!("{name} now rules {realm}", name, realm),
+                Entry::CoRules => say!(
+                    "{name} now rules {realm} alongside {others}",
+                    name,
+                    realm,
+                    others = words(&others)
+                ),
             },
         );
     }
@@ -1445,12 +1463,19 @@ impl Game {
         self.note_absence(p.civ);
         let realm = self.civ_name(p.civ);
         if self.civ_info(p.civ).is_none_or(|c| c.ruler == Ruler::Fallen) {
-            self.announce(id, format!("{} has left the ruins of {realm}", p.name));
+            self.announce(id, say!("{name} has left the ruins of {realm}", name = p.name, realm));
         } else if self.players.values().any(|o| o.civ == p.civ) {
-            self.announce(id, format!("{} has left {realm}", p.name));
+            self.announce(id, say!("{name} has left {realm}", name = p.name, realm));
         } else {
             self.sim.set_controller(p.civ, Controller::Steward);
-            self.announce(id, format!("{} has left {realm} in the hands of a steward", p.name));
+            self.announce(
+                id,
+                say!(
+                    "{name} has left {realm} in the hands of a steward",
+                    name = p.name,
+                    realm
+                ),
+            );
         }
     }
 
@@ -1487,8 +1512,8 @@ impl Game {
     fn abandon(&mut self, realm: LobbyCiv) {
         self.sim.set_controller(realm.id, Controller::Ai);
         self.civs_due = true;
-        let text = format!("{} has been abandoned and awaits a new ruler", realm.name);
-        tracing::info!("{text}");
+        let text = say!("{realm} has been abandoned and awaits a new ruler", realm = realm.name);
+        tracing::info!("{}", english(&text));
         let notice = Notice {
             kind: NoticeKind::Info,
             text,
@@ -1521,7 +1546,7 @@ impl Game {
             self.after_departure();
         }
         for conn in unanswered {
-            self.refuse_join(conn, "Nobody answered your request to share the throne");
+            self.refuse_join(conn, &say!("Nobody answered your request to share the throne"));
         }
     }
 
@@ -1574,15 +1599,15 @@ impl Game {
         // A dedicated server that stops is usually being restarted or updated; a player who quits is not coming back
         // in a minute.
         let (reason, back_soon) = match (broken, self.cfg.solo) {
-            (true, solo) => ("The server ran into a problem", !solo),
+            (true, solo) => (say!("The server ran into a problem"), !solo),
             (false, true) => (
-                "The host has closed this world. It is saved, so you can return when they open it again.",
+                say!("The host has closed this world. It is saved, so you can return when they open it again."),
                 false,
             ),
-            (false, false) => ("The server is shutting down", true),
+            (false, false) => (say!("The server is shutting down"), true),
         };
         for c in self.conns.values() {
-            c.hello.out.hang_up(reason, back_soon);
+            c.hello.out.hang_up(&reason, back_soon);
         }
         if let Some(saving) = self.saving.take() {
             let _ = saving.await;
@@ -1757,7 +1782,7 @@ mod tests {
                 ServerMsg::Refused { reason } => vec![reason],
                 _ => vec![],
             };
-            self.heard().into_iter().flat_map(texts).collect()
+            self.heard().into_iter().flat_map(texts).map(|t| english(&t)).collect()
         }
     }
 

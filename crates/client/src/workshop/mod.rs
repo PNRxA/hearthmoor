@@ -6,7 +6,7 @@ pub mod desk;
 mod form;
 
 use crate::{
-    dict::{dict_of, dicts, or_null, strings},
+    dict::{dict_of, dicts, or_null, shown, strings},
     game_client::user_path,
     mirror::mirror,
     view::terrain_color,
@@ -22,11 +22,12 @@ use hm_mods::{
     art::Picture,
     check::{Finding, check},
     edit::{Editor, Ground, Symmetry, Tool},
-    library::{ALREADY, Entry},
+    library::{Entry, already},
     limits,
     pack::ENDING,
     scenario::{self, Source},
 };
+use hm_words::{known, say, told};
 use std::{
     fs,
     io::Read,
@@ -48,10 +49,10 @@ fn shared() -> PathBuf {
 
 /// All of it, one line for each.
 fn words(p: &Problems) -> String {
-    p.iter().map(Problem::to_string).collect::<Vec<_>>().join("\n")
+    p.iter().map(Problem::said).collect::<Vec<_>>().join("\n")
 }
 fn outcome(r: Result<(), Problems>) -> GString {
-    GString::from(&r.err().as_ref().map(words).unwrap_or_default())
+    shown(&r.err().as_ref().map(words).unwrap_or_default())
 }
 
 fn texts(v: Option<Variant>) -> Vec<String> {
@@ -91,8 +92,12 @@ fn kind_of(id: &GString) -> Option<Kind> {
 }
 
 fn entry(kind: Kind, e: &Entry) -> VarDictionary {
+    // The examples are translated like the rest of the game.
+    let say = |text: &str| {
+        if e.sample { known(text, &[]) } else { text.to_string() }
+    };
     let mut d = dict_of! {
-        "id": e.id, "name": e.name, "author": e.author, "about": e.about, "version": e.version, "sample": e.sample,
+        "id": e.id, "name": say(&e.name), "author": e.author, "about": say(&e.about), "version": e.version, "sample": e.sample,
         "problems": strings(e.problems.iter().map(String::as_str)), "w": e.size.0, "h": e.size.1, "starts": e.starts as i64,
     };
     if kind == Kind::Mod
@@ -102,7 +107,7 @@ fn entry(kind: Kind, e: &Entry) -> VarDictionary {
         let parts = |ids: Vec<(String, String)>| {
             dicts(
                 ids.into_iter()
-                    .map(|(id, name)| dict_of! { "id": format!("{}/{id}", e.id), "name": name }),
+                    .map(|(id, name)| dict_of! { "id": format!("{}/{id}", e.id), "name": say(&name) }),
             )
         };
         let maps = m.maps.iter().map(|(id, m)| (id.clone(), m.name.clone())).collect();
@@ -272,7 +277,7 @@ impl Workshop {
     /// Whether these can be played together: "" or why not.
     #[func]
     fn try_out(opts: VarDictionary) -> GString {
-        GString::from(&loadout(&opts).err().unwrap_or_default())
+        shown(&loadout(&opts).err().unwrap_or_default())
     }
 
     // -- keeping things in order --
@@ -281,7 +286,7 @@ impl Workshop {
     #[func]
     fn played_on(map: GString) -> PackedStringArray {
         let all = library().played_on(&map.to_string());
-        all.iter().map(GString::from).collect()
+        all.iter().map(|t| shown(t)).collect()
     }
 
     #[func]
@@ -325,7 +330,7 @@ impl Workshop {
         };
         let (lib, id, name) = (library(), id.to_string(), clean(&name, limits::NAME));
         if name.is_empty() {
-            return "Give it a name.".into();
+            return shown(&say!("Give it a name."));
         }
         outcome(match kind {
             Kind::Map => lib.map(&id).and_then(|mut m| {
@@ -336,7 +341,7 @@ impl Workshop {
                 s.table.insert("name".into(), toml::Value::String(name));
                 lib.save_scenario(&id, &s)
             }),
-            Kind::Mod => return "The name of a mod is in its file \"mod.toml\".".into(),
+            Kind::Mod => return shown(&say!("The name of a mod is in its file \"mod.toml\".")),
         })
     }
 
@@ -357,7 +362,7 @@ impl Workshop {
                 PathBuf::from(path)
             };
             let done = fs::write(&path, bytes).map(|()| path);
-            done.map_err(|e| format!("The file could not be written: {e}."))
+            done.map_err(|e| say!("The file could not be written: {why}.", why = e.to_string()))
         });
         let (path, error) = match made {
             Ok(path) => (path.to_string_lossy().into_owned(), String::new()),
@@ -399,13 +404,16 @@ impl Workshop {
         let mut bytes = Vec::new();
         let read = fs::File::open(path.to_string()).and_then(|f| f.take(most + 1).read_to_end(&mut bytes));
         let made = match read {
-            Err(e) => Err(vec![Problem::plain(format!("The file could not be read: {e}."))]),
+            Err(e) => Err(vec![Problem::plain(say!(
+                "The file could not be read: {why}.",
+                why = e.to_string()
+            ))]),
             Ok(_) => library().import(&bytes, replace),
         };
         match made {
             Ok((kind, id)) => dict_of! { "kind": kind.id(), "id": id, "error": "", "exists": false },
             Err(p) => {
-                let exists = p.iter().any(|p| p.what == ALREADY);
+                let exists = p.iter().any(|p| p.what == already());
                 dict_of! { "kind": "", "id": "", "error": words(&p), "exists": exists }
             }
         }
@@ -418,7 +426,7 @@ impl Workshop {
     fn scenario(id: GString) -> VarDictionary {
         let table = match id.to_string().as_str() {
             "" => Ok(scenario::blank(
-                "New scenario",
+                &hm_words::told(&say!("New scenario")),
                 godot::global::randi() as u32 % 1_000_000,
             )),
             id => match id.split_once('/') {
@@ -491,7 +499,7 @@ impl Workshop {
             None => Editor::blank(w, h),
         };
         m.name = clean(
-            &GString::from(&text(&opts, "name").unwrap_or("New map".into())),
+            &GString::from(&text(&opts, "name").unwrap_or_else(|| told(&say!("New map")))),
             limits::NAME,
         );
         m.author = clean(&GString::from(&text(&opts, "author").unwrap_or_default()), limits::NAME);
@@ -589,7 +597,7 @@ impl Workshop {
         if let Some(e) = &mut d.editor {
             let name = Some(clean(&name, limits::NAME))
                 .filter(|n| !n.is_empty())
-                .unwrap_or("New map".into());
+                .unwrap_or_else(|| told(&say!("New map")));
             e.describe(name, clean(&author, limits::NAME), clean(&about, limits::TEXT));
         }
     }
@@ -718,7 +726,7 @@ impl Workshop {
 
 fn copy_name(name: &str) -> String {
     let short: String = name.chars().take(limits::NAME - 5).collect();
-    format!("{} copy", short.trim_end())
+    told(&say!("{name} copy", name = short.trim_end()))
 }
 
 /// Without anything that cannot be written, and not too long.

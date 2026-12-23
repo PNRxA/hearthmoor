@@ -5,6 +5,7 @@ use crate::governors::Governor;
 use crate::mods::Mods;
 use crate::towns::TownLife;
 use crate::*;
+use hm_words::say;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Life {
@@ -193,6 +194,7 @@ impl Sim {
 
     pub(crate) fn hall_name(&self, id: BuildingId) -> String {
         let name = self.buildings.get(id.0).and_then(|b| b.name.clone());
-        name.unwrap_or_else(|| "the town".into())
+        // translators: stands where the name of a town would
+        name.unwrap_or_else(|| say!("the town"))
     }
 }

@@ -4,7 +4,7 @@ use crate::{Age, BuildCategory, BuildingKind, Cost, Effect, Effect as E, Resourc
 
 kinds! {
     /// What a town is known for.
-    Focus {
+    Focus in "speciality of a town" {
         Farming = "farming", "Farming";
         Crafts = "crafts", "Crafts";
         Trade = "trade", "Trade";
@@ -152,7 +152,7 @@ pub const HALL_CULTURE: f32 = 1.5;
 
 kinds! {
     /// Something a town does for itself, once.
-    Project {
+    Project in "work of a town" {
         VillageGreen = "village_green", "Village Green";
         CommonOvens = "common_ovens", "Common Ovens";
         TimberYard = "timber_yard", "Timber Yard";

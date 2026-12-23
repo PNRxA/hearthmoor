@@ -1,6 +1,7 @@
 //! Scenario files as Godot dictionaries, and back.
 
 use godot::prelude::*;
+use hm_words::say;
 use toml::{Table, Value};
 
 /// Deeper than any scenario goes.
@@ -31,7 +32,7 @@ pub fn to_table(d: &VarDictionary) -> Result<Table, String> {
 }
 
 fn table(d: &VarDictionary, left: usize) -> Result<Table, String> {
-    let left = left.checked_sub(1).ok_or("This goes too deep.")?;
+    let left = left.checked_sub(1).ok_or_else(|| say!("This goes too deep."))?;
     let mut t = Table::new();
     for (k, v) in d.iter_shared() {
         if !v.is_nil() {
@@ -42,7 +43,7 @@ fn table(d: &VarDictionary, left: usize) -> Result<Table, String> {
 }
 
 fn value(v: &Variant, left: usize) -> Result<Value, String> {
-    let odd = || format!("\"{v}\" cannot be written down.");
+    let odd = || say!("\"{value}\" cannot be written down.", value = v.to_string());
     Ok(match v.get_type() {
         VariantType::BOOL => Value::Boolean(v.to()),
         VariantType::INT => Value::Integer(v.to()),
@@ -58,7 +59,7 @@ fn value(v: &Variant, left: usize) -> Result<Value, String> {
         VariantType::STRING | VariantType::STRING_NAME => Value::String(v.to_string()),
         VariantType::DICTIONARY => Value::Table(table(&v.try_to().map_err(|_| odd())?, left)?),
         VariantType::ARRAY => {
-            let left = left.checked_sub(1).ok_or("This goes too deep.")?;
+            let left = left.checked_sub(1).ok_or_else(|| say!("This goes too deep."))?;
             let a: AnyArray = v.try_to().map_err(|_| odd())?;
             Value::Array(a.iter_shared().map(|v| value(&v, left)).collect::<Result<_, _>>()?)
         }

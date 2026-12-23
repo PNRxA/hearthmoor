@@ -1,6 +1,7 @@
 //! What a realm gets to see of heroes: everything about its own, of others only who walks past.
 
 use super::*;
+use hm_words::{known, say};
 
 /// The line about how somebody came to be a hero.
 fn story(calling: Calling, stranger: bool, line: u8, name: &str, town: &str) -> String {
@@ -135,14 +136,14 @@ impl Sim {
     fn needs(&self, c: usize, home: Option<TilePos>, quest: Quest, at: Option<TilePos>) -> String {
         match self.way_barred(c, home, quest, at) {
             Ok(()) => String::new(),
-            Err(Er::NotNow) if quest == Quest::FirstFire && self.fire_seen(c) => WAY_WALKED.into(),
+            Err(Er::NotNow) if quest == Quest::FirstFire && self.fire_seen(c) => known(WAY_WALKED, &[]),
             Err(Er::NotNow) if quest == Quest::FirstFire => {
                 let have = self.heroes.band(c).map_or(0, |b| b.pieces);
                 let (n, most) = (have.to_string(), MAP_PIECES.to_string());
                 fill(WAY_PIECES, &[("n", &n), ("most", &most)])
             }
-            Err(Er::NotNow) => WAY_RESTS.into(),
-            Err(e) => format!("{e}."),
+            Err(Er::NotNow) => known(WAY_RESTS, &[]),
+            Err(e) => say!("{reason}.", reason = e.word()),
         }
     }
 
@@ -234,7 +235,7 @@ impl Sim {
             let name = [("name", who.as_str())];
             why.push(fill(
                 WHY_SKILL,
-                &[name[0], ("n", &word(o.skill)), ("craft", craft.id())],
+                &[name[0], ("n", &word(o.skill)), ("craft", &craft.word())],
             ));
             if o.help > 0 {
                 why.push(fill(WHY_HELP, &[("n", &word(o.help))]));
@@ -242,7 +243,7 @@ impl Sim {
             why.push(fill(WHY_HARD, &[("n", &word(o.hard))]));
             if let Some(k) = choice.kit {
                 let line = if t.kit.contains(&k) { WHY_KIT } else { WHY_NO_KIT };
-                why.push(fill(line, &[("thing", k.name())]));
+                why.push(fill(line, &[("thing", &k.word())]));
             }
             if o.hurt {
                 why.push(fill(WHY_HURT, &[name[0], ("n", &word(trips::HURT_COSTS))]));
@@ -251,7 +252,7 @@ impl Sim {
                 why.push(fill(WHY_DEADLY, &name));
             }
         } else {
-            why.push(WHY_SURE.into());
+            why.push(known(WHY_SURE, &[]));
         }
         Some(OddsView {
             chance: o.chance,

@@ -17,6 +17,7 @@ const BOTH := 3
 
 ## `[heading, [[action, name, where, button], ...]]`. A button of "" means none; "-" that the action makes no sense on a pad.
 ## Default keys are in project.godot, and in `KEYS` for actions that only exist here.
+# translate "what a key or button does"
 const ACTIONS: Array[Array] = [
 	["On the map", [
 		["cam_up", "Move up", MAP, "-"], ["cam_left", "Move left", MAP, "-"], ["cam_down", "Move down", MAP, "-"], ["cam_right", "Move right", MAP, "-"],
@@ -63,6 +64,12 @@ const KEYS := {
 	"panel_heroes": ["p74"], "box_select": ["p66"], "focus_hud": ["k4194337"], "slot_1": ["p49"], "slot_2": ["p50"], "slot_3": ["p51"], "slot_4": ["p52"], "slot_5": ["p53"],
 	"slot_6": ["p54"], "slot_7": ["p55"], "slot_8": ["p56"], "slot_9": ["p57"], "slot_10": ["p48"],
 }
+
+## The keys that have words on them. Others are called by their sign.
+# translate "key on a keyboard"
+const KEY_NAMES: Array[String] = ["Escape", "Tab", "Backspace", "Enter", "Kp Enter", "Insert", "Delete", "Pause", "Print Screen", "Home", "End", "Left", "Up", "Right", "Down", "PageUp",
+	"PageDown", "Shift", "Ctrl", "Alt", "Meta", "CapsLock", "NumLock", "ScrollLock", "Menu", "Space", "Comma", "Period", "Minus", "Plus", "Equal", "Slash", "BackSlash", "Semicolon",
+	"Apostrophe", "BracketLeft", "BracketRight", "QuoteLeft", "Less", "Kp Add", "Kp Subtract", "Kp Multiply", "Kp Divide"]
 
 ## What came with the game, by action: `{"keys": Array[String], "pad": String}`.
 static var _defaults: Dictionary = {}
@@ -292,7 +299,7 @@ static func action_for(button: String, where: int) -> String:
 
 
 static func title(id: String) -> String:
-	return str(spec(id)[1])
+	return Say.known(str(spec(id)[1]), {}, "what a key or button does")
 
 
 ## A key as printed on this keyboard.
@@ -301,4 +308,5 @@ static func key_name(k: String) -> String:
 	var code := e.keycode
 	if code == KEY_NONE and DisplayServer.get_name() != "headless":
 		code = DisplayServer.keyboard_get_keycode_from_physical(e.physical_keycode)
-	return OS.get_keycode_string(code if code != KEY_NONE else e.physical_keycode)
+	var name := OS.get_keycode_string(code if code != KEY_NONE else e.physical_keycode)
+	return Say.known(name, {}, "key on a keyboard") if name in KEY_NAMES else name

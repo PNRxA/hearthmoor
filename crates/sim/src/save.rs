@@ -1,4 +1,5 @@
 use crate::*;
+use hm_words::say;
 
 const MAGIC: &[u8; 4] = b"HMSV";
 /// The save format is the exact shape of [`Sim`] and everything in it, including the enums in `hm-content` and
@@ -6,17 +7,16 @@ const MAGIC: &[u8; 4] = b"HMSV";
 /// enum variant inserted. Otherwise older saves are reported as damaged instead of as belonging to another version.
 const VERSION: u32 = 10;
 
+/// Shown as a message, see `hm-words`.
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
-    #[error("this is not a Hearthmoor save")]
+    #[error("{}", say!("this is not a Hearthmoor save"))]
     NotASave,
-    #[error(
-        "this save was made by a different version of Hearthmoor (save format {found}, this game reads {expected})"
-    )]
+    #[error("{}", say!("this save was made by a different version of Hearthmoor (save format {found}, this game reads {expected})", found, expected))]
     Version { found: u32, expected: u32 },
-    #[error("this world was made with other mods than the ones that are loaded")]
+    #[error("{}", say!("this world was made with other mods than the ones that are loaded"))]
     OtherMods,
-    #[error("the save is damaged: {0}")]
+    #[error("{}", say!("the save is damaged: {why}", why = .0.as_str()))]
     Damaged(String),
 }
 

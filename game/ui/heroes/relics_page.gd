@@ -39,12 +39,12 @@ func refresh() -> void:
 	if key == _key:
 		return
 	_key = key
-	_title.text = "Relics, %d of %d" % [all.size(), Db.list("relics").size()]
+	_title.text = Say.t("Relics: {n} of {all}", {n = all.size(), all = Db.list("relics").size()})
 	HudWin.clear(_list)
 	for r: Dictionary in all:
 		_list.add_child(_row(r))
 	if all.size() < Db.list("relics").size():
-		_list.add_child(Ui.para("There is only one of each. The others are lost somewhere in the world, or in somebody else's hands."))
+		_list.add_child(Ui.para(Say.t("There is only one of each. The others are lost somewhere in the world, or in somebody else's hands.")))
 	_show(Heroes.find("relics", "relic", chosen))
 
 
@@ -60,10 +60,11 @@ func _realms() -> Array:
 static func _where(r: Dictionary) -> String:
 	match str(r["place"]):
 		"carried":
-			return "Carried by %s" % Heroes.hero(int(r["with"])).get("name", "somebody")
+			# translators: stands where a name would
+			return Say.t("Carried by: {hero}", {hero = Heroes.hero(int(r["with"])).get("name", Say.t("somebody"))})
 		"shown":
-			return "On display: %s" % _building(int(r["with"]))
-	return "In the store room"
+			return Say.t("On display: {building}", {building = _building(int(r["with"]))})
+	return Say.t("In the store room")
 
 
 ## A building by name, and by town where that says more.
@@ -72,7 +73,7 @@ static func _building(id: int) -> String:
 	if b.is_empty():
 		return "somewhere"
 	var name: Variant = b.get("name")
-	return "%s, %s" % [Db.label("buildings", str(b["kind"])), name] if name != null else Db.label("buildings", str(b["kind"]))
+	return Say.many([Db.label("buildings", str(b["kind"])), name]) if name != null else Db.label("buildings", str(b["kind"]))
 
 
 func _row(r: Dictionary) -> Control:
@@ -95,35 +96,35 @@ func _show(r: Dictionary) -> void:
 	HudWin.clear(_sheet)
 	if r.is_empty():
 		_sheet.add_child(Heroes.vignette("table_still_laid"))
-		_sheet.add_child(Ui.para("Nothing on the shelf yet", "Head"))
-		_sheet.add_child(Ui.para("Expeditions sometimes bring home something old. A hero can carry it, a building can show it, and another realm may want it.", ""))
+		_sheet.add_child(Ui.para(Say.t("Nothing on the shelf yet"), "Head"))
+		_sheet.add_child(Ui.para(Say.t("Expeditions sometimes bring home something old. A hero can carry it, a building can show it, and another realm may want it."), ""))
 		return
 	var id := str(r["relic"])
 	var d := Db.entry("relics", id)
-	var about := Ui.vbox(4, [Ui.para(str(d["name"]), "Head"), Ui.para(str(d["desc"]), ""), Ui.para("How a hero has it: %s" % Db.label("slots", str(d["slot"])))])
+	var about := Ui.vbox(4, [Ui.para(str(d["name"]), "Head"), Ui.para(str(d["desc"]), ""), Ui.para(Say.t("How a hero has it: {place}", {place = Db.label("slots", str(d["slot"]))}))])
 	about.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_sheet.add_child(Ui.hbox(12, [Ui.box("PageInsetPanel", Ui.img(Ui.icon("relic/" + id), 64)), about]))
 	var does := Rich.new().wrap()
-	does.set_rich("%s  %s\n%s  %s" % [Ui.colored("Carried by a hero", Ui.INK_MUTED), Ui.colored(str(d["gain"]), Ui.INK_GOOD), Ui.colored("On display", Ui.INK_MUTED), Ui.colored(", ".join(d["shown"] as Array), Ui.INK_GOOD)])
+	does.set_rich("%s  %s\n%s  %s" % [Ui.colored(Say.t("Carried by a hero"), Ui.INK_MUTED), Ui.colored(str(d["gain"]), Ui.INK_GOOD), Ui.colored(Say.t("On display"), Ui.INK_MUTED), Ui.colored(Say.many(PackedStringArray(d["shown"] as Array)), Ui.INK_GOOD)])
 	_sheet.add_child(does)
 	if str(r["place"]) == "shown" and not bool(r["works"]):
-		_sheet.add_child(Ui.para("It does nothing for the realm at the moment. Only the first %d relics on display do." % int(Heroes.rules()["shelf"]), "Bad"))
+		_sheet.add_child(Ui.para(Say.t("It does nothing for the realm at the moment. Only the first {n} relics on display do.", {n = int(Heroes.rules()["shelf"])}), "Bad"))
 	var by := Heroes.hero(int(r["with"])) if str(r["place"]) == "carried" else {}
 	if not by.is_empty() and str(by["post"]) != "home":
-		_sheet.add_child(Ui.para("It can be put somewhere else once %s is at home." % by["name"]))
+		_sheet.add_child(Ui.para(Say.t("It can be put somewhere else once {hero} is at home.", {hero = by["name"]})))
 		return
 	_places(r, id, str(d["slot"]))
 	_deals(id)
 
 
 func _places(r: Dictionary, id: String, slot: String) -> void:
-	_sheet.add_child(Ui.para("Where should it be?", "Head"))
+	_sheet.add_child(Ui.para(Say.t("Where should it be?"), "Head"))
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 6)
 	flow.add_theme_constant_override("v_separation", 6)
 	if str(r["place"]) != "stored":
-		var b := Ui.button("Store room", "home", func() -> void: Game.command("carry_relic", {"relic": id, "hero": null}))
-		Ui.tip(b, "Into the store room\nSafe, and of no use to anybody.")
+		var b := Ui.button(Say.t("Store room"), "home", func() -> void: Game.command("carry_relic", {"relic": id, "hero": null}))
+		Ui.tip(b, Say.t("Into the store room\nSafe, and of no use to anybody."))
 		flow.add_child(b)
 	for h in Heroes.at_home():
 		if str(r["place"]) == "carried" and int(r["with"]) == int(h["id"]):
@@ -133,7 +134,7 @@ func _places(r: Dictionary, id: String, slot: String) -> void:
 		b.icon = Folk.head(int(h["face"]))
 		b.add_theme_constant_override("icon_max_width", 24)
 		b.set_meta("nav_id", "to hero %d" % int(h["id"]))
-		Ui.tip(b, "%s carries it%s" % [h["name"], "\nIn place of: %s" % Db.label("relics", str(old)) if old != null else ""])
+		Ui.tip(b, Say.t("{hero} carries it", {hero = h["name"]}) + ("\n" + Say.t("In place of: {relic}", {relic = Db.label("relics", str(old))}) if old != null else ""))
 		flow.add_child(b)
 	var shelves: Array = Heroes.own()["shelves"]
 	var seen: Array[String] = []
@@ -145,11 +146,11 @@ func _places(r: Dictionary, id: String, slot: String) -> void:
 		var b := Ui.button(_building(at), "building/" + str(Game.building(at)["kind"]), func() -> void: Game.command("show_relic", {"relic": id, "building": at}))
 		b.add_theme_constant_override("icon_max_width", 24)
 		b.set_meta("nav_id", "to building %d" % at)
-		Ui.tip(b, "Put it on display here\nThe first %d relics on display help the realm. If the building is lost, so is the relic." % int(Heroes.rules()["shelf"]))
+		Ui.tip(b, Say.t("Put it on display here\nThe first {n} relics on display help the realm. If the building is lost, so is the relic.", {n = int(Heroes.rules()["shelf"])}))
 		flow.add_child(b)
 	_sheet.add_child(flow)
 	if shelves.is_empty():
-		_sheet.add_child(Ui.para("Every shelf is taken. Town Halls show two relics. Libraries, universities, temples, theatres, shrines, monuments and wonders show one."))
+		_sheet.add_child(Ui.para(Say.t("Every shelf is taken. Town Halls show two relics. Libraries, universities, temples, theatres, shrines, monuments and wonders show one.")))
 
 
 ## To another realm, for gold or for nothing.
@@ -159,26 +160,26 @@ func _deals(id: String) -> void:
 		return
 	if _price < 0:
 		_price = int(Heroes.rules()["worth"])
-	_sheet.add_child(Ui.para("Let another realm have it", "Head"))
+	_sheet.add_child(Ui.para(Say.t("Let another realm have it"), "Head"))
 	var step := Stepper.new(Ui.em(76.0))
-	var say := func() -> void: step.set_text("%d gold" % _price if _price > 0 else "A gift")
+	var say := func() -> void: step.set_text(Say.t("{n} gold", {n = int(_price)}) if _price > 0 else Say.t("A gift"))
 	step.stepped.connect(func(dir: int) -> void:
 		_price = clampi(_price + dir * STEP, 0, 2000)
 		say.call())
-	step.minus.accessibility_name = "Ask for less"
-	step.plus.accessibility_name = "Ask for more"
+	step.minus.accessibility_name = Say.t("Ask for less")
+	step.plus.accessibility_name = Say.t("Ask for more")
 	say.call()
-	_sheet.add_child(Ui.hbox(8, [Ui.label("In return for", "Muted"), step]))
+	_sheet.add_child(Ui.hbox(8, [Ui.label(Say.t("In return for"), "Muted"), step]))
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 6)
 	flow.add_theme_constant_override("v_separation", 6)
 	for c: Dictionary in all:
 		var to := int(c["id"])
-		var b := Ui.button("Really give it away?" if _armed == to else str(c["name"]), "", _hand.bind(id, to))
+		var b := Ui.button(Say.t("Really give it away?") if _armed == to else str(c["name"]), "", _hand.bind(id, to))
 		b.icon = Ui.crest(str(c["culture"]), int(c["color"]))
 		b.add_theme_constant_override("icon_max_width", 24)
 		b.set_meta("nav_id", "to realm %d" % to)
-		Ui.tip(b, "%s\nAsk them to buy it for this price. For no gold at all it is a present, and they will think better of you." % Ui.plain(str(c["name"])))
+		Ui.tip(b, Ui.plain(str(c["name"])) + "\n" + Say.t("Ask them to buy it for this price. For no gold at all it is a present, and they will think better of you."))
 		flow.add_child(b)
 	_sheet.add_child(flow)
 
@@ -186,7 +187,7 @@ func _deals(id: String) -> void:
 func _hand(id: String, to: int) -> void:
 	if _price > 0:
 		Game.command("propose", {"to": to, "deal": {"type": "relic", "relic": id, "gold": _price}})
-		_hud.toast("Your envoy is on the way", false)
+		_hud.toast(Say.t("Your envoy is on the way"), false)
 	elif _armed == to:
 		_armed = -1
 		Game.command("give_relic", {"relic": id, "to": to})

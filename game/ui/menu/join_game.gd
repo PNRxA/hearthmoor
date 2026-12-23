@@ -19,7 +19,7 @@ var _first_password := ""
 
 
 func _init(menu: MainMenu, code := "", password := "") -> void:
-	super("Join Game", Vector2(780, 470))
+	super(Say.t("Join Game"), Vector2(780, 470))
 	_menu = menu
 	_first_code = code
 	_first_password = password
@@ -34,38 +34,38 @@ func build() -> void:
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var trouble: String = Game.online_trouble()
 	_tabs = Segments.new(4)
-	var with_code := _tabs.add("code", "With a code", "", "With a code\nA friend who hosts their world online has sent you one.", "TabButton")
-	_tabs.add("address", "By address", "", "By address\nFor servers that are always there, and for worlds that are open in your own network.", "TabButton")
+	var with_code := _tabs.add("code", Say.t("With a code"), "", Say.t("With a code\nA friend who hosts their world online has sent you one."), "TabButton")
+	_tabs.add("address", Say.t("By address"), "", Say.t("By address\nFor servers that are always there, and for worlds that are open in your own network."), "TabButton")
 	_tabs.picked.connect(func(id: String) -> void:
 		Settings.put("join_by", id)
 		_turn(id))
 	left.add_child(_tabs)
 	left.add_child(_code_page())
 	left.add_child(_address_page(trouble))
-	_password = Form.line(_first_password, "If it has one")
+	_password = Form.line(_first_password, Say.t("If it has one"))
 	_password.secret = true
-	left.add_child(Form.row("Password", _password, LABEL))
-	_ruler = Form.line(Settings.text("name"), "Your name", 24)
-	left.add_child(Form.row("Ruler", _ruler, LABEL))
+	left.add_child(Form.row(Say.t("Password"), _password, LABEL))
+	_ruler = Form.line(Settings.text("name"), Say.t("Your name"), 24)
+	left.add_child(Form.row(Say.t("Ruler"), _ruler, LABEL))
 	for e: LineEdit in [_code, _address, _password, _ruler]:
 		e.text_submitted.connect(func(_t: String) -> void: _join())
 	cols.add_child(left)
 	var right := Ui.vbox(6)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.size_flags_stretch_ratio = 1.42
-	right.add_child(Ui.label("Your people, if you found a realm", "Muted"))
+	right.add_child(Ui.label(Say.t("Your people, if you found a realm"), "Muted"))
 	var picker := CulturePicker.new()
 	picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(picker)
 	cols.add_child(right)
 	body.add_child(Ui.scroll(cols))
-	var go := Ui.button("Join", "", _join, "PrimaryButton")
+	var go := Ui.button(Say.t("Join"), "", _join, "PrimaryButton")
 	go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	go.custom_minimum_size.x = 180
 	body.add_child(go)
 	if not trouble.is_empty():
 		with_code.disabled = true
-		Ui.tip(with_code, "With a code\n%s" % trouble)
+		Ui.tip(with_code, Say.t("With a code") + "\n" + trouble)
 	# Like the last time. Before there were codes, only the servers tell.
 	var by_address := Settings.text("join_by") == "address"
 	if Settings.text("join_by").is_empty():
@@ -78,10 +78,10 @@ func _code_page() -> Control:
 	_pages["code"] = v
 	# Empty, or what is pasted would be stuck to what is there. Old codes are in the list below. There is room for the whole message in
 	# which a friend has sent theirs.
-	_code = Form.line(_first_code, "Like 7K3M-QX9D", 1000)
+	_code = Form.line(_first_code, Say.t("Like 7K3M-QX9D"), 1000)
 	_code.secret = Settings.on("hide_codes")
 	_code.text_changed.connect(_on_code_typed)
-	v.add_child(Form.row("Code", _code, LABEL))
+	v.add_child(Form.row(Say.t("Code"), _code, LABEL))
 	v.add_child(OnlineWin.hide_box())
 	_list(v, _recent(true))
 	return v
@@ -106,8 +106,8 @@ func _address_page(trouble: String) -> Control:
 	if not trouble.is_empty():
 		v.add_child(Ui.para(trouble))
 	var last := _recent(false)
-	_address = Form.line("" if last.is_empty() else str(last[0]["address"]), "host or host:port")
-	v.add_child(Form.row("Address", _address, LABEL))
+	_address = Form.line("" if last.is_empty() else str(last[0]["address"]), Say.t("host or host:port"))
+	v.add_child(Form.row(Say.t("Address"), _address, LABEL))
 	_list(v, last)
 	return v
 
@@ -126,7 +126,7 @@ func _recent(codes: bool) -> Array[Dictionary]:
 func _list(into: Control, servers: Array[Dictionary]) -> void:
 	if servers.is_empty():
 		return
-	into.add_child(Ui.label("Recent", "Muted"))
+	into.add_child(Ui.label(Say.t("Recent"), "Muted"))
 	for s in servers:
 		into.add_child(_row(s))
 
@@ -136,7 +136,7 @@ func _row(s: Dictionary) -> Control:
 	var server := str(s.get("name", ""))
 	var text := address if server.is_empty() else "%s  (%s)" % [server, address]
 	if s.has("code") and Settings.on("hide_codes"):
-		text = "A server whose code is covered" if server.is_empty() else server
+		text = Say.t("A server whose code is covered") if server.is_empty() else server
 	var b := Ui.button(text, "", func() -> void:
 		(_code if s.has("code") else _address).text = address
 		_join(), "CardButton")
@@ -147,7 +147,7 @@ func _row(s: Dictionary) -> Control:
 	var bin := Ui.button("", "trash", func() -> void:
 		Settings.forget_server(address)
 		row.queue_free(), "SmallButton")
-	Ui.tip(bin, "Forget this server")
+	Ui.tip(bin, Say.t("Forget this server"))
 	row.add_child(bin)
 	return row
 

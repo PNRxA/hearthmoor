@@ -110,7 +110,7 @@ impl Sim {
         let Some(r) = self.folk.realm(c) else { return };
         let day = self.day();
         let squad = |q: &Person| match q.duty {
-            Duty::March(u) => r.squads.get(&u).map(|s| s.kind.name().to_lowercase()),
+            Duty::March(u) => r.squads.get(&u).map(|s| s.kind.inside()),
             _ => None,
         };
         if let Some(q) = r.get(p.partner)
@@ -207,9 +207,9 @@ impl Sim {
                     }
                     match b.stall {
                         Some(Stall::Input(g)) if b.workers == 0 => {
-                            h.about(Cue::WaitingFor, 10.0, thing(g.name().to_lowercase()));
+                            h.about(Cue::WaitingFor, 10.0, thing(g.inside()));
                         }
-                        Some(Stall::Full(g)) => h.about(Cue::StoresFull, 7.0, thing(g.name().to_lowercase())),
+                        Some(Stall::Full(g)) => h.about(Cue::StoresFull, 7.0, thing(g.inside())),
                         _ => {}
                     }
                 }
@@ -243,12 +243,7 @@ impl Sim {
                 k if k.is_wonder() => Cue::NewWonder,
                 _ => continue,
             };
-            let what = if kind.is_wonder() {
-                // "The Great Archive" in the middle of a sentence.
-                kind.name().replacen("The ", "the ", 1)
-            } else {
-                kind.name().to_lowercase()
-            };
+            let what = kind.mentioned();
             h.about(cue, if kind.is_wonder() { 16.0 } else { 10.0 }, thing(what));
         }
         if let Some(o) = r.seen.wars.first() {
@@ -266,7 +261,7 @@ impl Sim {
                 HazardStage::Raging => Cue::WildHere,
                 HazardStage::Aftermath => continue,
             };
-            h.about(cue, 18.0, thing(z.kind.name().to_lowercase()));
+            h.about(cue, 18.0, thing(z.kind.inside()));
         }
         if let Some(b) = home {
             let town = b.town;
@@ -282,13 +277,13 @@ impl Sim {
             let kept = self.faiths.kept_in(town);
             match (self.belief(p), kept) {
                 (Some(f), Some(k)) if f != k => {
-                    let with = vec![("faith", in_text(f)), ("other", in_text(k))];
+                    let with = vec![("faith", f.inside_title()), ("other", k.inside_title())];
                     h.about(Cue::OddOneOut, 6.0, with);
                 }
                 (Some(f), _) => {
-                    h.about(Cue::Faithful, 5.0, vec![("faith", in_text(f))]);
+                    h.about(Cue::Faithful, 5.0, vec![("faith", f.inside_title())]);
                     if self.fervent(c) {
-                        h.about(Cue::Fervour, 3.0, vec![("faith", in_text(f))]);
+                        h.about(Cue::Fervour, 3.0, vec![("faith", f.inside_title())]);
                     }
                 }
                 (None, Some(_)) => h.on(Cue::Faithless, 3.0),
@@ -363,9 +358,4 @@ impl Sim {
         let family = |x: &Person| p.home > 0 && x.home == p.home && (x.kin_of(p) || x.name.same_family(p.name));
         b.heads.contains(&p.id) || b.heads.iter().any(|x| r.get(*x).is_some_and(family))
     }
-}
-
-/// "the Kept Flame", in the middle of a sentence.
-fn in_text(f: Faith) -> String {
-    f.name().replacen("The ", "the ", 1)
 }

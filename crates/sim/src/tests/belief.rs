@@ -3,6 +3,7 @@
 use super::*;
 use crate::agents::Post;
 use crate::faith::Flock;
+use hm_words::english;
 
 const T: [Tenet; 2] = [Tenet::OpenTable, Tenet::LongMemory];
 
@@ -259,7 +260,7 @@ fn pilgrims_find_their_own_way() {
         home |= sim
             .drain_events()
             .iter()
-            .any(|e| matches!(e, SimEvent::Notice(_, n) if n.text.contains("pilgrims have been to")));
+            .any(|e| matches!(e, SimEvent::Notice(_, n) if english(&n.text).contains("pilgrims have been to")));
         if home {
             break;
         }
@@ -622,8 +623,7 @@ fn an_empty_purse_buys_no_peace() {
         }
         assert_eq!(sim.civs[1].life.cloak.peace_until, 0);
     }
-    let empty =
-        |e: &SimEvent| matches!(e, SimEvent::Notice(Audience::Civ(Z), n) if n.text.contains("0 gold is missing"));
+    let empty = |e: &SimEvent| matches!(e, SimEvent::Notice(Audience::Civ(Z), n) if english(&n.text).contains("0 gold is missing"));
     assert!(!sim.drain_events().iter().any(empty));
 }
 

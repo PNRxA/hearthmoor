@@ -1,6 +1,7 @@
 //! The saga of each realm, and the race for the great deeds.
 
 use crate::*;
+use hm_words::{known, known_in, say};
 
 /// How far inside the map the walk around its edge leads, and how far apart the places looked at are.
 const RIM: u16 = 4;
@@ -30,9 +31,11 @@ impl Sim {
             life.prestige += step.prestige;
             let gold = step.prestige * 6;
             self.civs[c].gain(Resource::Gold, gold as f32);
-            let text = format!(
-                "A chapter for the book: {}. +{} prestige, +{gold} gold.",
-                step.title, step.prestige
+            let text = say!(
+                "A chapter for the book: {chapter}. +{prestige} prestige, +{gold} gold.",
+                chapter = known_in(texts::CHAPTER, step.title, &[]),
+                prestige = step.prestige,
+                gold
             );
             self.tell(CivId(c as u16), NoticeKind::Good, text, None);
         } else if !self.saga_possible(c, step) {
@@ -104,8 +107,9 @@ impl Sim {
         self.annals.deeds[d.index()] = Some((civ, self.tick));
         let me = &mut self.civs[usize::from(civ.0)];
         me.life.prestige += DEED_PRESTIGE;
-        let text = format!("Great deed: {}. {} {}", d.name(), me.name, d.def().news);
-        let entry = format!("{}: {} {}", d.name(), me.name, d.def().news);
+        let news = known(d.def().news, &[("realm", &me.name)]);
+        let text = say!("Great deed: {deed}. {news}", deed = d.word(), news);
+        let entry = say!("{deed}: {news}", deed = d.word(), news);
         // Not everyone has met them, and where they live is theirs to tell.
         self.notice(Audience::All, NoticeKind::Epic, text, None);
         self.chronicle(Some(civ), ChronicleKind::Deed, entry);
@@ -132,7 +136,7 @@ impl Sim {
             })
             .map(|c| (c.id, c.name.clone()));
         if let Some((winner, name)) = best {
-            let text = format!("Every great deed is done. {name} has won the age for its people!");
+            let text = say!("Every great deed is done. {name} has won the age for its people!", name);
             self.notice(Audience::All, NoticeKind::Epic, text, None);
             self.end_era(winner);
         }

@@ -5,6 +5,7 @@ use crate::land::gap;
 use crate::mods::wonder_effects;
 use crate::*;
 use CommandError as Er;
+use hm_words::say;
 
 /// Town halls must be this far apart.
 pub(crate) const TOWN_SPACING: f32 = 26.0;
@@ -100,10 +101,10 @@ impl Sim {
         }
         self.place(civ, kind, at);
         if kind.is_wonder() {
-            let text = format!(
-                "{} has begun work on {}.",
-                self.civs[usize::from(civ.0)].name,
-                kind.name()
+            let text = say!(
+                "{name} has begun work on a wonder: {wonder}.",
+                name = self.civs[usize::from(civ.0)].name,
+                wonder = kind.word()
             );
             self.notice(Audience::All, NoticeKind::Info, text, None);
         }
@@ -174,7 +175,10 @@ impl Sim {
         } else if kind.is_wonder() {
             self.wonder_finished(civ, kind, at);
         } else if first && !matches!(kind, BuildingKind::Wall | BuildingKind::Garden) && !self.about_to_learn(c, kind) {
-            let text = format!("Your first {} is finished.", kind.name());
+            let text = say!(
+                "Your first of its kind is finished: {building}.",
+                building = kind.word()
+            );
             self.tell(civ, NoticeKind::Good, text, Some(at));
         }
     }
@@ -184,15 +188,18 @@ impl Sim {
         // It can be lost and grown again, but it closes only the first era.
         let last = kind == BuildingKind::WorldTree && self.annals.era == 1;
         let text = if last {
-            format!("The Hearth Tree is in bloom. {name} has won the age for its people!")
+            say!(
+                "The Hearth Tree is in bloom. {name} has won the age for its people!",
+                name
+            )
         } else {
-            format!("{name} has completed {}!", kind.name())
+            say!("{name} has completed a wonder: {wonder}!", name, wonder = kind.word())
         };
         self.notice(Audience::All, NoticeKind::Epic, text, Some(at));
         self.chronicle(
             Some(civ),
             ChronicleKind::Wonder,
-            format!("{name} completed {}.", kind.name()),
+            say!("{name} completed a wonder: {wonder}.", name, wonder = kind.word()),
         );
         if last {
             self.end_era(civ);
@@ -205,7 +212,11 @@ impl Sim {
         for (id, owner, at) in losers {
             self.civs[usize::from(owner.0)].refund(kind.def().cost, 1.0);
             self.remove_building(id);
-            let text = format!("{name} finished {} first. Your materials were recovered.", kind.name());
+            let text = say!(
+                "{name} was first to finish a wonder: {wonder}. Your materials were recovered.",
+                name,
+                wonder = kind.word()
+            );
             self.tell(owner, NoticeKind::Warning, text, Some(at));
         }
         for c in 0..self.civs.len() {
@@ -443,10 +454,14 @@ impl Sim {
         self.notice(
             Audience::Seen(pos),
             NoticeKind::Good,
-            format!("{name} has founded {town}."),
+            say!("{name} has founded {town}.", name, town),
             Some(at),
         );
-        self.chronicle(Some(civ), ChronicleKind::Town, format!("{name} founded {town}."));
+        self.chronicle(
+            Some(civ),
+            ChronicleKind::Town,
+            say!("{name} founded {town}.", name, town),
+        );
         self.land_dirty = true;
         self.reassign_towns(civ);
     }

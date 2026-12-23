@@ -10,18 +10,18 @@ var _first := "people"
 
 
 func _init(owner_hud: Hud) -> void:
-	super(owner_hud, "Realm", Vector2(976, 640))
+	super(owner_hud, Say.t("Realm"), Vector2(976, 640))
 
 
 func build() -> void:
 	var me := hud.civ(Game.my_civ())
 	if not me.is_empty():
 		set_title(str(me["name"]))
-	var entries: Array[PackedStringArray] = [PackedStringArray(["people", "People", "population"]), PackedStringArray(["economy", "Economy", "wealth"]),
-		PackedStringArray(["folk", "Townsfolk", "folk"]), PackedStringArray(["laws", "Laws", "policy"]), PackedStringArray(["towns", "Towns", "town"]),
-		PackedStringArray(["court", "Court", "governor"]), PackedStringArray(["faith", "Faith", "faith"])]
+	var entries: Array[PackedStringArray] = [PackedStringArray(["people", Say.t("People"), "population"]), PackedStringArray(["economy", Say.t("Economy"), "wealth"]),
+		PackedStringArray(["folk", Say.t("Townsfolk"), "folk"]), PackedStringArray(["laws", Say.t("Laws"), "policy"]), PackedStringArray(["towns", Say.t("Towns"), "town"]),
+		PackedStringArray(["court", Say.t("Court"), "governor"]), PackedStringArray(["faith", Say.t("Faith"), "faith"])]
 	if Wild.awake():
-		entries.append(PackedStringArray(["wild", "Wild", "wild"]))
+		entries.append(PackedStringArray(["wild", Say.t("Wild"), "wild"]))
 	_tabs = tabs(entries, show_tab)
 	body.add_child(_tabs)
 	# Large letters on a small screen leave room for the pictures only.
@@ -33,7 +33,8 @@ func build() -> void:
 			Ui.tip(b, e[1])
 	_page = Ui.vbox(8)
 	_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(_page)
+	# Lists scroll by themselves. All of it does where large letters leave no room even for what stands above them.
+	body.add_child(Ui.scroll(_page))
 	Game.own_updated.connect(refresh)
 	show_tab(_first)
 
@@ -81,19 +82,19 @@ func refresh() -> void:
 func _people() -> void:
 	var cols := Ui.hbox(12)
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var mood := _gauge("Happiness", "Happy people work harder and draw newcomers.")
-	var health := _gauge("Health", "Healthy towns grow faster and shrug off sickness.")
+	var mood := _gauge(Say.t("Happiness"), Say.t("Happy people work harder and draw newcomers."))
+	var health := _gauge(Say.t("Health"), Say.t("Healthy towns grow faster and shrug off sickness."))
 	cols.add_child(mood["box"] as Control)
 	cols.add_child(health["box"] as Control)
 	var folk := Rich.new().wrap()
-	var party := Ui.button("Hold a festival", "festival", func() -> void: Game.command("hold_festival", {}))
+	var party := Ui.button(Say.t("Hold a festival"), "festival", func() -> void: Game.command("hold_festival", {}))
 	party.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	Ui.tip(party, "Hold a festival\nCosts gold and ale, or food if the cellars are dry. Lifts happiness for a day.")
+	Ui.tip(party, Say.t("Hold a festival\nCosts gold and ale, or food if the cellars are dry. Lifts happiness for a day."))
 	var party_note := Ui.para("")
 	var effects := Rich.new().wrap()
 	# The facts scroll where there is no room for all of them, so that the festival stays within reach.
 	var facts := Ui.scroll(Ui.vbox(6, [folk, effects]))
-	var side := Ui.vbox(6, [Ui.label("People", "Head"), facts, party, party_note])
+	var side := Ui.vbox(6, [Ui.para(Say.t("People"), "Head"), facts, party, party_note])
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var side_box := Ui.box("PageInsetPanel", side)
 	side_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -105,23 +106,23 @@ func _people() -> void:
 		_set_gauge(health, float(own["health"]), "health", own["health_factors"] as Array)
 		var idle := maxi(0, int(own["population"]) - int(own["employed"]) - int(own["builders"]))
 		folk.set_rich("\n".join([
-			"[i population] %d people" % int(own["population"]), "[i housing] Homes for %d" % int(own["housing"]),
-			"[i growth] %s per minute" % Ui.delta(float(own["growth"]), true),
-			"[i workers] %d of %d jobs filled" % [int(own["employed"]), int(own["jobs"])],
-			"[i builders] %d builders" % int(own["builders"]), "[i unknown] %d free hands" % idle,
+			"[i population] " + Say.n(int(own["population"]), "{n} citizen", "{n} citizens"), "[i housing] " + Say.n(int(own["housing"]), "Homes for {n}", "Homes for {n}"),
+			"[i growth] " + Say.t("{n} per minute", {n = Ui.delta(float(own["growth"]), true)}),
+			"[i workers] " + Say.t("Jobs filled: {n} of {jobs}", {n = int(own["employed"]), jobs = int(own["jobs"])}),
+			"[i builders] " + Say.n(int(own["builders"]), "{n} builder", "{n} builders"), "[i unknown] " + Say.t("Free hands: {n}", {n = idle}),
 		]))
 		var lines: Array[String] = []
 		for m: Array in own["modifiers"]:
-			lines.append("[i time] %s, %s left" % [Ui.plain(str(m[0])), Ui.ticks(float(m[1]))])
+			lines.append("[i time] %s  %s" % [Ui.plain(str(m[0])), Ui.ticks(float(m[1]))])
 		if int(own["protected_ticks"]) > 0:
-			lines.append("[i protected] Protected from war, %s left" % Ui.ticks(float(own["protected_ticks"])))
+			lines.append("[i protected] %s  %s" % [Say.t("Protected from war"), Ui.ticks(float(own["protected_ticks"]))])
 		effects.visible = not lines.is_empty()
 		effects.set_rich("\n".join(lines))
 		var on := int(own["festival_ticks"])
 		var wait := int(own["festival_cooldown"])
 		party.disabled = on > 0 or wait > 0
 		party_note.visible = party.disabled
-		party_note.text = "The dancing goes on for %s." % Ui.ticks(on) if on > 0 else "People need %s to recover." % Ui.ticks(wait)
+		party_note.text = Say.t("The dancing goes on for {time}.", {time = Ui.ticks(on)}) if on > 0 else Say.t("People need {time} to recover.", {time = Ui.ticks(wait)})
 
 
 func _gauge(title: String, sub: String) -> Dictionary:
@@ -129,7 +130,7 @@ func _gauge(title: String, sub: String) -> Dictionary:
 	var value := Ui.label("", "Big")
 	var bar := Meter.new(16, "green")
 	var list := Ui.vbox(2)
-	var name := Ui.label(title, "Head")
+	var name := Ui.para(title, "Head")
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var v := Ui.vbox(6, [Ui.hbox(8, [icon, name, value]), bar, Ui.para(sub), Ui.scroll(list)])
 	var box := Ui.box("PageInsetPanel", v)
@@ -168,9 +169,10 @@ func _economy() -> void:
 	grid.columns = 7
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 0)
-	for h: String in ["", "Goods", "In store", "", "Made", "Used", "Net"]:
-		var l := Ui.label(h, "Muted")
-		if h in ["Made", "Used", "Net"]:
+	var heads: Array[String] = ["", Say.t("Goods"), Say.t("In store"), "", Say.t("Made"), Say.t("Used"), Say.c("made less used", "Net")]
+	for i in heads.size():
+		var l := Ui.label(heads[i], "Muted")
+		if i > 3:
 			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(l)
@@ -239,13 +241,17 @@ func _flows(own: Dictionary) -> Dictionary:
 	return out
 
 
+# translate "level of taxes": short, for buttons beside the word Taxes
+const TAXES := {"none": "None", "low": "Low", "normal": "Fair", "high": "High", "harsh": "Harsh"}
+
+
 func _tax_row() -> Control:
 	var seg := Segments.new()
 	for t: Dictionary in Db.list("taxes"):
-		seg.add(str(t["id"]), str(t["name"]).replace(" Taxes", ""), "tax/" + str(t["id"]), "%s\n%s" % [t["name"], t["desc"]], "SmallButton")
+		seg.add(str(t["id"]), Say.known(str(TAXES[str(t["id"])]), {}, "level of taxes"), "tax/" + str(t["id"]), "%s\n%s" % [t["name"], t["desc"]], "SmallButton")
 	seg.select(str(Db.own().get("taxes")))
 	seg.picked.connect(func(id: String) -> void: Game.command("set_taxes", {"rate": id}))
-	return Ui.hbox(10, [Ui.label("Taxes", "Head"), seg])
+	return Ui.hbox(10, [Ui.label(Say.t("Taxes"), "Head"), seg])
 
 
 # --- Laws -----------------------------------------------------------------------
@@ -255,7 +261,7 @@ func _laws() -> void:
 	slots.add_theme_constant_override("h_separation", 8)
 	slots.add_theme_constant_override("v_separation", 4)
 	_page.add_child(slots)
-	_page.add_child(Ui.para("One law for every age your people have reached. Choose one below to pass it, or choose a passed law again to repeal it. A law for a free slot costs nothing, but repealing one costs gold."))
+	_page.add_child(Ui.para(Say.t("One law for every age your people have reached. Choose one below to pass it, or choose a passed law again to repeal it. A law for a free slot costs nothing, but repealing one costs gold.")))
 	var grid := CardFlow.new(Ui.em(230.0), 3)
 	var cards: Dictionary = {}
 	for p: Dictionary in Db.list("policies"):
@@ -277,7 +283,7 @@ func _laws() -> void:
 			slots.add_child(_slot(i, passed[i]))
 		var next := Db.list("ages")
 		if passed.size() < next.size():
-			var l := Ui.label("Next in the %s" % (next[passed.size()] as Dictionary)["name"], "Dim")
+			var l := Ui.label(Say.t("Next: {age}", {age = (next[passed.size()] as Dictionary)["name"]}), "Dim")
 			l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			slots.add_child(l)
 		var age := Db.age_index(str(ResearchWidget.age_progress()["age"]))
@@ -288,14 +294,14 @@ func _laws() -> void:
 
 func _slot(i: int, law: Variant) -> Control:
 	var empty := law == null
-	var b := Ui.button("Free slot" if empty else Db.label("policies", str(law)), "plus" if empty else "policy/" + str(law), func() -> void:
+	var b := Ui.button(Say.t("Free slot") if empty else Db.label("policies", str(law)), "plus" if empty else "policy/" + str(law), func() -> void:
 		if not empty:
 			Game.command("set_policy", {"slot": i, "policy": null}), "CardButton")
 	b.custom_minimum_size = Vector2(170, Ui.em(48.0))
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	if not empty:
 		Ui.tip(b, "%s\n%s\n%s" % [Db.label("policies", str(law)), Tips.effects(Db.entry("policies", str(law))["effects"] as Array),
-			Ui.colored("<<Click|Press>> to repeal, for a fee in gold", Ui.MUTED)])
+			Ui.colored(Say.t("<<Click|Press>> to repeal, for a fee in gold"), Ui.MUTED)])
 	return b
 
 
@@ -309,9 +315,8 @@ func _law_card(p: Dictionary) -> Button:
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var fx := Rich.new().wrap()
 	var parts: Array[String] = []
-	for e: Variant in p["effects"]:
-		var s := str(e)
-		parts.append(Ui.colored(s, Ui.INK_GOOD if s.begins_with("+") != s.ends_with("upkeep") else Ui.INK_BAD))
+	for e: Dictionary in p["effects"]:
+		parts.append(Ui.colored(str(e["text"]), Ui.INK_GOOD if bool(e["good"]) else Ui.INK_BAD))
 	fx.set_rich("\n".join(parts))
 	var name := Ui.para(str(p["name"]), "")
 	var age := Ui.img(Ui.icon("age/" + str(p["age"])), 16)
@@ -324,7 +329,7 @@ func _law_card(p: Dictionary) -> Button:
 	b.add_child(h)
 	TownsPage._grow(b, h)
 	b.accessibility_name = str(p["name"])
-	Ui.tip(b, "%s\n%s\n%s" % [p["name"], Ui.colored(str(p["desc"]), Ui.MUTED), "From the " + Db.label("ages", str(p["age"]))])
+	Ui.tip(b, "%s\n%s\n%s" % [p["name"], Ui.colored(str(p["desc"]), Ui.MUTED), Say.t("Since: {age}", {age = Db.label("ages", str(p["age"]))})])
 	return b
 
 
@@ -336,6 +341,6 @@ func _pass_law(id: String) -> void:
 		return
 	at = laws.find(null)
 	if at < 0:
-		hud.toast("Every slot is taken. Repeal a law first.")
+		hud.toast(Say.t("Every slot is taken. Repeal a law first."))
 		return
 	Game.command("set_policy", {"slot": at, "policy": id})

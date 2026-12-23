@@ -4,11 +4,49 @@ use godot::prelude::*;
 use hm_content::{Resource, *};
 use hm_protocol::*;
 
-/// Builds a `VarDictionary` from anything Godot understands.
+/// A message in the language of the player, see `hm_words`.
+pub fn shown(text: &str) -> GString {
+    GString::from(&hm_words::told(text))
+}
+
+/// Lists of texts from the tables of the game.
+pub fn texts(all: &[&str]) -> Array<GString> {
+    (all.iter().map(|t| shown(&hm_words::known(t, &[])))).collect()
+}
+
+/// How `dict_of` hands over a value: text is put into the language of the player, whichever message it is.
+pub struct Hand<'a, T>(pub &'a T);
+pub trait HandText {
+    fn hand(&self) -> Variant;
+}
+impl HandText for Hand<'_, String> {
+    fn hand(&self) -> Variant {
+        shown(self.0).to_variant()
+    }
+}
+impl HandText for Hand<'_, Option<String>> {
+    fn hand(&self) -> Variant {
+        self.0.as_deref().map_or_else(Variant::nil, |t| shown(t).to_variant())
+    }
+}
+pub trait HandAny {
+    fn hand(&self) -> Variant;
+}
+impl<T: ToGodot> HandAny for &Hand<'_, T> {
+    fn hand(&self) -> Variant {
+        self.0.to_variant()
+    }
+}
+
+/// Builds a `VarDictionary` from anything Godot understands. Text that is a message becomes words.
 macro_rules! dict_of {
     ($($key:literal: $value:expr),* $(,)?) => {{
         let mut d = ::godot::builtin::VarDictionary::new();
-        $( d.set($key, &::godot::meta::ToGodot::to_variant(&$value)); )*
+        $( {
+            #[allow(unused_imports)]
+            use $crate::dict::{HandAny as _, HandText as _};
+            d.set($key, &(&$crate::dict::Hand(&$value)).hand());
+        } )*
         d
     }};
 }
@@ -19,11 +57,16 @@ pub fn or_null<T: ToGodot>(value: Option<T>) -> Variant {
 }
 
 pub fn strings<'a>(items: impl IntoIterator<Item = &'a str>) -> Array<GString> {
-    items.into_iter().map(GString::from).collect()
+    items.into_iter().map(shown).collect()
 }
 
 pub fn dicts(items: impl IntoIterator<Item = VarDictionary>) -> Array<VarDictionary> {
     items.into_iter().collect()
+}
+
+/// What laws, faiths and discoveries do: `{text, good}`.
+pub fn effects(all: impl IntoIterator<Item = Effect>) -> Array<VarDictionary> {
+    dicts((all.into_iter()).map(|e| dict_of! { "text": e.describe(), "good": e.is_good() }))
 }
 
 pub fn tile(t: TilePos) -> Vector2i {
@@ -54,7 +97,7 @@ fn per_resource(values: &[f32]) -> VarDictionary {
 
 fn pairs<T: ToGodot>(items: &[(String, T)]) -> VarArray {
     let pair = |(label, v): &(String, T)| -> Variant {
-        let pair: VarArray = [label.to_variant(), v.to_variant()].into_iter().collect();
+        let pair: VarArray = [shown(label).to_variant(), v.to_variant()].into_iter().collect();
         pair.to_variant()
     };
     items.iter().map(pair).collect()

@@ -2,7 +2,7 @@
 
 kinds! {
     /// The lie of the land.
-    MapKind {
+    MapKind in "shape of the land" {
         Continent = "continent", "Continent";
         Islands = "islands", "Islands";
         TwoLands = "two_lands", "Two Lands";
@@ -23,7 +23,7 @@ impl MapKind {
 
 kinds! {
     /// How rival realms led by the computer see the world.
-    Temperament {
+    Temperament in "temper of rivals" {
         Gentle = "gentle", "Gentle";
         Mixed = "mixed", "Mixed";
         Fierce = "fierce", "Fierce";
@@ -50,7 +50,7 @@ impl Temperament {
 
 kinds! {
     /// How many turn up when raiders come.
-    RaiderMight {
+    RaiderMight in "raiders" {
         Timid = "timid", "Timid";
         Usual = "usual", "Usual";
         Bold = "bold", "Bold";
@@ -85,7 +85,7 @@ impl RaiderMight {
 
 kinds! {
     /// How fast realms work, eat, learn and grow. Marching, fighting and the seasons keep their own time.
-    Pace {
+    Pace in "pace of the world" {
         Relaxed = "relaxed", "Relaxed";
         Normal = "normal", "Normal";
         Brisk = "brisk", "Brisk";

@@ -801,7 +801,7 @@ SCENES = {f.__name__: f for f in (
 def ids():
     """Every scene in the content tables."""
     text = (Path(__file__).resolve().parents[2] / "crates" / "content" / "src" / "heroes" / "scenes.rs").read_text()
-    return re.findall(r'\w+ = "(\w+)",', re.search(r"    Scene \{(.*?)\n    \}", text, re.S)[1])
+    return re.findall(r'\w+ = "(\w+)",', re.search(r"    Scene (?:in .*?)?\{(.*?)\n    \}", text, re.S)[1])
 
 
 def add_all(atlas, scale2):

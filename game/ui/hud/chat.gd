@@ -3,6 +3,7 @@ extends VBoxContainer
 ## Enter opens it, Tab changes who hears you, Esc closes. New lines linger for a while when closed.
 
 const CHANNELS: Array[String] = ["world", "allies", "civ"]
+# translate "who hears a message in the chat"
 const NAMES := {"world": "Everyone", "allies": "Allies", "civ": "Realm"}
 var COLORS := {"world": Ui.CREAM, "allies": Ui.INFO, "civ": Ui.GOOD}
 const KEEP := 80
@@ -35,10 +36,10 @@ func _ready() -> void:
 	_panel.add_child(_scroll)
 	_chip = Ui.button("", "", _cycle, "SmallButton")
 	_chip.custom_minimum_size.x = 76
-	Ui.tip(_chip, "Who hears you\n<<Tab to change|Choose who>>")
-	_input = Form.line("", "Say something", 240)
+	Ui.tip(_chip, Say.t("Who hears you\n<<Tab to change|Choose who>>"))
+	_input = Form.line("", Say.t("Say something"), 240)
 	_input.set_meta("type_now", true)
-	_input.set_meta("type_choice", [func() -> String: return "To " + str(NAMES[CHANNELS[_channel]]).to_lower(), _cycle])
+	_input.set_meta("type_choice", [func() -> String: return Say.t("To: {who}", {who = _heard_by(_channel)}), _cycle])
 	_input.keep_editing_on_text_submit = false
 	_input.text_submitted.connect(_send)
 	_input.gui_input.connect(_keys)
@@ -113,7 +114,11 @@ func _cycle() -> void:
 
 func _set_channel(i: int) -> void:
 	_channel = i
-	_chip.text = str(NAMES[CHANNELS[i]])
+	_chip.text = _heard_by(i)
+
+
+func _heard_by(i: int) -> String:
+	return Say.known(str(NAMES[CHANNELS[i]]), {}, "who hears a message in the chat")
 
 
 func _send(text: String) -> void:
@@ -144,7 +149,7 @@ func _render() -> void:
 			Ui.colored(Ui.plain(str(l["text"])), COLORS.get(l["channel"], Ui.CREAM) as Color)])
 	_panel.visible = not out.is_empty() or is_open
 	_panel.add_theme_stylebox_override("panel", Ui.panel("dark") if is_open else ThemeBuilder.flat(Color(Ui.INK, 0.45), 6))
-	_lines.set_rich("\n".join(out) if not out.is_empty() else Ui.colored("No messages yet.", Ui.DIM))
+	_lines.set_rich("\n".join(out) if not out.is_empty() else Ui.colored(Say.t("No messages yet."), Ui.DIM))
 	if out.is_empty() or is_open:
 		_timer.stop()
 	elif _timer.is_stopped():

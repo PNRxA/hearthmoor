@@ -1,9 +1,10 @@
 //! People as Godot dictionaries, and their part of the catalogue.
 
-use crate::dict::{dict_of, dicts, or_null, strings};
+use crate::dict::{dict_of, dicts, or_null, shown, strings};
 use godot::prelude::*;
 use hm_content::*;
 use hm_protocol::*;
+use hm_words::known;
 
 /// Which `portrait/folk_<n>` shows somebody at their age.
 pub(crate) fn face(look: u8, age: u8) -> i64 {
@@ -99,14 +100,14 @@ pub fn folk(f: &FolkView) -> VarDictionary {
 }
 
 pub fn natures() -> Array<VarDictionary> {
-    dicts((Nature::ALL.iter()).map(|n| dict_of! { "id": n.id(), "name": n.name(), "desc": n.desc() }))
+    dicts((Nature::ALL.iter()).map(|n| dict_of! { "id": n.id(), "name": n.word(), "desc": known(n.desc(), &[]) }))
 }
 
 pub fn fame() -> Array<VarDictionary> {
     dicts(Fame::ALL.iter().map(|f| {
-        let effects = f.def().effects.iter().map(|e| GString::from(&e.describe()));
+        let effects = f.def().effects.iter().map(|e| shown(&e.describe()));
         dict_of! {
-            "id": f.id(), "name": f.name(), "desc": f.def().desc, "effects": effects.collect::<Array<GString>>(),
+            "id": f.id(), "name": f.word(), "desc": known(f.def().desc, &[]), "effects": effects.collect::<Array<GString>>(),
         }
     }))
 }

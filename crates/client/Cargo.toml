@@ -14,6 +14,7 @@ fixture = []
 
 [dependencies]
 hm-content.workspace = true
+hm-words.workspace = true
 hm-mods.workspace = true
 hm-protocol.workspace = true
 hm-server.workspace = true

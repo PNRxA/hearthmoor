@@ -16,8 +16,8 @@ static var _read := 0
 func _init() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 6)
-	_older = Ui.button("Older", "arrow_left", _turn.bind(1), "SmallButton")
-	_newer = Ui.button("Newer", "arrow_right", _turn.bind(-1), "SmallButton")
+	_older = Ui.button(Say.t("Older"), "arrow_left", _turn.bind(1), "SmallButton")
+	_newer = Ui.button(Say.t("Newer"), "arrow_right", _turn.bind(-1), "SmallButton")
 	_which = Ui.label("", "Muted")
 	_which.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_which.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -54,12 +54,12 @@ func refresh() -> void:
 	HudWin.clear(_sheet)
 	if all.is_empty():
 		_which.text = ""
-		_sheet.add_child(Ui.para("The first issue comes out at the end of the season. The editor is sharpening a pencil."))
+		_sheet.add_child(Ui.para(Say.t("The first issue comes out at the end of the season. The editor is sharpening a pencil.")))
 		return
 	var g: Dictionary = all[all.size() - 1 - _back]
 	# It tells of the season that ended when it came out.
 	_read = maxi(_read, int(g["issue"]))
-	_which.text = "No. %d, %s" % [int(g["issue"]), Timeline.when(maxi(0, int(g["tick"]) - 100))]
+	_which.text = Say.t("No. {n}, {date}", {n = int(g["issue"]), date = Timeline.when(maxi(0, int(g["tick"]) - 100))})
 	_print(g)
 
 
@@ -81,10 +81,10 @@ func _print(g: Dictionary) -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for i in range(1, stories.size()):
 		(left if i % 2 == 0 or tight else right).add_child(_story(stories[i] as Dictionary, false))
-	left.add_child(_column("In brief", g["small"] as Array))
-	left.add_child(_column("Letters", ["\u201c%s\u201d" % g["letter"]]))
-	right.add_child(_column("Register", g["register"] as Array))
-	right.add_child(_column("Small advertisements", g["ads"] as Array))
+	left.add_child(_column(Say.t("In brief"), g["small"] as Array))
+	left.add_child(_column(Say.t("Letters"), [Say.quote(str(g["letter"]))]))
+	right.add_child(_column(Say.t("Register"), g["register"] as Array))
+	right.add_child(_column(Say.t("Small advertisements"), g["ads"] as Array))
 	var cols: BoxContainer = Ui.vbox(12, [left, right]) if tight else Ui.hbox(20, [left, right])
 	_sheet.add_child(cols)
 	_sheet.add_child(_rule())

@@ -8,6 +8,7 @@ use crate::{
     limits,
     read::{Problem, is_id},
 };
+use hm_words::say;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fmt};
 
@@ -56,6 +57,13 @@ impl fmt::Debug for Hash {
     }
 }
 
+/// The language of a file such as `lang/pt-br.po`: small letters, digits and hyphens.
+pub(crate) fn language(name: &str) -> Option<&str> {
+    let code = name.strip_prefix("lang/")?.strip_suffix(".po")?;
+    let fine = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-';
+    ((2..=12).contains(&code.len()) && code.bytes().all(fine) && !code.starts_with('-')).then_some(code)
+}
+
 /// Whether a file of this name has any business in a pack of this kind.
 pub fn belongs(kind: Kind, name: &str) -> bool {
     let within = |dir: &str, ending: &str| {
@@ -72,6 +80,7 @@ pub fn belongs(kind: Kind, name: &str) -> bool {
             ) || within("maps/", ".toml")
                 || within("scenarios/", ".toml")
                 || within("art/", ".png")
+                || language(name).is_some()
         }
     }
 }
@@ -86,19 +95,23 @@ impl Pack {
     /// Complains if there is too much, or anything that does not belong.
     pub fn new(kind: Kind, files: Files) -> Result<Self, Problem> {
         if files.len() > limits::FILES {
-            let what = format!("There are {} files. There may be {}.", files.len(), limits::FILES);
+            let what = say!(
+                "There are {n} files. There may be {most}.",
+                n = files.len(),
+                most = limits::FILES
+            );
             return Err(Problem::plain(what));
         }
         if let Some(n) = files.keys().find(|n| !belongs(kind, n)) {
             let n: String = n.chars().filter(|c| !c.is_control()).take(60).collect();
-            return Err(Problem::new(&n, "", "A file of this name does not belong here."));
+            return Err(Problem::new(&n, "", say!("A file of this name does not belong here.")));
         }
         let all: usize = files.values().map(Vec::len).sum();
         if all > limits::PACK {
-            let what = format!(
-                "This takes up {} KB. There is room for {} KB.",
-                all / 1024,
-                limits::PACK / 1024
+            let what = say!(
+                "This takes up {n} KB. There is room for {most} KB.",
+                n = all / 1024,
+                most = limits::PACK / 1024
             );
             return Err(Problem::plain(what));
         }
@@ -129,15 +142,21 @@ impl Pack {
     }
 
     pub fn read(bytes: &[u8]) -> Result<Self, Problem> {
-        let damaged = || Problem::plain("This file is damaged or incomplete.");
+        let damaged = || Problem::plain(say!("This file is damaged or incomplete."));
         if bytes.len() > limits::PACK + 64 * 1024 {
-            return Err(Problem::plain("This file is too large for a map, scenario or mod."));
+            return Err(Problem::plain(say!(
+                "This file is too large for a map, scenario or mod."
+            )));
         }
         let Some(body) = bytes.strip_prefix(&MAGIC[..6]) else {
-            return Err(Problem::plain("This is not a map, scenario or mod for Hearthmoor."));
+            return Err(Problem::plain(say!(
+                "This is not a map, scenario or mod for Hearthmoor."
+            )));
         };
         if !body.starts_with(&MAGIC[6..]) {
-            return Err(Problem::plain("This file was made by another version of Hearthmoor."));
+            return Err(Problem::plain(say!(
+                "This file was made by another version of Hearthmoor."
+            )));
         }
         let (all, sum) = bytes.split_last_chunk::<32>().ok_or_else(damaged)?;
         if Hash::of(all).0 != *sum {

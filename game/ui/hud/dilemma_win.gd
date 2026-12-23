@@ -45,7 +45,7 @@ func build() -> void:
 	frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var text := Ui.para(str(d.get("text", "")), "")
 	var about := str(Life.own().get("about", ""))
-	var who := Ui.para("Concerning %s" % about, "Amber")
+	var who := Ui.para(Say.t("It is about: {about}", {about = about}), "Amber")
 	who.visible = not about.is_empty()
 	text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	text.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -124,4 +124,4 @@ func refresh() -> void:
 	_longest = maxf(left, _longest) if _longest_id == id else left
 	_longest_id = id
 	_left.set_value(left / maxf(1.0, _longest))
-	_left.caption = "%s to decide" % Ui.ticks(left)
+	_left.caption = Say.t("{left} to decide", {left = Ui.ticks(left)})

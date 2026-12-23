@@ -9,6 +9,7 @@ use crate::{
 use futures_util::{SinkExt, StreamExt};
 use hm_protocol::*;
 use hm_server::{Door, ServerConfig, ServerHandle, Tuning, online::Error};
+use hm_words::{known, mark, say};
 use lilypad::JoinStatus;
 use std::{
     io,
@@ -51,7 +52,7 @@ const FRIEND_GIVE_UP: Duration = Duration::from_secs(if cfg!(test) { 20 } else {
 /// By then even a friend whose router has started again has told the Lilypad server that they are there. If it does not know their
 /// code, it never will.
 const FRIEND_MISSED: Duration = Duration::from_secs(if cfg!(test) { 4 } else { 60 });
-const GONE: &str = "The connection was lost";
+const GONE: &str = mark!("The connection was lost");
 const PART_TIMEOUT: Duration = Duration::from_millis(500);
 
 pub enum Target {
@@ -128,7 +129,7 @@ impl Link {
         match self.events.try_recv() {
             Ok(e) => Some(e),
             Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => Some(Event::Ended("The connection stopped unexpectedly".into())),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Event::Ended(say!("The connection stopped unexpectedly"))),
         }
     }
 
@@ -152,7 +153,10 @@ fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::S
     let runtime = match runtime {
         Ok(rt) => rt,
         Err(e) => {
-            let _ = events.send(Event::Ended(format!("Could not start networking: {e}")));
+            let _ = events.send(Event::Ended(say!(
+                "Could not start networking: {why}",
+                why = e.to_string()
+            )));
             return;
         }
     };
@@ -198,7 +202,8 @@ fn host(config: ServerConfig, open: bool, time_lapse: u32) -> Result<(ServerHand
         time_lapse,
         ..Tuning::default()
     };
-    let server = hm_server::spawn_with(config, tuning).map_err(|e| format!("Could not start the world: {e:#}"))?;
+    let server = hm_server::spawn_with(config, tuning)
+        .map_err(|e| say!("Could not start the world: {why}", why = format!("{e:#}")))?;
     let open_at = open.then(|| open_to_friends(&server.door())).transpose()?;
     Ok((server, open_at))
 }
@@ -208,7 +213,7 @@ pub fn open_to_friends(door: &Door) -> Result<SocketAddr, String> {
     let open = |port| door.open((Ipv4Addr::UNSPECIFIED, port).into(), OPEN_GAME_PLAYERS);
     open(DEFAULT_PORT)
         .or_else(|_| open(0))
-        .map_err(|e| format!("Could not open your world: {e:#}"))
+        .map_err(|e| say!("Could not open your world: {why}", why = format!("{e:#}")))
 }
 
 fn loopback(bound: SocketAddr) -> Address {
@@ -365,7 +370,7 @@ impl Connection {
         };
         let hello = encode(&ClientMsg::Hello(hello));
         if socket.send(Message::binary(hello)).await.is_err() {
-            return End::Lost(GONE.into());
+            return End::Lost(known(GONE, &[]));
         }
         self.talk(&mut socket).await
     }
@@ -378,7 +383,7 @@ impl Connection {
         // After a sleep there is one beat, not all those that were slept through.
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut beats = 0;
-        let lost = || End::Lost(GONE.into());
+        let lost = || End::Lost(known(GONE, &[]));
         loop {
             tokio::select! {
                 frame = socket.next() => {
@@ -390,7 +395,7 @@ impl Connection {
                         Some(Ok(_)) => continue,
                     };
                     let Ok(mut msg) = decode::<ServerMsg>(&bytes) else {
-                        return End::Final("This server speaks a different version of Hearthmoor".into());
+                        return End::Final(say!("This server speaks a different version of Hearthmoor"));
                     };
                     let next = match &msg {
                         ServerMsg::Lobby(lobby) => self.luggage.lobby(&lobby.packs),
@@ -422,7 +427,7 @@ impl Connection {
                     match msg {
                         // We make room for the whole map at once, so do not take a stranger's word for its size.
                         ServerMsg::Welcome { map_w, map_h, start, .. } if !is_map(map_w, map_h, start) => {
-                            return End::Final("The server sent something this game does not understand".into());
+                            return End::Final(say!("The server sent something this game does not understand"));
                         }
                         // Later refusals leave us in the lobby to choose something else.
                         ServerMsg::Refused { reason } if self.auto_join || !in_lobby => {
@@ -465,7 +470,7 @@ impl Connection {
                 _ = heartbeat.tick() => {
                     beats += 1;
                     if self.luggage.is_stuck() {
-                        return End::Final("The server did not send the mods that its world needs".into());
+                        return End::Final(say!("The server did not send the mods that its world needs"));
                     }
                     let silent = if self.ours { beats > SILENT_BEATS } else { heard.elapsed() > SILENCE };
                     if silent || socket.send(Message::Ping(Default::default())).await.is_err() {
@@ -506,12 +511,12 @@ fn about_versions(reason: &str) -> Option<String> {
     let (game, server) = numbers.trim_end_matches(')').split_once(", server ")?;
     let (game, server) = (game.parse::<u32>().ok()?, server.parse::<u32>().ok()?);
     match server.cmp(&game) {
-        std::cmp::Ordering::Less => {
-            Some("This server is older than your game. Its owner has to update it before you can join.".into())
-        }
-        std::cmp::Ordering::Greater => {
-            Some("Your game is older than this server. Update your game, then you can join.".into())
-        }
+        std::cmp::Ordering::Less => Some(say!(
+            "This server is older than your game. Its owner has to update it before you can join."
+        )),
+        std::cmp::Ordering::Greater => Some(say!(
+            "Your game is older than this server. Update your game, then you can join."
+        )),
         std::cmp::Ordering::Equal => None,
     }
 }
@@ -523,7 +528,10 @@ async fn reach(way: &Way, expected: bool, hello: &Hello) -> Result<(Socket, Hell
             return match timeout(DIAL_TIMEOUT, dial(address)).await {
                 Ok(Ok(socket)) => Ok((socket, hello.clone())),
                 Ok(Err(reason)) => Err(End::Lost(reason)),
-                Err(_) => Err(End::Lost(format!("{address} did not answer in time"))),
+                Err(_) => Err(End::Lost(say!(
+                    "{address} did not answer in time",
+                    address = address.to_string()
+                ))),
             };
         }
         Way::Code(invitation) => invitation,
@@ -537,7 +545,7 @@ async fn reach(way: &Way, expected: bool, hello: &Hello) -> Result<(Socket, Hell
         _ => End::Lost(said(&e)),
     })?;
     // Whatever goes wrong now happens at an address that means nothing to anybody, so it is not mentioned.
-    let lost = || End::Lost(GONE.into());
+    let lost = || End::Lost(known(GONE, &[]));
     let mut socket = timeout(DIAL_TIMEOUT, dial(&address))
         .await
         .map_err(|_| lost())?
@@ -553,15 +561,15 @@ async fn reach(way: &Way, expected: bool, hello: &Hello) -> Result<(Socket, Hell
         lasting,
     }) = decode(&first)
     else {
-        return Err(End::Final(
-            "The server sent something this game does not understand".into(),
-        ));
+        return Err(End::Final(say!(
+            "The server sent something this game does not understand"
+        )));
     };
     let answer = invitation.answer(&world, &nonce, &deed, hello.password.as_deref(), lasting);
     let answer = answer.map_err(|e| match e {
         Doubt::NoHost => lost(),
         Doubt::Impostor => End::Final(
-            "The world behind this code could not show which one it is, so your game told it nothing about you. Ask your friend for the code again.".into(),
+            say!("The world behind this code could not show which one it is, so your game told it nothing about you. Ask your friend for the code again."),
         ),
     })?;
     let hello = Hello {
@@ -580,20 +588,30 @@ async fn dial(address: &Address) -> Result<Socket, String> {
     let found = tokio::net::lookup_host((address.host.as_str(), address.port)).await;
     let found: Vec<_> = found.map(Iterator::collect).unwrap_or_default();
     if found.is_empty() {
-        return Err(format!(
-            "There is no server called \"{}\". Check the address, and that you are online.",
-            address.host
+        return Err(say!(
+            "There is no server called \"{name}\". Check the address, and that you are online.",
+            name = address.host
         ));
     }
     let tcp = TcpStream::connect(&found[..]).await.map_err(|e| match e.kind() {
         io::ErrorKind::ConnectionRefused => {
-            format!("Nothing is running at {address}. Check the address, and that the game is open.")
+            say!(
+                "Nothing is running at {address}. Check the address, and that the game is open.",
+                address = address.to_string()
+            )
         }
-        io::ErrorKind::TimedOut => format!("{address} did not answer in time"),
+        io::ErrorKind::TimedOut => say!("{address} did not answer in time", address = address.to_string()),
         io::ErrorKind::HostUnreachable | io::ErrorKind::NetworkUnreachable => {
-            format!("{address} cannot be reached from here. Are you online?")
+            say!(
+                "{address} cannot be reached from here. Are you online?",
+                address = address.to_string()
+            )
         }
-        _ => format!("Could not connect to {address}: {e}"),
+        _ => say!(
+            "Could not connect to {address}: {why}",
+            address = address.to_string(),
+            why = e.to_string()
+        ),
     })?;
     let _ = tcp.set_nodelay(true);
     let config = WebSocketConfig::default()
@@ -602,11 +620,19 @@ async fn dial(address: &Address) -> Result<Socket, String> {
     let connector = if address.secure { tls()? } else { Connector::Plain };
     let ws = client_async_tls_with_config(address.url(), tcp, Some(config), Some(connector)).await;
     ws.map(|(socket, _)| socket).map_err(|e| match e {
-        tungstenite::Error::Url(_) | tungstenite::Error::HttpFormat(_) => format!("{address} is not a server address"),
-        tungstenite::Error::Io(_) | tungstenite::Error::Tls(_) if address.secure => {
-            format!("Could not make a secure connection to {address}")
+        tungstenite::Error::Url(_) | tungstenite::Error::HttpFormat(_) => {
+            say!("{address} is not a server address", address = address.to_string())
         }
-        _ => format!("Something answered at {address}, but it is not a Hearthmoor server"),
+        tungstenite::Error::Io(_) | tungstenite::Error::Tls(_) if address.secure => {
+            say!(
+                "Could not make a secure connection to {address}",
+                address = address.to_string()
+            )
+        }
+        _ => say!(
+            "Something answered at {address}, but it is not a Hearthmoor server",
+            address = address.to_string()
+        ),
     })
 }
 
@@ -622,7 +648,7 @@ fn tls() -> Result<Connector, String> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
-        .map_err(|e| format!("Secure connections are not available: {e}"))?
+        .map_err(|e| say!("Secure connections are not available: {why}", why = e.to_string()))?
         .with_root_certificates(roots)
         .with_no_client_auth();
     Ok(Connector::Rustls(Arc::new(config)))
@@ -778,7 +804,7 @@ pub mod tests {
         rt.block_on(refuse).unwrap();
         // The listener is gone now.
         let link = Link::open(session(port));
-        assert!(matches!(next(&link), Event::Ended(r) if r.starts_with("Nothing is running")));
+        assert!(matches!(next(&link), Event::Ended(r) if hm_words::english(&r).starts_with("Nothing is running")));
     }
 
     #[test]

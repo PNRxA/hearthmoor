@@ -3,6 +3,7 @@
 use crate::mods::mult;
 use crate::*;
 use CommandError as Er;
+use hm_words::{known, say};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct TownLife {
@@ -49,13 +50,22 @@ impl Sim {
                 let rank = rank_of(t.renown, t.weight);
                 if rank != t.rank {
                     self.civs[c].mods_dirty = true;
-                    let (place, name) = (self.hall_name(id), focus.name().to_lowercase());
+                    let (place, name) = (self.hall_name(id), focus.word());
                     let at = self.buildings.get(id.0).map(|b| b.at);
                     let (kind, text) = if rank > t.rank {
-                        let text = format!("Word spreads: {place} is known for its {name}. Rank {rank}.");
+                        let text = say!(
+                            "Word spreads: {place} is known for something. {focus}, rank {rank}.",
+                            place,
+                            focus = name,
+                            rank
+                        );
                         (NoticeKind::Good, text)
                     } else {
-                        let text = format!("{place} is losing its name for {name}. It has too few buildings for it.");
+                        let text = say!(
+                            "{place} is losing its good name: {focus}. It has too few buildings for it.",
+                            place,
+                            focus = name
+                        );
                         (NoticeKind::Warning, text)
                     };
                     t.rank = rank;
@@ -108,13 +118,13 @@ impl Sim {
         let civ = CivId(c as u16);
         self.civs[c].mods_dirty = true;
         let place = self.hall_name(id);
-        let mut gain = String::new();
+        let mut again = None;
         if let TownWork::Project(p) = work
             && let Some((culture, prestige)) = p.def().again
         {
             self.civs[c].culture += culture;
             self.civs[c].life.prestige += prestige;
-            gain = format!(" +{culture} culture, +{prestige} prestige.");
+            again = Some((culture, prestige));
         }
         let Some(b) = self.buildings.get_mut(id.0) else { return };
         if let TownWork::Project(p) = work {
@@ -126,12 +136,32 @@ impl Sim {
                 b.tier = (b.tier + 1).min(HALLS.len() as u8);
                 let hall = &HALLS[usize::from(b.tier) - 1];
                 if b.tier > 2 {
-                    let entry = format!("{place} raised a {}.", hall.name);
+                    let entry = say!("{place} raised a new hall: {hall}.", place, hall = hall.word());
                     self.chronicle(Some(civ), ChronicleKind::Town, entry);
                 }
-                format!("{place} has a {} now. {}", hall.name, hall.desc)
+                say!(
+                    "{place} has a new hall: {hall}. {text}",
+                    place,
+                    hall = hall.word(),
+                    text = known(hall.desc, &[])
+                )
             }
-            TownWork::Project(p) => format!("{place}: {} finished. {}{gain}", p.name(), p.def().desc),
+            TownWork::Project(p) => {
+                let (project, text) = (p.word(), known(p.def().desc, &[]));
+                match again {
+                    Some((culture, prestige)) => {
+                        say!(
+                            "{place}: {project} finished. {text} +{culture} culture, +{prestige} prestige.",
+                            place,
+                            project,
+                            text,
+                            culture,
+                            prestige
+                        )
+                    }
+                    None => say!("{place}: {project} finished. {text}", place, project, text),
+                }
+            }
         };
         let kind = BuildingKind::TownCenter;
         self.fx(center, Fx::Built { at, kind });

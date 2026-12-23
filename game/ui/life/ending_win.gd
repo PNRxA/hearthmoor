@@ -13,7 +13,7 @@ var _lines: Dictionary = {}
 
 func _init(owner_hud: Hud) -> void:
 	hud = owner_hud
-	super("The End of an Era", Vector2(1160, 680))
+	super(Say.t("The End of an Era"), Vector2(1160, 680))
 
 
 func build() -> void:
@@ -31,11 +31,11 @@ func build() -> void:
 	# Heading: the crest between laurels.
 	var crest := Crest.new(64)
 	crest.set_civ(str(winner.get("culture", "aldermoor")), int(winner.get("color", 0)))
-	var title := Ui.label("The Era of %s" % era["winner_name"], "Title" if str(era["winner_name"]).length() < 22 else "Head")
-	var sub := "Your name is on it. People will argue about the spelling for centuries." if ours else \
-		"%s has given the age its name. Somebody has to do the next one." % era["winner_name"]
+	var title := Ui.label(Say.t("The Era of {realm}", {realm = era["winner_name"]}), "Title" if str(era["winner_name"]).length() < 22 else "Head")
+	var sub := Say.t("Your name is on it. People will argue about the spelling for centuries.") if ours else \
+		Say.t("{realm} has given the age its name. Somebody has to do the next one.", {realm = era["winner_name"]})
 	var years := (until - from) / 10800
-	var words := Ui.vbox(0, [title, Ui.para("%s, after %s. %s" % [Timeline.when(until), "%d years" % years if years > 1 else "a year", sub], "")])
+	var words := Ui.vbox(0, [title, Ui.para("%s. %s" % [Say.n(years, "{date}, after {n} year", "{date}, after {n} years", {date = Timeline.when(until)}), sub], "")])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	body.add_child(Ui.hbox(14, [Ui.img(Ui.icon("laurel"), 64), crest, Ui.img(Ui.icon("laurel"), 64), words]))
@@ -55,8 +55,8 @@ func build() -> void:
 	_fill_standings(right, c, until)
 	_fill_story(right, c, from, until)
 
-	var go := Ui.button("On to the next era", "", close, "PrimaryButton")
-	var note := Ui.para("The world goes on, and so do you. Great deeds that can be outdone are open again. You can read all of this in the Chronicle.")
+	var go := Ui.button(Say.t("On to the next era"), "", close, "PrimaryButton")
+	var note := Ui.para(Say.t("The world goes on, and so do you. Great deeds that can be outdone are open again. You can read all of this in the Chronicle."))
 	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	body.add_child(Ui.hbox(14, [note, go]))
 
@@ -75,8 +75,8 @@ func _fill_graphs(box: VBoxContainer, c: Dictionary) -> void:
 				lines.append({"civ": l["civ"], "color": civ["color"], "skip": l["skip"], "points": l[what]})
 		_lines[what] = lines
 	var seg := Segments.new()
-	seg.add("score", "Score", "score", "", "SmallButton")
-	seg.add("population", "People", "population", "", "SmallButton")
+	seg.add("score", Say.t("Score"), "score", "", "SmallButton")
+	seg.add("population", Say.t("People"), "population", "", "SmallButton")
 	seg.select("score")
 	var marks: Array[int] = []
 	for e: Dictionary in c["past"]:
@@ -85,7 +85,7 @@ func _fill_graphs(box: VBoxContainer, c: Dictionary) -> void:
 	var show := func(id: String) -> void: _graph.set_lines(_lines[id] as Array[Dictionary], int(c["every"]), marks, Game.my_civ())
 	seg.picked.connect(show)
 	show.call("score")
-	var head := Ui.label("How everyone fared", "Head")
+	var head := Ui.label(Say.t("How everyone fared"), "Head")
 	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(Ui.hbox(8, [head, seg]))
 	var frame := Ui.box("PageInsetPanel", _graph)
@@ -111,7 +111,7 @@ func _fill_lanes(box: VBoxContainer, c: Dictionary, until: int) -> void:
 
 
 func _fill_standings(box: VBoxContainer, c: Dictionary, until: int) -> void:
-	box.add_child(Ui.label("When the book closed", "Head"))
+	box.add_child(Ui.label(Say.t("When the book closed"), "Head"))
 	var at := until / int(c["every"]) - 1
 	var rows: Array[Dictionary] = []
 	for l: Dictionary in c["lines"]:
@@ -145,7 +145,7 @@ static func _number(v: float) -> Label:
 
 ## The moments worth telling, in order. Too many of one kind make way for others.
 func _fill_story(box: VBoxContainer, c: Dictionary, from: int, until: int) -> void:
-	box.add_child(Ui.label("What will be told", "Head"))
+	box.add_child(Ui.label(Say.t("What will be told"), "Head"))
 	var list := Ui.vbox(4)
 	var seen: Dictionary = {}
 	var ages: Dictionary = {}
@@ -162,7 +162,7 @@ func _fill_story(box: VBoxContainer, c: Dictionary, from: int, until: int) -> vo
 		seen[kind] = int(seen.get(kind, 0)) + 1
 		if kind == "war" and int(seen[kind]) > 4:
 			continue
-		var date := Ui.label("Year %d" % (int(e["tick"]) / 10800 + 1), "Muted")
+		var date := Ui.label(Say.t("Year {year}", {year = str(int(e["tick"]) / 10800 + 1)}), "Muted")
 		date.custom_minimum_size.x = 52
 		var icon := Ui.img(Ui.icon(str(StoryPage.KINDS[kind])), 16)
 		for c0: Control in [date, icon]:

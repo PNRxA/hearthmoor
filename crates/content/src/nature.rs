@@ -4,7 +4,7 @@ use crate::{Amount, BuildingKind, Effect, Effect as E, Resource::*, Season};
 
 kinds! {
     /// How much the wild makes of itself.
-    Wildness {
+    Wildness in "wildness" {
         Gentle = "gentle", "Gentle";
         Normal = "normal", "Normal";
         Harsh = "harsh", "Harsh";
@@ -47,7 +47,7 @@ impl Wildness {
 
 kinds! {
     /// What lies on top of a tile for a while.
-    Cover {
+    Cover in "cover on the ground" {
         None = "none", "Nothing";
         Flood = "flood", "Floodwater";
         Silt = "silt", "River Silt";
@@ -86,7 +86,7 @@ impl Cover {
 
 kinds! {
     /// The moods of the land.
-    Hazard {
+    Hazard in "danger" {
         Flood = "flood", "Flood";
         Drought = "drought", "Drought";
         Wildfire = "wildfire", "Wildfire";
@@ -125,9 +125,9 @@ impl Hazard {
         const T: &[HazardDef; Hazard::COUNT] = &[
             HazardDef {
                 desc: "The river leaves its bed. Buildings in the water stand still and take some harm, and cellars get wet.",
-                omen: "The river is brown and talking to itself. It will be over its banks within the day",
-                news: "The river is out of its bed and in everybody else's",
-                after: "The water has gone home and left its best mud behind. Farms on the silt will thrive",
+                omen: "The river is brown and talking to itself. It will be over its banks within the day.",
+                news: "The river is out of its bed and in everybody else's.",
+                after: "The water has gone home and left its best mud behind. Farms on the silt will thrive.",
                 advice: &[
                     "A levee keeps the water off everything within four tiles.",
                     "Beavers upstream take the edge off a flood.",
@@ -142,9 +142,9 @@ impl Hazard {
             },
             HazardDef {
                 desc: "No rain, low wells and farms that crackle. Woods burn easily while it lasts.",
-                omen: "The swallows fly high, the wells sit low, and the old people say it will not rain",
-                news: "The ground has cracked. The wells give mud, and then an echo",
-                after: "Rain at last. The dry riverbed has given up a chest that somebody lost in it long ago",
+                omen: "The swallows fly high, the wells sit low, and the old people say it will not rain.",
+                news: "The ground has cracked. The wells give mud, and then an echo.",
+                after: "Rain at last. The dry riverbed has given up a chest that somebody lost in it long ago.",
                 advice: &[
                     "A cistern waters every farm and pasture within twelve tiles.",
                     "Fill the stores with food before the fields go brown.",
@@ -159,9 +159,9 @@ impl Hazard {
             },
             HazardDef {
                 desc: "It runs through woods with the wind, and thatch is only wood that has been combed.",
-                omen: "The woods are dry as biscuit, and somebody has smelled smoke",
-                news: "The woods are burning",
-                after: "The fire is out. Under the ash it is already green, and berries like it there",
+                omen: "The woods are dry as biscuit, and somebody has smelled smoke.",
+                news: "The woods are burning.",
+                after: "The fire is out. Under the ash it is already green, and berries like it there.",
                 advice: &[
                     "A fire watch protects everything within twelve tiles.",
                     "Fire does not cross roads, fields or bare ground easily.",
@@ -176,9 +176,9 @@ impl Hazard {
             },
             HazardDef {
                 desc: "Roads vanish, everybody crawls, and hearths eat firewood by the armful.",
-                omen: "The sky in the north has gone the colour of slate, and the geese left yesterday",
-                news: "Snow to the windowsills, and still coming down sideways",
-                after: "The snow has stopped. By now everyone knows everyone's stories, and some of them are good",
+                omen: "The sky in the north has gone the colour of slate, and the geese left yesterday.",
+                news: "Snow to the windowsills, and still coming down sideways.",
+                after: "The snow has stopped. By now everyone knows everyone's stories, and some of them are good.",
                 advice: &[
                     "Hearths burn a third of a log per citizen each minute while it lasts. Fill the wood stores.",
                     "Bring caravans and squads home before the roads go.",
@@ -193,9 +193,9 @@ impl Hazard {
             },
             HazardDef {
                 desc: "Docks and fisheries shut, and ships on the open sea are knocked about.",
-                omen: "The gulls have come inland and will not say why. A great storm is on its way",
-                news: "The sea is standing up. Every harbour is shut",
-                after: "The storm has blown out. The beach is covered in timber, and somebody's cargo",
+                omen: "The gulls have come inland and will not say why. A great storm is on its way.",
+                news: "The sea is standing up. Every harbour is shut.",
+                after: "The storm has blown out. The beach is covered in timber, and somebody's cargo.",
                 advice: &[
                     "Ships are safe beside a dock or a shipyard.",
                     "Docks and fisheries open again as soon as it is over.",
@@ -210,9 +210,9 @@ impl Hazard {
             },
             HazardDef {
                 desc: "A cloud that eats. Farms and pastures in its way give little until it moves on.",
-                omen: "There is a cloud on the horizon, and it is chewing",
-                news: "The locusts have sat down to dinner",
-                after: "The locusts have left. The geese are too fat to walk, and the fields have been thoroughly manured",
+                omen: "There is a cloud on the horizon, and it is chewing.",
+                news: "The locusts have sat down to dinner.",
+                after: "The locusts have left. The geese are too fat to walk, and the fields have been thoroughly manured.",
                 advice: &[
                     "Woods beside a farm are full of birds, and birds eat locusts. Six trees within five tiles will do.",
                     "With a storehouse in the swarm's path, what is on the shelves is out of reach.",
@@ -227,9 +227,9 @@ impl Hazard {
             },
             HazardDef {
                 desc: "Rare, and only near the hills. Cracks walls, and now and then opens a vein nobody knew of.",
-                omen: "The wells have gone cloudy and every dog in the hills is facing the same way",
-                news: "The hills have shrugged",
-                after: "The hills lie still again. Where the slope came down, something glitters",
+                omen: "The wells have gone cloudy and every dog in the hills is facing the same way.",
+                news: "The hills have shrugged.",
+                after: "The hills lie still again. Where the slope came down, something glitters.",
                 advice: &[
                     "Buildings in good repair stand firm. Mend what is cracked now.",
                     "Wooded slopes stay where they are.",
@@ -258,7 +258,7 @@ pub const HEARTH_WOOD: f32 = 0.33;
 
 kinds! {
     /// What the wild is doing to a building just now.
-    Trouble {
+    Trouble in "trouble of a building" {
         Flooded = "flooded", "Under water";
         Parched = "parched", "Parched";
         Swarmed = "swarmed", "Being eaten";
@@ -287,7 +287,7 @@ impl Trouble {
 
 kinds! {
     /// Beasts that live in herds, packs and families.
-    Beast {
+    Beast in "beast" {
         Deer = "deer", "Deer";
         Boar = "boar", "Wild Boar";
         Wolves = "wolves", "Wolf Pack";
@@ -346,7 +346,7 @@ impl Beast {
 
 kinds! {
     /// Beasts of which there is only one. Each has a name, a trail and an opinion of you.
-    Legend {
+    Legend in "legendary beast" {
         LanternStag = "lantern_stag", "The Lantern Stag";
         GrandmotherMoss = "grandmother_moss", "Grandmother Moss";
         PaleWinter = "pale_winter", "Pale Winter";
@@ -357,7 +357,7 @@ kinds! {
 
 kinds! {
     /// What became of a legendary beast.
-    LegendFate {
+    LegendFate in "fate of a legendary beast" {
         Wild = "wild", "At large";
         Hunted = "hunted", "Hunted";
         Tamed = "tamed", "Tamed";
@@ -392,8 +392,8 @@ impl Legend {
             LegendDef {
                 desc: "A white stag with small lights in his antlers. Nobody has ever seen anyone light them.",
                 sightings: [
-                    "Charcoal burners swear they saw a white stag at dusk, with candles in his antlers",
-                    "The hoofprints of the white stag have been found again, and they glow a little",
+                    "Charcoal burners swear they saw a white stag at dusk, with candles in his antlers.",
+                    "The hoofprints of the white stag have been found again, and they glow a little.",
                 ],
                 hunted: &[E::UnitAttack(0.05), E::Happiness(-2.0)],
                 tamed: &[E::Happiness(4.0)],
@@ -402,8 +402,8 @@ impl Legend {
             LegendDef {
                 desc: "A bear so old that a birch grows on her back. The birds in it have been born there.",
                 sightings: [
-                    "A woodcutter says a birch tree got up and walked away. She has not been drinking, she adds",
-                    "The walking birch was seen again. There is a bear underneath it",
+                    "A woodcutter says a birch tree got up and walked away. She has not been drinking, she adds.",
+                    "The walking birch was seen again. There is a bear underneath it.",
                 ],
                 hunted: &[E::UnitHp(0.05), E::GatherOutput(-0.02)],
                 tamed: &[E::GatherOutput(0.06)],
@@ -412,8 +412,8 @@ impl Legend {
             LegendDef {
                 desc: "A wolf the colour of snow, as tall as a pony. Other wolves do as they are told when she is near.",
                 sightings: [
-                    "Shepherds report a white wolf as tall as a pony. She counted the sheep and left",
-                    "The white wolf again, on the ridge, looking down at the lights of the town",
+                    "Shepherds report a white wolf as tall as a pony. She counted the sheep and left.",
+                    "The white wolf again, on the ridge, looking down at the lights of the town.",
                 ],
                 hunted: &[E::UnitAttack(0.04), E::Vision(1.0)],
                 tamed: &[E::UnitSpeed(0.06)],
@@ -422,8 +422,8 @@ impl Legend {
             LegendDef {
                 desc: "A boar the size of a cottage. He walks through hedges as if they had been passed without his consent.",
                 sightings: [
-                    "Something has walked straight through three hedges and an orchard. The hole is the size of a cottage",
-                    "The great boar has been seen asleep across the road. The road went around him",
+                    "Something has walked straight through three hedges and an orchard. The hole is the size of a cottage.",
+                    "The great boar has been seen asleep across the road. The road went around him.",
                 ],
                 hunted: &[E::FoodOutput(0.04)],
                 tamed: &[E::BuildSpeed(0.10)],
@@ -432,8 +432,8 @@ impl Legend {
             LegendDef {
                 desc: "A white whale with barnacles like a string of pearls. She hums, and ships' cats hum back.",
                 sightings: [
-                    "Fishermen heard an island humming. When they rowed closer it winked and went under",
-                    "The white whale has been seen off the coast, wearing what looks like pearls",
+                    "Fishermen heard an island humming. When they rowed closer it winked and went under.",
+                    "The white whale has been seen off the coast, wearing what looks like pearls.",
                 ],
                 hunted: &[E::GoldIncome(0.04)],
                 tamed: &[E::TradeIncome(0.12)],
@@ -457,7 +457,7 @@ mod tests {
             let d = h.def();
             assert!(d.warning >= 60 && !d.advice.is_empty() && !d.helps.is_empty(), "{h:?}");
             assert!(!d.aid.is_empty() && d.radius > 5.0);
-            assert!(!d.omen.ends_with('.') && !d.news.ends_with('.') && !d.after.ends_with('.'));
+            assert!([d.omen, d.news, d.after].iter().all(|l| l.ends_with('.')));
         }
     }
 

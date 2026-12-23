@@ -1,26 +1,23 @@
 //! Everything in `hm-content` as one dictionary, for menus and tooltips.
 
-use crate::dict::{amounts, dict_of, dicts, or_null, strings};
+use crate::dict::{amounts, dict_of, dicts, effects, or_null, strings};
 use godot::prelude::*;
 use hm_content::{Resource, *};
+use hm_words::{known, known_in, many, say, signed};
 
 /// One dictionary per kind, starting from its `id` and `name`.
 macro_rules! list {
     ($kind:ident, |$k:ident| { $($key:literal: $value:expr),* $(,)? }) => {
-        dicts($kind::ALL.iter().map(|&$k| dict_of! { "id": $k.id(), "name": $k.name(), $($key: $value),* }))
+        dicts($kind::ALL.iter().map(|&$k| dict_of! { "id": $k.id(), "name": $k.word(), $($key: $value),* }))
     };
 }
 
-fn effects(list: &[Effect]) -> Array<GString> {
-    list.iter().map(|e| GString::from(&e.describe())).collect()
+fn percent(v: f32) -> i64 {
+    (v * 100.0).round() as i64
 }
 
-fn names<'a>(items: impl IntoIterator<Item = &'a str>) -> String {
-    items.into_iter().collect::<Vec<_>>().join(", ")
-}
-
-fn percent(v: f32) -> String {
-    format!("{:.0}%", v * 100.0)
+fn words_of(items: impl IntoIterator<Item = String>) -> Vec<String> {
+    items.into_iter().collect()
 }
 
 fn site_kind(site: Site) -> &'static str {
@@ -39,12 +36,14 @@ fn site_desc(site: Site) -> String {
             features,
             radius,
             ideal,
-        } => format!(
-            "Needs {} within {radius} tiles; best with {ideal} or more",
-            names(features.iter().map(|f| f.name()))
+        } => say!(
+            "Look for these within {radius} tiles: {features}. It works best with {ideal} or more.",
+            radius,
+            features = many(&words_of(features.iter().map(|f| f.word()))),
+            ideal
         ),
-        Site::Fertile => "Yields more on fertile land, and changes with the seasons".into(),
-        Site::Shore => "Must touch water".into(),
+        Site::Fertile => say!("Yields more on fertile land, and changes with the seasons"),
+        Site::Shore => say!("Must touch water"),
     }
 }
 
@@ -63,8 +62,10 @@ fn building(b: BuildingKind) -> VarDictionary {
     };
     dict_of! {
         "id": b.id(),
-        "name": b.name(),
-        "desc": d.desc,
+        "name": b.word(),
+        "source": b.name(),
+        "inside": known_in(BuildingKind::CONTEXT_INSIDE, &b.within_text(), &[]),
+        "desc": known(d.desc, &[]),
         "category": d.category.id(),
         "size": d.size,
         "wild": b.is_wild(),
@@ -110,8 +111,9 @@ fn unit(u: UnitKind) -> VarDictionary {
         .map(|b| b.id());
     dict_of! {
         "id": u.id(),
-        "name": u.name(),
-        "desc": d.desc,
+        "name": u.word(),
+        "inside": u.inside(),
+        "desc": known(d.desc, &[]),
         "class": d.class.id(),
         "cost": amounts(d.cost),
         "pop": d.pop,
@@ -151,13 +153,13 @@ fn tech(t: Tech) -> VarDictionary {
         .map(|o| o.id());
     dict_of! {
         "id": t.id(),
-        "name": t.name(),
-        "desc": d.desc,
+        "name": t.word(),
+        "desc": known(d.desc, &[]),
         "age": d.age.id(),
         "branch": d.branch.id(),
         "cost": d.cost,
         "requires": strings(d.requires.iter().map(|r| r.id())),
-        "effects": effects(d.effects),
+        "effects": effects(d.effects.iter().copied()),
         "unlocks_buildings": strings(buildings),
         "unlocks_units": strings(units),
         "leads_to": strings(leads_to),
@@ -169,21 +171,24 @@ fn dilemma(d: Dilemma) -> VarDictionary {
         .def()
         .options
         .iter()
-        .map(|(label, hint)| dict_of! { "label": *label, "hint": *hint });
+        .map(|(label, hint)| dict_of! { "label": known_in(texts::ANSWER, label, &[]), "hint": known(hint, &[]) });
     dict_of! {
-        "id": d.id(), "name": d.name(), "desc": d.def().text, "text": d.def().text, "options": dicts(options),
+        "id": d.id(), "name": d.word(), "desc": known(d.def().text, &[]), "text": known(d.def().text, &[]), "options": dicts(options),
         "feast": or_null(d.feast().map(Season::id)),
     }
 }
 
 fn house_tier((i, t): (usize, &HouseTier)) -> VarDictionary {
     let desc = match t.needs {
-        [] => "Where every family starts".into(),
-        needs => format!("Needs {}", names(needs.iter().map(|s| s.name()))),
+        [] => say!("Where every family starts"),
+        needs => say!(
+            "Needs: {what}",
+            services = many(&words_of(needs.iter().map(|s| s.word())))
+        ),
     };
     dict_of! {
         "id": t.name.to_lowercase(),
-        "name": t.name,
+        "name": t.word(),
         "desc": desc,
         "tier": i as i64 + 1,
         "capacity": t.capacity,
@@ -200,42 +205,42 @@ fn service(s: Service) -> VarDictionary {
         .collect();
     dict_of! {
         "id": s.id(),
-        "name": s.name(),
-        "desc": format!("From {}", names(providers.iter().map(|b| b.name()))),
+        "name": s.word(),
+        "desc": say!("Comes from: {buildings}", buildings = many(&words_of(providers.iter().map(|b| b.word())))),
         "providers": strings(providers.iter().map(|b| b.id())),
     }
 }
 
 fn terrain_desc(t: Terrain) -> String {
     let walk = match t.move_cost() {
-        None => "Impassable on foot",
-        Some(c) if c > 1.0 => "Slow going",
-        Some(_) => "Easy going",
+        None => say!("Impassable on foot."),
+        Some(c) if c > 1.0 => say!("Slow going."),
+        Some(_) => say!("Easy going."),
     };
-    match t.fertility() {
-        f if f > 0.0 => format!("{walk}. Fertility {}", percent(f)),
-        _ => format!("{walk}. Nothing grows here"),
-    }
+    let soil = match t.fertility() {
+        f if f > 0.0 => say!("Fertility: {n}%", n = percent(f)),
+        _ => say!("Nothing grows here."),
+    };
+    format!("{walk} {soil}")
 }
 
 fn feature_desc(f: Feature) -> String {
     match f.yields() {
-        Some(r) => format!("Gather {} here", r.name().to_lowercase()),
+        Some(r) => say!("To gather here: {goods}", goods = r.word()),
         None => match f {
-            Feature::Stumps => "It will be woodland again, unless somebody builds here",
-            Feature::Saplings => "Give them a little time",
-            Feature::Charred => "Under the ash it is already green",
-            Feature::BeaverDam => "It tames the floods downstream",
-            _ => "",
-        }
-        .into(),
+            Feature::Stumps => say!("It will be woodland again, unless somebody builds here"),
+            Feature::Saplings => say!("Give them a little time"),
+            Feature::Charred => say!("Under the ash it is already green"),
+            Feature::BeaverDam => say!("It tames the floods downstream"),
+            _ => String::new(),
+        },
     }
 }
 
 fn age_desc(a: Age) -> String {
     match a.techs_needed() {
-        0 => "Where every people begins".into(),
-        n => format!("Begins once {n} technologies are known"),
+        0 => say!("Where every people begins"),
+        n => say!(n => "Begins once {n} technology is known", "Begins once {n} technologies are known"),
     }
 }
 
@@ -249,22 +254,23 @@ pub fn build() -> VarDictionary {
 
 fn tables() -> VarDictionary {
     dict_of! {
-        "resources": list!(Resource, |r| { "desc": r.desc(), "base_price": r.base_price() }),
+        "resources": list!(Resource, |r| { "source": r.name(), "inside": r.inside(), "desc": known(r.desc(), &[]), "base_price": r.base_price() }),
         "buildings": dicts(BuildingKind::in_play().map(building)),
         "units": dicts(UnitKind::in_play().map(unit)),
         "techs": dicts(Tech::ALL.iter().map(|t| tech(*t))),
         "policies": list!(Policy, |p| {
-            "desc": p.def().desc, "age": p.def().age.id(), "effects": effects(p.def().effects),
+            "desc": known(p.def().desc, &[]), "age": p.def().age.id(), "effects": effects(p.def().effects.iter().copied()),
         }),
-        "cultures": list!(Culture, |c| {
-            "desc": c.def().desc, "motto": c.def().motto, "leader": c.def().leader,
-            "effects": effects(c.def().effects), "town_names": strings(c.town_names().iter().copied()),
-        }),
+        "cultures": dicts(Culture::ALL.iter().map(|c| dict_of! {
+            "id": c.id(), "name": c.name(),
+            "desc": known(c.def().desc, &[]), "motto": known(c.def().motto, &[]), "leader": known_in(texts::LEADER, c.def().leader, &[]),
+            "effects": effects(c.def().effects.iter().copied()), "town_names": strings(c.town_names().iter().copied()),
+        })),
         "ages": list!(Age, |a| { "desc": age_desc(a), "techs_needed": a.techs_needed() }),
         "dilemmas": dicts(Dilemma::in_play().map(dilemma)),
         "house_tiers": dicts(HOUSE_TIERS.iter().enumerate().map(house_tier)),
         "taxes": list!(TaxRate, |t| {
-            "desc": format!("{} of normal income, {:+.0} happiness", percent(t.income_mult()), t.happiness()),
+            "desc": say!("Income: {n}% of the usual. Happiness: {change}", n = percent(t.income_mult()), change = signed(t.happiness(), 0)),
             "income_mult": t.income_mult(), "happiness": t.happiness(),
         }),
         "services": dicts(Service::ALL.iter().map(|s| service(*s))),
@@ -280,18 +286,19 @@ fn tables() -> VarDictionary {
         "branches": list!(TechBranch, |b| { "desc": "" }),
         "unit_classes": list!(UnitClass, |c| { "desc": "" }),
         "seasons": list!(Season, |s| {
-            "desc": format!("Harvests at {}", percent(s.farm_mult())), "farm_mult": s.farm_mult(),
+            "inside": s.inside(),
+            "desc": say!("Harvests: {n}% of the usual", n = percent(s.farm_mult())), "farm_mult": s.farm_mult(),
         }),
         "weathers": list!(Weather, |w| { "desc": "" }),
         "pois": list!(PoiKind, |p| { "desc": "" }),
         "governor_traits": crate::life::traits(),
         "natures": crate::folk::natures(),
         "fame": crate::folk::fame(),
-        "pleas": list!(Plea, |p| { "desc": p.def().text, "cost": amounts(p.def().cost) }),
+        "pleas": list!(Plea, |p| { "desc": known(p.def().text, &[]), "cost": amounts(p.def().cost) }),
         "focuses": crate::life::focuses(),
         "halls": crate::life::halls(),
         "projects": crate::life::projects(),
-        "deeds": list!(Deed, |d| { "desc": d.def().desc, "prestige": DEED_PRESTIGE, "once": d.def().again == 0 }),
+        "deeds": list!(Deed, |d| { "desc": known(d.def().desc, &[]), "prestige": DEED_PRESTIGE, "once": d.def().again == 0 }),
         "saga": crate::life::saga(),
         "faiths": crate::belief::faiths(),
         "tenets": crate::belief::tenets(),

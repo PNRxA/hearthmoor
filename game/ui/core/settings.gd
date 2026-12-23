@@ -13,7 +13,7 @@ const DEFAULTS := {
 	"captions": false, "tap_drag": false, "rest_in_windows": false, "key_focus": false, "half_speed": false,
 	"vibration": true, "pad_glyphs": "auto", "swap_sticks": false, "invert_zoom": false, "hold_wheels": true, "cursor_speed": 1.0, "bindings": {},
 	"hide_ip": false, "hide_codes": false, "join_by": "",
-	"name": "", "culture": "aldermoor",
+	"name": "", "language": "", "culture": "aldermoor",
 }
 
 ## For the first start on a Steam Deck: a small screen close to the eyes, and a battery.
@@ -40,6 +40,7 @@ func _ready() -> void:
 	if text("name").is_empty():
 		var user := OS.get_environment("USER" if OS.get_name() != "Windows" else "USERNAME")
 		_values["name"] = "Ruler" if user.is_empty() or user == "root" else user.capitalize().left(24)
+	Say.follow_settings()
 	_apply_window()
 	_apply_audio()
 	# `Ui` comes to life after us.
@@ -72,6 +73,9 @@ func put(key: String, v: Variant) -> void:
 		_apply_window()
 	elif key == "show_fps":
 		_apply_meter()
+	elif key == "language" and not Say.follow_settings():
+		_save_soon()
+		return
 	changed.emit(key)
 	_save_soon()
 

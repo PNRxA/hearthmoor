@@ -22,7 +22,7 @@ var _more: Label
 
 func _init(trip: int) -> void:
 	_trip = trip
-	super("Expedition", Vector2(700, 520))
+	super(Say.t("Expedition"), Vector2(700, 520))
 	# It cannot be taken back, so a button that was meant for the map never answers it.
 	Navigator.unasked(self)
 
@@ -106,11 +106,11 @@ func _ask(t: Dictionary) -> void:
 	words.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_left = Meter.new(16, "gold")
-	var side := Ui.vbox(6, [words, Heroes.faces(t["party"] as Array), _left, Ui.para("After that they take the careful way.")])
+	var side := Ui.vbox(6, [words, Heroes.faces(t["party"] as Array), _left, Ui.para(Say.t("After that they take the careful way."))])
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_head(s, side)
 	if not mine:
-		_all.add_child(Ui.para("It is their expedition, and they decide. You can tell them what you would do.", "Amber"))
+		_all.add_child(Ui.para(Say.t("It is their expedition, and they decide. You can tell them what you would do."), "Amber"))
 	var choices: Array = s["choices"]
 	for i in choices.size():
 		_all.add_child(_choice(i, choices[i] as Dictionary, t))
@@ -123,20 +123,20 @@ func _choice(i: int, c: Dictionary, t: Dictionary) -> Button:
 	var odds: Dictionary = (t["odds"] as Array)[i] if i < (t["odds"] as Array).size() else {"chance": 100, "who": "", "why": []}
 	var sure: bool = c["craft"] == null
 	var label := Ui.para(str(c["label"]), "Head")
-	var chance := Ui.label("Safe" if sure else "%d%%" % int(odds["chance"]), "Head")
+	var chance := Ui.label(Say.t("Safe") if sure else "%d%%" % int(odds["chance"]), "Head")
 	chance.add_theme_color_override("font_color", Heroes.odds_color(int(odds["chance"])))
 	var top := Ui.hbox(8, [label, chance])
-	var why := Ui.para("This needs no luck." if sure else " ".join((odds["why"] as Array).filter(func(w: String) -> bool: return not w.is_empty())))
+	var why := Ui.para(Say.t("This needs no luck.") if sure else " ".join((odds["why"] as Array).filter(func(w: String) -> bool: return not w.is_empty())))
 	var v := Ui.vbox(-2, [top, why])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var friend := Ui.para("Our friends would do this.", "Good")
+	var friend := Ui.para(Say.t("Our friends would do this."), "Good")
 	friend.visible = false
 	v.add_child(friend)
 	var icon := Ui.img(Ui.icon("craft/" + str(c["craft"]) if not sure else "home"), 32)
 	var b := Heroes.card(Ui.hbox(10, [icon, v]), _say.bind(i))
 	b.set_meta("friend", friend)
 	b.set_meta("nav_id", "choice %d" % i)
-	b.accessibility_name = "%s, %s" % [c["label"], chance.text]
+	b.accessibility_name = Say.many([c["label"], chance.text])
 	b.accessibility_description = why.text
 	return b
 
@@ -178,13 +178,13 @@ func _tell(p: Dictionary, lost: bool) -> void:
 	if not str(p["finds"]).is_empty():
 		v.add_child(Ui.para(str(p["finds"]), "Good" if bool(p["won"]) else "Muted"))
 	if lost:
-		v.add_child(Ui.para("Nobody came home from this expedition.", "Bad"))
+		v.add_child(Ui.para(Say.t("Nobody came home from this expedition."), "Bad"))
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_head(s, v)
-	_more = Ui.para("They have come further meanwhile, and are waiting for your next decision.", "Amber")
+	_more = Ui.para(Say.t("They have come further meanwhile, and are waiting for your next decision."), "Amber")
 	_more.visible = false
 	_all.add_child(_more)
-	var on := Ui.button("Go on", "check", _go_on, "PrimaryButton")
+	var on := Ui.button(Say.t("Go on"), "check", _go_on, "PrimaryButton")
 	on.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_all.add_child(on)
 	fit.call_deferred()

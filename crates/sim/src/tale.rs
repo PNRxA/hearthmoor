@@ -3,6 +3,7 @@
 
 use crate::mods::TempKind;
 use crate::*;
+use hm_words::{known, say};
 
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
 /// Citizens who stay whatever a story says.
@@ -65,10 +66,10 @@ impl Sim {
     pub(crate) fn tell_tale(&mut self, c: usize, d: Dilemma, option: u8) -> String {
         let answer = d.tale().and_then(|t| t.answers.get(usize::from(option)));
         let Some(a) = answer else {
-            return "Nothing comes of it.".into();
+            return say!("Nothing comes of it.");
         };
         self.outcomes(c, a.outcomes);
-        a.result.into()
+        known(a.result, &[])
     }
 
     /// Carries out what a story leads to.
@@ -109,7 +110,10 @@ impl Sim {
                     if let Some(side) = self.send_warbands(id, n, false, now + 5 * MINUTE) {
                         // They were sent for, truce or no truce.
                         self.civs[c].protected_until = self.civs[c].protected_until.min(now);
-                        let text = format!("Raiders have been sighted, heading for your lands from the {side}.");
+                        let text = say!(
+                            "Raiders have been sighted, heading for your lands. {side}",
+                            side = known(side, &[])
+                        );
                         self.tell(id, NoticeKind::Danger, text, home);
                     }
                 }
@@ -158,8 +162,8 @@ impl Sim {
             let kind = if h.bad { NoticeKind::Warning } else { NoticeKind::Good };
             let id = CivId(c as u16);
             if !h.text.is_empty() {
-                self.tell(id, kind, h.text, self.capital(id));
-                self.chronicle(Some(id), ChronicleKind::Deed, h.text.to_string());
+                self.tell(id, kind, known(h.text, &[]), self.capital(id));
+                self.chronicle(Some(id), ChronicleKind::Deed, known(h.text, &[]));
             }
             self.outcomes(c, h.outcomes);
         }

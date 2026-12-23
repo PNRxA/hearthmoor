@@ -2,8 +2,9 @@ class_name ChroniclePanel
 extends HudWin
 ## Who leads the world, where our score comes from, the wonders, our saga and the story of it all.
 
+# translate "part of the score of a realm"
 const PARTS := {
-	"people": ["people", "population"], "land": ["Land", "land"], "knowledge": ["Knowledge", "knowledge"], "culture": ["Culture", "culture"],
+	"people": ["People", "population"], "land": ["Land", "land"], "knowledge": ["Knowledge", "knowledge"], "culture": ["Culture", "culture"],
 	"wealth": ["Wealth", "wealth"], "might": ["Might", "might"], "wonders": ["Wonders", "wonders"], "prestige": ["Prestige", "prestige"],
 }
 
@@ -17,12 +18,12 @@ var _update := Callable()
 
 
 func _init(owner_hud: Hud) -> void:
-	super(owner_hud, "Chronicle", Vector2(976, 640))
+	super(owner_hud, Say.t("Chronicle"), Vector2(976, 640))
 
 
 func build() -> void:
-	_tabs = tabs([PackedStringArray(["realms", "Realms", "score"]), PackedStringArray(["legacy", "Legacy", "laurel"]),
-		PackedStringArray(["story", "The story so far", "chronicle"]), PackedStringArray(["gazette", "The gazette", "gazette"])], open_page)
+	_tabs = tabs([PackedStringArray(["realms", Say.t("Realms"), "score"]), PackedStringArray(["legacy", Say.t("Legacy"), "laurel"]),
+		PackedStringArray(["story", Say.t("The story so far"), "chronicle"]), PackedStringArray(["gazette", Say.t("The gazette"), "gazette"])], open_page)
 	body.add_child(_tabs)
 	_page = Ui.vbox(8)
 	_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -47,7 +48,7 @@ func open_page(id: String) -> void:
 		"story":
 			_page.add_child(StoryPage.new(hud))
 			if not ((Game.chronicle() as Dictionary)["past"] as Array).is_empty():
-				var again := Ui.button("How the last era ended", "crown", func() -> void: hud.open_window(EndingWin.new(hud)))
+				var again := Ui.button(Say.t("How the last era ended"), "crown", func() -> void: hud.open_window(EndingWin.new(hud)))
 				again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 				_page.add_child(again)
 			_update = Callable()
@@ -68,13 +69,13 @@ func _realms() -> void:
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_page.add_child(cols)
 	_ranks = Ui.vbox(4)
-	var left := Ui.vbox(6, [Ui.label("Realms", "Head"), Ui.scroll(_ranks)])
+	var left := Ui.vbox(6, [Ui.label(Say.t("Realms"), "Head"), Ui.scroll(_ranks)])
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_stretch_ratio = 1.3
 	cols.add_child(left)
 	_score = Ui.vbox(4)
 	_wonders = Ui.vbox(4)
-	var right := Ui.vbox(4, [Ui.label("Our legacy", "Head"), _score, Ui.label("Wonders of the world", "Head"), _wonders])
+	var right := Ui.vbox(4, [Ui.label(Say.t("Our legacy"), "Head"), _score, Ui.label(Say.t("Wonders of the world"), "Head"), _wonders])
 	var scroll := Ui.scroll(right)
 	cols.add_child(scroll)
 
@@ -100,13 +101,13 @@ func _refresh_realms() -> void:
 	for p: String in PARTS:
 		var bar := Meter.new(8, "gold")
 		bar.set_value(float(card[p]) / top)
-		var name := Ui.label(p.capitalize())
+		var name := Ui.label(Say.known(str((PARTS[p] as Array)[0]), {}, "part of the score of a realm"))
 		name.custom_minimum_size.x = 74
 		var value := Ui.label(Ui.num(float(card[p])))
 		value.custom_minimum_size.x = 48
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_score.add_child(Ui.hbox(8, [Ui.img(Ui.icon(str((PARTS[p] as Array)[1])), 16), name, bar, value]))
-	var total := Ui.label("%s in all" % Ui.num(float(card["total"])), "Muted")
+	var total := Ui.label(Say.t("In all: {n}", {n = Ui.num(float(card["total"]))}), "Muted")
 	total.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_score.add_child(total)
 	clear(_wonders)
@@ -132,11 +133,11 @@ func _rank(place: int, c: Dictionary, best: float) -> Control:
 	var h := Ui.hbox(8, [n, crest, v])
 	if int(c["laurels"]) > 0:
 		var wreath := Ui.img(Ui.icon("laurel"), 32)
-		Ui.tip(wreath, "An era bears their name" if int(c["laurels"]) == 1 else "%d eras bear their name" % int(c["laurels"]))
+		Ui.tip(wreath, Say.n(int(c["laurels"]), "{n} era bears their name", "{n} eras bear their name"))
 		h.add_child(wreath)
 	if met:
 		var kind := Ui.img(Ui.icon(str(c["ruler"])), 16)
-		Ui.tip(kind, str(LobbyWin.RULER_TEXT[str(c["ruler"])]))
+		Ui.tip(kind, LobbyWin.ruler(str(c["ruler"])))
 		h.add_child(kind)
 		var age := Ui.img(Ui.icon("age/" + str(c["age"])), 32)
 		Ui.tip(age, Db.label("ages", str(c["age"])))
@@ -151,17 +152,17 @@ func _rank(place: int, c: Dictionary, best: float) -> Control:
 func _wonder(b: Dictionary) -> Control:
 	var id := str(b["id"])
 	var ours: PackedInt32Array = Game.my_buildings(id)
-	var state := "Not yet built"
+	var state := Say.t("Not yet built")
 	var look := "Dim"
 	if not ours.is_empty():
 		var st: Dictionary = Game.building(ours[0]).get("state", {})
 		var going := str(st.get("type", "")) == "constructing"
-		state = "Rising, %d%%" % int(float(st["value"]) * 100.0) if going else "Ours"
+		state = Say.t("Rising, {n}%", {n = int(float(st["value"]) * 100.0)}) if going else Say.t("Ours")
 		look = "Amber" if going else "Good"
 	else:
 		var why: String = Game.building_locked_reason(id)
-		if why.contains("nother realm"):
-			state = "Built by another realm"
+		if Game.civs().any(func(c: Dictionary) -> bool: return id in (c["wonders"] as Array)):
+			state = Say.t("Built by another realm")
 			look = "Bad"
 		elif not why.is_empty():
 			state = why

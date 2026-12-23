@@ -8,6 +8,7 @@ use crate::folk::Fate;
 use crate::mods::mult;
 use crate::*;
 use CommandError as Er;
+use hm_words::{known, say};
 
 /// Ticks between two looks at what people believe.
 const BEAT: u64 = 5 * TICKS_PER_SECOND as u64;
@@ -299,16 +300,34 @@ impl Sim {
         let id = BuildingId(t.id);
         let (place, at) = (self.hall_name(id), self.buildings.get(t.id).map(|b| b.at));
         let Some(faith) = now else {
-            let text = format!("{place} no longer sings the same song at the same time.");
+            let text = say!("{place} no longer sings the same song at the same time.", place);
             self.tell(owner, NoticeKind::Info, text, at);
             return;
         };
-        let how = if before.is_some() { "now keeps" } else { "has taken up" };
-        let text = format!("{place} {how} {}. {}", faith.name(), faith.def().saying);
+        let (name, saying) = (faith.word(), known(faith.def().saying, &[]));
+        let text = if before.is_some() {
+            say!(
+                "{place} has changed its faith: {faith}. {saying}",
+                place,
+                faith = name,
+                saying
+            )
+        } else {
+            say!(
+                "{place} has taken up a faith: {faith}. {saying}",
+                place,
+                faith = name,
+                saying
+            )
+        };
         self.tell(owner, NoticeKind::Info, text, at);
         let keeper = self.faiths.creed(faith).and_then(|c| self.keeper(c));
         if let Some(k) = keeper.filter(|k| *k != owner && self.civs[usize::from(k.0)].met.contains(&owner.0)) {
-            let text = format!("A letter from {place}: they have taken up {} there.", faith.name());
+            let text = say!(
+                "A letter from {place}: they have taken up a new faith there, {faith}.",
+                place,
+                faith = faith.inside()
+            );
             self.tell(k, NoticeKind::Good, text, at);
         }
     }
@@ -366,9 +385,9 @@ impl Sim {
             for k in self.faiths.flocks.values_mut() {
                 k.shares[f.index()] = 0.0;
             }
-            let text = format!(
-                "The last who kept {} have hung up the key. Somebody may find it.",
-                f.name()
+            let text = say!(
+                "A faith is no more: {faith}. The last who kept it have hung up the key. Somebody may find it.",
+                faith = f.word()
             );
             self.chronicle(None, ChronicleKind::Faith, text);
         }
@@ -448,15 +467,23 @@ impl Sim {
         self.civs[c].mods_dirty = true;
         self.civs[c].life.prestige += 10;
         let (place, name) = (self.hall_name(town), self.civs[c].name.clone());
-        let text = format!("{name} has founded a faith: {}. {}", faith.name(), faith.def().saying);
+        let text = say!(
+            "{name} has founded a faith: {faith}. {saying}",
+            name,
+            faith = faith.word(),
+            saying = known(faith.def().saying, &[])
+        );
         self.notice(Audience::All, NoticeKind::Info, text, None);
         let at = self.buildings.get(town.0).map(|b| b.at);
-        let text = format!("The first service at {place} runs long, and nobody minds. Your shrines will do the rest.");
+        let text = say!(
+            "The first service at {place} runs long, and nobody minds. Your shrines will do the rest.",
+            place
+        );
         self.tell(founder, NoticeKind::Good, text, at);
         self.chronicle(
             Some(founder),
             ChronicleKind::Faith,
-            format!("{name} founded {}.", faith.name()),
+            say!("{name} founded a faith: {faith}.", name, faith = faith.word()),
         );
         Ok(())
     }
@@ -623,7 +650,9 @@ impl Sim {
             }
             // Time enough to put them on a ship.
             self.units[i].calm_until = now + MINUTE;
-            let text = "Your pilgrims know of no town in another realm that they could walk to. They will wait a minute, and then go home.";
+            let text = say!(
+                "Your pilgrims know of no town in another realm that they could walk to. They will wait a minute, and then go home."
+            );
             self.tell(civ, NoticeKind::Info, text, Some(pos.tile()));
             return;
         };
@@ -651,7 +680,7 @@ impl Sim {
         if let Some(u) = self.units.remove(id.0) {
             self.folk.end(&u, Fate::Dismissed, u.crew());
         }
-        let text = "Your pilgrims have given up and gone home. The sandwiches are back in the pantry.";
+        let text = say!("Your pilgrims have given up and gone home. The sandwiches are back in the pantry.");
         self.tell(civ, NoticeKind::Info, text, Some(at));
         let def = UnitKind::Pilgrim.def();
         let me = &mut self.civs[usize::from(civ.0)];
@@ -698,16 +727,31 @@ impl Sim {
         };
         self.fx(center, fx);
         let place = self.hall_name(town);
-        let how = match (holy, crowded) {
-            (true, _) => "They have seen where it all began, and bought the mug",
-            (_, true) => "The inns were full, and they slept in a boat",
-            _ => "They sang, were fed, and sang again",
+        let text = match (holy, crowded) {
+            (true, _) => say!(
+                "Your pilgrims have been to {place}. They have seen where it all began, and bought the mug: +{gold} gold, +{culture} culture.",
+                place,
+                gold,
+                culture
+            ),
+            (_, true) => say!(
+                "Your pilgrims have been to {place}. The inns were full, and they slept in a boat: +{gold} gold, +{culture} culture.",
+                place,
+                gold,
+                culture
+            ),
+            _ => say!(
+                "Your pilgrims have been to {place}. They sang, were fed, and sang again: +{gold} gold, +{culture} culture.",
+                place,
+                gold,
+                culture
+            ),
         };
-        let text = format!("Your pilgrims have been to {place}. {how}: +{gold} gold, +{culture} culture.");
         self.tell(civ, NoticeKind::Good, text, Some(at));
-        let text = format!(
-            "Pilgrims from {} have come to {place}, eaten well and paid for it.",
-            self.civs[c].name
+        let text = say!(
+            "Pilgrims from {name} have come to {place}, eaten well and paid for it.",
+            name = self.civs[c].name,
+            place
         );
         self.nag(host, Nag::Pilgrims, 240, NoticeKind::Info, text, Some(at));
     }

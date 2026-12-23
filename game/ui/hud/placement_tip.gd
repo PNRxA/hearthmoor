@@ -34,7 +34,7 @@ func _ready() -> void:
 
 func _on_info(valid: bool, reason: String, detail: String) -> void:
 	_icon.texture = Ui.icon("check" if valid else "cross")
-	_reason.text = reason if not reason.is_empty() else ("Good spot" if valid else "Not here")
+	_reason.text = reason if not reason.is_empty() else (Say.t("Good spot") if valid else Say.t("Not here"))
 	_reason.theme_type_variation = "Good" if valid else "Bad"
 	_detail.text = detail
 	_detail.visible = not detail.is_empty()

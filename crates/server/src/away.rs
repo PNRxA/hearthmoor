@@ -3,6 +3,7 @@
 use hm_content::*;
 use hm_protocol::*;
 use hm_sim::Sim;
+use hm_words::{known, mark, say};
 use serde::{Deserialize, Serialize};
 
 /// Shorter absences are not worth a report, unless there was trouble.
@@ -70,7 +71,7 @@ impl Away {
         let notice = |kind, text, at| Notice { kind, text, at };
         let mut news = Vec::new();
         if now.age > self.before.age {
-            let text = format!("Your realm has reached the {}.", now.age.name());
+            let text = say!("Your realm has reached a new age: {age}.", age = now.age.word());
             news.push(notice(NoticeKind::Good, text, at));
         }
         if let Some((_, place)) = self.troubles.last() {
@@ -81,20 +82,29 @@ impl Away {
                 .take(TOLD_TROUBLES)
                 .map(|t| t.0.as_str())
                 .collect();
-            let more = match self.troubles.len() - told.len() {
-                0 => String::new(),
-                1 => " And one more trouble.".into(),
-                n => format!(" And {n} more troubles."),
-            };
-            let text = format!("Trouble while you were away: {}{more}", told.join(" "));
+            let left = self.troubles.len() - told.len();
+            let mut text = say!("Trouble while you were away: {news}", news = told.join(" "));
+            if left > 0 {
+                text = say!(left => "{news} And one more trouble.", "{news} And {n} more troubles.", news = text);
+            }
             news.push(notice(NoticeKind::Danger, text, *place));
         }
         let worse = now.people < self.before.people || now.buildings < self.before.buildings;
-        let text = format!(
-            "While you were away, {}: {}, {}.",
-            passed(gone),
-            change("people", self.before.people, now.people),
-            change("buildings", self.before.buildings, now.buildings),
+        let text = say!(
+            "While you were away, {time}. {people} {buildings}",
+            time = passed(gone),
+            people = change(
+                mark!("Citizens: {before} to {now}."),
+                mark!("Citizens: still {now}."),
+                self.before.people,
+                now.people
+            ),
+            buildings = change(
+                mark!("Buildings: {before} to {now}."),
+                mark!("Buildings: still {now}."),
+                self.before.buildings,
+                now.buildings
+            ),
         );
         let kind = if worse { NoticeKind::Warning } else { NoticeKind::Good };
         news.push(notice(kind, text, at));
@@ -102,26 +112,26 @@ impl Away {
     }
 }
 
+/// For the end of a sentence.
 fn passed(ticks: u64) -> String {
     match ticks / TICKS_PER_DAY {
-        0 => "less than a day passed".into(),
-        1 => "a day passed".into(),
-        days => format!("{days} days passed"),
+        0 => say!("less than a day passed"),
+        days => say!(days => "a day passed", "{n} days passed"),
     }
 }
 
-fn change(what: &str, before: u32, now: u32) -> String {
-    if before == now {
-        format!("still {now} {what}")
-    } else {
-        format!("{before} to {now} {what}")
-    }
+fn change(moved: &str, same: &str, before: u32, now: u32) -> String {
+    known(
+        if before == now { same } else { moved },
+        &[("before", &before), ("now", &now)],
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use hm_sim::{CivSpec, Controller, SimConfig};
+    use hm_words::english;
 
     #[test]
     fn tells_what_changed() {
@@ -155,7 +165,7 @@ mod tests {
         });
         let news = away.report(&sim, civ);
         assert_eq!(
-            news[0].text,
+            english(&news[0].text),
             "Trouble while you were away: D. A. C. And one more trouble."
         );
         assert_eq!(news[0].at, Some(TilePos::new(3, 4)));
@@ -172,7 +182,7 @@ mod tests {
         }
         let news = away.report(&sim, civ);
         assert!(
-            news[0].text.starts_with("While you were away, 2 days passed: "),
+            english(&news[0].text).starts_with("While you were away, 2 days passed"),
             "{}",
             news[0].text
         );

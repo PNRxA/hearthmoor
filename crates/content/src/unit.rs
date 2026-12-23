@@ -2,7 +2,7 @@ use crate::{Cost, Resource::*, Tech, book};
 
 kinds_with_room! {
     /// A unit is a squad: one simulated entity drawn as several figures.
-    UnitKind {
+    UnitKind in "unit" {
         Settler = "settler", "Settlers";
         Scout = "scout", "Scouts";
         Caravan = "caravan", "Trade Caravan";
@@ -40,7 +40,7 @@ kinds_with_room! {
 }
 
 kinds! {
-    UnitClass {
+    UnitClass in "class of units" {
         Civilian = "civilian", "Civilian";
         Infantry = "infantry", "Infantry";
         Spear = "spear", "Anti-cavalry";

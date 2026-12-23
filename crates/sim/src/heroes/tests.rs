@@ -1,4 +1,5 @@
 use super::*;
+use hm_words::english;
 
 const A: CivId = CivId(0);
 const Z: CivId = CivId(1);
@@ -124,7 +125,7 @@ fn somebody_asks_sooner_or_later_and_is_taken_in() {
     run(&mut sim, 9 * 60);
     let view = sim.heroes_for(A);
     let a = view.asking.expect("somebody at the door");
-    assert!(!a.story.contains('{') && !a.name.is_empty() && a.fee > 0);
+    assert!(!english(&a.story).contains('{') && !a.name.is_empty() && a.fee > 0);
     let gold = sim.civs[0].has(Resource::Gold);
     sim.command(A, &Command::HireHero).unwrap();
     assert_eq!(sim.civs[0].has(Resource::Gold), gold - a.fee as f32);
@@ -151,7 +152,7 @@ fn an_expedition_goes_out_and_comes_home() {
         let t = &view.trips[0];
         assert_eq!(t.odds.len(), 3);
         assert_eq!(t.odds[2].chance, 100, "the careful way is safe");
-        assert!(t.odds.iter().flat_map(|o| &o.why).all(|w| !w.contains('{')));
+        assert!(t.odds.iter().flat_map(|o| &o.why).all(|w| !english(w).contains('{')));
         assert!((5..=95).contains(&t.odds[0].chance));
         let (trip, step) = (t.id, t.step);
         // Answers to a question that is no longer asked count for nothing.
@@ -364,8 +365,10 @@ fn the_dead_have_a_grave_and_what_they_carried_is_lost() {
     sim.lose_hero(0, h.0, false);
     assert!(sim.heroes_for(A).heroes.is_empty());
     assert_eq!(sim.heroes.relics[2], Lies::Hidden);
-    let told =
-        |civ| (sim.chronicle_for(civ).events.iter()).any(|e| e.kind == ChronicleKind::Heroes && e.text.contains(&name));
+    let told = |civ| {
+        (sim.chronicle_for(civ).events.iter())
+            .any(|e| e.kind == ChronicleKind::Heroes && english(&e.text).contains(&name))
+    };
     assert!(told(A));
     assert!(!told(Z), "families grieve in private");
 }
@@ -473,7 +476,11 @@ fn every_scene_can_be_played_to_every_end() {
                 assert_eq!(view.trips[0].odds.len(), 3);
                 sim.play_out(0, choice);
                 let page = &sim.heroes.trips[0].pages[0];
-                assert!(!page.text.contains('{') && !page.finds.contains('{'), "{}", page.text);
+                assert!(
+                    !english(&page.text).contains('{') && !english(&page.finds).contains('{'),
+                    "{}",
+                    page.text
+                );
                 sim.civs[0].stock = [500.0; Resource::COUNT];
             }
         }
@@ -484,8 +491,8 @@ fn every_scene_can_be_played_to_every_end() {
 fn told(sim: &mut Sim, civ: CivId) -> Vec<String> {
     (sim.drain_events().into_iter())
         .filter_map(|e| match e {
-            SimEvent::Notice(Audience::Civ(c), n) if c == civ => Some(n.text),
-            SimEvent::Notice(Audience::All, n) => Some(n.text),
+            SimEvent::Notice(Audience::Civ(c), n) if c == civ => Some(english(&n.text)),
+            SimEvent::Notice(Audience::All, n) => Some(english(&n.text)),
             _ => None,
         })
         .collect()
@@ -514,7 +521,7 @@ fn advice_never_decides() {
     run(&mut sim, 151);
     let page = &sim.heroes.trips[0].pages[0];
     assert_eq!(page.choice, 2, "nobody answered, so they were careful");
-    let text = page.text.clone();
+    let text = english(&page.text);
     assert!(told(&mut sim, A).contains(&text), "the ruler hears how it went");
     // Those who have fallen out are not heard.
     assert!(until_asked(&mut sim));
@@ -699,7 +706,11 @@ fn a_lost_party_leaves_its_story() {
             None => view.trips[0].pages.last().unwrap(),
         };
         assert_eq!((view.trips.len(), view.done), (k, 0));
-        assert!(page.text.contains("too much"), "not the text of a wound: {}", page.text);
+        assert!(
+            english(&page.text).contains("too much"),
+            "not the text of a wound: {}",
+            page.text
+        );
         assert!(!news.iter().any(|n| n.contains("the arm to show for it")), "{news:?}");
     }
     assert_eq!(seen, [true; 2]);
@@ -710,7 +721,7 @@ fn a_trip_is_not_all_the_news() {
     let mut sim = road();
     let h = hero(&mut sim, A, Calling::Ranger);
     let s = place(&mut sim);
-    let place = s.quest.name();
+    let place = s.quest.word();
     told(&mut sim, A);
     sim.command(A, &go(&s, &[h], false)).unwrap();
     let mut pages = Vec::new();
@@ -721,10 +732,10 @@ fn a_trip_is_not_all_the_news() {
     }
     let news = told(&mut sim, A);
     assert!(
-        pages.len() == 3 && pages.iter().all(|p| !news.contains(&p.text)),
+        pages.len() == 3 && pages.iter().all(|p| !news.contains(&english(&p.text))),
         "{news:?}"
     );
-    let arrived = fill(ARRIVED, &[("place", place)]);
+    let arrived = english(&fill(ARRIVED, &[("place", &place)]));
     assert!(!news.contains(&arrived), "the question says as much");
 }
 
@@ -740,7 +751,7 @@ fn what_hangs_in_a_hall_goes_with_the_hall() {
     assert!(sim.civs[1].fallen, "it was their last");
     assert_eq!(sim.heroes.relics[0], Lies::Shown(A, hall));
     assert_eq!(sim.heroes.relics[1], Lies::Hidden);
-    let won = fill(RELIC_WON, &[("thing", Relic::ALL[0].name())]);
+    let won = english(&fill(RELIC_WON, &[("thing", &Relic::ALL[0].word())]));
     assert!(told(&mut sim, A).contains(&won));
 }
 

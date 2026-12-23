@@ -4,7 +4,7 @@ use crate::{Age, Effect, Effect as E};
 
 kinds! {
     /// Each can be founded by one realm in the world at a time.
-    Faith {
+    Faith in "faith" {
         KeptFlame = "kept_flame", "The Kept Flame";
         LongRiver = "long_river", "The Long River";
         QuietOrchard = "quiet_orchard", "The Quiet Orchard";
@@ -54,7 +54,7 @@ impl Faith {
 
 kinds! {
     /// What a faith asks of those who keep it. Its founder picks two.
-    Tenet {
+    Tenet in "tenet of a faith" {
         OpenTable = "open_table", "The Open Table";
         HonestMeasure = "honest_measure", "Honest Measure";
         MorningBells = "morning_bells", "Morning Bells";
@@ -140,7 +140,7 @@ impl Tenet {
 kinds! {
     /// How a realm treats those who believe something else.
     #[derive(Default)]
-    FaithStance {
+    FaithStance in "stance on faiths" {
         #[default]
         Tolerance = "tolerance", "Tolerance";
         Fervour = "fervour", "Fervour";

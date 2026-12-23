@@ -115,7 +115,8 @@ func refresh() -> void:
 	var h := float(own["happiness"])
 	_happy.set_data(mood_icon(h), "%d%%" % roundi(h), mood_word(h), level_color(h), Ui.MUTED)
 	var f := float(own["health"])
-	_health.set_data("health", "%d%%" % roundi(f), "Healthy" if f >= 60.0 else ("Fair" if f >= 40.0 else "Sickly"), level_color(f), Ui.MUTED)
+	# translators: how healthy people are, between well and ill
+	_health.set_data("health", "%d%%" % roundi(f), Say.t("Healthy") if f >= 60.0 else (Say.t("Fair") if f >= 40.0 else Say.t("Sickly")), level_color(f), Ui.MUTED)
 
 
 static func mood_icon(h: float) -> String:
@@ -123,7 +124,8 @@ static func mood_icon(h: float) -> String:
 
 
 static func mood_word(h: float) -> String:
-	return "Joyful" if h >= 80.0 else ("Content" if h >= 60.0 else ("Uneasy" if h >= 40.0 else ("Unhappy" if h >= 20.0 else "Furious")))
+	# translators: how happy people are
+	return Say.t("Joyful") if h >= 80.0 else (Say.t("Content") if h >= 60.0 else (Say.t("Uneasy") if h >= 40.0 else (Say.t("Unhappy") if h >= 20.0 else Say.t("Furious"))))
 
 
 static func level_color(v: float) -> Color:
@@ -162,7 +164,7 @@ func _fit_goods() -> void:
 
 func _more_tip() -> String:
 	var own := Db.own()
-	var lines: Array[String] = ["Other goods"]
+	var lines: Array[String] = [Say.t("Other goods")]
 	for r in _hidden_goods:
 		lines.append("[i resource/%s] %s  %s  %s" % [r, Db.label("resources", r), Ui.num(float((own["stock"] as Dictionary)[r])),
 			Ui.delta(float((own["rates"] as Dictionary)[r]))])
@@ -178,25 +180,22 @@ func _refresh_crest() -> void:
 func _crest_tip() -> String:
 	var me := _hud.civ(Game.my_civ())
 	return "" if me.is_empty() else "%s\n%s, %s\n%s" % [Ui.plain(str(me["name"])), Db.label("cultures", str(me["culture"])),
-		Db.label("ages", str(me["age"])), Ui.colored(Ui.keyed("Open the realm ({panel_realm})"), Ui.MUTED)]
+		Db.label("ages", str(me["age"])), Ui.colored(Ui.keyed(Say.t("Open the realm ({panel_realm})")), Ui.MUTED)]
 
 
 func _people_tip() -> String:
 	var own := Db.own()
 	var idle := int(own["population"]) - int(own["employed"]) - int(own["builders"])
-	var t := "Population\n%d people in homes for %d\n%s per minute" % [int(own["population"]), int(own["housing"]), Ui.delta(float(own["growth"]))]
-	t += "\n---\n[i workers] %d of %d jobs filled\n[i builders] %d builders\n[i housing] %d free hands" % [
-		int(own["employed"]), int(own["jobs"]), int(own["builders"]), maxi(0, idle)]
+	var t := Say.t("Population\nPeople: {people}, beds: {beds}\n{growth} per minute", {people = int(own["population"]), beds = int(own["housing"]), growth = Ui.delta(float(own["growth"]))})
+	t += "\n---\n[i workers] %s\n[i builders] %s\n[i housing] %s" % [Say.t("Jobs filled: {n} of {jobs}", {n = int(own["employed"]), jobs = int(own["jobs"])}), Say.n(int(own["builders"]), "{n} builder", "{n} builders"), Say.t("Free hands: {n}", {n = maxi(0, idle)})]
 	if int(own["population"]) >= int(own["housing"]):
-		t += "\n---\n" + Ui.colored("Homes are full. Build houses or improve the ones you have.", Ui.AMBER)
+		t += "\n---\n" + Ui.colored(Say.t("Homes are full. Build houses or improve the ones you have."), Ui.AMBER)
 	return t
 
 
 func _happy_tip() -> String:
-	return "Happiness %d%%\n%s\n---\n%s" % [roundi(float(Db.own()["happiness"])),
-		Ui.colored("Happy people work harder and newcomers arrive faster.", Ui.MUTED), Tips.factors(Db.own()["happiness_factors"] as Array)]
+	return "%s\n%s\n---\n%s" % [Say.t("Happiness: {n}%", {n = roundi(float(Db.own()["happiness"]))}), Ui.colored(Say.t("Happy people work harder and newcomers arrive faster."), Ui.MUTED), Tips.factors(Db.own()["happiness_factors"] as Array)]
 
 
 func _health_tip() -> String:
-	return "Health %d%%\n%s\n---\n%s" % [roundi(float(Db.own()["health"])),
-		Ui.colored("Healthy towns grow faster and shrug off sickness.", Ui.MUTED), Tips.factors(Db.own()["health_factors"] as Array)]
+	return "%s\n%s\n---\n%s" % [Say.t("Health: {n}%", {n = roundi(float(Db.own()["health"]))}), Ui.colored(Say.t("Healthy towns grow faster and shrug off sickness."), Ui.MUTED), Tips.factors(Db.own()["health_factors"] as Array)]

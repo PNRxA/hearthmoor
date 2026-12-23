@@ -40,7 +40,7 @@ func _on_pad() -> void:
 func lost_pad() -> void:
 	if Hud.may_set_speed():
 		hud.open_menu()
-	hud.toast("The gamepad is gone", false)
+	hud.toast(Say.t("The gamepad is gone"), false)
 
 
 # --- The panels on screen --------------------------------------------------------
@@ -123,10 +123,10 @@ func act(action: String, pressed: bool) -> void:
 			if not busy:
 				hud.view.pad_box(pressed)
 		"pad_wheel" when pressed:
-			_open_wheel(action, "Orders" if hud._selection.has_units() else "Commands", _orders() if hud._selection.has_units() else _commands())
+			_open_wheel(action, Say.t("Orders") if hud._selection.has_units() else Say.t("Commands"), _orders() if hud._selection.has_units() else _commands())
 		"pad_windows" when pressed:
 			if not hud._must_answer():
-				_open_wheel(action, "Windows", _windows())
+				_open_wheel(action, Say.t("Windows"), _windows())
 		"pad_menu" when pressed:
 			if not hud._windows.is_empty() and hud._windows.back() is PauseMenu:
 				hud._back()
@@ -238,7 +238,7 @@ func next_alert() -> void:
 				return
 	var news := hud.notices.places()
 	if news.is_empty():
-		hud.toast("No news to fly to", false)
+		hud.toast(Say.t("No news to fly to"), false)
 		return
 	# A new look starts at the top again.
 	if Time.get_ticks_msec() - _news_at > 6000:
@@ -260,16 +260,16 @@ func _commands() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if Hud.may_set_speed():
 		var speed := int(Game.world().get("speed", 1))
-		out.append(_entry("play" if speed == 0 else "pause", "Go on" if speed == 0 else "Pause", hud.do_action.bind("pause_game")))
-		out.append(_entry("faster", "Faster", hud.do_action.bind("speed_up"), speed == 3))
-		out.append(_entry("play", "Slower", hud.do_action.bind("speed_down"), speed in [0, 1] and not Settings.on("half_speed") or speed == Hud.HALF))
-	out.append(_entry("road", "Roads", hud._build.tool.bind("road")))
-	out.append(_entry("close", "Remove roads", hud._build.tool.bind("remove_road")))
-	out.append(_entry("wall", "Walls", hud._build.tool.bind("wall")))
-	out.append(_entry("demolish", "Demolish", hud._build.tool.bind("demolish")))
-	out.append(_entry("overlay", "Overlays", act.bind("overlay", true)))
-	out.append(_entry("zoom_out", "Map size", func() -> void: hud._map.toggle_zoom()))
-	out.append(_entry("ping", "Point here", func() -> void: Game.ping_map(hud.view.pad_tile())))
+		out.append(_entry("play" if speed == 0 else "pause", Say.t("Go on") if speed == 0 else Say.t("Pause"), hud.do_action.bind("pause_game")))
+		out.append(_entry("faster", Say.t("Faster"), hud.do_action.bind("speed_up"), speed == 3))
+		out.append(_entry("play", Say.t("Slower"), hud.do_action.bind("speed_down"), speed in [0, 1] and not Settings.on("half_speed") or speed == Hud.HALF))
+	out.append(_entry("road", Say.t("Roads"), hud._build.tool.bind("road")))
+	out.append(_entry("close", Say.t("Remove roads"), hud._build.tool.bind("remove_road")))
+	out.append(_entry("wall", Say.t("Walls"), hud._build.tool.bind("wall")))
+	out.append(_entry("demolish", Say.t("Demolish"), hud._build.tool.bind("demolish")))
+	out.append(_entry("overlay", Say.t("Overlays"), act.bind("overlay", true)))
+	out.append(_entry("zoom_out", Say.t("Map size"), func() -> void: hud._map.toggle_zoom()))
+	out.append(_entry("ping", Say.t("Point here"), func() -> void: Game.ping_map(hud.view.pad_tile())))
 	return out
 
 
@@ -278,9 +278,9 @@ func _windows() -> Array[Dictionary]:
 	for id: String in Hud.PANELS:
 		var spec: Array = Hud.PANELS[id]
 		var news: bool = (hud._badges[id] as Control).visible
-		out.append(_entry(str(spec[0]), str(spec[2]).get_slice(" (", 0), hud.toggle_panel.bind(id), false, news, "Something new" if news else ""))
-	out.append(_entry("chat", "Chat", hud.do_action.bind("chat")))
-	out.append(_entry("players", "Players", func() -> void: hud._toggle_players()))
+		out.append(_entry(str(spec[0]), str(spec[2]).get_slice(" (", 0), hud.toggle_panel.bind(id), false, news, Say.t("Something new") if news else ""))
+	out.append(_entry("chat", Say.t("Chat"), hud.do_action.bind("chat")))
+	out.append(_entry("players", Say.t("Players"), func() -> void: hud._toggle_players()))
 	return out
 
 
@@ -291,25 +291,29 @@ func hints() -> Array[Array]:
 		return wheel.hints()
 	var mode := hud._mode
 	if mode.begins_with("place:"):
-		return [["pad_select", "Build here"], [NUDGE, "One tile"], ["pad_prev_town+pad_next_town", "Another building"], ["back", "Done"]]
+		return [["pad_select", Say.t("Build here")], [NUDGE, Say.t("One tile")], ["pad_prev_town+pad_next_town", Say.t("Another building")], ["back", Say.t("Done")]]
 	if mode in ["road", "wall", "remove_road"]:
 		var begun: bool = hud.view.pad_drawing()
-		return [["pad_select", "Draw to here" if begun else "Begin here"], [NUDGE, "One tile"],
-			["back", "Let go of the line" if begun else "Done"]]
+		return [["pad_select", Say.t("Draw to here") if begun else Say.t("Begin here")], [NUDGE, Say.t("One tile")],
+			["back", Say.t("Let go of the line") if begun else Say.t("Done")]]
 	if mode == "demolish":
-		return [["pad_select", "Tear down"], ["back", "Done"]]
+		return [["pad_select", Say.t("Tear down")], ["back", Say.t("Done")]]
 	if mode.begins_with("target:"):
-		return [["pad_select", "Here"], ["back", "Never mind"]]
+		# translators: what a button of the gamepad does: point at this place
+		return [["pad_select", Say.t("Here")], ["back", Say.t("Never mind")]]
 	var out: Array[Array] = []
 	if hud._selection.has_units():
-		out = [["pad_order", "Go or attack"], ["pad_wheel", "Orders"], ["focus_hud", "Look at them"], ["pad_select", "Select"], ["pad_box", "Select several"], ["back", "Let go"]]
+		out = [["pad_order", Say.t("Go or attack")], ["pad_wheel", Say.t("Orders")], ["focus_hud", Say.t("Look at them")], ["pad_select", Say.t("Select")], ["pad_box", Say.t("Select several")], ["back", Say.t("Let go")]]
 	elif hud._selection.has_selection():
-		out = [["focus_hud", "Manage"], ["pad_select", "Select"], ["pad_build", "Build"], ["back", "Close"]]
+		# translators: what buttons of the gamepad do
+		out = [["focus_hud", Say.t("Manage")], ["pad_select", Say.t("Select")], ["pad_build", Say.t("Build")], ["back", Say.t("Close")]]
 	else:
-		out = [["pad_select", "Select"], ["pad_build", "Build"], ["pad_box", "Select several"], ["pad_wheel", "Commands"], ["pad_windows", "Windows"],
-			["next_idle", "Idle squads"], ["next_alert", "News"], ["pad_prev_town+pad_next_town", "Towns"], ["home", "Home"]]
+		out = [["pad_select", Say.t("Select")], ["pad_build", Say.t("Build")], ["pad_box", Say.t("Select several")], ["pad_wheel", Say.t("Commands")], ["pad_windows", Say.t("Windows")],
+			# translators: what buttons of the gamepad do. Home is to fly to the capital
+			["next_idle", Say.t("Idle squads")], ["next_alert", Say.t("News")], ["pad_prev_town+pad_next_town", Say.t("Towns")], ["home", Say.t("Home")]]
 	if adviser() != null and not hud._selection.has_selection():
-		out.push_front(["focus_hud", "Adviser"])
+		out.push_front(["focus_hud", Say.t("Adviser")])
 	if hud._popups.waiting() and not hud._selection.has_selection():
-		out.push_front(["next_alert", "Answer"])
+		# translators: what a button of the gamepad does: answer somebody who waits
+		out.push_front(["next_alert", Say.t("Answer")])
 	return out

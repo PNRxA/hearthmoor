@@ -78,10 +78,10 @@ func _build_box() -> void:
 	_text = Rich.new().wrap()
 	_next = Ui.button("", "", _advance, "SmallButton")
 	_count = Ui.label("", "Dim")
-	var skip := Ui.button("Skip", "", _advance, "SmallButton")
-	Ui.tip(skip, "Skip this step\nOn to the next thing.")
+	var skip := Ui.button(Say.t("Skip"), "", _advance, "SmallButton")
+	Ui.tip(skip, Say.t("Skip this step\nOn to the next thing."))
 	var stop := Ui.button("", "close", end, "SmallButton")
-	Ui.tip(stop, "End the lesson\nMistress Quill leaves you to it. The world goes on, and so do the goals on the left.")
+	Ui.tip(stop, Say.t("End the lesson\nMistress Quill leaves you to it. The world goes on, and so do the goals on the left."))
 	var foot := Ui.hbox(6, [_count, Ui.spacer(), _next, skip, stop])
 	_next.set_meta("skip", skip)
 	var v := Ui.vbox(4, [Ui.label("Perpetua Quill", "Gold"), _text, foot])
@@ -114,7 +114,7 @@ func _go(at: int) -> void:
 	_next.text = str(s["button"])
 	_next.visible = not str(s["button"]).is_empty()
 	(_next.get_meta("skip") as Control).visible = not _next.visible
-	_count.text = "%d of %d" % [at + 1, lesson.steps.size()]
+	_count.text = Say.t("{n} of {steps}", {n = int(at + 1), steps = lesson.steps.size()})
 	_say()
 	_place = -1
 	Ui.flash(_box, Color(1.25, 1.2, 1.1))
@@ -133,7 +133,7 @@ func end() -> void:
 	set_process(false)
 	Ui.hide_tip()
 	if _step + 1 < lesson.steps.size():
-		_hud.toast("The goals on the left will tell you what to do next", false)
+		_hud.toast(Say.t("The goals on the left will tell you what to do next"), false)
 	_hud._goals.refresh()
 	queue_free()
 

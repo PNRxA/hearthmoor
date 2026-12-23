@@ -3,6 +3,7 @@
 use crate::*;
 use BuildingKind as B;
 use Resource::*;
+use hm_words::{known, many, mark, say};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Goal {
@@ -77,176 +78,184 @@ const fn lesson(
 pub(crate) const LESSONS: &[Lesson] = &[
     lesson(
         "first_lumber",
-        "Gather wood",
-        "Build a Lumber Camp next to woodland. The more trees within reach, the faster it works.",
+        mark!("Gather wood"),
+        mark!("Build a Lumber Camp next to woodland. The more trees within reach, the faster it works."),
         Goal::Build(B::LumberCamp),
         1,
         (Wood, 40.0),
     ),
     lesson(
         "first_food",
-        "Something for the pot",
-        "Build a Forager's Hut among trees and berry bushes, or a Fishery on the shore beside a shoal.",
+        mark!("Something for the pot"),
+        mark!("Build a Forager's Hut among trees and berry bushes, or a Fishery on the shore beside a shoal."),
         Goal::GatherFood,
         1,
         (Food, 50.0),
     ),
     lesson(
         "first_houses",
-        "A roof for everyone",
-        "Build two Houses. Your people only grow in number while there are empty beds.",
+        mark!("A roof for everyone"),
+        mark!("Build two Houses. Your people only grow in number while there are empty beds."),
         Goal::Build(B::House),
         2,
         (Wood, 50.0),
     ),
     lesson(
         "first_research",
-        "A bright idea",
-        "Open the research tree and discover something. Agriculture feeds a growing town.",
+        mark!("A bright idea"),
+        mark!("Open the research tree and discover something. Agriculture feeds a growing town."),
         Goal::Techs,
         1,
         (Gold, 25.0),
     ),
     lesson(
         "first_water",
-        "Fresh water",
-        "Dig a Well near your houses. Clean water keeps people healthy and helps huts become cottages.",
+        mark!("Fresh water"),
+        mark!("Dig a Well near your houses. Clean water keeps people healthy and helps huts become cottages."),
         Goal::Build(B::Well),
         1,
         (Stone, 30.0),
     ),
     lesson(
         "first_farm",
-        "Break new ground",
-        "Research Agriculture and build a Farm on grass or, better still, meadow. Farms rest in winter.",
+        mark!("Break new ground"),
+        mark!("Research Agriculture and build a Farm on grass or, better still, meadow. Farms rest in winter."),
         Goal::Build(B::Farm),
         1,
         (Food, 80.0),
     ),
     lesson(
         "first_quarry",
-        "Set in stone",
-        "Build a Quarry beside a stone outcrop. Wells, shrines and roads all need stone.",
+        mark!("Set in stone"),
+        mark!("Build a Quarry beside a stone outcrop. Wells, shrines and roads all need stone."),
         Goal::Build(B::Quarry),
         1,
         (Stone, 40.0),
     ),
     lesson(
         "first_faith",
-        "Give thanks",
-        "Build a Shrine within reach of your houses. With water and faith nearby, a hut is ready to grow.",
+        mark!("Give thanks"),
+        mark!("Build a Shrine within reach of your houses. With water and faith nearby, a hut is ready to grow."),
         Goal::Build(B::Shrine),
         1,
         (Gold, 30.0),
     ),
     lesson(
         "first_cottage",
-        "Moving up",
-        "Research Carpentry, saw some Planks at a Sawmill, and a hut with water and faith becomes a Cottage.",
+        mark!("Moving up"),
+        mark!("Research Carpentry, saw some Planks at a Sawmill, and a hut with water and faith becomes a Cottage."),
         Goal::HouseTier(2),
         1,
         (Planks, 25.0),
     ),
     lesson(
         "first_sites",
-        "Beyond the hills",
-        "Send your Scouts to ruins, shrines and huts in the wild, or let them explore on their own.",
+        mark!("Beyond the hills"),
+        mark!("Send your Scouts to ruins, shrines and huts in the wild, or let them explore on their own."),
         Goal::Sites,
         2,
         (Gold, 40.0),
     ),
     lesson(
         "first_thirty",
-        "A proper village",
-        "Reach 30 citizens. Keep food coming in, beds free and spirits up.",
+        mark!("A proper village"),
+        mark!("Reach 30 citizens. Keep food coming in, beds free and spirits up."),
         Goal::People,
         30,
         (Food, 100.0),
     ),
     lesson(
         "first_hero",
-        "Somebody with good boots",
-        "Sooner or later somebody asks to take to the road for you. Open the page of heroes and take them into service.",
+        mark!("Somebody with good boots"),
+        mark!(
+            "Sooner or later somebody asks to take to the road for you. Open the page of heroes and take them into service."
+        ),
         Goal::Heroes,
         1,
         (Gold, 30.0),
     ),
     lesson(
         "bronze_age",
-        "The Bronze Age",
-        "Discover five technologies to enter the next age. Each age opens another policy slot.",
+        mark!("The Bronze Age"),
+        mark!("Discover five technologies to enter the next age. Each age opens another policy slot."),
         Goal::Reach(Age::Bronze),
         1,
         (Tools, 10.0),
     ),
     lesson(
         "first_expedition",
-        "Gone to have a look",
-        "Plan an expedition to a place on the map and see it through. Heroes ask you what to do along the way.",
+        mark!("Gone to have a look"),
+        mark!("Plan an expedition to a place on the map and see it through. Heroes ask you what to do along the way."),
         Goal::Expeditions,
         1,
         (Food, 80.0),
     ),
     lesson(
         "first_library",
-        "Written down",
-        "Research Writing, then build a Library. It more than doubles how fast you learn.",
+        mark!("Written down"),
+        mark!("Research Writing, then build a Library. It more than doubles how fast you learn."),
         Goal::Build(B::Library),
         1,
         (Gold, 50.0),
     ),
     lesson(
         "first_soldiers",
-        "Strong arms",
-        "Raiders test every young realm. Select your Town Hall and train two squads of Militia before they come.",
+        mark!("Strong arms"),
+        mark!(
+            "Raiders test every young realm. Select your Town Hall and train two squads of Militia before they come."
+        ),
         Goal::Soldiers,
         2,
         (Food, 80.0),
     ),
     lesson(
         "first_market",
-        "Open for business",
-        "Research Trade and build a Market Square. It earns gold and lets you buy whatever you lack.",
+        mark!("Open for business"),
+        mark!("Research Trade and build a Market Square. It earns gold and lets you buy whatever you lack."),
         Goal::Build(B::Market),
         1,
         (Gold, 60.0),
     ),
     lesson(
         "first_route",
-        "The open road",
-        "Train a Trade Caravan and give it a route between two towns, yours or a neighbour's.",
+        mark!("The open road"),
+        mark!("Train a Trade Caravan and give it a route between two towns, yours or a neighbour's."),
         Goal::Routes,
         1,
         (Gold, 80.0),
     ),
     lesson(
         "second_town",
-        "New horizons",
-        "Train Settlers at your Town Hall, walk them beyond your borders and let them found a second town.",
+        mark!("New horizons"),
+        mark!("Train Settlers at your Town Hall, walk them beyond your borders and let them found a second town."),
         Goal::Towns,
         2,
         (Planks, 40.0),
     ),
     lesson(
         "first_tavern",
-        "Last orders",
-        "Research Brewing and open a Tavern. Entertainment lifts spirits, and a Townhouse will not do without it.",
+        mark!("Last orders"),
+        mark!(
+            "Research Brewing and open a Tavern. Entertainment lifts spirits, and a Townhouse will not do without it."
+        ),
         Goal::Build(B::Tavern),
         1,
         (Ale, 20.0),
     ),
     lesson(
         "first_tools",
-        "Sharp and shiny",
-        "Bronze Working unlocks the Smelter and the Toolsmith. Ore becomes metal, metal becomes tools, and tools speed up all work.",
+        mark!("Sharp and shiny"),
+        mark!(
+            "Bronze Working unlocks the Smelter and the Toolsmith. Ore becomes metal, metal becomes tools, and tools speed up all work."
+        ),
         Goal::Build(B::Toolsmith),
         1,
         (Metal, 30.0),
     ),
     lesson(
         "iron_age",
-        "The Iron Age",
-        "Discover thirteen technologies. Then the first wonders come within reach.",
+        mark!("The Iron Age"),
+        mark!("Discover thirteen technologies. Then the first wonders come within reach."),
         Goal::Reach(Age::Iron),
         1,
         (Gold, 120.0),
@@ -327,7 +336,7 @@ impl Sim {
             let l = &LESSONS[i];
             if self.goal_progress(c, l.goal) >= l.amount {
                 self.civs[c].goals.learned |= 1 << i;
-                self.grant(c, l.title, l.reward);
+                self.grant(c, &known(l.title, &[]), l.reward);
             } else if matches!(l.goal, Goal::Sites | Goal::Heroes | Goal::Expeditions)
                 && !self.achievable(c, l.goal, l.amount)
             {
@@ -375,7 +384,7 @@ impl Sim {
 
     fn grant(&mut self, c: usize, title: &str, (r, n): (Resource, f32)) {
         self.civs[c].refund(&[(r, n)], 1.0);
-        let text = format!("Goal reached: {title}. {}", reward_text((r, n)));
+        let text = say!("Goal reached: {title}. {reward}", title, reward = reward_text((r, n)));
         self.tell(CivId(c as u16), NoticeKind::Good, text, None);
     }
 
@@ -477,8 +486,8 @@ impl Sim {
                 let l = &LESSONS[i];
                 ObjectiveView {
                     id: l.id.into(),
-                    title: l.title.into(),
-                    hint: l.hint.into(),
+                    title: known(l.title, &[]),
+                    hint: known(l.hint, &[]),
                     progress: self.goal_progress(c, l.goal).min(l.amount),
                     goal: l.amount,
                     reward: reward_text(l.reward),
@@ -502,7 +511,7 @@ impl Sim {
 }
 
 fn reward_text((r, n): (Resource, f32)) -> String {
-    format!("+{n} {}", r.name().to_lowercase())
+    r.change(n)
 }
 
 fn goal_id(g: Goal) -> String {
@@ -532,56 +541,62 @@ fn goal_id(g: Goal) -> String {
 
 fn title(a: &Ambition) -> String {
     match a.goal {
-        Goal::Build(k) if k.is_wonder() => format!("Raise {}", k.name()),
-        Goal::Build(k) => format!("Build: {}", k.name()),
-        Goal::GatherFood => "Gather food".into(),
-        Goal::HouseTier(t) => format!("{}s or better", HOUSE_TIERS[usize::from(t) - 1].name),
-        Goal::People => "Citizens".into(),
-        Goal::Techs => "Discoveries".into(),
-        Goal::Reach(age) => format!("Enter the {}", age.name()),
-        Goal::Sites => "Search the wilds".into(),
-        Goal::Camps => "Destroy a raider camp".into(),
-        Goal::Trades => "Market deals".into(),
-        Goal::Routes => "Running trade routes".into(),
-        Goal::Towns => "Towns in the realm".into(),
-        Goal::Stock(r) => format!("Save up {}", r.name().to_lowercase()),
-        Goal::Culture => "Gather culture".into(),
-        Goal::Soldiers => "Squads in the army".into(),
-        Goal::Allies => "Win an ally".into(),
-        Goal::Ships => "Ships under your flag".into(),
-        Goal::Islands => "Found a town on an island".into(),
-        Goal::Heroes => "Heroes in your service".into(),
-        Goal::Expeditions => "Expeditions brought home".into(),
-        Goal::Relics => "Relics in the realm".into(),
+        Goal::Build(k) if k.is_wonder() => say!("Raise a wonder: {wonder}", wonder = k.word()),
+        Goal::Build(k) => say!("Build: {building}", building = k.word()),
+        Goal::GatherFood => say!("Gather food"),
+        Goal::HouseTier(t) => say!(
+            "Houses of this kind or better: {house}",
+            house = HOUSE_TIERS[usize::from(t) - 1].word()
+        ),
+        Goal::People => say!("Citizens"),
+        Goal::Techs => say!("Discoveries"),
+        Goal::Reach(age) => say!("Enter a new age: {age}", age = age.word()),
+        Goal::Sites => say!("Search the wilds"),
+        Goal::Camps => say!("Destroy a raider camp"),
+        Goal::Trades => say!("Market deals"),
+        Goal::Routes => say!("Running trade routes"),
+        Goal::Towns => say!("Towns in the realm"),
+        Goal::Stock(r) => say!("Save up: {goods}", goods = r.word()),
+        Goal::Culture => say!("Gather culture"),
+        Goal::Soldiers => say!("Squads in the army"),
+        Goal::Allies => say!("Win an ally"),
+        Goal::Ships => say!("Ships under your flag"),
+        Goal::Islands => say!("Found a town on an island"),
+        Goal::Heroes => say!("Heroes in your service"),
+        Goal::Expeditions => say!("Expeditions brought home"),
+        Goal::Relics => say!("Relics in the realm"),
     }
 }
 
 fn hint(g: Goal) -> String {
     match g {
-        Goal::Build(k) => k.def().desc.into(),
-        Goal::GatherFood => "Foragers and fisheries work without any research.".into(),
+        Goal::Build(k) => known(k.def().desc, &[]),
+        Goal::GatherFood => say!("Foragers and fisheries work without any research."),
         Goal::HouseTier(t) => {
-            let needs: Vec<&str> = HOUSE_TIERS[usize::from(t) - 1].needs.iter().map(|s| s.name()).collect();
-            format!("Homes rise by themselves when they have: {}.", needs.join(", "))
+            let needs: Vec<_> = HOUSE_TIERS[usize::from(t) - 1].needs.iter().map(|s| s.word()).collect();
+            say!(
+                "Homes rise by themselves when they have: {needs}.",
+                needs = many(&needs)
+            )
         }
-        Goal::People => "Free beds, full granaries and good spirits make a realm grow.".into(),
-        Goal::Techs => "Libraries and universities speed up research.".into(),
-        Goal::Reach(_) => "Every discovery brings the next age closer.".into(),
-        Goal::Sites => "Scouts can explore on their own. Ruins, shrines and huts hold surprises.".into(),
-        Goal::Camps => "Defeat the guards, then march soldiers into the camp.".into(),
-        Goal::Trades => "Buy what you lack and sell what overflows. Prices move with every deal.".into(),
-        Goal::Routes => "Longer routes and foreign partners pay better. Roads make caravans faster.".into(),
-        Goal::Towns => "Train Settlers and find a good spot outside your borders.".into(),
-        Goal::Stock(_) => "Taxes, markets and caravans fill the treasury.".into(),
-        Goal::Culture => "Shrines, monuments and theatres make culture, which pushes out your borders.".into(),
-        Goal::Soldiers => "Barracks, ranges and stables train soldiers. Mind the upkeep.".into(),
-        Goal::Allies => "Gifts, trade pacts and common enemies win friends.".into(),
-        Goal::Ships => "A Shipyard on the coast launches fishing boats, traders and warships.".into(),
-        Goal::Heroes => "One place opens with every age. Somebody will ask for it.".into(),
-        Goal::Expeditions => "Pick a place on the map, a party and what to pack, on the page of heroes.".into(),
-        Goal::Relics => "Old things turn up in ruins and caves, and further away. Allies may part with theirs.".into(),
+        Goal::People => say!("Free beds, full granaries and good spirits make a realm grow."),
+        Goal::Techs => say!("Libraries and universities speed up research."),
+        Goal::Reach(_) => say!("Every discovery brings the next age closer."),
+        Goal::Sites => say!("Scouts can explore on their own. Ruins, shrines and huts hold surprises."),
+        Goal::Camps => say!("Defeat the guards, then march soldiers into the camp."),
+        Goal::Trades => say!("Buy what you lack and sell what overflows. Prices move with every deal."),
+        Goal::Routes => say!("Longer routes and foreign partners pay better. Roads make caravans faster."),
+        Goal::Towns => say!("Train Settlers and find a good spot outside your borders."),
+        Goal::Stock(_) => say!("Taxes, markets and caravans fill the treasury."),
+        Goal::Culture => say!("Shrines, monuments and theatres make culture, which pushes out your borders."),
+        Goal::Soldiers => say!("Barracks, ranges and stables train soldiers. Mind the upkeep."),
+        Goal::Allies => say!("Gifts, trade pacts and common enemies win friends."),
+        Goal::Ships => say!("A Shipyard on the coast launches fishing boats, traders and warships."),
+        Goal::Heroes => say!("One place opens with every age. Somebody will ask for it."),
+        Goal::Expeditions => say!("Pick a place on the map, a party and what to pack, on the page of heroes."),
+        Goal::Relics => say!("Old things turn up in ruins and caves, and further away. Allies may part with theirs."),
         Goal::Islands => {
-            "Send Settlers aboard a Transport Cog. Islands are rich in stone, ore and gold, and nobody walks in.".into()
+            say!("Send Settlers aboard a Transport Cog. Islands are rich in stone, ore and gold, and nobody walks in.")
         }
     }
 }

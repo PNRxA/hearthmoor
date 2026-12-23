@@ -4,6 +4,7 @@
 //! and the client can work out by itself where a herd is.
 
 use super::*;
+use hm_words::{known, num, say};
 use std::collections::BTreeSet;
 
 /// Tiles of map for each herd.
@@ -425,8 +426,8 @@ impl Sim {
             if let Some(leg) = self.herd_leg(h.kind, here, home, 1.3) {
                 h.leg = leg;
             }
-            let text = "Wolves came down from the hills, met your people, and reconsidered.";
-            self.nag(c, Nag::Wolves, 240, NoticeKind::Good, text.into(), Some(here.tile()));
+            let text = say!("Wolves came down from the hills, met your people, and reconsidered.");
+            self.nag(c, Nag::Wolves, 240, NoticeKind::Good, text, Some(here.tile()));
             return;
         }
         if let Some(i) = flock {
@@ -434,8 +435,9 @@ impl Sim {
             b.trouble = Some(Trouble::Wolves);
             b.strain = b.strain.min(1.0 - 0.5 * wild.bite().min(1.4));
             let (owner, at) = (b.owner, b.at);
-            let text = "Wolves are among your sheep. Send soldiers, or build a watchtower or a hunting lodge nearby.";
-            self.nag(owner, Nag::Wolves, 240, NoticeKind::Warning, text.into(), Some(at));
+            let text =
+                say!("Wolves are among your sheep. Send soldiers, or build a watchtower or a hunting lodge nearby.");
+            self.nag(owner, Nag::Wolves, 240, NoticeKind::Warning, text, Some(at));
             return;
         }
         // A caravan passing by drops something and runs.
@@ -448,7 +450,10 @@ impl Sim {
             let toll = civ.take(Resource::Gold, toll.round());
             h.bold = 0;
             h.calm = now + 5 * MINUTE;
-            let text = format!("Wolves followed a caravan until it threw them the cheese: -{toll:.0} gold.");
+            let text = say!(
+                "Wolves followed a caravan until it threw them the cheese: -{toll} gold.",
+                toll = num(toll, 0)
+            );
             self.nag(o, Nag::Wolves, 240, NoticeKind::Warning, text, Some(at.tile()));
             return;
         }
@@ -494,8 +499,9 @@ impl Sim {
             let b = &mut self.buildings[i];
             b.trouble = Some(Trouble::Bears);
             b.strain = b.strain.min(0.85);
-            let text = "There is a bear near one of your camps. A hunting lodge or a few soldiers would settle it.";
-            self.nag(owner, Nag::Bears, 900, NoticeKind::Info, text.into(), Some(at));
+            let text =
+                say!("There is a bear near one of your camps. A hunting lodge or a few soldiers would settle it.");
+            self.nag(owner, Nag::Bears, 900, NoticeKind::Info, text, Some(at));
         }
     }
 
@@ -743,15 +749,10 @@ impl Sim {
             let me = CivId(c as u16);
             if n < SIGHTINGS {
                 let left = SIGHTINGS - n;
-                let more = if left == 1 {
-                    "One more sighting"
-                } else {
-                    "Two more sightings"
+                let text = {
+                    let sign = known(t.legend.def().sightings[usize::from(n) - 1], &[]);
+                    say!(left => "{sign} One more sighting, and it could be found.", "{sign} {n} more sightings, and it could be found.", sign)
                 };
-                let text = format!(
-                    "{}. {more}, and it could be found.",
-                    t.legend.def().sightings[usize::from(n) - 1]
-                );
                 self.tell(me, NoticeKind::Info, text, Some(at));
             } else {
                 self.ask(c, *story);
@@ -778,9 +779,9 @@ impl Sim {
                 (s.0, s.1) = (1, now + GLIMPSE);
             }
         }
-        let text = format!(
-            "Nobody went to meet {} in time. The tracks are cold, but they can be found again.",
-            inner(l.name())
+        let text = say!(
+            "Nobody went in time to meet a beast of legend: {beast}. The tracks are cold, but they can be found again.",
+            beast = l.word()
         );
         self.tell(CivId(c as u16), NoticeKind::Info, text, None);
     }
@@ -812,20 +813,17 @@ impl Sim {
         life.prestige += 25;
         self.civs[c].mods_dirty = true;
         let name = self.civs[c].name.clone();
-        let deed = match fate {
-            LegendFate::Hunted => "has hunted down",
-            LegendFate::Tamed => "has befriended",
-            _ => "has made its peace with",
+        let beast = l.word();
+        let entry = match fate {
+            LegendFate::Hunted => say!("{name} has hunted down a beast of legend: {beast}.", name, beast),
+            LegendFate::Tamed => say!("{name} has befriended a beast of legend: {beast}.", name, beast),
+            _ => say!("{name} has made peace with a beast of legend: {beast}.", name, beast),
         };
-        self.chronicle(
-            Some(me),
-            ChronicleKind::Wild,
-            format!("{name} {deed} {}.", inner(l.name())),
-        );
         for o in others {
-            let text = format!("{name} {deed} {}. You had only seen the tracks.", inner(l.name()));
+            let text = say!("{news} You had only seen the tracks.", news = entry);
             self.tell(CivId(o), NoticeKind::Info, text, None);
         }
+        self.chronicle(Some(me), ChronicleKind::Wild, entry);
         true
     }
 
@@ -861,13 +859,5 @@ impl Sim {
 
     fn met_or_me(&self, me: CivId, o: Option<CivId>) -> bool {
         o.is_some_and(|o| o == me || self.civs[usize::from(me.0)].met.contains(&o.0))
-    }
-}
-
-/// A name in the middle of a sentence.
-pub(super) fn inner(name: &str) -> String {
-    match name.strip_prefix("The ") {
-        Some(rest) => format!("the {rest}"),
-        None => name.into(),
     }
 }

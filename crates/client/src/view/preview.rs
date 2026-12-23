@@ -14,6 +14,7 @@ use crate::mirror::Mirror;
 use godot::builtin::{Rect2, Vector2, Vector3};
 use hm_content::*;
 use hm_protocol::*;
+use hm_words::say;
 
 enum What {
     Building(BuildingKind, TilePos),
@@ -47,9 +48,9 @@ impl Preview {
             reason: String::new(),
             detail,
         };
-        let sorry = |reason: &str| Verdict {
+        let sorry = |reason: String| Verdict {
             ok: false,
-            reason: reason.into(),
+            reason,
             detail: String::new(),
         };
         let has_road = |t: &TilePos| m.tile(*t).is_some_and(|t| t.road);
@@ -75,11 +76,10 @@ impl Preview {
                 let line = s.drag_line(m);
                 let n = line.iter().filter(|t| has_road(t)).count();
                 let tiles = line.iter().map(|t| (*t, has_road(t))).collect();
-                let plural = if n == 1 { "tile" } else { "tiles" };
                 let verdict = if n > 0 {
-                    fine(format!("Remove {n} {plural}"))
+                    fine(say!(n => "Remove {n} tile", "Remove {n} tiles"))
                 } else {
-                    sorry("No road here")
+                    sorry(say!("No road here"))
                 };
                 Some(Self::new(What::Clear, tiles, verdict))
             }
@@ -118,11 +118,11 @@ impl Preview {
                         Self::new(
                             What::Clear,
                             tiles.collect(),
-                            fine(format!("Demolish {}", b.kind.name())),
+                            fine(say!("Demolish: {building}", building = b.kind.word())),
                         )
                     }
-                    None if has_road(&tile) => Self::new(What::Clear, vec![(tile, false)], fine("Remove road".into())),
-                    None => Self::new(What::Clear, Vec::new(), sorry("Nothing of yours here")),
+                    None if has_road(&tile) => Self::new(What::Clear, vec![(tile, false)], fine(say!("Remove road"))),
+                    None => Self::new(What::Clear, Vec::new(), sorry(say!("Nothing of yours here"))),
                 })
             }
             Mode::Select | Mode::Target(_) | Mode::Paint => None,

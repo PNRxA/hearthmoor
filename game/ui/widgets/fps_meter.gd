@@ -23,6 +23,6 @@ func _process(delta: float) -> void:
 	_left -= delta
 	if _left > 0.0:
 		return
-	text = "%d fps, slowest frame %d ms" % [Engine.get_frames_per_second(), ceili(_slowest * 1000.0)]
+	text = Say.t("{fps} fps, slowest frame {slowest} ms", {fps = int(Engine.get_frames_per_second()), slowest = ceili(_slowest * 1000.0)})
 	_left = EVERY
 	_slowest = 0.0

@@ -26,39 +26,39 @@ func _init(place: Dictionary) -> void:
 func build() -> void:
 	var q := Db.entry("quests", str(_place["quest"]))
 	var need := Rich.new().wrap()
-	need.set_rich("What counts for most there: %s" % ", ".join((q["crafts"] as Array).map(func(c: String) -> String: return "[i craft/%s] %s" % [c, Db.label("crafts", c)])))
-	var facts := Ui.hbox(8, [Life.studs(int(_place["depth"]), 3), Ui.para(Heroes.DEPTHS[clampi(int(_place["depth"]), 1, 3) - 1])])
+	need.set_rich(Say.t("What counts for most there: {crafts}", {crafts = ", ".join((q["crafts"] as Array).map(func(c: String) -> String: return "[i craft/%s] %s" % [c, Db.label("crafts", c)]))}))
+	var facts := Ui.hbox(8, [Life.studs(int(_place["depth"]), 3), Ui.para(Heroes.depth(int(_place["depth"])))])
 	var words := Ui.vbox(2, [Ui.para(str(q["desc"]), ""), facts, need])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var all := Ui.vbox(8, [Ui.hbox(12, [Ui.img(Ui.icon("quest/" + str(_place["quest"])), 64), words])])
 	if _place.has("way"):
 		facts.add_child(Ui.img(Ui.icon("time"), 16))
-		var far := Ui.label("%s to get there" % Ui.ticks(float(_place["way"])), "Muted")
+		var far := Ui.label(Say.t("Time to get there: {time}", {time = Ui.ticks(float(_place["way"]))}), "Muted")
 		facts.add_child(far)
 	var most := int(Heroes.rules()["party"])
 	if _join >= 0:
 		most = mini(most, int(Heroes.rules()["joint"]) - (_place["party"] as Array).size())
-		all.add_child(Ui.hbox(8, [Ui.label("Already going", "Muted"), Heroes.faces(_place["party"] as Array)]))
-	all.add_child(Ui.para("Who goes? Up to %d" % most if most > 1 else "Who goes?", "Head"))
+		all.add_child(Ui.hbox(8, [Ui.label(Say.t("Already going"), "Muted"), Heroes.faces(_place["party"] as Array)]))
+	all.add_child(Ui.para(Say.t("Who goes? Up to {n}", {n = int(most)}) if most > 1 else Say.t("Who goes?"), "Head"))
 	_band = CardFlow.new(Ui.em(230.0), 3)
 	all.add_child(_band)
 	if _join < 0:
-		all.add_child(Ui.para("What do they pack? Up to %d" % int(Heroes.rules()["kit"]), "Head"))
+		all.add_child(Ui.para(Say.t("What do they pack? Up to {n}", {n = int(Heroes.rules()["kit"])}), "Head"))
 		var kits := CardFlow.new(Ui.em(230.0), 3)
 		for k: Dictionary in Db.list("kits"):
 			kits.add_child(_kit_card(k))
 		all.add_child(kits)
 		if Heroes.has_allies():
 			var ask := CheckBox.new()
-			ask.text = "Wait a minute, in case friends want to join"
+			ask.text = Say.t("Wait a minute, in case friends want to join")
 			ask.button_pressed = _open
 			ask.toggled.connect(func(on: bool) -> void: _open = on)
-			Ui.tip(ask, "Company\nHeroes of one allied realm may come along. Both realms get about two thirds of what one would have found alone.")
+			Ui.tip(ask, Say.t("Company\nHeroes of one allied realm may come along. Both realms get about two thirds of what one would have found alone."))
 			all.add_child(ask)
 	body.add_child(Ui.scroll(all))
 	_cost = Tokens.new(true)
 	_why = Ui.para("", "Bad")
-	_go = Ui.button("Join them" if _join >= 0 else "Set out", "expedition", _send, "PrimaryButton")
+	_go = Ui.button(Say.t("Join them") if _join >= 0 else Say.t("Set out"), "expedition", _send, "PrimaryButton")
 	body.add_child(Ui.hbox(12, [_cost, _why, _go]))
 	Game.heroes_updated.connect(refresh)
 	Game.own_updated.connect(refresh)
@@ -68,7 +68,7 @@ func build() -> void:
 func _hero_card(h: Dictionary) -> Button:
 	var id := int(h["id"])
 	var name := Ui.para(str(h["name"]), "")
-	var state := Ui.para(Heroes.state(h) if str(h["post"]) != "home" or Heroes.hurt(h) else "%s, level %d" % [Db.label("callings", str(h["calling"])), int(h["level"])],
+	var state := Ui.para(Heroes.state(h) if str(h["post"]) != "home" or Heroes.hurt(h) else Heroes.rank(h),
 		"Bad" if Heroes.hurt(h) else "Muted")
 	var v := Ui.vbox(0, [name, state, Heroes.crafts(h["crafts"] as Dictionary, Db.entry("quests", str(_place["quest"]))["crafts"] as Array)])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -80,7 +80,7 @@ func _hero_card(h: Dictionary) -> Button:
 		refresh())
 	b.toggle_mode = true
 	b.disabled = str(h["post"]) != "home" or Heroes.hurt(h)
-	b.accessibility_name = "%s, %s" % [h["name"], Heroes.state(h)]
+	b.accessibility_name = Say.many([h["name"], Heroes.state(h)])
 	b.set_meta("nav_id", "goes %d" % id)
 	_heroes[id] = b
 	return b
@@ -139,19 +139,19 @@ func _refusal(cost: Dictionary) -> String:
 	if _join >= 0:
 		most = mini(most, int(Heroes.rules()["joint"]) - (_place["party"] as Array).size())
 	if (Heroes.own()["heroes"] as Array).is_empty():
-		return "You have no heroes yet."
+		return Say.t("You have no heroes yet.")
 	if _party.is_empty():
-		return "Choose who goes."
+		return Say.t("Choose who goes.")
 	if _party.size() > most:
-		return "That is one too many." if _party.size() == most + 1 else "That is too many."
+		return Say.t("That is one too many.") if _party.size() == most + 1 else Say.t("That is too many.")
 	# It takes that many together, and whoever asks for company has seen to it already.
 	if _join < 0 and str(_place["quest"]) == "first_fire":
 		var level := int(Heroes.rules()["fire_level"])
 		if _party.size() < int(Heroes.rules()["fire_party"]):
-			return "It takes %d heroes to look for the First Fire." % int(Heroes.rules()["fire_party"])
+			return Say.t("It takes {n} heroes to look for the First Fire.", {n = int(Heroes.rules()["fire_party"])})
 		if not _party.any(func(id: int) -> bool: return int(Heroes.hero(id)["level"]) >= level):
-			return "One of them must have reached level %d." % level
-	return "" if Game.can_afford(cost) else "You cannot pay for that yet."
+			return Say.t("One of them must have reached level {n}.", {n = int(level)})
+	return "" if Game.can_afford(cost) else Say.t("You cannot pay for that yet.")
 
 
 func _send() -> void:

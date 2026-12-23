@@ -2,6 +2,7 @@
 //! up elsewhere.
 
 use super::*;
+use hm_words::known;
 
 /// Tiles of map for each place, and how many there are at least and at most.
 const ROOM: usize = 5200;
@@ -198,7 +199,7 @@ impl Sim {
             .collect();
         for g in gone {
             self.heroes.bands[c].known.retain(|k| k.id != g.id);
-            self.tell(civ, NoticeKind::Info, g.quest.def().fades, Some(g.at));
+            self.tell(civ, NoticeKind::Info, known(g.quest.def().fades, &[]), Some(g.at));
         }
     }
 
@@ -216,7 +217,12 @@ impl Sim {
                     known.remove(i);
                 }
                 if tell {
-                    self.tell(CivId(c as u16), NoticeKind::Good, quest.def().rumour, Some(at));
+                    self.tell(
+                        CivId(c as u16),
+                        NoticeKind::Good,
+                        hm_words::known(quest.def().rumour, &[]),
+                        Some(at),
+                    );
                 }
             }
         }

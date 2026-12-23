@@ -2,7 +2,7 @@ use crate::{Age, Effect, Effect as E, Legend, Season, book};
 
 kinds! {
     /// A people with their own banner, roof style and strengths.
-    Culture {
+    Culture in "people" {
         Aldermoor = "aldermoor", "Aldermoor";
         Sunhaven = "sunhaven", "Sunhaven";
         Frostvale = "frostvale", "Frostvale";
@@ -119,7 +119,7 @@ impl Culture {
 
 kinds! {
     /// Laws of the realm. One slot per age reached.
-    Policy {
+    Policy in "policy" {
         OpenGranaries = "open_granaries", "Open Granaries";
         Corvee = "corvee", "Corvée Labour";
         FreeMarkets = "free_markets", "Free Markets";
@@ -216,7 +216,7 @@ impl Policy {
 }
 
 kinds! {
-    TaxRate {
+    TaxRate in "taxes" {
         None = "none", "No Taxes";
         Low = "low", "Low Taxes";
         Normal = "normal", "Fair Taxes";
@@ -248,7 +248,7 @@ impl TaxRate {
 
 kinds_with_room! {
     /// Choices put to the ruler. Each has two or three options; see the simulation for outcomes.
-    Dilemma {
+    Dilemma in "story" {
         Refugees = "refugees", "Strangers at the Gate";
         HarvestFestival = "harvest_festival", "The Harvest Festival";
         Plague = "plague", "A Creeping Sickness";

@@ -4,6 +4,7 @@ use crate::mods::TempKind;
 use crate::*;
 use CommandError as Er;
 use Resource::*;
+use hm_words::say;
 
 const DAY: u64 = TICKS_PER_DAY;
 /// Time to think before the default answer is taken.
@@ -75,7 +76,7 @@ impl Sim {
         self.tell(
             id,
             NoticeKind::Info,
-            format!("{}: your people await a decision.", d.name()),
+            say!("{story}: your people await a decision.", story = d.word()),
             None,
         );
     }
@@ -139,76 +140,76 @@ impl Sim {
         let text: String = match (d, option) {
             (Dilemma::Refugees, 0) => {
                 civ.pop += 6;
-                "Six new citizens find work and shelter. They will not forget it.".into()
+                say!("Six new citizens find work and shelter. They will not forget it.")
             }
             (Dilemma::Refugees, 1) => {
                 civ.set_temp(TempKind::Generosity, now + 2 * DAY);
-                "Carts of bread roll out of the gate. Your people are proud.".into()
+                say!("Carts of bread roll out of the gate. Your people are proud.")
             }
             (Dilemma::Refugees, _) => {
                 civ.set_temp(TempKind::ColdHearted, now + 2 * DAY);
-                "The families walk on into the dusk. Nobody talks at supper.".into()
+                say!("The families walk on into the dusk. Nobody talks at supper.")
             }
             (Dilemma::HarvestFestival, 0) => {
                 civ.set_temp(TempKind::HarvestFeast, now + 2 * DAY);
-                "The tables groan and the fiddles do not stop until dawn.".into()
+                say!("The tables groan and the fiddles do not stop until dawn.")
             }
             (Dilemma::HarvestFestival, 1) => {
                 civ.set_temp(TempKind::HarvestSupper, now + 2 * DAY);
-                "A quiet supper, a full belly, an early night.".into()
+                say!("A quiet supper, a full belly, an early night.")
             }
             (Dilemma::HarvestFestival, _) => {
                 civ.set_temp(TempKind::LongHours, now + 2 * DAY);
-                "Work goes on. So does the muttering.".into()
+                say!("Work goes on. So does the muttering.")
             }
             (Dilemma::Plague, 0) => {
                 civ.clear_temp(TempKind::Sickness);
                 civ.set_temp(TempKind::Quarantine, now + DAY);
-                "The quarter is sealed. Within days the coughing stops.".into()
+                say!("The quarter is sealed. Within days the coughing stops.")
             }
             (Dilemma::Plague, 1) => {
                 civ.clear_temp(TempKind::Sickness);
-                "The medicine is bitter, expensive and effective.".into()
+                say!("The medicine is bitter, expensive and effective.")
             }
             (Dilemma::Plague, _) => {
                 if self.rng.chance(0.4) {
                     civ.clear_temp(TempKind::Sickness);
-                    "Fortune smiles. The sickness fades by itself.".into()
+                    say!("Fortune smiles. The sickness fades by itself.")
                 } else {
                     civ.set_temp(TempKind::Sickness, now + 2 * DAY);
-                    "The sickness spreads from street to street.".into()
+                    say!("The sickness spreads from street to street.")
                 }
             }
             (Dilemma::WanderingScholar, 0) => {
                 self.add_knowledge(c, 60.0);
-                "The new school fills up in a morning: +60 knowledge.".into()
+                say!("The new school fills up in a morning: +60 knowledge.")
             }
             (Dilemma::WanderingScholar, _) => {
                 if let Some(t) = home {
                     self.reveal(c, t.center(), 48.0);
                 }
-                "The scholar unrolls a map drawn on many journeys.".into()
+                say!("The scholar unrolls a map drawn on many journeys.")
             }
             (Dilemma::MerchantOffer, 0) => {
                 civ.gain(Tools, 20.0);
-                "Good steel, whoever it belonged to: +20 tools.".into()
+                say!("Good steel, whoever it belonged to: +20 tools.")
             }
             (Dilemma::MerchantOffer, 1) => {
                 if civ.has(Gold) >= 35.0 && self.rng.chance(0.5) {
                     civ.take(Gold, 35.0);
                     civ.gain(Tools, 20.0);
-                    "A spit, a handshake, half the price: -35 gold, +20 tools.".into()
+                    say!("A spit, a handshake, half the price: -35 gold, +20 tools.")
                 } else {
-                    "The merchant snaps the crate shut and leaves in a jingle of rings.".into()
+                    say!("The merchant snaps the crate shut and leaves in a jingle of rings.")
                 }
             }
-            (Dilemma::MerchantOffer, _) => "The merchant shrugs and moves on.".into(),
+            (Dilemma::MerchantOffer, _) => say!("The merchant shrugs and moves on."),
             (Dilemma::Fire, 0) => {
                 civ.set_temp(TempKind::BucketChain, now + 250);
                 for b in self.buildings.iter_mut().filter(|b| b.owner == id) {
                     b.burning = 0;
                 }
-                "Hand to hand, bucket to bucket. The fire is out.".into()
+                say!("Hand to hand, bucket to bucket. The fire is out.")
             }
             (Dilemma::Fire, _) => {
                 let row = (self.buildings.iter())
@@ -220,29 +221,29 @@ impl Sim {
                         b.burning = 0;
                     }
                     self.destroy(b, None);
-                    "One house pulled down, the rest of the row saved.".into()
+                    say!("One house pulled down, the rest of the row saved.")
                 } else {
                     // The fire does not wait for an answer.
-                    "Before anyone fetched a rope, the fire had burned itself out.".into()
+                    say!("Before anyone fetched a rope, the fire had burned itself out.")
                 }
             }
-            (Dilemma::BanditToll, 0) => "The rope comes down. The bandits even wave.".into(),
+            (Dilemma::BanditToll, 0) => say!("The rope comes down. The bandits even wave."),
             (Dilemma::BanditToll, 1) => {
                 self.bandits(c);
-                "The bandits did not take it well. A band is gathering near your border.".into()
+                say!("The bandits did not take it well. A band is gathering near your border.")
             }
             (Dilemma::BanditToll, _) => {
                 civ.set_temp(TempKind::RoadClosed, now + 2 * DAY);
-                "The road stays closed. Caravans take the long way round.".into()
+                say!("The road stays closed. Caravans take the long way round.")
             }
             (Dilemma::OldTree, 0) => {
                 self.add_culture(c, 40.0);
-                "The street bends, the oak stays, and couples meet under it: +40 culture.".into()
+                say!("The street bends, the oak stays, and couples meet under it: +40 culture.")
             }
             (Dilemma::OldTree, _) => {
                 civ.gain(Wood, 120.0);
                 civ.set_temp(TempKind::MissedTree, now + 2 * DAY);
-                "It takes six people two days. The valley looks bare: +120 wood.".into()
+                say!("It takes six people two days. The valley looks bare: +120 wood.")
             }
             _ if d.is_spare() => self.tell_tale(c, d, option),
             _ => self.story(c, d, option),
@@ -302,7 +303,7 @@ impl Sim {
         self.tell(
             id,
             NoticeKind::Good,
-            "Lanterns in every window: the festival has begun!",
+            say!("Lanterns in every window: the festival has begun!"),
             home,
         );
         Ok(())

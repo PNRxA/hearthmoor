@@ -1,15 +1,13 @@
 //! Governors, towns, deeds and the chronicle as Godot dictionaries, and their part of the catalogue.
 
-use crate::dict::{amounts, dict_of, dicts, or_null, strings};
+use crate::dict::{amounts, dict_of, dicts, effects, or_null, strings};
 use godot::prelude::*;
 use hm_content::*;
 use hm_protocol::*;
+use hm_words::{known, known_in};
 
-fn described(list: impl IntoIterator<Item = Effect>, local: bool) -> Array<GString> {
-    (list.into_iter())
-        .filter(|e| e.is_local() == local)
-        .map(|e| GString::from(&e.describe()))
-        .collect()
+fn described(list: impl IntoIterator<Item = Effect>, local: bool) -> Array<VarDictionary> {
+    effects(list.into_iter().filter(|e| e.is_local() == local))
 }
 
 fn governor(g: &GovernorView) -> VarDictionary {
@@ -107,7 +105,7 @@ pub fn traits() -> Array<VarDictionary> {
     dicts(GovernorTrait::ALL.iter().map(|t| {
         let all = || t.def().effects.iter().copied();
         dict_of! {
-            "id": t.id(), "name": t.name(), "desc": t.def().desc,
+            "id": t.id(), "name": t.word(), "desc": known(t.def().desc, &[]),
             "local": described(all(), true), "realm": described(all(), false),
         }
     }))
@@ -123,7 +121,7 @@ pub fn focuses() -> Array<VarDictionary> {
         });
         let fits = BuildingKind::in_play().filter(|k| f.weight(*k) > 0);
         dict_of! {
-            "id": f.id(), "name": f.name(), "desc": f.def().desc, "wants": f.def().wants, "ranks": dicts(ranks),
+            "id": f.id(), "name": f.word(), "desc": known(f.def().desc, &[]), "wants": known(f.def().wants, &[]), "ranks": dicts(ranks),
             "buildings": strings(fits.map(|k| k.id())),
         }
     }))
@@ -132,7 +130,7 @@ pub fn focuses() -> Array<VarDictionary> {
 pub fn halls() -> Array<VarDictionary> {
     dicts(HALLS.iter().enumerate().map(|(i, h)| {
         dict_of! {
-            "id": format!("hall_{}", i + 1), "name": h.name, "desc": h.desc, "cost": amounts(h.cost), "secs": h.secs,
+            "id": format!("hall_{}", i + 1), "name": h.word(), "desc": known(h.desc, &[]), "cost": amounts(h.cost), "secs": h.secs,
             "age": h.age.id(), "level": i as i64 + 1, "beds": HALL_BEDS, "storage": HALL_STORAGE, "culture": HALL_CULTURE,
         }
     }))
@@ -144,7 +142,7 @@ pub fn projects() -> Array<VarDictionary> {
         let all = || d.effects.iter().copied();
         let (culture, prestige) = d.again.unwrap_or((0.0, 0));
         dict_of! {
-            "id": p.id(), "name": p.name(), "desc": d.desc, "hall": d.hall, "cost": amounts(d.cost), "secs": d.secs,
+            "id": p.id(), "name": p.word(), "desc": known(d.desc, &[]), "hall": d.hall, "cost": amounts(d.cost), "secs": d.secs,
             "local": described(all(), true), "realm": described(all(), false),
             "again": d.again.is_some(), "culture": culture, "prestige": prestige,
         }
@@ -154,7 +152,7 @@ pub fn projects() -> Array<VarDictionary> {
 pub fn saga() -> Array<VarDictionary> {
     dicts(SAGA.iter().enumerate().map(|(i, s)| {
         dict_of! {
-            "id": format!("chapter_{}", i + 1), "name": s.title, "desc": s.desc, "age": s.age.id(), "goal": s.amount,
+            "id": format!("chapter_{}", i + 1), "name": known_in(texts::CHAPTER, s.title, &[]), "desc": known(s.desc, &[]), "age": s.age.id(), "goal": s.amount,
             "prestige": s.prestige,
         }
     }))

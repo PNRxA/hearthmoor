@@ -60,7 +60,7 @@ fn damaged_saves_are_refused_without_panic() {
     old[4] ^= 0xff;
     let error = Sim::load(&old).err().expect("another version is refused");
     assert!(matches!(error, LoadError::Version { .. }));
-    assert!(error.to_string().contains("made by a different version of Hearthmoor"));
+    assert!(hm_words::english(&error.to_string()).contains("made by a different version of Hearthmoor"));
     for cut in (8..good.len()).step_by(good.len() / 60) {
         assert!(Sim::load(&good[..cut]).is_err());
     }

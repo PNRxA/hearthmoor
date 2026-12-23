@@ -24,6 +24,8 @@ fn examples() -> BTreeMap<String, String> {
 
 fn example_mod() -> Mod {
     let mut files = Files::new();
+    let speech = GUIDE.split("```po\n").nth(1).unwrap().split("```").next().unwrap();
+    files.insert("lang/de.po".into(), speech.into());
     for (name, text) in examples() {
         if !name.starts_with("maps/") && !name.starts_with("scenarios/") {
             files.insert(name, text.into_bytes());
@@ -125,4 +127,40 @@ fn it_knows_every_id() {
         "Growth and deposits" Feature, "Camps and sites" PoiKind, "Herds" Beast, "Lies of the land" MapKind,
         "Temperaments" Temperament, "Raiders" RaiderMight, "Paces" Pace, "Nature" Wildness, "Stories" Dilemma);
     assert!(GUIDE.contains(out.trim_end()), "the lists of ids should be:\n\n{out}");
+}
+
+#[test]
+fn a_mod_speaks_other_languages_but_only_for_itself() {
+    let m = example_mod();
+    assert_eq!(m.speech.len(), 1);
+    let said = |m: &Mod| -> Vec<String> {
+        m.speech[0]
+            .entries
+            .iter()
+            .flat_map(|e| e.said.clone())
+            .skip(1)
+            .collect()
+    };
+    assert_eq!(said(&m), ["Teehaus", "Blätter, heißes Wasser und Meinungen."]);
+
+    let with = |name: &str, more: &str| {
+        let mut files = m.pack.files.clone();
+        let mut text = files.remove("lang/de.po").unwrap();
+        text.extend(more.as_bytes());
+        files.insert(name.into(), text);
+        Mod::from_files(files)
+    };
+    // What the game says is not the business of a mod.
+    let other = with("lang/de.po", "\nmsgid \"Leave\"\nmsgstr \"Bleib\"\n").unwrap();
+    assert_eq!(said(&other).len(), 2);
+    for (name, more) in [
+        ("lang/fr.po", ""),
+        ("lang/DE.po", ""),
+        ("lang/../de.po", ""),
+        ("lang/de.po", "\nmsgid \"Kettle\"\nmsgstr \"[i ui/x]\"\n"),
+        ("lang/de.po", "\nmsgid \"Kettle\"\nmsgstr \"a\u{e}b\"\n"),
+        ("lang/de.po", "\nmsgid \"Kettle\"\nnonsense\n"),
+    ] {
+        assert!(with(name, more).is_err(), "{name} {more:?}");
+    }
 }

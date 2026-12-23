@@ -1,5 +1,6 @@
 use crate::*;
 use CommandError as Er;
+use hm_words::{known, say};
 
 /// How much knowledge idle scholars bank by themselves while nothing is being researched.
 const SPARE_CAP: f32 = 40.0;
@@ -58,8 +59,8 @@ impl Sim {
             civ.spare_points = civ.spare_points.max((civ.spare_points + gain).min(SPARE_CAP));
             let (id, waiting) = (civ.id, civ.spare_points > 4.0 && civ.tech_count() < Tech::COUNT as u32);
             if waiting {
-                let text = "Your scholars have nothing to study. Pick something to research.";
-                self.nag(id, Nag::IdleScholars, 150, NoticeKind::Info, text.into(), None);
+                let text = say!("Your scholars have nothing to study. Pick something to research.");
+                self.nag(id, Nag::IdleScholars, 150, NoticeKind::Info, text, None);
             }
             return;
         };
@@ -92,7 +93,11 @@ impl Sim {
             self.tell(
                 id,
                 NoticeKind::Good,
-                format!("Discovered {}. {}", t.name(), t.def().desc),
+                say!(
+                    "Discovered: {technology}. {text}",
+                    technology = t.word(),
+                    text = known(t.def().desc, &[])
+                ),
                 None,
             );
         }
@@ -108,11 +113,11 @@ impl Sim {
             }
             let name = civ.name.clone();
             let first = !self.civs.iter().any(|o| o.id != id && !o.fallen && o.age >= next);
-            let text = format!("{name} has entered the {}.", next.name());
+            let text = say!("{name} has entered a new age: {age}.", name, age = next.word());
             self.chronicle(
                 Some(id),
                 ChronicleKind::Age,
-                format!("{name} entered the {}.", next.name()),
+                say!("{name} entered a new age: {age}.", name, age = next.word()),
             );
             if first {
                 self.notice(Audience::All, NoticeKind::Epic, text, None);
@@ -122,7 +127,7 @@ impl Sim {
             self.tell(
                 id,
                 NoticeKind::Good,
-                "A new age brings a new policy slot and new discoveries.",
+                say!("A new age brings a new policy slot and new discoveries."),
                 None,
             );
             break;

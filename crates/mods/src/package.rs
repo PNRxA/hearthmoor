@@ -4,12 +4,13 @@ use crate::{
     art::{self, Picture, RISE, TILE},
     limits,
     map::MapFile,
-    pack::{Files, Hash, Kind, Pack},
+    pack::{Files, Hash, Kind, Pack, language},
     read::{Desk, Page, Pen, Problem, Problems, parse},
     rules::{self, Names},
-    scenario,
+    scenario, speech,
 };
 use hm_content::*;
+use hm_words::{po, say};
 use std::collections::BTreeMap;
 use toml::Table;
 
@@ -33,6 +34,8 @@ pub struct Mod {
     tables: BTreeMap<String, Table>,
     pictures: BTreeMap<String, Picture>,
     pub maps: BTreeMap<String, MapFile>,
+    /// What it says in other languages.
+    pub speech: Vec<po::File>,
 }
 
 /// A summary for a list of what a mod does.
@@ -51,11 +54,11 @@ pub struct Contents {
 impl Mod {
     pub fn open(pack: Pack) -> Result<Self, Problems> {
         if pack.kind != Kind::Mod {
-            return Err(vec![Problem::plain("This is not a mod.")]);
+            return Err(vec![Problem::plain(say!("This is not a mod."))]);
         }
         let mut problems = Vec::new();
         if !pack.files.contains_key("mod.toml") {
-            let what = "This file is missing. It says what the mod is called.";
+            let what = say!("This file is missing. It says what the mod is called.");
             return Err(vec![Problem::new("mod.toml", "", what)]);
         }
         let mut m = Self {
@@ -64,10 +67,11 @@ impl Mod {
             tables: BTreeMap::new(),
             pictures: BTreeMap::new(),
             maps: BTreeMap::new(),
+            speech: Vec::new(),
             pack,
         };
         if m.pack.files.keys().filter(|n| n.starts_with("art/")).count() > limits::PICTURES {
-            let what = format!("There may be {} pictures.", limits::PICTURES);
+            let what = say!("There may be {most} pictures.", most = limits::PICTURES);
             problems.push(Problem::new("art", "", what));
         }
         for (name, bytes) in &m.pack.files {
@@ -83,6 +87,11 @@ impl Mod {
                     Ok(map) => {
                         m.maps.insert(id.into(), map);
                     }
+                    Err(p) => problems.extend(p),
+                }
+            } else if let Some(code) = language(name) {
+                match speech::read(name, code, bytes) {
+                    Ok(f) => m.speech.push(f),
                     Err(p) => problems.extend(p),
                 }
             } else {
@@ -103,6 +112,7 @@ impl Mod {
                 Err(p) => problems.extend(p),
             }
         }
+        speech::keep_own(&mut m.speech, m.tables.values());
         if problems.is_empty() {
             // By itself, to see whether everything in it makes sense.
             problems = compile(&[&m], None, &Pen::dry()).err().unwrap_or_default();
@@ -231,9 +241,9 @@ pub fn compile(mods: &[&Mod], play: Option<&scenario::Source>, pen: &Pen) -> Res
     let mut looks = Looks::default();
     let mut all: BTreeMap<String, Names> = BTreeMap::new();
     if mods.len() > limits::MODS {
-        desk.complain(Problem::plain(format!(
-            "There may be {} mods in one world.",
-            limits::MODS
+        desk.complain(Problem::plain(say!(
+            "There may be {most} mods in one world.",
+            most = limits::MODS
         )));
     }
 
@@ -241,8 +251,7 @@ pub fn compile(mods: &[&Mod], play: Option<&scenario::Source>, pen: &Pen) -> Res
     let mut told = 0;
     for m in mods {
         let mut names = Names::default();
-        let full = |what: &str, most: usize| {
-            let what = format!("With this mod there would be more than {most} new {what} in the world.");
+        let full = |what: String| {
             desk.complain(Problem::plain(format!("{}: {what}", m.info.name)));
         };
         for (id, _) in m
@@ -255,7 +264,10 @@ pub fn compile(mods: &[&Mod], play: Option<&scenario::Source>, pen: &Pen) -> Res
                     book.added_buildings += 1;
                     names.buildings.insert(id.into(), *k);
                 }
-                None => full("buildings", limits::BUILDINGS),
+                None => full(say!(
+                    "With this mod there would be too many new buildings in the world. There is room for {most}.",
+                    most = limits::BUILDINGS
+                )),
             }
         }
         for (id, _) in m.page(&desk, "units.toml").iter().flat_map(|p| p.named("unit", 99)) {
@@ -264,7 +276,10 @@ pub fn compile(mods: &[&Mod], play: Option<&scenario::Source>, pen: &Pen) -> Res
                     book.added_units += 1;
                     names.units.insert(id.into(), *k);
                 }
-                None => full("units", limits::UNITS),
+                None => full(say!(
+                    "With this mod there would be too many new units in the world. There is room for {most}.",
+                    most = limits::UNITS
+                )),
             }
         }
         for (id, _) in m.page(&desk, "stories.toml").iter().flat_map(|p| p.named("story", 99)) {
@@ -273,7 +288,10 @@ pub fn compile(mods: &[&Mod], play: Option<&scenario::Source>, pen: &Pen) -> Res
                     told += 1;
                     names.stories.insert(id.into(), *k);
                 }
-                None => full("stories", limits::STORIES),
+                None => full(say!(
+                    "With this mod there would be too many new stories in the world. There is room for {most}.",
+                    most = limits::STORIES
+                )),
             }
         }
         if let Some(p) = m.page(&desk, "stories.toml") {
@@ -296,7 +314,7 @@ pub fn compile(mods: &[&Mod], play: Option<&scenario::Source>, pen: &Pen) -> Res
             for (id, u) in p.named("change", UnitKind::ALL.len()) {
                 match UnitKind::from_id(id).filter(|k| !k.is_spare()) {
                     Some(k) => rules::changed_unit(&u, &mut book.units[k.index()], pen),
-                    None => u.wrong("", "The game has no unit of this name."),
+                    None => u.wrong("", say!("The game has no unit of this name.")),
                 }
                 u.done();
             }
@@ -322,13 +340,13 @@ pub fn compile(mods: &[&Mod], play: Option<&scenario::Source>, pen: &Pen) -> Res
                             if rules::many_faces(k) {
                                 b.wrong(
                                     "picture",
-                                    "This building has several pictures. They cannot be replaced by one.",
+                                    say!("This building has several pictures. They cannot be replaced by one."),
                                 );
                             }
                             looks.repainted.push((k, p));
                         }
                     }
-                    None => b.wrong("", "The game has no building of this name."),
+                    None => b.wrong("", say!("The game has no building of this name.")),
                 }
                 b.done();
             }
@@ -360,7 +378,7 @@ pub fn compile(mods: &[&Mod], play: Option<&scenario::Source>, pen: &Pen) -> Res
                             book.untold.push(k);
                         }
                     }
-                    None => s.wrong("", "The game has no story of this name."),
+                    None => s.wrong("", say!("The game has no story of this name.")),
                 }
                 s.done();
             }
@@ -370,7 +388,9 @@ pub fn compile(mods: &[&Mod], play: Option<&scenario::Source>, pen: &Pen) -> Res
         for (id, k) in &names.units {
             let train = |b: &(&str, BuildingDef)| b.1.trains.contains(k);
             if !names.trained.borrow().contains(k) && !book.buildings.iter().any(train) {
-                let what = "Nobody ever gets this unit. Add it to the \"trains\" of a building, or to the \"troops\" of a story.";
+                let what = say!(
+                    "Nobody ever gets this unit. Add it to the \"trains\" of a building, or to the \"troops\" of a story."
+                );
                 desk.complain(Problem::new("units.toml", &format!("unit.{id}"), what));
             }
         }
@@ -378,7 +398,7 @@ pub fn compile(mods: &[&Mod], play: Option<&scenario::Source>, pen: &Pen) -> Res
             for (id, c) in p.named("culture", Culture::COUNT) {
                 match Culture::from_id(id) {
                     Some(k) => rules::people(&c, k, &mut book, pen),
-                    None => c.wrong("", "The game has no culture of this name."),
+                    None => c.wrong("", say!("The game has no culture of this name.")),
                 }
                 c.done();
             }
@@ -398,17 +418,19 @@ fn picture(m: &Mod, page: &Page, size: u32) -> Option<Picture> {
     let Some(p) = m.picture(&id) else {
         page.wrong(
             "picture",
-            "There is no picture of this name in the folder \"art\". Leave out the \".png\".",
+            say!("There is no picture of this name in the folder \"art\". Leave out the \".png\"."),
         );
         return None;
     };
     let (w, least) = (size * TILE, size * TILE);
     if p.w != w || !(least..=least + RISE).contains(&p.h) {
-        let what = format!(
-            "This picture is {} by {} pixels. For a building of this size it has to be {w} wide and {least} to {} high.",
-            p.w,
-            p.h,
-            least + RISE
+        let what = say!(
+            "This picture is {width} by {height} pixels. For a building of this size it has to be {w} wide and {least} to {most} high.",
+            width = p.w,
+            height = p.h,
+            w,
+            least,
+            most = least + RISE
         );
         page.wrong("picture", what);
         return None;

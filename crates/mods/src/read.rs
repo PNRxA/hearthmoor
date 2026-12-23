@@ -3,6 +3,7 @@
 
 use crate::limits;
 use hm_content::{Amount, Resource};
+use hm_words::{english, say};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeSet,
@@ -17,7 +18,7 @@ pub struct Problem {
     pub file: String,
     /// `building.bakery.cost`, or empty for the whole file.
     pub field: String,
-    /// A whole sentence.
+    /// A whole sentence, as a message.
     pub what: String,
 }
 
@@ -32,14 +33,19 @@ impl Problem {
     pub fn plain(what: impl Into<String>) -> Self {
         Self::new("", "", what)
     }
+    /// Where it is and what it is, as a message.
+    pub fn said(&self) -> String {
+        let mut out = String::new();
+        for part in [&self.file, &self.field].into_iter().filter(|p| !p.is_empty()) {
+            out = out + part + ": ";
+        }
+        out + &self.what
+    }
 }
 
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        for part in [&self.file, &self.field].into_iter().filter(|p| !p.is_empty()) {
-            write!(f, "{part}: ")?;
-        }
-        f.write_str(&self.what)
+        f.write_str(&english(&self.said()))
     }
 }
 
@@ -104,28 +110,31 @@ pub fn parse(file: &str, text: &[u8]) -> Result<Table, Problem> {
     let wrong = |what: String| Problem::new(file, "", what);
     if text.len() > limits::FILE {
         let most = limits::FILE / 1024;
-        return Err(wrong(format!("This file is too large. It may have {most} KB at most.")));
+        return Err(wrong(say!(
+            "This file is too large. It may have {most} KB at most.",
+            most
+        )));
     }
-    let text = std::str::from_utf8(text).map_err(|_| wrong("This file is not UTF-8 text.".into()))?;
+    let text = std::str::from_utf8(text).map_err(|_| wrong(say!("This file is not UTF-8 text.")))?;
     let (depth, dots) = shape(text);
     if depth > limits::DEPTH {
-        return Err(wrong("There are too many brackets within brackets.".into()));
+        return Err(wrong(say!("There are too many brackets within brackets.")));
     }
     // `a.a.a.a = 1` makes a table for every dot.
     if dots > limits::DOTS {
-        return Err(wrong("There are too many dots in one line.".into()));
+        return Err(wrong(say!("There are too many dots in one line.")));
     }
     let table: Table = text.parse().map_err(|e: toml::de::Error| {
         let line = e
             .span()
             .map_or(1, |s| text.get(..s.start).unwrap_or(text).matches('\n').count() + 1);
-        let why = e.message().lines().next().unwrap_or("it cannot be read").to_string();
-        wrong(format!("Line {line} is not proper TOML: {why}."))
+        let why = e.message().lines().next().unwrap_or_default().to_string();
+        wrong(say!("Line {line} is not proper TOML: {why}.", line, why))
     })?;
     let mut too_deep = false;
     table.values().for_each(|v| measure(v, 1, &mut too_deep));
     if too_deep {
-        return Err(wrong("There are too many tables within tables.".into()));
+        return Err(wrong(say!("There are too many tables within tables.")));
     }
     Ok(table)
 }
@@ -239,11 +248,11 @@ pub fn clean(s: &str, most: usize) -> String {
 pub fn text_trouble(s: &str, most: usize) -> Option<String> {
     let n = s.chars().count();
     if n > most {
-        Some(format!("This text has {n} characters. There is room for {most}."))
+        Some(say!("This text has {n} characters. There is room for {most}.", n, most))
     } else if s.chars().any(unseen) {
-        Some("This text has invisible control characters in it.".into())
+        Some(say!("This text has invisible control characters in it."))
     } else if s.contains(['[', ']']) {
-        Some("Square brackets cannot be used in texts.".into())
+        Some(say!("Square brackets cannot be used in texts."))
     } else {
         None
     }
@@ -301,9 +310,9 @@ impl<'a> Page<'a> {
             let k: String = k.chars().take(limits::NAME).collect();
             self.wrong(
                 &k,
-                format!(
-                    "There is no field of this name. The fields here are: {}.",
-                    known.join(", ")
+                say!(
+                    "There is no field of this name. The fields here are: {names}.",
+                    names = known.join(", ")
                 ),
             );
         }
@@ -312,7 +321,7 @@ impl<'a> Page<'a> {
     pub fn text(&self, key: &'static str, most: usize) -> Option<String> {
         let v = self.get(key)?;
         let Some(s) = v.as_str() else {
-            self.wrong(key, "This has to be a text in quotes.");
+            self.wrong(key, say!("This has to be a text in quotes."));
             return None;
         };
         let s = s.trim();
@@ -327,7 +336,7 @@ impl<'a> Page<'a> {
         match self.text(key, most) {
             Some(s) if !s.is_empty() => s,
             Some(_) => {
-                self.wrong(key, "This text is empty.");
+                self.wrong(key, say!("This text is empty."));
                 String::new()
             }
             None => {
@@ -342,7 +351,7 @@ impl<'a> Page<'a> {
     }
     fn missing(&self, key: &'static str) {
         if !self.table.contains_key(key) {
-            self.wrong(key, "This is missing.");
+            self.wrong(key, say!("This is missing."));
         }
     }
     /// The id of something in the library, or `mod_id/its_id`.
@@ -350,14 +359,14 @@ impl<'a> Page<'a> {
         let s = self.needs_text(key, limits::ID * 2 + 1);
         let fine = s.split_once('/').map_or(is_id(&s), |(m, i)| is_id(m) && is_id(i));
         if !s.is_empty() && !fine {
-            self.wrong(key, ID_RULE);
+            self.wrong(key, id_rule());
         }
         s
     }
     pub fn id(&self, key: &'static str) -> String {
         let s = self.needs_text(key, limits::ID);
         if !s.is_empty() && !is_id(&s) {
-            self.wrong(key, ID_RULE);
+            self.wrong(key, id_rule());
         }
         s
     }
@@ -366,7 +375,7 @@ impl<'a> Page<'a> {
             None => false,
             Some(Value::Boolean(b)) => *b,
             Some(_) => {
-                self.wrong(key, "This has to be true or false.");
+                self.wrong(key, say!("This has to be true or false."));
                 false
             }
         }
@@ -379,13 +388,13 @@ impl<'a> Page<'a> {
             Value::Integer(n) => *n as f32,
             Value::Float(n) => *n as f32,
             _ => {
-                self.wrong(key, "This has to be a number.");
+                self.wrong(key, say!("This has to be a number."));
                 return None;
             }
         };
         // Written so that "not a number" fails as well.
         if !(least..=most).contains(&n) {
-            self.wrong(key, format!("This has to be between {least} and {most}."));
+            self.wrong(key, say!("This has to be between {least} and {most}.", least, most));
             return None;
         }
         Some(n)
@@ -399,7 +408,7 @@ impl<'a> Page<'a> {
         if n.is_none() {
             self.wrong(
                 key,
-                format!("This has to be a whole number between {least} and {most}."),
+                say!("This has to be a whole number between {least} and {most}.", least, most),
             );
         }
         n
@@ -407,7 +416,7 @@ impl<'a> Page<'a> {
     pub fn seed(&self, key: &'static str) -> Option<u64> {
         let n = self.get(key)?.as_integer().and_then(|n| u64::try_from(n).ok());
         if n.is_none() {
-            self.wrong(key, "This has to be a whole number of 0 or more.");
+            self.wrong(key, say!("This has to be a whole number of 0 or more."));
         }
         n
     }
@@ -419,7 +428,13 @@ impl<'a> Page<'a> {
         let got = v.as_str().and_then(find);
         if got.is_none() {
             let known = known.join(", ");
-            self.wrong(key, format!("{UNKNOWN} It has to be one of these: {known}."));
+            self.wrong(
+                key,
+                say!(
+                    "Nothing is known by this name. It has to be one of these: {names}.",
+                    names = known
+                ),
+            );
         }
         got
     }
@@ -436,11 +451,14 @@ impl<'a> Page<'a> {
     fn array(&self, key: &'static str, most: usize) -> Option<&'a [Value]> {
         let v = self.get(key)?;
         let Some(a) = v.as_array() else {
-            self.wrong(key, "This has to be a list in square brackets.");
+            self.wrong(key, say!("This has to be a list in square brackets."));
             return None;
         };
         if a.len() > most {
-            self.wrong(key, format!("This list has {} entries. There may be {most}.", a.len()));
+            self.wrong(
+                key,
+                say!("This list has {n} entries. There may be {most}.", n = a.len(), most),
+            );
             return None;
         }
         Some(a)
@@ -450,7 +468,7 @@ impl<'a> Page<'a> {
         for v in self.array(key, most)? {
             let s = v.as_str().map(str::trim).unwrap_or_default();
             if s.is_empty() {
-                self.wrong(key, "Every entry has to be a text in quotes.");
+                self.wrong(key, say!("Every entry has to be a text in quotes."));
             } else if let Some(t) = text_trouble(s, longest) {
                 self.wrong(key, t);
             } else {
@@ -462,7 +480,7 @@ impl<'a> Page<'a> {
     pub fn three(&self, key: &'static str, most: u32) -> Option<[u32; 3]> {
         let a = self.array(key, 3)?;
         if a.len() != 3 {
-            self.wrong(key, "This has to be three numbers: for bronze, silver and gold.");
+            self.wrong(key, say!("This has to be three numbers: for bronze, silver and gold."));
             return None;
         }
         let mut out = [0; 3];
@@ -478,7 +496,7 @@ impl<'a> Page<'a> {
         match (n(0), n(1)) {
             (Some(x), Some(y)) if x < w && y < h => Some(hm_protocol::TilePos::new(x, y)),
             _ => {
-                self.wrong(key, "This has to be a place on the map, such as [40, 25].");
+                self.wrong(key, say!("This has to be a place on the map, such as [40, 25]."));
                 None
             }
         }
@@ -490,7 +508,7 @@ impl<'a> Page<'a> {
         match v.as_table() {
             Some(t) => Some(Page::at(self.desk, self.file, self.field(key), t)),
             None => {
-                self.wrong(key, "This has to be a table with fields of its own.");
+                self.wrong(key, say!("This has to be a table with fields of its own."));
                 None
             }
         }
@@ -508,7 +526,7 @@ impl<'a> Page<'a> {
         if p.table.len() > most {
             self.wrong(
                 key,
-                format!("There are {} of these. There may be {most}.", p.table.len()),
+                say!("There are {n} of these. There may be {most}.", n = p.table.len(), most),
             );
             return Vec::new();
         }
@@ -516,7 +534,7 @@ impl<'a> Page<'a> {
         for (k, v) in p.table {
             if !is_id(k) {
                 let k: String = k.chars().take(limits::NAME).collect();
-                p.wrong(&k, ID_RULE);
+                p.wrong(&k, id_rule());
             } else if let Some(sub) = p.sub(k, v) {
                 out.push((k.as_str(), sub));
             }
@@ -561,7 +579,13 @@ impl<'a> Page<'a> {
                 Some(t) => out.push((t, at, v)),
                 None => {
                     let known = known.join(", ");
-                    self.wrong(&at, format!("{UNKNOWN} It has to be one of these: {known}."));
+                    self.wrong(
+                        &at,
+                        say!(
+                            "Nothing is known by this name. It has to be one of these: {names}.",
+                            names = known
+                        ),
+                    );
                 }
             }
         }
@@ -569,6 +593,11 @@ impl<'a> Page<'a> {
     }
 }
 
+/// How the complaint about a name begins that nothing has.
 pub const UNKNOWN: &str = "Nothing is known by this name.";
-pub const ID_RULE: &str = "A name for files and references may only have small letters a to z, digits and underscores, has to begin with a \
-                           letter, and has 32 characters at most. Windows keeps a few names for itself, such as con, aux and nul.";
+pub fn id_rule() -> String {
+    say!(
+        "A name for files and references may only have small letters a to z, digits and underscores, has to begin with a \
+                           letter, and has 32 characters at most. Windows keeps a few names for itself, such as con, aux and nul."
+    )
+}

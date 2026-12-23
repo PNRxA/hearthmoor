@@ -1,4 +1,5 @@
 use crate::*;
+use hm_words::say;
 
 /// Ticks between updates of one realm's vision.
 const EVERY: u64 = 5;
@@ -124,7 +125,7 @@ impl Sim {
         for (x, y) in [(a, b), (b, a)] {
             if self.civs[usize::from(x.0)].met.insert(y.0) {
                 let (name, at) = (self.civs[usize::from(y.0)].name.clone(), self.capital(y));
-                let text = format!("You have met {name}. Send a gift, or keep an eye on them.");
+                let text = say!("You have met {name}. Send a gift, or keep an eye on them.", name);
                 self.tell(x, NoticeKind::Info, text, at);
             }
         }

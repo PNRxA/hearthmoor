@@ -1,7 +1,9 @@
 class_name Wild
 ## What the interface knows about floods, fires and beasts, and how it says it.
 
-const FORCE: Array[String] = ["", "mild", "strong", "fierce"]
+# translate "how strong a danger is"
+const FORCE: Array[String] = ["", "Mild", "Strong", "Fierce"]
+# translate "stage of a danger"
 const STAGES := {"omen": "On its way", "raging": "Raging", "aftermath": "Over"}
 
 
@@ -50,32 +52,43 @@ static func readiness(h: Dictionary) -> String:
 	var n := int(h["exposed"])
 	var ready := int(h["ready"])
 	if str(h["kind"]) == "blizzard" and n > 0:
-		return "There is firewood for all of it" if ready >= n else "There is not enough firewood"
+		return Say.t("There is firewood for all of it") if ready >= n else Say.t("There is not enough firewood")
 	if str(h["kind"]) == "gale":
 		if n == 0:
-			return "None of our ships are in its path"
+			return Say.t("None of our ships are in its path")
 		if ready >= n:
-			return "Our one ship is safe in port" if n == 1 else "All %d of our ships are safe in port" % n
-		return "%d of %d ships safe in port" % [ready, n]
+			return Say.n(n, "Our {n} ship is safe in port", "All {n} of our ships are safe in port")
+		return Say.t("Ships safe in port: {n} of {all}", {n = int(ready), all = int(n)})
 	if n == 0:
-		return "Nothing of ours is in its path"
+		return Say.t("Nothing of ours is in its path")
 	if ready >= n:
-		return "The one building in its path is ready" if n == 1 else "All %d buildings in its path are ready" % n
-	return "%d of %d in its path ready" % [ready, n]
+		return Say.n(n, "The {n} building in its path is ready", "All {n} buildings in its path are ready")
+	return Say.t("Ready in its path: {n} of {all}", {n = int(ready), all = int(n)})
 
 
 static func when(h: Dictionary) -> String:
 	match str(h["stage"]):
 		"omen":
-			return "in %s" % Ui.ticks(float(h["ticks_left"]))
+			# translators: a danger is near, such as "in 3 min"
+			return Say.t("in {time}", {time = Ui.ticks(float(h["ticks_left"]))})
 		"raging":
-			return "for %s" % Ui.ticks(float(h["ticks_left"]))
-	return "over"
+			# translators: a danger goes on, such as "for 3 min"
+			return Say.t("for {time}", {time = Ui.ticks(float(h["ticks_left"]))})
+	# translators: instead of the time a danger still takes
+	return Say.t("over")
+
+
+static func stage(h: Dictionary) -> String:
+	return Say.known(str(STAGES[str(h["stage"])]), {}, "stage of a danger")
+
+
+static func force(h: Dictionary) -> String:
+	return Say.known(FORCE[clampi(int(h["force"]), 1, 3)], {}, "how strong a danger is")
 
 
 static func tip(h: Dictionary) -> String:
 	var d := def(str(h["kind"]))
-	var t := "%s\n%s\n---\n%s, %s." % [d["name"], d["desc"], STAGES[str(h["stage"])], FORCE[clampi(int(h["force"]), 1, 3)]]
+	var t := "%s\n%s\n---\n%s. %s." % [d["name"], d["desc"], stage(h), force(h)]
 	if str(h["stage"]) != "aftermath":
 		t += "\n%s." % readiness(h)
 	for a: String in d["advice"]:
@@ -96,10 +109,14 @@ static func legend_tip(l: Dictionary) -> String:
 	var d := Db.entry("legends", str(l["legend"]))
 	var t := "%s\n%s\n---" % [d["name"], d["desc"]]
 	if str(l["fate"]) != "wild":
-		return t + "\n" + "\n".join(d[str(l["fate"])] as Array)
+		return t + "\n" + "\n".join(_texts(d[str(l["fate"])] as Array))
 	for fate: String in ["hunted", "tamed", "spared"]:
-		t += "\n[i legend_fate/%s] %s: %s" % [fate, Db.label("legend_fates", fate), ", ".join(d[fate] as Array)]
+		t += "\n[i legend_fate/%s] %s: %s" % [fate, Db.label("legend_fates", fate), Say.many(_texts(d[fate] as Array))]
 	return t
+
+
+static func _texts(effects: Array) -> PackedStringArray:
+	return PackedStringArray(effects.map(func(e: Dictionary) -> String: return str(e["text"])))
 
 
 static func send(h: Dictionary, a: Dictionary) -> void:

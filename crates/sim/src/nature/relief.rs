@@ -1,8 +1,9 @@
 //! Neighbours in need, and the answers to what the wild asks.
 
-use super::hazards::{Event, Toll, article};
+use super::hazards::{Event, Toll};
 use super::*;
 use CommandError as Er;
+use hm_words::say;
 
 /// How many may help the same realm in the same trouble.
 const HELPERS: usize = 3;
@@ -49,10 +50,10 @@ impl Sim {
             let Some(o) = e.toll.keys().map(|o| usize::from(*o)).find(|o| self.may_help(c, e, *o)) else {
                 continue;
             };
-            let text = format!(
-                "{} is having trouble with {}. A few carts from you would be remembered.",
-                self.civs[o].name,
-                article(e.kind)
+            let text = say!(
+                "{name} is in trouble: {danger}. A few carts from you would be remembered.",
+                name = self.civs[o].name,
+                danger = e.kind.word()
             );
             self.nag(CivId(c as u16), Nag::Neighbour, 200, NoticeKind::Info, text, Some(e.at));
         }
@@ -87,15 +88,23 @@ impl Sim {
         }
         let (mine, theirs) = (self.civs[c].name.clone(), self.civs[o].name.clone());
         let at = self.capital(to);
-        let text = format!("Carts from {mine} roll in, with help and advice. The help is very welcome.");
+        let text = say!(
+            "Carts from {mine} roll in, with help and advice. The help is very welcome.",
+            mine
+        );
         self.tell(to, NoticeKind::Good, text, at);
         self.tell(
             me,
             NoticeKind::Good,
-            format!("Your carts have reached {theirs}. They wave."),
+            say!("Your carts have reached {theirs}. They wave.", theirs),
             at,
         );
-        let text = format!("{mine} sent help to {theirs} during {}.", article(kind));
+        let text = say!(
+            "{mine} sent help to {theirs} in time of need: {danger}.",
+            mine,
+            theirs,
+            danger = kind.word()
+        );
         self.chronicle(Some(me), ChronicleKind::Wild, text);
         Ok(())
     }
@@ -121,60 +130,62 @@ impl Sim {
         }
         if d == Dilemma::DamAcrossTheStream && !self.beavers_of(me, option < 2) {
             self.civs[c].refund(crate::stories::price(d, option), 1.0);
-            return "By the time anybody gets there, the beavers have moved on and taken the best sticks.".into();
+            return say!("By the time anybody gets there, the beavers have moved on and taken the best sticks.");
         }
         match (d, option) {
             (Dilemma::MudBill, 0) => {
                 self.feel(c, TempKind::RiverMud, 8 * day);
-                "Eight cartloads out, and next year's bread in. The front door was collected by a man who said nothing."
-                    .into()
+                say!(
+                    "Eight cartloads out, and next year's bread in. The front door was collected by a man who said nothing."
+                )
             }
             (Dilemma::MudBill, 1) => {
                 if self.nature.rng.chance(0.5) {
                     self.civs[c].gain(Gold, 70.0);
-                    "In the sixth cartload there is a strongbox, and it is still strong: +70 gold.".into()
+                    say!("In the sixth cartload there is a strongbox, and it is still strong: +70 gold.")
                 } else {
-                    "In the sixth cartload there is a boot. It is very old. It is a left one.".into()
+                    say!("In the sixth cartload there is a boot. It is very old. It is a left one.")
                 }
             }
             (Dilemma::MudBill, _) => {
                 self.feel(c, TempKind::MudIndoors, 2 * day);
-                "It does not rain for two weeks. The mud learns everybody's name.".into()
+                say!("It does not rain for two weeks. The mud learns everybody's name.")
             }
             (Dilemma::GreenShoots, 0) => match self.plant_the_ash(me) {
-                0 => "By the time the spades arrive, the wood has started without them.".into(),
-                _ => "Children plant most of it, in rows that are straight at one end.".into(),
+                0 => say!("By the time the spades arrive, the wood has started without them."),
+                _ => say!("Children plant most of it, in rows that are straight at one end."),
             },
             (Dilemma::GreenShoots, 1) => {
                 self.berries_in_the_ash(me, 7);
-                "Fireweed first, then brambles, then people with baskets and purple teeth.".into()
+                say!("Fireweed first, then brambles, then people with baskets and purple teeth.")
             }
-            (Dilemma::GreenShoots, _) => "Nobody does anything, and something grows. It usually does.".into(),
+            (Dilemma::GreenShoots, _) => say!("Nobody does anything, and something grows. It usually does."),
             (Dilemma::ColdHearths, 0) => {
                 self.feel(c, TempKind::WarmHearths, 2 * day);
-                "Every chimney smokes. Somebody has knitted the hall a scarf.".into()
+                say!("Every chimney smokes. Somebody has knitted the hall a scarf.")
             }
             (Dilemma::ColdHearths, 1) => {
                 self.add_culture(c, 50.0);
-                "Four hundred verses, two engagements and one cow, all under the same roof: +50 culture.".into()
+                say!("Four hundred verses, two engagements and one cow, all under the same roof: +50 culture.")
             }
             (Dilemma::ColdHearths, _) => {
                 self.feel(c, TempKind::ThinCoats, 2 * day);
-                "People wear everything they own. From behind, nobody can tell who is who.".into()
+                say!("People wear everything they own. From behind, nobody can tell who is who.")
             }
             (Dilemma::DamAcrossTheStream, 0) => {
-                "The miller moves his wheel four yards. The beavers move it back.".into()
+                say!("The miller moves his wheel four yards. The beavers move it back.")
             }
             (Dilemma::DamAcrossTheStream, 1) => {
                 self.add_culture(c, 40.0);
-                "The planks are inspected, gnawed to a better length, and accepted: +40 culture.".into()
+                say!("The planks are inspected, gnawed to a better length, and accepted: +40 culture.")
             }
             (Dilemma::DamAcrossTheStream, _) => {
                 self.civs[c].gain(Wood, 70.0);
-                "It takes ten people all day. The beavers watch, then leave, and one of them shakes her head: +70 wood."
-                    .into()
+                say!(
+                    "It takes ten people all day. The beavers watch, then leave, and one of them shakes her head: +70 wood."
+                )
             }
-            _ => "Time passes.".into(),
+            _ => say!("Time passes."),
         }
     }
 
@@ -188,61 +199,77 @@ impl Sim {
         if !self.settle_legend(c, l, fate) {
             // Nobody pays for a meeting that did not happen.
             self.civs[c].refund(crate::stories::price(d, option), 1.0);
-            return "The tracks end at somebody else's camp. They got there first, and are already telling it wrong."
-                .into();
+            return say!(
+                "The tracks end at somebody else's camp. They got there first, and are already telling it wrong."
+            );
         }
         let civ = &mut self.civs[c];
         match (l, fate) {
             (Legend::LanternStag, LegendFate::Hunted) => {
                 civ.gain(Gold, 240.0);
-                "The antlers hang in the hall. They have stopped shining, and nobody likes to sit under them.".into()
+                say!("The antlers hang in the hall. They have stopped shining, and nobody likes to sit under them.")
             }
             (Legend::LanternStag, LegendFate::Tamed) => {
-                "He follows the hay carts home, and at dusk he walks through the streets. The lamplighter has retired.".into()
+                say!(
+                    "He follows the hay carts home, and at dusk he walks through the streets. The lamplighter has retired."
+                )
             }
             (Legend::LanternStag, _) => {
-                "You look at each other for a while. Then the wood is dark, and everyone walks home quietly, and writes a poem."
-                    .into()
+                say!(
+                    "You look at each other for a while. Then the wood is dark, and everyone walks home quietly, and writes a poem."
+                )
             }
             (Legend::GrandmotherMoss, LegendFate::Hunted) => {
                 civ.gain(Food, 220.0);
-                "It takes a day and most of the spears. The birch is planted on the green. It has not come into leaf.".into()
+                say!(
+                    "It takes a day and most of the spears. The birch is planted on the green. It has not come into leaf."
+                )
             }
             (Legend::GrandmotherMoss, LegendFate::Tamed) => {
-                "She eats the honey, then the jar. In the morning the logs are stacked, by size, by somebody with claws.".into()
+                say!(
+                    "She eats the honey, then the jar. In the morning the logs are stacked, by size, by somebody with claws."
+                )
             }
             (Legend::GrandmotherMoss, _) => {
-                "You go backwards, all of you, and wipe your feet. Some say their knees have been better ever since.".into()
+                say!(
+                    "You go backwards, all of you, and wipe your feet. Some say their knees have been better ever since."
+                )
             }
             (Legend::PaleWinter, LegendFate::Hunted) => {
                 civ.gain(Gold, 200.0);
-                "The pelt is as white as the first page of a book. The howling goes on for nine nights.".into()
+                say!("The pelt is as white as the first page of a book. The howling goes on for nine nights.")
             }
             (Legend::PaleWinter, LegendFate::Tamed) => {
-                "She sleeps across the gate. Messengers have begun to arrive very fast indeed.".into()
+                say!("She sleeps across the gate. Messengers have begun to arrive very fast indeed.")
             }
             (Legend::PaleWinter, _) => {
-                "She gets up, shakes off the snow and goes. That winter the sheep are counted twice and none is missing.".into()
+                say!(
+                    "She gets up, shakes off the snow and goes. That winter the sheep are counted twice and none is missing."
+                )
             }
             (Legend::TheAlderman, LegendFate::Hunted) => {
                 civ.gain(Food, 300.0);
-                "He feeds the realm for a week. The hedges miss him more than one would think.".into()
+                say!("He feeds the realm for a week. The hedges miss him more than one would think.")
             }
             (Legend::TheAlderman, LegendFate::Tamed) => {
-                "He is given a chain of office and a mud bath. Foundations are now dug in an afternoon, by nose.".into()
+                say!("He is given a chain of office and a mud bath. Foundations are now dug in an afternoon, by nose.")
             }
             (Legend::TheAlderman, _) => {
-                "The field is entered in the books as his. The turnips next to it have never been so large.".into()
+                say!("The field is entered in the books as his. The turnips next to it have never been so large.")
             }
             (Legend::AuntieFathom, LegendFate::Hunted) => {
                 civ.gain(Gold, 320.0);
-                "The lamps burn bright all year. The ships' cats have gone ashore and will not say why.".into()
+                say!("The lamps burn bright all year. The ships' cats have gone ashore and will not say why.")
             }
             (Legend::AuntieFathom, LegendFate::Tamed) => {
-                "It takes the whole choir and a tuba. She answers in a third part nobody had thought of, and stays.".into()
+                say!(
+                    "It takes the whole choir and a tuba. She answers in a third part nobody had thought of, and stays."
+                )
             }
             (Legend::AuntieFathom, _) => {
-                "She blows once, like a very large kettle, and goes. The nets are full for reasons nobody can prove.".into()
+                say!(
+                    "She blows once, like a very large kettle, and goes. The nets are full for reasons nobody can prove."
+                )
             }
         }
     }

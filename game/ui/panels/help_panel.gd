@@ -2,6 +2,7 @@ class_name HelpPanel
 extends HudWin
 ## A short manual.
 
+# translate lines
 const PAGES := {
 	"First steps": ["home", "Your Town Hall claims the land around it. Everything is built inside your borders.\n---\n[i building/house] Houses bring people. They are the hands for every other building.\n[i building/lumber_camp] Lumber Camps want trees in reach, [i building/forager] Foragers want bushes and woods.\n[i building/farm] Farms feed a town. Meadows are best, and winter is lean, so keep some food in store.\n[i building/well] Wells and [i building/shrine] Shrines let huts grow into cottages, which hold more people and pay more tax.\n---\nThe goals on the left always suggest something useful to do next."],
 	"Controls": ["settings", "{cam_up} {cam_left} {cam_down} {cam_right}, screen edges or a middle drag move the camera. The wheel, a trackpad or Page Up and Page Down zoom.\nLeft click selects, dragging selects many squads. Right click gives orders.\n---\n1 to 6 open the build categories, then 1 to 0 pick a building.\n{tool_road} lays roads, {tool_demolish} tears down, hold Shift to keep placing.\n---\n{panel_tech} technologies, {panel_realm} realm, {panel_market} market, {panel_diplomacy} diplomacy, {panel_heroes} heroes, {panel_chronicle} chronicle.\n{home} flies home, {next_idle} finds an idle squad, {overlay} shows map overlays.\n{pause_game} pauses a solo game, + and - change its speed.\n{chat} opens chat, hold {players} to see who is playing, {back} closes or opens the menu.\nEvery key can be changed in the settings."],
@@ -25,6 +26,7 @@ const PAGES := {
 }
 
 ## The page about controls for whoever holds a gamepad.
+# translate lines
 const PAD_CONTROLS := "{cam} moves the brackets, and the camera follows. The other stick looks closer or further away.\n{pad_select} selects, and builds what you hold. {pad_order} sends whoever is selected, or makes them attack. {back} lets go.\nHold {pad_box} to span a box around squads. A tap selects every soldier in view.\n---\n{pad_build} opens the shelf of buildings, {pad_prev_town} and {pad_next_town} turn to the next drawer. With a building in hand they swap it for its neighbour, and the D-pad moves it by single tiles.\nRoads and walls take two presses, one for each end. The next piece goes on from there.\n---\nHold {pad_wheel} for a wheel of orders, or of commands when nobody is selected: roads, overlays, and the pace of time. Hold {pad_windows} for the windows. Point with a stick and let go.\n---\n{pad_prev_town} {pad_next_town} fly from town to town, {prev_idle} {next_idle} from one idle squad to the next, {next_alert} to the latest news, {home} home.\n{focus_hud} goes into the panels on screen: the card of what is selected, goals and news. {overlay} colours the map.\n---\nIn windows, {nav_prev_tab} {nav_next_tab} turn the pages and {nav_prev_window} {nav_next_window} go to the next window. {nav_second} is the second thing a card can do, such as planning a technology instead of studying it at once. {nav_tips} hides the explanations, and {nav_inspect} stops at everything that has one.\nEverything can be put on other buttons in the settings."
 
 var _page := ""
@@ -34,13 +36,13 @@ var _tabs: Dictionary = {}
 
 
 func _init() -> void:
-	super(null, "How to play", Vector2(900, 480))
+	super(null, Say.t("How to play"), Vector2(900, 480))
 
 
 func build() -> void:
 	var list := Ui.vbox(4)
 	for id: String in PAGES:
-		var b := Ui.button(id, str((PAGES[id] as Array)[0]), _open.bind(id), "CardButton")
+		var b := Ui.button(Say.known(id), str((PAGES[id] as Array)[0]), _open.bind(id), "CardButton")
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.toggle_mode = true
 		b.add_theme_constant_override("icon_max_width", 16)
@@ -62,6 +64,6 @@ func build() -> void:
 func _open(id: String) -> void:
 	for k: String in _tabs:
 		(_tabs[k] as Button).set_pressed_no_signal(k == id)
-	_title.text = id
+	_title.text = Say.known(id)
 	_page = id
-	Rich.fill_blocks(_text, Ui.keyed(PAD_CONTROLS if id == "Controls" and Pad.on else str((PAGES[id] as Array)[1])))
+	Rich.fill_blocks(_text, Ui.keyed(Ui.known_lines(PAD_CONTROLS if id == "Controls" and Pad.on else str((PAGES[id] as Array)[1]))))

@@ -1,6 +1,7 @@
 //! Pictures from strangers. Decoded here, with limits, so that the engine only ever gets plain pixels.
 
 use crate::limits;
+use hm_words::say;
 use std::io::Cursor;
 
 /// Plain pixels, four bytes each: red, green, blue and alpha.
@@ -17,11 +18,11 @@ pub const TILE: u32 = 16;
 pub const RISE: u32 = 32;
 
 pub fn read(bytes: &[u8]) -> Result<Picture, String> {
-    let bad = |_| "This is not a picture the game can read. It has to be a PNG.".to_string();
+    let bad = |_| say!("This is not a picture the game can read. It has to be a PNG.");
     if bytes.len() > limits::PICTURE {
-        return Err(format!(
-            "This picture is too large. It may have {} KB.",
-            limits::PICTURE / 1024
+        return Err(say!(
+            "This picture is too large. It may have {most} KB.",
+            most = limits::PICTURE / 1024
         ));
     }
     let most = (limits::PICTURE_SIDE * limits::PICTURE_SIDE * 8) as usize;
@@ -31,12 +32,15 @@ pub fn read(bytes: &[u8]) -> Result<Picture, String> {
     let (w, h) = (reader.info().width, reader.info().height);
     let side = limits::PICTURE_SIDE;
     if w == 0 || h == 0 || w > side || h > side {
-        return Err(format!(
-            "This picture is {w} by {h} pixels. It may be {side} by {side}."
+        return Err(say!(
+            "This picture is {w} by {h} pixels. It may be {side} by {side}.",
+            w,
+            h,
+            side
         ));
     }
     let size = reader.output_buffer_size().filter(|n| *n <= most);
-    let mut raw = vec![0; size.ok_or("This picture is too large.")?];
+    let mut raw = vec![0; size.ok_or(say!("This picture is too large."))?];
     let info = reader.next_frame(&mut raw).map_err(bad)?;
     let n = (w * h) as usize;
     let px: Vec<u8> = match info.color_type {
@@ -44,10 +48,10 @@ pub fn read(bytes: &[u8]) -> Result<Picture, String> {
         png::ColorType::GrayscaleAlpha => (raw.as_chunks::<2>().0.iter())
             .flat_map(|p| [p[0], p[0], p[0], p[1]])
             .collect(),
-        _ => return Err("This picture has a kind of colours that the game cannot read.".into()),
+        _ => return Err(say!("This picture has a kind of colours that the game cannot read.")),
     };
     if px.len() < n * 4 {
-        return Err("This picture is incomplete.".into());
+        return Err(say!("This picture is incomplete."));
     }
     let mut px = px;
     px.truncate(n * 4);

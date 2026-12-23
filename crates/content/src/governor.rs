@@ -4,7 +4,7 @@ use crate::{Amount, Cost, Effect, Effect as E, Resource::*};
 
 kinds! {
     /// What a governor is known for. Good at something, and tiresome about something else.
-    GovernorTrait {
+    GovernorTrait in "trait of a governor" {
         GreenFingered = "green_fingered", "Green-Fingered";
         PennyWise = "penny_wise", "Penny-Wise";
         Bookish = "bookish", "Bookish";
@@ -104,7 +104,7 @@ impl GovernorTrait {
 
 kinds! {
     /// Something a governor asks for.
-    Plea {
+    Plea in "wish of a governor" {
         Raise = "raise", "A Rise in Pay";
         Supper = "supper", "A Proper Supper";
         Books = "books", "A Shelf of Books";

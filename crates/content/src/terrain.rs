@@ -2,7 +2,7 @@ use crate::Resource;
 
 kinds! {
     /// Ground type. Declaration order is also draw order: later terrain overlaps earlier.
-    Terrain {
+    Terrain in "terrain" {
         DeepWater = "deep_water", "Deep Water";
         Water = "water", "Shallows";
         Sand = "sand", "Sand";
@@ -19,7 +19,7 @@ kinds! {
 
 kinds! {
     /// Something growing on or sitting in a tile.
-    Feature {
+    Feature in "feature of the land" {
         None = "none", "Open Ground";
         Forest = "forest", "Woodland";
         Pine = "pine", "Pine Forest";
@@ -118,7 +118,7 @@ impl Feature {
 }
 
 kinds! {
-    Season {
+    Season in "season" {
         Spring = "spring", "Spring";
         Summer = "summer", "Summer";
         Autumn = "autumn", "Autumn";
@@ -138,7 +138,7 @@ impl Season {
 }
 
 kinds! {
-    Weather {
+    Weather in "weather" {
         Clear = "clear", "Clear Skies";
         Cloudy = "cloudy", "Overcast";
         Rain = "rain", "Rain";
@@ -150,7 +150,7 @@ kinds! {
 
 kinds! {
     /// Places worth sending a scout to.
-    PoiKind {
+    PoiKind in "place" {
         Ruins = "ruins", "Forgotten Ruins";
         RaiderCamp = "raider_camp", "Raider Camp";
         AncientShrine = "ancient_shrine", "Ancient Shrine";

@@ -77,7 +77,7 @@ pub const FIGURES: usize = 20;
 
 kinds! {
     /// Temperament, for life.
-    Nature {
+    Nature in "temperament of a person" {
         Cheerful = "cheerful", "Cheerful";
         Gloomy = "gloomy", "Gloomy";
         Stubborn = "stubborn", "Stubborn";
@@ -99,7 +99,7 @@ kinds! {
 
 kinds! {
     /// What somebody has become known for.
-    Fame {
+    Fame in "what a person is known for" {
         HundredthTool = "hundredth_tool", "Smith of the Hundredth Tool";
         TwiceWounded = "twice_wounded", "Twice-Wounded Sergeant";
         FoundTheRuins = "found_the_ruins", "Finder of the Ruins";
@@ -323,26 +323,10 @@ impl Nature {
     }
 }
 
-/// Fills the places of a line. Names nobody has given are left as they are, which tests look for.
+/// A line with something for each of its places, as a message for whoever reads it, see `hm_words`.
 pub fn fill(line: &str, with: &[(&str, &str)]) -> String {
-    let mut out = String::with_capacity(line.len() + 24);
-    let mut rest = line;
-    while let Some(i) = rest.find('{') {
-        let (before, from) = rest.split_at(i);
-        out.push_str(before);
-        let Some(end) = from.find('}') else {
-            rest = from;
-            break;
-        };
-        let key = &from[1..end];
-        match with.iter().find(|w| w.0 == key) {
-            Some(w) => out.push_str(w.1),
-            None => out.push_str(&from[..=end]),
-        }
-        rest = &from[end + 1..];
-    }
-    out.push_str(rest);
-    out
+    let with: Vec<(&str, &dyn hm_words::Value)> = with.iter().map(|(k, v)| (*k, v as _)).collect();
+    hm_words::known(line, &with)
 }
 
 /// Places of worship, for those who speak at their doors.

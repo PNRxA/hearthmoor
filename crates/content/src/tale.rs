@@ -2,6 +2,7 @@
 //! its own `tale.rs`. What players read about an outcome is written here, from the outcome itself, so it always matches.
 
 use crate::{Age, Amount, BuildingKind, Cost, Dilemma, Hazard, Medal, Resource, Season, Tech, UnitKind, book::Book};
+use hm_words::{known_in, many, num, say, signed};
 
 /// Something that has to be true.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,10 +95,19 @@ pub struct Happening {
 
 fn minutes(m: f32) -> String {
     let m = (m * 10.0).round() / 10.0;
-    if m == 1.0 {
-        "1 minute".into()
+    if m.fract() == 0.0 {
+        say!(m as i64 => "{n} minute", "{n} minutes")
     } else {
-        format!("{m} minutes")
+        // translators: never a whole number, such as 2.5.
+        say!("{part} minutes", part = num(m, 1))
+    }
+}
+
+impl Resource {
+    /// "+5 wood" or "-5 wood".
+    pub fn change(self, by: f32) -> String {
+        // translators: how much of something in the stores is gained or lost, such as "+5 wood". {n} has its sign.
+        say!("{n} {goods}", n = signed(by, 0), goods = self.inside())
     }
 }
 
@@ -105,31 +115,41 @@ impl Outcome {
     /// As it stands under an answer. The book is the one it belongs to, which need not be open yet.
     pub fn describe(self, book: &Book) -> String {
         match self {
-            Outcome::Goods(r, n) => format!("{n:+.0} {}", r.name().to_lowercase()),
-            Outcome::People(n) if n.abs() == 1 => format!("{n:+} citizen"),
-            Outcome::People(n) => format!("{n:+} citizens"),
+            Outcome::Goods(r, n) => r.change(n),
+            Outcome::People(n) if n < 0 => say!(-n => "{n} citizen less", "{n} citizens less"),
+            Outcome::People(n) => say!(n => "{n} citizen more", "{n} citizens more"),
             Outcome::Mood(m, t) => {
                 let effects = book.moods.get(usize::from(m)).map_or(&[][..], |m| m.effects);
                 let effects: Vec<_> = effects.iter().map(|e| e.describe()).collect();
-                format!("{} for {}", effects.join(", "), minutes(t))
+                // translators: "+5 happiness for 3 minutes".
+                say!(
+                    "{effects} for {minutes}",
+                    effects = many(&effects),
+                    minutes = minutes(t)
+                )
             }
-            Outcome::Knowledge(n) => format!("{n:+.0} knowledge"),
-            Outcome::Culture(n) => format!("{n:+.0} culture"),
-            Outcome::Learn(t) => format!("Your people learn {}", t.name()),
-            Outcome::Reveal(_) => "Reveals land around you".into(),
-            Outcome::Raid(1) => "Raiders come for you".into(),
-            Outcome::Raid(n) => format!("{n} bands of raiders come for you"),
-            Outcome::Danger(h) => format!("{}, where nature is wild", h.name()),
-            Outcome::Troops(k, n) => format!("{n} x {}", book.units[k.index()].0),
-            Outcome::Opinion(n) if n > 0.0 => "Realms you have met like you better".into(),
-            Outcome::Opinion(_) => "Realms you have met like you less".into(),
-            Outcome::Later(..) => "This may have a sequel".into(),
+            Outcome::Knowledge(n) => say!("{n} knowledge", n = signed(n, 0)),
+            Outcome::Culture(n) => say!("{n} culture", n = signed(n, 0)),
+            Outcome::Learn(t) => say!("Your people learn: {technology}", technology = t.word()),
+            Outcome::Reveal(_) => say!("Reveals land around you"),
+            Outcome::Raid(n) => say!(n => "Raiders come for you", "{n} bands of raiders come for you"),
+            Outcome::Danger(h) => say!("Where nature is wild: {danger}", danger = h.word()),
+            Outcome::Troops(k, n) => {
+                say!(
+                    "{n} x {unit}",
+                    n,
+                    unit = known_in(UnitKind::CONTEXT, book.units[k.index()].0, &[])
+                )
+            }
+            Outcome::Opinion(n) if n > 0.0 => say!("Realms you have met like you better"),
+            Outcome::Opinion(_) => say!("Realms you have met like you less"),
+            Outcome::Later(..) => say!("This may have a sequel"),
             Outcome::Chance(p, yes, no) => {
                 let (yes, no) = (describe(&[], yes, book), describe(&[], no, book));
-                format!("{p}% chance: {yes}. Otherwise: {no}")
+                say!("{chance}% chance: {yes}. Otherwise: {no}", chance = p, yes, no)
             }
-            Outcome::End(Some(m)) => format!("Ends the scenario with {}", m.name().to_lowercase()),
-            Outcome::End(None) => "Ends the scenario without a medal".into(),
+            Outcome::End(Some(m)) => say!("Ends the scenario. Medal: {medal}", medal = m.word()),
+            Outcome::End(None) => say!("Ends the scenario without a medal"),
         }
     }
 }
@@ -139,8 +159,8 @@ pub fn describe(price: &[Amount], outcomes: &[Outcome], book: &Book) -> String {
     let price = price.iter().map(|(r, n)| Outcome::Goods(*r, -n).describe(book));
     let all: Vec<_> = price.chain(outcomes.iter().map(|o| o.describe(book))).collect();
     if all.is_empty() {
-        "Nothing changes".into()
+        say!("Nothing changes")
     } else {
-        all.join(", ")
+        many(&all)
     }
 }

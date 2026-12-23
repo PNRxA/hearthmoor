@@ -13,9 +13,10 @@ use godot::builtin::{Rect2, Vector2};
 use hm_content::*;
 use hm_mods::edit::{Editor, Symmetry, Tool};
 use hm_protocol::*;
+use hm_words::say;
 
 /// Why this cannot be put down here. Whatever is there already can always be taken away again.
-fn trouble(e: &Editor, tool: Tool, p: TilePos) -> Option<&'static str> {
+fn trouble(e: &Editor, tool: Tool, p: TilePos) -> Option<String> {
     let m = e.map();
     let there = match tool {
         Tool::Start => m.starts.contains(&p),
@@ -27,12 +28,12 @@ fn trouble(e: &Editor, tool: Tool, p: TilePos) -> Option<&'static str> {
         return None;
     }
     Some(match tool {
-        Tool::Start => "A town hall needs three by three tiles of open ground, four tiles from the edge",
-        Tool::Site(PoiKind::PirateCove) => "A pirate cove has to lie on the coast of the sea",
-        Tool::Site(_) => "Nobody could reach this place",
-        Tool::Herd(_) => "No animal can stand here",
-        Tool::Growth(..) => "This does not grow or lie on such ground",
-        _ => "This is not possible here",
+        Tool::Start => say!("A town hall needs three by three tiles of open ground, four tiles from the edge"),
+        Tool::Site(PoiKind::PirateCove) => say!("A pirate cove has to lie on the coast of the sea"),
+        Tool::Site(_) => say!("Nobody could reach this place"),
+        Tool::Herd(_) => say!("No animal can stand here"),
+        Tool::Growth(..) => say!("This does not grow or lie on such ground"),
+        _ => say!("This is not possible here"),
     })
 }
 
@@ -162,7 +163,7 @@ pub fn draw(c: &Ctx, s: &Controls, l: &mut Layers) -> Option<Verdict> {
     }
     Some(Verdict {
         ok: why.is_none(),
-        reason: why.unwrap_or_default().into(),
+        reason: why.unwrap_or_default(),
         detail: String::new(),
     })
 }

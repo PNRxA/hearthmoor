@@ -2,19 +2,16 @@ class_name WorkshopWin
 extends Win
 ## What players have made: maps, scenarios and mods, on three pages. Each page is a list, and beside it what the chosen one is about.
 
+# translate
 const KINDS := {"map": ["Maps", "map"], "scenario": ["Scenarios", "scenario"], "mod": ["Mods", "mod"]}
+# translate
 const EMPTY := {
 	"map": "No maps yet. Draw one, or take in a file that somebody gave you.",
 	"scenario": "No scenarios yet. Write one, or take in a file that somebody gave you.",
 	"mod": "No mods yet. Take in a file that somebody gave you, or open the folder and read the guide in it.",
 }
-## What `contents` of a mod counts, one and many.
-const CONTENTS := {
-	"new_buildings": ["1 new building", "%d new buildings"], "changed_buildings": ["1 changed building", "%d changed buildings"],
-	"new_units": ["1 new kind of squad", "%d new kinds of squads"], "changed_units": ["1 changed kind of squad", "%d changed kinds of squads"],
-	"stories": ["1 story", "%d stories"], "names": ["New names for one of the peoples", "New names for %d peoples"], "maps": ["1 map", "%d maps"],
-	"scenarios": ["1 scenario", "%d scenarios"],
-}
+## What `contents` of a mod counts.
+const CONTENTS: Array[String] = ["new_buildings", "changed_buildings", "new_units", "changed_units", "stories", "names", "maps", "scenarios"]
 
 var _menu: MainMenu
 var _kind := ""
@@ -29,14 +26,14 @@ var _head: HFlowContainer
 
 
 func _init(menu: MainMenu, kind := "map") -> void:
-	super("Workshop", Vector2(1060, 600))
+	super(Say.t("Workshop"), Vector2(1060, 600))
 	_menu = menu
 	_kind = kind
 
 
 func build() -> void:
 	for id: String in KINDS:
-		_tabs.add(id, str(KINDS[id][0]), "workshop/" + str(KINDS[id][1]), "", "TabButton").add_theme_constant_override("icon_max_width", 16)
+		_tabs.add(id, Say.known(str(KINDS[id][0])), "workshop/" + str(KINDS[id][1]), "", "TabButton").add_theme_constant_override("icon_max_width", 16)
 	_tabs.picked.connect(_turn)
 	body.add_child(_tabs)
 	_head = HFlowContainer.new()
@@ -73,14 +70,14 @@ func _turn(kind: String) -> void:
 	HudWin.clear(_head)
 	match kind:
 		"map":
-			_head.add_child(Ui.button("New map", "plus", _new_map))
+			_head.add_child(Ui.button(Say.t("New map"), "plus", _new_map))
 		"scenario":
-			_head.add_child(Ui.button("New scenario", "plus", write.bind("")))
-	var bring := Ui.button("Take in a file", "workshop/take_in", _open_offers)
-	Ui.tip(bring, "Take in a file\nA map, scenario or mod that somebody has shared with you. Its name ends in .hearthpack.")
+			_head.add_child(Ui.button(Say.t("New scenario"), "plus", write.bind("")))
+	var bring := Ui.button(Say.t("Take in a file"), "workshop/take_in", _open_offers)
+	Ui.tip(bring, Say.t("Take in a file\nA map, scenario or mod that somebody has shared with you. Its name ends in .hearthpack."))
 	_head.add_child(bring)
-	var folder := Ui.button("Open the folder", "search", _open_folder)
-	Ui.tip(folder, "Open the folder\nWhere your maps, scenarios and mods lie as plain text files, with a guide that explains every line.")
+	var folder := Ui.button(Say.t("Open the folder"), "search", _open_folder)
+	Ui.tip(folder, Say.t("Open the folder\nWhere your maps, scenarios and mods lie as plain text files, with a guide that explains every line."))
 	_head.add_child(folder)
 	refresh()
 
@@ -97,7 +94,7 @@ func refresh(choose := "") -> void:
 	for e in _all:
 		_list.add_child(_card(e))
 	if _all.is_empty():
-		_list.add_child(Ui.para(str(EMPTY[_kind])))
+		_list.add_child(Ui.para(Say.known(str(EMPTY[_kind]))))
 	_show()
 
 
@@ -112,7 +109,7 @@ func _card(e: Dictionary) -> Button:
 	var name := Ui.label(str(e["name"]), "Ink")
 	name.clip_text = true
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var line := "Cannot be used yet" if not (e["problems"] as Array).is_empty() else _by(e)
+	var line := Say.t("Cannot be used yet") if not (e["problems"] as Array).is_empty() else _by(e)
 	var under := Ui.label(line, "InkMuted")
 	under.clip_text = true
 	under.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -133,8 +130,8 @@ func _card(e: Dictionary) -> Button:
 
 static func _by(e: Dictionary) -> String:
 	if bool(e["sample"]):
-		return "Came with the game"
-	return "By %s" % e["author"] if not str(e["author"]).is_empty() else "Made by you or a friend"
+		return Say.t("An example")
+	return Say.t("Made by: {name}", {name = e["author"]}) if not str(e["author"]).is_empty() else Say.t("Made by you or a friend")
 
 
 func _choose(id: String) -> void:
@@ -171,11 +168,11 @@ func _show() -> void:
 			_about_mod(e)
 	var bad: Array = e["problems"]
 	if not bad.is_empty():
-		_about.add_child(Ui.label("What has to be put right", "Head"))
+		_about.add_child(Ui.label(Say.t("What has to be put right"), "Head"))
 		for p: Variant in bad.slice(0, 20):
 			_about.add_child(ScenarioWin._point("cross", str(p)))
 		if bad.size() > 20:
-			_about.add_child(Ui.para("There are %d more." % (bad.size() - 20)))
+			_about.add_child(Ui.para(Say.n(bad.size() - 20, "There is {n} more.", "There are {n} more.")))
 	_fill_foot(e)
 
 
@@ -187,7 +184,7 @@ func _about_map(e: Dictionary) -> void:
 		frame.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		_about.add_child(frame)
 	if int(e["w"]) > 0:
-		_about.add_child(Ui.para("%d by %d tiles, with places for %d realms." % [int(e["w"]), int(e["h"]), int(e["starts"])]))
+		_about.add_child(Ui.para(Say.many([Say.t("{width} by {height} tiles", {width = int(e["w"]), height = int(e["h"])}), Say.n(int(e["starts"]), "room for {n} realm", "room for {n} realms")])))
 
 
 func _about_scenario(e: Dictionary) -> void:
@@ -196,22 +193,22 @@ func _about_scenario(e: Dictionary) -> void:
 		_about.add_child(ScenarioWin._point("objectives", str(d["goal"])))
 	_about.add_child(ScenarioWin.medals(d, -1))
 	if e.get("map") != null:
-		_about.add_child(Ui.para("It is played on this map: %s." % Workshop.entry("map", str(e["map"]))["name"]))
+		_about.add_child(Ui.para(Say.t("It is played on this map: {name}.", {name = Workshop.entry("map", str(e["map"]))["name"]})))
 	var mods: Array[String] = []
 	for m: Variant in e.get("mods", []):
 		mods.append(str(Workshop.entry("mod", str(m))["name"]))
 	if not mods.is_empty():
-		_about.add_child(Ui.para("It needs these mods: %s." % ", ".join(mods)))
+		_about.add_child(Ui.para(Say.t("It needs these mods: {names}.", {names = ", ".join(mods)})))
 
 
 func _about_mod(e: Dictionary) -> void:
-	_about.add_child(Ui.para("Version %s" % e["version"]))
+	_about.add_child(Ui.para(Say.t("Version {version}", {version = e["version"]})))
 	var c: Dictionary = e.get("contents", {})
 	for key: String in CONTENTS:
 		var n := int(c.get(key, 0))
 		if n > 0:
-			_about.add_child(ScenarioWin._point("star", str(CONTENTS[key][0]) if n == 1 else str(CONTENTS[key][1]) % n))
-	_about.add_child(Ui.para("Choose it under Extras when you make a new world. Mods are data only and cannot run anything on your computer."))
+			_about.add_child(ScenarioWin._point("star", _contents(key, n)))
+	_about.add_child(Ui.para(Say.t("Choose it under Extras when you make a new world. Mods are data only and cannot run anything on your computer.")))
 
 
 func _fill_foot(e: Dictionary) -> void:
@@ -219,24 +216,24 @@ func _fill_foot(e: Dictionary) -> void:
 	var fine: bool = (e["problems"] as Array).is_empty()
 	match _kind:
 		"map":
-			_foot.add_child(Ui.button("Work on it", "edit", _edit_map, "PrimaryButton"))
+			_foot.add_child(Ui.button(Say.t("Work on it"), "edit", _edit_map, "PrimaryButton"))
 		"scenario":
-			_foot.add_child(Ui.button("Work on it", "edit", write.bind(_chosen), "PrimaryButton"))
-			var play := Ui.button("Play", "play", func() -> void:
+			_foot.add_child(Ui.button(Say.t("Work on it"), "edit", write.bind(_chosen), "PrimaryButton"))
+			var play := Ui.button(Say.t("Play"), "play", func() -> void:
 				_menu._open(ScenarioWin.new(_menu, ScenarioWin.MADE + _chosen)))
 			play.disabled = not fine
 			_foot.add_child(play)
 	if _kind != "mod" and not sample:
-		_small("Rename", "edit", _rename)
+		_small(Say.t("Rename"), "edit", _rename)
 	if _kind != "mod" or sample:
-		var copy := _small("Make a copy", "copy", _duplicate)
+		var copy := _small(Say.t("Make a copy"), "copy", _duplicate)
 		if _kind == "mod":
-			Ui.tip(copy, "Make a copy\nPuts its files into your folder, where you can change them. The game then uses yours.")
-	var give := _small("Share", "workshop/give_away", _give_away)
+			Ui.tip(copy, Say.t("Make a copy\nPuts its files into your folder, where you can change them. The game then uses yours."))
+	var give := _small(Say.t("Share"), "workshop/give_away", _give_away)
 	give.disabled = not fine and _kind != "map"
-	Ui.tip(give, "Share\nPacks it into one file that you can give to anybody.")
+	Ui.tip(give, Say.t("Share\nPacks it into one file that you can give to anybody."))
 	if not sample:
-		_small("Delete", "trash", _delete)
+		_small(Say.t("Delete"), "trash", _delete)
 
 
 func _small(text: String, icon_id: String, action: Callable) -> Button:
@@ -249,7 +246,7 @@ func _small(text: String, icon_id: String, action: Callable) -> Button:
 # --- What one can do with it ---------------------------------------------------------
 
 func _tell(head: String, text: String) -> void:
-	SubWin.put_over(self, NoticeWin.new(head, text, [["Back", Callable(), true]] as Array[Array]))
+	SubWin.put_over(self, NoticeWin.new(head, text, [[Say.t("Back"), Callable(), true]] as Array[Array]))
 
 
 func _new_map() -> void:
@@ -261,7 +258,7 @@ func _edit_map() -> void:
 	if trouble.is_empty():
 		_menu.edit_map.emit()
 	else:
-		_tell("This map cannot be opened", trouble)
+		_tell(Say.t("This map cannot be opened"), trouble)
 
 
 ## Opens the scenario editor. An empty id is a new one, and `resume` goes on with what was on the table.
@@ -269,7 +266,7 @@ func write(id: String, resume := false) -> void:
 	if not resume:
 		var f: Dictionary = Workshop.scenario(id)
 		if f.is_empty():
-			_tell("This scenario cannot be opened", "\n".join(Workshop.entry("scenario", id)["problems"] as Array))
+			_tell(Say.t("This scenario cannot be opened"), "\n".join(Workshop.entry("scenario", id)["problems"] as Array))
 			return
 		var own: bool = not id.is_empty() and not bool(Workshop.entry("scenario", id)["sample"])
 		if id.is_empty():
@@ -282,7 +279,7 @@ func write(id: String, resume := false) -> void:
 
 func _rename() -> void:
 	var id := _chosen
-	SubWin.put_over(self, AskWin.new("A new name", "Name", str(_entry()["name"]), 40, func(text: String) -> String:
+	SubWin.put_over(self, AskWin.new(Say.t("A new name"), Say.t("Name"), str(_entry()["name"]), 40, func(text: String) -> String:
 		var trouble: String = Workshop.rename(_kind, id, text)
 		if trouble.is_empty():
 			refresh(id)
@@ -294,7 +291,7 @@ func _duplicate() -> void:
 	if str(made["error"]).is_empty():
 		refresh(str(made["id"]))
 	else:
-		_tell("That did not work", str(made["error"]))
+		_tell(Say.t("That did not work"), str(made["error"]))
 
 
 func _delete() -> void:
@@ -303,35 +300,35 @@ func _delete() -> void:
 		var trouble: String = Workshop.delete(_kind, id)
 		refresh()
 		if not trouble.is_empty():
-			_tell("That did not work", trouble)
-	var after := "Worlds that were made with this mod will not open without it." if _kind == "mod" else "Worlds that were made with it are not affected."
+			_tell(Say.t("That did not work"), trouble)
+	var after := Say.t("Worlds that were made with this mod will not open without it.") if _kind == "mod" else Say.t("Worlds that were made with it are not affected.")
 	var users: PackedStringArray = Workshop.played_on(id) if _kind == "map" else PackedStringArray()
 	if users.size() == 1:
-		after = "The scenario \"%s\" is played on it and cannot be played without it. %s" % [users[0], after]
+		after = Say.t("The scenario \"{name}\" is played on it and cannot be played without it.", {name = users[0]}) + " " + after
 	elif users.size() > 3:
-		after = "%d scenarios are played on it and cannot be played without it. %s" % [users.size(), after]
+		after = Say.n(users.size(), "{n} scenario is played on it and cannot be played without it.", "{n} scenarios are played on it and cannot be played without it.") + " " + after
 	elif not users.is_empty():
-		after = "These scenarios are played on it and cannot be played without it: %s. %s" % [", ".join(users), after]
-	SubWin.put_over(self, NoticeWin.new("Delete it?", "%s\nIt will be gone for good. %s" % [_entry()["name"], after],
-		[["Keep it", Callable(), true], ["Delete", sure, false]] as Array[Array]))
+		after = Say.t("These scenarios are played on it and cannot be played without it: {names}.", {names = ", ".join(users)}) + " " + after
+	SubWin.put_over(self, NoticeWin.new(Say.t("Delete it?"), "%s\n%s %s" % [_entry()["name"], Say.t("It will be gone for good."), after],
+		[[Say.t("Keep it"), Callable(), true], [Say.t("Delete"), sure, false]] as Array[Array]))
 
 
 func _give_away() -> void:
 	var made: Dictionary = Workshop.export(_kind, _chosen, "")
 	if not str(made["error"]).is_empty():
-		_tell("It cannot be shared yet", str(made["error"]))
+		_tell(Say.t("It cannot be shared yet"), str(made["error"]))
 		return
 	var path := str(made["path"])
 	var actions: Array[Array] = [["Good", Callable(), true]]
 	if DisplayServer.get_name() != "headless":
-		actions.push_front(["Show the file", func() -> void: OS.shell_show_in_file_manager(path), false])
-	SubWin.put_over(self, NoticeWin.new("Ready to share", "Everything is in this one file:\n%s" % path, actions))
+		actions.push_front([Say.t("Show the file"), func() -> void: OS.shell_show_in_file_manager(path), false])
+	SubWin.put_over(self, NoticeWin.new(Say.t("Ready to share"), Say.t("Everything is in this one file:\n{path}", {path = path}), actions))
 
 
 func _open_folder() -> void:
 	var path: String = Workshop.folder()
 	if OS.shell_open(path) != OK:
-		_tell("Your folder", path)
+		_tell(Say.t("Your folder"), path)
 
 
 # --- After an accident -------------------------------------------------------------------
@@ -343,8 +340,8 @@ func offer_lost() -> void:
 			Recovery.drop(kind)
 			offer_lost()
 		var name := Recovery.name_of(kind)
-		SubWin.put_over(self, NoticeWin.new("Unsaved work", "The game ended before %s was saved, but a copy of it was kept." % name, [
-			["Throw it away", drop, false], ["Go on with it", _go_on.bind(kind), true]] as Array[Array]))
+		SubWin.put_over(self, NoticeWin.new(Say.t("Unsaved work"), Say.t("The game ended before this was saved, but a copy of it was kept: {name}", {name = name}), [
+			[Say.t("Throw it away"), drop, false], [Say.t("Go on with it"), _go_on.bind(kind), true]] as Array[Array]))
 		return
 
 
@@ -352,7 +349,7 @@ func _go_on(kind: String) -> void:
 	var trouble := Recovery.restore(kind)
 	if not trouble.is_empty():
 		Recovery.drop(kind)
-		_tell("The copy cannot be opened", trouble)
+		_tell(Say.t("The copy cannot be opened"), trouble)
 	elif kind == "map":
 		_menu.edit_map.emit()
 	else:
@@ -369,11 +366,30 @@ func _open_offers() -> void:
 func take_in(path: String, replace := false) -> void:
 	var made: Dictionary = Workshop.import(path, replace)
 	if bool(made["exists"]):
-		SubWin.put_over(self, NoticeWin.new("You have this mod already", "Shall the one from the file take its place? Worlds that are played with the old one will no longer open.",
-			[["Keep the old one", Callable(), true], ["Replace it", take_in.bind(path, true), false]] as Array[Array]))
+		SubWin.put_over(self, NoticeWin.new(Say.t("You have this mod already"), Say.t("Shall the one from the file take its place? Worlds that are played with the old one will no longer open."),
+			[[Say.t("Keep the old one"), Callable(), true], [Say.t("Replace it"), take_in.bind(path, true), false]] as Array[Array]))
 	elif not str(made["error"]).is_empty():
-		_tell("This file cannot be taken in", str(made["error"]))
+		_tell(Say.t("This file cannot be taken in"), str(made["error"]))
 	else:
 		_tabs.select(str(made["kind"]))
 		_turn(str(made["kind"]))
 		refresh(str(made["id"]))
+
+
+static func _contents(what: String, n: int) -> String:
+	match what:
+		"new_buildings":
+			return Say.n(n, "{n} new building", "{n} new buildings")
+		"changed_buildings":
+			return Say.n(n, "{n} changed building", "{n} changed buildings")
+		"new_units":
+			return Say.n(n, "{n} new kind of squad", "{n} new kinds of squads")
+		"changed_units":
+			return Say.n(n, "{n} changed kind of squad", "{n} changed kinds of squads")
+		"stories":
+			return Say.n(n, "{n} story", "{n} stories")
+		"names":
+			return Say.n(n, "New names for {n} of the peoples", "New names for {n} of the peoples")
+		"maps":
+			return Say.n(n, "{n} map", "{n} maps")
+	return Say.n(n, "{n} scenario", "{n} scenarios")

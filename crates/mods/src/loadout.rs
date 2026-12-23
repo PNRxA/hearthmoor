@@ -9,6 +9,7 @@ use crate::{
 };
 use hm_content::{Book, Scenario, book};
 use hm_sim::{Sim, SimConfig};
+use hm_words::say;
 
 /// Raise this when the meaning of any field changes, so that nobody takes an old book for a new one.
 const EDITION: u8 = 1;
@@ -38,17 +39,17 @@ impl Loadout {
         mods.sort_by(|a, b| a.info.id.cmp(&b.info.id));
         let mut problems = Problems::new();
         if let Some(w) = mods.windows(2).find(|w| w[0].info.id == w[1].info.id) {
-            let what = format!(
-                "There are two mods with the id \"{}\". Choose one of them.",
-                w[0].info.id
+            let what = say!(
+                "There are two mods with the id \"{id}\". Choose one of them.",
+                id = w[0].info.id
             );
             problems.push(Problem::plain(what));
         }
         let size: usize = mods.iter().flat_map(|m| m.pack.files.values()).map(Vec::len).sum();
         if size > limits::PACKS {
-            let what = format!(
-                "Together these mods take up more than {} MB.",
-                limits::PACKS / 1024 / 1024
+            let what = say!(
+                "Together these mods take up more than {most} MB.",
+                most = limits::PACKS / 1024 / 1024
             );
             problems.push(Problem::plain(what));
         }
@@ -56,7 +57,7 @@ impl Loadout {
             let card = s.card()?;
             for id in card.mods.iter().chain(&s.home) {
                 if !mods.iter().any(|m| m.info.id == *id) {
-                    let what = format!("This scenario needs the mod \"{id}\", which is not here.");
+                    let what = say!("This scenario needs the mod \"{id}\", which is not here.", id);
                     problems.push(Problem::new(&s.file, "mods", what));
                 }
             }
@@ -118,7 +119,9 @@ impl Loadout {
             return Ok(Some(b));
         }
         let full = |_| {
-            let what = "The game has loaded so many different mods that its memory for them is used up. Please restart it and try again.";
+            let what = say!(
+                "The game has loaded so many different mods that its memory for them is used up. Please restart it and try again."
+            );
             vec![Problem::plain(what)]
         };
         let pen = Pen::dry();
@@ -185,7 +188,7 @@ impl Loadout {
                     let s = Source::read("scenario.toml", p.file("scenario.toml")).map_err(|p| vec![p])?;
                     scenario = Some(s);
                 }
-                Kind::Map => return Err(vec![Problem::plain("Nobody has asked for a map.")]),
+                Kind::Map => return Err(vec![Problem::plain(say!("Nobody has asked for a map."))]),
             }
         }
         Self::new(mods, scenario, None)

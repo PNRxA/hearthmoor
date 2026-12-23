@@ -2,11 +2,15 @@ class_name Heroes
 extends RefCounted
 ## What everything about heroes, relics and expeditions has in common.
 
+# translate "what a hero is doing"
 const POSTS := {"home": "At home", "leading": "Leading a squad", "away": "On an expedition"}
 ## Where somebody is who has been hurt.
+# translate "what a hero is doing"
 const HURT := {"home": "Hurt, and resting", "leading": "Leading a squad, although hurt", "away": "On an expedition, and hurt"}
+# translate "stage of an expedition"
 const STAGES := {"gathering": "Packing. Friends may still join", "walking": "On the way there", "deciding": "They need a decision", "resting": "Moving on",
 	"returning": "On the way home"}
+# translate "how far an old place is"
 const DEPTHS: Array[String] = ["Close to home", "A long way out", "Far from anywhere"]
 
 ## Shown instead of the real state, by the tests.
@@ -72,7 +76,21 @@ static func leader_of(unit: int) -> Dictionary:
 
 
 static func state(h: Dictionary) -> String:
-	return str((HURT if hurt(h) else POSTS)[str(h["post"])])
+	return Say.known(str((HURT if hurt(h) else POSTS)[str(h["post"])]), {}, "what a hero is doing")
+
+
+static func stage(id: String) -> String:
+	return Say.known(str(STAGES[id]), {}, "stage of an expedition")
+
+
+## How far out a place is, from 1 to 3.
+static func depth(n: int) -> String:
+	return Say.known(DEPTHS[clampi(n, 1, 3) - 1], {}, "how far an old place is")
+
+
+## "Scout, level 3".
+static func rank(m: Dictionary) -> String:
+	return Say.t("{calling}, level {n}", {calling = Db.label("callings", str(m["calling"])), n = int(m["level"])})
 
 
 static func names(party: Array) -> String:
@@ -105,7 +123,7 @@ static func has_allies() -> bool:
 ## A face in a round of faces, only to look at.
 static func face(m: Dictionary, px := 32.0) -> Control:
 	var pic := Ui.img(Folk.head(int(m["face"])), px)
-	Ui.tip(pic, "%s\n%s, level %d" % [m["name"], Db.label("callings", str(m["calling"])), int(m["level"])])
+	Ui.tip(pic, "%s\n%s" % [m["name"], rank(m)])
 	return pic
 
 
@@ -150,7 +168,8 @@ static func knack_tip(id: String) -> String:
 
 static func relic_tip(id: String) -> String:
 	var r := Db.entry("relics", id)
-	return "%s\n%s\n---\nCarried: %s\nOn display: %s" % [r["name"], Ui.colored(str(r["desc"]), Ui.MUTED), Ui.colored(str(r["gain"]), Ui.GOOD), Ui.colored(", ".join(r["shown"] as Array), Ui.GOOD)]
+	return "%s\n%s\n---\n%s\n%s" % [r["name"], Ui.colored(str(r["desc"]), Ui.MUTED), Say.t("Carried by a hero: {effect}", {effect = Ui.colored(str(r["gain"]), Ui.GOOD)}),
+		Say.t("On display: {effects}", {effects = Ui.colored(Say.many(PackedStringArray(r["shown"] as Array)), Ui.GOOD)})]
 
 
 ## The picture of a scene, framed.

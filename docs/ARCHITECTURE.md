@@ -4,12 +4,14 @@ Hearthmoor is a top-down pixel-art civilisation manager in one shared, persisten
 Anyone can drop in at any moment, rule, and leave; a steward keeps their realm running until they return.
 
 ```
+crates/words      messages, languages, plurals and numbers
 crates/content    static game data (no behaviour)
 crates/protocol   wire types, views and codec
 crates/sim        the world simulation: no IO, no clocks, no threads
 crates/mods       maps, scenarios and mods made by players: reading, checking, packing
 crates/server     tokio WebSocket server, sessions, replication, saves (library + binary)
 crates/client     gdext cdylib: connection, world mirror, world renderer, embedded solo server
+crates/texts      tool: collects all texts for translators and checks the languages
 game/             Godot 4.7 project; UI in GDScript, everything heavy in Rust
 tools/            asset generators (Python): pixel art, music and sound
 ```
@@ -17,6 +19,25 @@ tools/            asset generators (Python): pixel art, music and sound
 Rules: the server is the only authority. The client never simulates rules, it only predicts looks
 (placement previews, ambient villagers, interpolation). Solo play runs the *same* server inside the
 client on a loopback port, so "open to friends" is just a bind address.
+
+## Languages (`hm-words`, `hm-texts`, `game/lang`)
+
+Players of one world may speak different languages, so nothing but the client ever finishes a sentence. The simulation and the server write *messages*:
+`say!("{town} has fallen.", town)` is a `String` that holds the English text, open, and what belongs into it, between control characters. Names and
+chat are cleaned of those. Messages can be put into messages. They are saved and sent like any text, which is why old saves load: a sentence without
+control characters is shown as it is, so an old chronicle stays English.
+
+- The client puts every text it hands to GDScript into its language (`crates/client/src/say.rs`, and `dict_of!`). The catalogue is a thread's own, as the
+  book is. `say::turn_to` changes it; the interface is then built anew.
+- `english(...)` is for logs, consoles and tests. `Display` of errors is English for that reason, and `word()` or `said()` is the message.
+- Scripts use `Say` (`game/ui/core/say.gd`), a thin cover over the Rust class `Words`. Never `tr()`.
+- `hm-texts` reads the sources and tables: `say!`, `mark!` and `Say.*` with literals, consts below `# translate`, and `hm_content::texts::all()`. It writes
+  `game/lang/hearthmoor.pot`. Texts that players are shown without being in there are caught by `Words.watch()`, which `tests/ui.gd` uses.
+- The server's console, its logs and its command line are English only, and so is the refusal of a client of another version, since that one may not know messages.
+- Mods bring `lang/<code>.po`. `Mod::speech` keeps what translates texts of the mod itself, and the client adds it to its catalogue.
+- `en-XA` is English in fancy dress, made at run time (`dress_up`): longer, with accents. Names that are put in stay plain.
+
+[TRANSLATING.md](TRANSLATING.md) has the format and the rules for writing texts.
 
 ## Simulation (`hm-sim`)
 
@@ -499,7 +520,7 @@ Methods
   techs, policies, taxes as string ids; `score` a Dictionary plus `total`; `life` is
   `{governors, candidates, candidates_ticks, seats, fee, towns, saga, saga_progress, deeds, about}` where
   - a governor or candidate is `{id, name, face, trait, quirk, level, progress, town, loyalty, plea:{plea, ticks_left}|null,
-    days_served, local, realm}`; `local` and `realm` are effects as text, in the town and for those who live there.
+    days_served, local, realm}`; `local` and `realm` are effects as `{text, good}`, in the town and for those who live there.
     A candidate's `id` is the `choice` of `hire_governor`
   - a town is `{town, focus, rank, renown, weight, needed, progress, change_fee, hall, done, work:{id, progress}|null, share}`;
     `work.id` is a project or "hall"
@@ -550,13 +571,13 @@ Methods
 - `my_buildings(kind_id: String) -> PackedInt32Array` ("" = all); `my_units(kind_id: String) -> PackedInt32Array`
 - `catalog() -> Dictionary` everything from `hm-content`, once, for tooltips:
   `resources, buildings, units, techs, policies, cultures, ages, dilemmas, house_tiers, taxes, services, governor_traits, pleas, focuses, halls, projects, deeds, saga, crafts, callings, knacks, kits, slots, relics, quests, scenes, road (the rules of the road in numbers), faiths, tenets, faith_stances, missions, terrain, features, scenarios, medals, maps, temperaments, raider_mights, paces, wildnesses, hazards, legends, legend_fates, beasts, troubles, covers` each
-  `Array[Dictionary]` with `id, name, desc` and the def fields (costs as `{res: amt}`, effects as `Array[String]` descriptions, tech requirements as ids)
+  `Array[Dictionary]` with `id, name, desc` and the def fields (costs as `{res: amt}`, effects as `Array[Dictionary]` `{text, good}`, tech requirements as ids)
 - `can_afford(cost: Dictionary) -> bool`; `building_locked_reason(kind_id) -> String` ("" if buildable now)
 
 Signals
 `state_changed(state: String)`, `connection_failed(reason: String)`, `lobby_received(lobby: Dictionary)`, `co_rule_pending(civ: int)`,
 `own_updated()`, `civs_updated()`, `world_updated()`, `market_updated()`, `players_updated()`,
-`notice(kind: String, text: String, tile: Vector2i)` (tile (-1,-1) = none), `command_failed(seq: int, name: String, reason: String)`,
+`notice(kind: String, text: String, tile: Vector2i, which: String)` (tile (-1,-1) = none, `which` = the English text before anything is put in, to recognise it), `command_failed(seq: int, name: String, reason: String)`,
 `chat_received(from: String, color: int, channel: String, text: String)`, `co_rule_request(player: int, name: String)`,
 `map_ping(from: String, color: int, at: Vector2)`, `fx(name: String, at: Vector2, data: Dictionary)` ("built", "destroyed", "unit_died", "shot", "house_upgraded", "town_founded", "coins"),
 `nature_updated()`, `heroes_updated()`, `parties_updated()`, `folk_updated()`, `person_updated(id: int)` with -1 for answers about places, `chronicle_updated()`, `era_began(era: int)` when an era has just closed, `dilemma_received(id: String)`, `age_reached(age_id: String)`, `tech_completed(tech_id: String)`: always after the
@@ -566,6 +587,11 @@ After a drop, orders without an answer get `command_failed` too, although the se
 For worlds with mods: signal `book_changed` when names, numbers and kinds are others than before (read the catalogue again); `fetching()` how far the mods of a server have
 arrived; `own_picture(kind)` and `look_alike(kind)` for the icons of added kinds. `start_solo` also takes `mods` (ids), `custom_map`, `custom_scenario`, and `draft` with
 `draft_scenario` for what lies on the desk of the Workshop.
+
+### `Words` (static functions, used through `Say`)
+
+`t(text, with)`, `c(context, text, with)`, `n(count, one, many, with)`, `cn(...)`, `known(text, with, context)`, `words(list)` "a, b and c", `many(list)` "a, b, c",
+`num(value, decimals)`, `signed(value, decimals)`. `languages() -> {code: own name}`, `language()`, and for tests `watch()` and `strangers()`.
 
 ### `Workshop` (static functions)
 

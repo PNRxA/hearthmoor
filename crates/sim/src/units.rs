@@ -6,6 +6,7 @@ use crate::mods::mult;
 use crate::naval::Mover;
 use crate::*;
 use CommandError as Er;
+use hm_words::say;
 
 const DT: f32 = 1.0 / TICKS_PER_SECOND as f32;
 /// Path searches per tick, and how many tiles each may visit.
@@ -309,7 +310,7 @@ impl Sim {
             u.target = None;
             // Stopping just short needs no explanation.
             if let Some(o) = u.owner.filter(|_| u.pos.dist(to) > 8.0) {
-                let (at, text) = (u.pos.tile(), format!("Your {} found no way there.", u.kind.name()));
+                let (at, text) = (u.pos.tile(), say!("Found no way there: {unit}.", unit = u.kind.word()));
                 self.nag(o, Nag::NoWay, 10, NoticeKind::Info, text, Some(at));
             }
         } else if u.order == Order::Return {

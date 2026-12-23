@@ -5,7 +5,7 @@ use crate::{Effect, Effect as E};
 
 kinds! {
     /// Where a hero carries something. One relic each.
-    Slot {
+    Slot in "where a relic is worn" {
         Hand = "hand", "In the Hand";
         Worn = "worn", "Worn";
         Charm = "charm", "Around the Neck";
@@ -13,7 +13,7 @@ kinds! {
 }
 
 kinds! {
-    Relic {
+    Relic in "relic" {
         LowTideLantern = "low_tide_lantern", "Lantern of Low Tide";
         BorrowedSword = "borrowed_sword", "The Borrowed Sword";
         MapmakersThumb = "mapmakers_thumb", "The Mapmaker's Thumb";

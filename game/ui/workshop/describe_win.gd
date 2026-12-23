@@ -9,20 +9,20 @@ var _about: LongText
 
 
 func _init(state: Dictionary) -> void:
-	super("About this map", Vector2(600, 380))
+	super(Say.t("About this map"), Vector2(600, 380))
 	_state = state
 
 
 func build() -> void:
-	_name = Form.line(str(_state["name"]), "Name of the map", 40)
-	_author = Form.line(str(_state["author"]), "Your name", 40)
-	_about = LongText.new("Description", str(_state["about"]), 700)
+	_name = Form.line(str(_state["name"]), Say.t("Name of the map"), 40)
+	_author = Form.line(str(_state["author"]), Say.t("Your name"), 40)
+	_about = LongText.new(Say.t("Description"), str(_state["about"]), 700)
 	_about.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(Form.row("Name", _name))
-	body.add_child(Form.row("Made by", _author))
-	body.add_child(Ui.label("Description", "Muted"))
+	body.add_child(Form.row(Say.t("Name"), _name))
+	body.add_child(Form.row(Say.t("Made by"), _author))
+	body.add_child(Ui.label(Say.t("Description"), "Muted"))
 	body.add_child(_about)
-	var ok := Ui.button("Done", "", close, "PrimaryButton")
+	var ok := Ui.button(Say.t("Done"), "", close, "PrimaryButton")
 	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	body.add_child(ok)
 

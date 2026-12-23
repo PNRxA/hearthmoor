@@ -107,6 +107,8 @@ func _initialize() -> void:
 	before = settings._values.duplicate(true)
 	for key: String in settings.DEFAULTS:
 		settings._values[key] = settings.DEFAULTS[key]
+	# Whatever this computer speaks.
+	settings.put("language", "en")
 	bindings = load("res://ui/pad/bindings.gd")
 	bindings.apply()
 	var lost := FileAccess.get_file_as_bytes(LOST) if FileAccess.file_exists(LOST) else PackedByteArray()
@@ -115,6 +117,7 @@ func _initialize() -> void:
 	# Never the real server, whatever the library was built with.
 	OS.set_environment("LILYPAD_SERVER", NOWHERE % 1)
 	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	main._quit = _stay
 	root.add_child(main)
 	await _frames(3)
 	_bindings()
@@ -796,7 +799,8 @@ func _opening() -> void:
 	nav.focus(faces.call()[0])
 	await _press("south")
 	await _frames(3)
-	_check(hud._selection.is_ancestor_of(nav.current), "the D-pad goes into the card of a citizen")
+	# The card has nothing to press before the server has told about them.
+	_check(await _until(func() -> bool: return nav.current != null and hud._selection.is_ancestor_of(nav.current)), "the D-pad goes into the card of a citizen")
 	await _all_reachable("citizen")
 	nav.focus(hud._selection._person._buttons.get_child(1))
 	await _press("south")
@@ -956,7 +960,7 @@ func _windows() -> void:
 	var db: Node = root.get_node("Db")
 	var life: Dictionary = db.own().life
 	var face := {"id": 0, "name": "Nan Copperpot", "face": 3, "trait": "dandy", "quirk": "Bows to cats.", "level": 2, "progress": 0.5, "town": life.towns[0].town,
-		"loyalty": 60, "plea": null, "days_served": 4, "local": ["+8% culture"], "realm": ["+4 happiness"]}
+		"loyalty": 60, "plea": null, "days_served": 4, "local": [{"text": "+8% culture", "good": true}], "realm": [{"text": "+4 happiness", "good": true}]}
 	life.candidates = [face, face, face]
 	life.candidates_ticks = 1200
 	var trial := {"scenario": "ploughless", "elapsed": 12345, "value": 3, "medal": "silver", "world": "test", "over": true, "waves": 0, "next_wave": 0,
@@ -1284,15 +1288,15 @@ func _fits(what: Control, where: String) -> void:
 func _refreshing() -> void:
 	# A long story waits until somebody has read it.
 	var story := "The ferry came back without a ferryman. ".repeat(17).strip_edges()
-	game.notice.emit("good", story, Vector2i(-1, -1))
-	game.notice.emit("info", "Something short.", Vector2i(-1, -1))
+	game.notice.emit("good", story, Vector2i(-1, -1), "")
+	game.notice.emit("info", "Something short.", Vector2i(-1, -1), "")
 	await _frames(3)
 	var news: Node = main._hud.notices
 	var row: Control = news.get_children().filter(func(c: Node) -> bool: return c.get_meta("text") == story)[0]
 	_check(not row.has_meta("fade") and news.get_child(0).has_meta("fade"), "only short news fades by itself")
 	_check(row.size.y < 200.0, "it does not fill the screen: %s" % row.size)
 	for i in 8:
-		game.notice.emit("info", "More news, %d." % i, Vector2i(-1, -1))
+		game.notice.emit("info", "More news, %d." % i, Vector2i(-1, -1), "")
 	await _frames(3)
 	_check(is_instance_valid(row) and not row.is_queued_for_deletion(), "other news does not push it out")
 	_check(news.get_child(0).get_meta("text") == "More news, 7.", "and still comes through")
@@ -1771,7 +1775,7 @@ func _unsaved() -> void:
 	shop.call("delete", ["scenario", "gh"])
 	main._menu.close_window()
 	copies.drop_all()
-	main._quit = func() -> void: quit()
+	main._quit = _stay
 	await _frames(5)
 
 
@@ -1991,6 +1995,11 @@ func _check(ok: bool, what: String) -> void:
 func _fail(what: String) -> void:
 	failures.append(what)
 	printerr("FAILED: ", what)
+
+
+## Quitting by mistake would end this test, and it would look as if all was well.
+func _stay() -> void:
+	_fail("something quits the game")
 
 
 func _finish() -> void:

@@ -6,6 +6,7 @@ use crate::mirror::Mirror;
 use godot::builtin::Vector3;
 use hm_content::*;
 use hm_protocol::*;
+use hm_words::{many, say};
 
 /// What the player is told about a spot.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -35,31 +36,31 @@ fn tile(m: &Mirror, x: i32, y: i32) -> Option<Tile> {
 }
 
 /// Why this one tile cannot be built on.
-pub fn tile_problem(m: &Mirror, g: &Ground, kind: BuildingKind, x: i32, y: i32) -> Option<&'static str> {
+pub fn tile_problem(m: &Mirror, g: &Ground, kind: BuildingKind, x: i32, y: i32) -> Option<String> {
     let Some(t) = tile(m, x, y) else {
-        return Some("Unexplored land");
+        return Some(say!("Unexplored land"));
     };
     let anywhere = matches!(kind, BuildingKind::Wall | BuildingKind::Watchtower | BuildingKind::Gate);
     if t.owner.is_none() || t.owner != m.my_civ {
-        return Some("Outside your borders");
+        return Some(say!("Outside your borders"));
     }
     if t.terrain.is_water() {
-        return Some("Cannot build on water");
+        return Some(say!("Cannot build on water"));
     }
     if !anywhere && !t.terrain.buildable() {
-        return Some("Too steep to build on");
+        return Some(say!("Too steep to build on"));
     }
     if let Some(b) = g.building_on(x, y).and_then(|id| m.buildings.get(&id)) {
         let own_wall = b.kind == BuildingKind::Wall && Some(b.owner) == m.my_civ;
         if kind != BuildingKind::Gate || !own_wall {
-            return Some("Another building is in the way");
+            return Some(say!("Another building is in the way"));
         }
     }
     if !t.feature.clearable() {
-        return Some("A deposit is in the way");
+        return Some(say!("A deposit is in the way"));
     }
     if t.road && kind != BuildingKind::Gate {
-        return Some("A road is in the way");
+        return Some(say!("A road is in the way"));
     }
     None
 }
@@ -96,8 +97,8 @@ pub fn reach(kind: BuildingKind, at: TilePos) -> Option<Vector3> {
     Some(Vector3::new(c.x, c.y, r))
 }
 
-fn percent(label: &str, f: f32) -> String {
-    format!("{label}: {}%", (f * 100.0).round() as i32)
+fn percent(f: f32) -> i32 {
+    (f * 100.0).round() as i32
 }
 
 /// Expected efficiency as a sentence, or why the site will not work.
@@ -112,24 +113,29 @@ fn site(m: &Mirror, kind: BuildingKind, at: TilePos) -> Result<String, String> {
         } => {
             let r = radius as f32 + def.size as f32 / 2.0;
             let n = count(m, at, def.size, r, features);
-            let (label, none) = match kind {
-                BuildingKind::LumberCamp => ("Woodland", "No trees within reach"),
-                BuildingKind::Forager => ("Wild food", "No bushes or woods within reach"),
-                BuildingKind::Quarry => ("Stone", "No stone outcrop within reach"),
-                BuildingKind::ClayPit => ("Clay", "No clay bank within reach"),
-                BuildingKind::Mine => ("Ore", "No ore or gold vein within reach"),
-                _ => ("Site", "Nothing to gather within reach"),
-            };
             if n == 0 {
-                return Err(none.into());
+                return Err(match kind {
+                    BuildingKind::LumberCamp => say!("No trees within reach"),
+                    BuildingKind::Forager => say!("No bushes or woods within reach"),
+                    BuildingKind::Quarry => say!("No stone outcrop within reach"),
+                    BuildingKind::ClayPit => say!("No clay bank within reach"),
+                    BuildingKind::Mine => say!("No ore or gold vein within reach"),
+                    _ => say!("Nothing to gather within reach"),
+                });
             }
-            let mut out = percent(label, (n as f32 / ideal as f32).min(1.0));
-            if kind == BuildingKind::Mine {
-                let gold = count(m, at, def.size, 4.0, &[Feature::GoldDeposit]);
-                if gold > 0 {
-                    out += &format!(", gold: {}%", (gold * 100 / 3).min(100));
-                }
-            }
+            let share = percent((n as f32 / ideal as f32).min(1.0));
+            // translators: how good a place for a building is, up to 100%
+            let out = match kind {
+                BuildingKind::LumberCamp => say!("Woodland: {n}%", n = share),
+                BuildingKind::Forager => say!("Wild food: {n}%", n = share),
+                BuildingKind::Quarry => say!("Stone: {n}%", n = share),
+                BuildingKind::ClayPit => say!("Clay: {n}%", n = share),
+                BuildingKind::Mine => match count(m, at, def.size, 4.0, &[Feature::GoldDeposit]) {
+                    0 => say!("Ore: {n}%", n = share),
+                    gold => say!("Ore: {n}%, gold: {gold}%", n = share, gold = (gold * 100 / 3).min(100)),
+                },
+                _ => say!("Site: {n}%", n = share),
+            };
             Ok(out)
         }
         Site::Fertile => {
@@ -139,9 +145,9 @@ fn site(m: &Mirror, kind: BuildingKind, at: TilePos) -> Result<String, String> {
                 .collect();
             let f = land.iter().sum::<f32>() / land.len().max(1) as f32;
             if f <= 0.0 {
-                Err("Nothing grows here".into())
+                Err(say!("Nothing grows here"))
             } else {
-                Ok(percent("Fertility", f))
+                Ok(say!("Fertility: {n}%", n = percent(f)))
             }
         }
         Site::Shore => {
@@ -151,14 +157,14 @@ fn site(m: &Mirror, kind: BuildingKind, at: TilePos) -> Result<String, String> {
             let shore =
                 (0..s).any(|i| wet(x + i, y - 1) || wet(x + i, y + s) || wet(x - 1, y + i) || wet(x + s, y + i));
             if !shore {
-                return Err("Must stand at the water's edge".into());
+                return Err(say!("Must stand at the water's edge"));
             }
             if kind == BuildingKind::Shipyard && !leads_to_sea(m, at, def.size) {
-                return Err("Ships cannot reach the sea from here".into());
+                return Err(say!("Ships cannot reach the sea from here"));
             }
             if kind == BuildingKind::Fishery {
                 let fish = count(m, at, def.size, def.radius, &[Feature::Fish]);
-                Ok(percent("Fishing", (0.5 + 0.2 * fish as f32).min(1.3)))
+                Ok(say!("Fishing: {n}%", n = percent((0.5 + 0.2 * fish as f32).min(1.3))))
             } else {
                 Ok(String::new())
             }
@@ -208,11 +214,11 @@ fn neighbourhood(m: &Mirror, kind: BuildingKind, at: TilePos) -> String {
             have.sort();
             have.dedup();
             if have.is_empty() {
-                "No services reach this spot yet".into()
+                say!("No services reach this spot yet")
             } else {
-                format!(
-                    "Within reach: {}",
-                    have.iter().map(|s| s.name()).collect::<Vec<_>>().join(", ")
+                say!(
+                    "Within reach: {services}",
+                    services = many(&have.iter().map(|s| s.word()).collect::<Vec<_>>())
                 )
             }
         }
@@ -220,13 +226,13 @@ fn neighbourhood(m: &Mirror, kind: BuildingKind, at: TilePos) -> String {
             let n = mine()
                 .filter(|b| b.kind == BuildingKind::Farm && within(b, def.radius))
                 .count();
-            format!("Farms in range: {n}")
+            say!("Farms in range: {n}", n)
         }
         _ if !def.services.is_empty() && def.radius < 200.0 => {
             let n = mine()
                 .filter(|b| b.kind == BuildingKind::House && within(b, def.radius))
                 .count();
-            format!("Houses in range: {n}")
+            say!("Houses in range: {n}", n)
         }
         _ => String::new(),
     }
@@ -236,7 +242,7 @@ fn neighbourhood(m: &Mirror, kind: BuildingKind, at: TilePos) -> String {
 fn lacking(m: &Mirror, cost: &[(Resource, f32)]) -> Option<String> {
     cost.iter()
         .find(|(r, a)| m.own.stock.get(r.index()).copied().unwrap_or(0.0) < *a)
-        .map(|(r, _)| format!("Not enough {}", r.name().to_lowercase()))
+        .map(|(r, _)| say!("Not enough: {goods}", goods = r.word()))
 }
 
 pub fn check(m: &Mirror, g: &Ground, kind: BuildingKind, at: TilePos) -> Verdict {
@@ -254,11 +260,11 @@ pub fn check(m: &Mirror, g: &Ground, kind: BuildingKind, at: TilePos) -> Verdict
         .filter(|b| Some(b.owner) == m.my_civ && b.kind == kind)
         .count();
     let reason = if let Some(t) = def.tech.filter(|t| !m.own.known.contains(t)) {
-        Some(format!("Requires {}", t.name()))
+        Some(say!("Needs: {what}", what = t.word()))
     } else if def.limit > 0 && own >= def.limit as usize {
-        Some("You have as many of these as you can".into())
+        Some(say!("You have as many of these as you can"))
     } else if let Some(p) = footprint(at, def.size).find_map(|(x, y)| tile_problem(m, g, kind, x, y)) {
-        Some(p.into())
+        Some(p)
     } else if let Err(e) = place {
         Some(e)
     } else {
@@ -268,18 +274,18 @@ pub fn check(m: &Mirror, g: &Ground, kind: BuildingKind, at: TilePos) -> Verdict
 }
 
 /// Whether road could be laid here, or why not.
-pub fn road_problem(m: &Mirror, g: &Ground, at: TilePos) -> Option<&'static str> {
+pub fn road_problem(m: &Mirror, g: &Ground, at: TilePos) -> Option<String> {
     let Some(t) = m.tile(at) else {
-        return Some("Unexplored land");
+        return Some(say!("Unexplored land"));
     };
     if t.owner.is_some() && t.owner != m.my_civ {
-        Some("Outside your borders")
+        Some(say!("Outside your borders"))
     } else if t.terrain == Terrain::DeepWater {
-        Some("The water is too deep for a bridge")
+        Some(say!("The water is too deep for a bridge"))
     } else if g.building_on(at.x as i32, at.y as i32).is_some() {
-        Some("Another building is in the way")
+        Some(say!("Another building is in the way"))
     } else if !t.feature.clearable() {
-        Some("A deposit is in the way")
+        Some(say!("A deposit is in the way"))
     } else {
         None
     }
@@ -313,10 +319,12 @@ pub fn run(from: TilePos, to: TilePos, blocked: impl Fn(TilePos) -> bool) -> Vec
 }
 
 fn price(cost: &[(Resource, f32)]) -> String {
-    cost.iter()
-        .map(|(r, a)| format!("{} {}", a.round() as i64, r.name().to_lowercase()))
-        .collect::<Vec<_>>()
-        .join(", ")
+    many(
+        &cost
+            .iter()
+            .map(|(r, a)| say!("{n} {goods}", n = a.round() as i64, goods = r.inside()))
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// Sums up a dragged line of road or wall.
@@ -348,9 +356,8 @@ pub fn line_verdict(m: &Mirror, g: &Ground, tiles: &[TilePos], wall: bool) -> Ve
             }
         }
     }
-    let plural = if new == 1 { "tile" } else { "tiles" };
     let detail = if new > 0 {
-        format!("{new} {plural}: {}", price(&cost))
+        say!(new => "{n} tile: {cost}", "{n} tiles: {cost}", cost = price(&cost))
     } else {
         String::new()
     };
@@ -359,9 +366,9 @@ pub fn line_verdict(m: &Mirror, g: &Ground, tiles: &[TilePos], wall: bool) -> Ve
         .tech
         .filter(|t| wall && !m.own.known.contains(t));
     let reason = if let Some(t) = tech {
-        Some(format!("Requires {}", t.name()))
+        Some(say!("Needs: {what}", what = t.word()))
     } else if new == 0 {
-        Some(problem.unwrap_or("There is already a road here").to_string())
+        Some(problem.unwrap_or_else(|| say!("There is already a road here")))
     } else {
         lacking(m, &cost)
     };

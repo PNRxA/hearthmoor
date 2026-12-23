@@ -82,7 +82,7 @@ func _add_saga(goals: Array) -> void:
 		return
 	var c: Dictionary = chapters[at]
 	goals.append({"id": c["id"], "title": c["name"], "hint": c["desc"], "progress": int(l["saga_progress"]), "goal": int(c["goal"]),
-		"reward": "+%d prestige, +%d gold" % [int(c["prestige"]), int(c["prestige"]) * 6], "saga": true})
+		"reward": Say.t("+{prestige} prestige, +{gold} gold", {prestige = int(c["prestige"]), gold = int(c["prestige"]) * 6}), "saga": true})
 
 
 func _resize() -> void:
