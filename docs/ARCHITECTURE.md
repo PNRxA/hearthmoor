@@ -25,7 +25,8 @@ client on a loopback port, so "open to friends" is just a bind address.
 Players of one world may speak different languages, so nothing but the client ever finishes a sentence. The simulation and the server write *messages*:
 `say!("{town} has fallen.", town)` is a `String` that holds the English text, open, and what belongs into it, between control characters. Names and
 chat are cleaned of those. Messages can be put into messages. They are saved and sent like any text, which is why old saves load: a sentence without
-control characters is shown as it is, so an old chronicle stays English.
+control characters is shown as it is, so an old chronicle stays English. The server may be a stranger's, so reading a text takes and gives no
+more than its length allows, and nothing beyond 64 kB is read. What players send to a server is cleaned before it gets into a message.
 
 - The client puts every text it hands to GDScript into its language (`crates/client/src/say.rs`, and `dict_of!`). The catalogue is a thread's own, as the
   book is. `say::turn_to` changes it; the interface is then built anew.
@@ -372,8 +373,9 @@ guest would play in the past. So a ping follows every batch of news, and the ser
 while answers come quickly and shrinks when they come late. While it is full, nothing more is queued: the next update has everything that has
 changed since the last one, so guests get fewer updates, but of the present. What counts as late depends on the quickest answer so far. If
 answers stay slow, the server holds the world back twice a minute at most until an answer has next to nothing before it, because the line
-itself may have become longer. One rule stands above all of this: 1.5 seconds after the last news of the world has arrived there is more, and
-after 9 seconds in any case, whatever the answers say and whatever else is sent.
+itself may have become longer. One rule stands above all of this, whatever the answers say and whatever else is sent: 1.5 seconds after the last
+news of the world has arrived there is more, and if it does not arrive, 9 seconds after it was sent. On a line that needs longer than that for
+one update the wait is twice what the last one took, and doubles while nothing arrives, or the guest would fall behind without end.
 Questions about people wait until the guest has caught up. The first tiles come in portions for the same reason. This holds for
 players at the ordinary door too.
 

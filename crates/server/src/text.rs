@@ -26,6 +26,11 @@ pub fn clean(text: &str, max_chars: usize) -> String {
     }
 }
 
+/// An error for the log or a console. It may be a message, or have one in it.
+pub fn in_english(e: &anyhow::Error) -> String {
+    hm_words::english(&format!("{e:#}"))
+}
+
 /// A presentable name that nobody in `taken` (lowercase) uses.
 pub fn player_name(raw: &str, taken: &[String]) -> String {
     let base = match clean(raw, MAX_NAME_LEN) {
@@ -80,6 +85,8 @@ mod tests {
         assert_eq!(clean("  a\u{202e}b \n\t c\u{0}\u{200b}  \u{200b} ", 10), "ab c");
         assert_eq!(clean("žluťoučký", 4), "žluť");
         assert_eq!(clean("abc def", 4), "abc");
+        // Or players could write messages, see `hm_words`.
+        assert_eq!(clean("\u{e}{a}\u{1e}a\u{1f}b\u{f}\u{4}\u{5}1\u{1d}", 40), "{a}ab1");
     }
 
     #[test]

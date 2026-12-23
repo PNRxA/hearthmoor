@@ -7,7 +7,7 @@ use crate::{
     net::{self, ConnId, Greeting, Outbox, Peer, ToGame, subnet},
     proof::WorldKey,
     save::{Clock, Sessions, Store, TokenHash},
-    text::{Bucket, clean, player_name},
+    text::{Bucket, clean, in_english, player_name},
     view::{CivView, PlayerSync},
 };
 use anyhow::{Context, Result};
@@ -268,7 +268,8 @@ impl Game {
             Some((mut sessions, world)) => {
                 if let Some(t) = &cfg.trouble {
                     tracing::warn!(
-                        "the settings ask for something that cannot be used. This world was made before and goes on without it: {t}"
+                        "the settings ask for something that cannot be used. This world was made before and goes on without it: {}",
+                        english(t)
                     );
                 }
                 let loadout = sessions.kept.find(&Library::new(&cfg.library))?;
@@ -710,28 +711,26 @@ impl Game {
                 Some(Visitor {
                     ip: c.hello.peer.ip,
                     name: p.name.clone(),
-                    who: c.player,
+                    who: c.hello.token,
                     realm: Some(self.civ_name(p.civ)),
                     away: false,
                     asking: false,
                 })
             })
             .collect();
+        let key = |player: PlayerId| self.ids.iter().find(|(_, id)| **id == player).map(|(key, _)| *key);
         let gone =
             |id: &PlayerId, p: &Player| p.guest && p.out().is_none() && !self.conns.values().any(|c| c.player == *id);
-        guests.extend(
-            self.players
-                .iter()
-                .filter(|(id, p)| gone(id, p))
-                .map(|(id, p)| Visitor {
-                    ip: p.from,
-                    name: p.name.clone(),
-                    who: *id,
-                    realm: Some(self.civ_name(p.civ)),
-                    away: true,
-                    asking: false,
-                }),
-        );
+        guests.extend(self.players.iter().filter(|(id, p)| gone(id, p)).filter_map(|(id, p)| {
+            Some(Visitor {
+                ip: p.from,
+                name: p.name.clone(),
+                who: key(*id)?,
+                realm: Some(self.civ_name(p.civ)),
+                away: true,
+                asking: false,
+            })
+        }));
         for (_, c) in at_door {
             // Nobody at the door goes by the name of somebody who plays, unless it is their own seat that waits for them.
             let own = self.players.get(&c.player).map(|p| p.name.clone());
@@ -740,7 +739,7 @@ impl Game {
             guests.push(Visitor {
                 ip: c.hello.peer.ip,
                 name,
-                who: c.player,
+                who: c.hello.token,
                 realm: None,
                 away: false,
                 asking: matches!(c.stage, Stage::Asking(..)),
@@ -1522,8 +1521,17 @@ impl Game {
         );
     }
 
+    /// However they go, they are remembered from now on for [`REMEMBERED`], so that they can still be removed.
+    fn part_with(&mut self, conn: ConnId) -> Option<Conn> {
+        let c = self.conns.remove(&conn)?;
+        if let Some(known) = self.seen.get_mut(&subnet(c.hello.peer.ip)) {
+            known.at = Instant::now();
+        }
+        Some(c)
+    }
+
     fn leave(&mut self, conn: ConnId) {
-        let Some(c) = self.conns.remove(&conn) else { return };
+        let Some(c) = self.part_with(conn) else { return };
         c.hello.out.close();
         if c.stage == Stage::Playing {
             self.dethrone(c.player);
@@ -1542,10 +1550,7 @@ impl Game {
 
     /// Lost without a word; keep the seat warm for a while.
     fn disconnected(&mut self, conn: ConnId) {
-        let Some(c) = self.conns.remove(&conn) else { return };
-        if let Some(known) = self.seen.get_mut(&subnet(c.hello.peer.ip)) {
-            known.at = Instant::now();
-        }
+        let Some(c) = self.part_with(conn) else { return };
         if let Some(p) = self.players.get_mut(&c.player)
             && matches!(p.link, Link::Up { conn: current, .. } if current == conn)
         {
@@ -1698,7 +1703,7 @@ impl Game {
         self.saving = Some(tokio::task::spawn_blocking(move || {
             match store.write(&sessions, &sim) {
                 Ok(()) => tracing::debug!("saved"),
-                Err(e) => tracing::error!("saving failed: {e:#}"),
+                Err(e) => tracing::error!("saving failed: {}", in_english(&e)),
             }
         }));
     }
@@ -1739,7 +1744,7 @@ impl Game {
         {
             match store.write(&sessions, &sim) {
                 Ok(()) => tracing::info!("world saved"),
-                Err(e) => tracing::error!("saving failed: {e:#}"),
+                Err(e) => tracing::error!("saving failed: {}", in_english(&e)),
             }
         }
         // Everybody who hears it hangs up at once, so only somebody who is behind takes any of this time.
@@ -1904,6 +1909,51 @@ mod tests {
                 _ => vec![],
             };
             self.heard().into_iter().flat_map(texts).map(|t| english(&t)).collect()
+        }
+    }
+
+    /// However long they have been here, and however they have gone.
+    #[tokio::test]
+    async fn guests_are_remembered_from_when_they_go() {
+        for politely in [true, false] {
+            let mut g = game(9);
+            let ip = |n: usize| IpAddr::from([10, 1, (n / 200) as u8, (n % 200) as u8]);
+            let hello = |g: &mut Game, conn: usize, key: usize| {
+                let (out, _) = Outbox::new();
+                let mut token = [0; 32];
+                token[..8].copy_from_slice(&key.to_le_bytes());
+                let hello = Greeting {
+                    token,
+                    name: "Eve".into(),
+                    culture: Culture::Aldermoor,
+                    peer: Peer {
+                        ip: ip(conn),
+                        local: false,
+                        guest: true,
+                    },
+                    out,
+                    ping_ms: Arc::default(),
+                };
+                let conn = conn as ConnId;
+                g.handle(ToGame::Hello { conn, hello });
+                g.conns.contains_key(&conn)
+            };
+            assert!(hello(&mut g, 0, 1));
+            // Not every system can count back to before it was started.
+            let Some(long_ago) = Instant::now().checked_sub(REMEMBERED) else {
+                return;
+            };
+            g.seen.values_mut().for_each(|k| k.at = long_ago);
+            if politely {
+                g.handle(ToGame::Msg(0, ClientMsg::Leave));
+            }
+            g.handle(ToGame::Gone(0));
+            for n in 1..=GUESTS_KNOWN {
+                assert!(hello(&mut g, n, n + 1));
+                g.handle(ToGame::Gone(n as ConnId));
+            }
+            g.banish(ip(0));
+            assert!(!hello(&mut g, GUESTS_KNOWN + 1, 1), "politely: {politely}");
         }
     }
 

@@ -143,6 +143,58 @@ fn broken_messages_do_no_harm() {
     assert!(english(&m).len() < 200_000);
 }
 
+/// The server may be a stranger's. On the old way of reading, each of these took from seconds to an hour or became gigabytes.
+#[test]
+fn no_text_takes_long_to_read() {
+    let start = std::time::Instant::now();
+    let long = 4 << 20;
+    let places = (0..20_000).map(|i| format!("\u{1e}a{i}\u{1f}")).collect::<String>();
+    for text in [
+        "{".repeat(long),
+        format!("{}\u{1e}a\u{1f}{}", "{a}".repeat(1_000), "x".repeat(10_000)),
+        "{a".repeat(long / 2),
+        "{a}".repeat(long / 3),
+        format!("{}{places}", "{a}".repeat(10_000)),
+        "a\u{1d}".repeat(long / 2),
+        "\u{e}".repeat(long),
+        "\u{1e}n\u{1f}\u{5}1".repeat(long / 5),
+    ] {
+        let read = english(&format!("\u{e}{text}\u{f}"));
+        assert!(read.len() <= 64 * 1024, "{}", read.len());
+    }
+    // Every level doubles what is in it, and there are as many of them as one frame from a server can hold.
+    let mut m = "x".to_string();
+    for _ in 0..30 {
+        m = known("{a}{a}", &[("a", &m)]);
+    }
+    let all: usize = (0..long / m.len()).map(|_| english(&m).len()).sum();
+    assert!(all < 40 * long, "{all}");
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+}
+
+#[test]
+fn long_lists_are_read_to_their_end() {
+    let all: Vec<_> = (0..32).map(|i| format!("{i:я>100}")).collect();
+    let list = english(&words(&all));
+    assert!(all.iter().all(|a| list.contains(a.as_str())), "{list}");
+}
+
+#[test]
+fn a_translation_is_not_a_book() {
+    let mut de = german();
+    let said = |n: usize| vec!["x".repeat(n)];
+    let entry = |text: &str, n| po::Entry {
+        text: text.into(),
+        said: said(n),
+        ..Default::default()
+    };
+    de.add(&po::File {
+        entries: vec![entry("a", 1_400), entry("b", 200)],
+    });
+    assert_eq!(read(&say!("a"), &de), "a");
+    assert_eq!(read(&say!("b"), &de).len(), 200);
+}
+
 #[test]
 fn plural_rules_of_many_languages() {
     let rule = |r: &str, ns: &[u32]| -> Vec<usize> {

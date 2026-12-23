@@ -5,6 +5,7 @@
 //! not do as proof: strangers seem to come from this computer too, if a tunnel or a proxy passes them on.
 
 use crate::{
+    in_english,
     net::random,
     online::{Dedicated, Guest, HostStatus, NotRemoved, Online, Route},
     save::with_suffix,
@@ -153,7 +154,7 @@ impl Control {
                         "the server is busy with other questions, so nothing was done. Try again"
                     )),
                 };
-                let answer = answer.map_or_else(|e| format!("-{e:#}"), |text| format!("+{text}"));
+                let answer = answer.map_or_else(|e| format!("-{}", in_english(&e)), |text| format!("+{text}"));
                 let _ = timeout(INTRODUCTION, async {
                     stream.write_all(answer.as_bytes()).await?;
                     stream.shutdown().await

@@ -5,10 +5,9 @@
 
 use crate::{
     Door, Guests, ServerHandle, Visitor,
-    save::{Lock, with_suffix},
+    save::{Lock, TokenHash, with_suffix},
 };
 use anyhow::{Context, Result};
-use hm_protocol::PlayerId;
 use hm_words::say;
 pub use lilypad::{Code, Error, HostOptions, HostStatus, Lilypad, PeerId, Route};
 use lilypad::{Config, Hosting, Peer};
@@ -236,7 +235,7 @@ struct Book {
     guests: HashMap<PeerId, Entry>,
     removed: HashSet<PeerId>,
     /// The players that these were.
-    banished: HashSet<PlayerId>,
+    banished: HashSet<TokenHash>,
 }
 
 struct Entry {
@@ -306,7 +305,7 @@ impl Book {
             })
             .collect();
         listed.sort_by_cached_key(|g| g.id.to_string());
-        let mut known: HashSet<PlayerId> = self.banished.clone();
+        let mut known: HashSet<TokenHash> = self.banished.clone();
         known.extend(listed.iter().flat_map(|g| &g.players).map(|p| p.who));
         // Those who have ruled first, or somebody could hide behind many others who only looked in.
         gone.sort_by_key(|(_, e)| (e.players.iter().all(|p| p.realm.is_none()), Reverse(e.seen)));

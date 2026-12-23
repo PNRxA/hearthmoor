@@ -4,6 +4,7 @@ use hm_content::{Age, MapKind, Pace, RaiderMight, Scenario, TICKS_PER_SECOND, Te
 use hm_server::{
     Library, Loadout, Rules, ServerConfig, SimConfig, Tuning, check_health,
     control::{self, Control, Question},
+    in_english,
     online::{self, Dedicated},
     spawn_with,
 };
@@ -249,12 +250,14 @@ fn main() -> Result<()> {
     // Listen for signals before the world is generated, so that an early one is not lost.
     let signal = rt.spawn(shutdown_signal());
     // The game shows these errors to players, so they are messages.
-    let server = spawn_with(cfg, tuning).map_err(|e| anyhow::anyhow!(hm_words::english(&format!("{e:#}"))))?;
+    let server = spawn_with(cfg, tuning).map_err(|e| anyhow::anyhow!(in_english(&e)))?;
     // Whatever becomes of this, the ordinary port is open.
     let lilypad = args.lilypad_server.as_deref().and_then(online::wanted);
     let dedicated = lilypad.and_then(|address| {
         Dedicated::start(&server, address, identity, max_players, guest_seats)
-            .inspect_err(|e| tracing::error!(target: "hm_server::online", "cannot offer a code to join with: {e:#}"))
+            .inspect_err(
+                |e| tracing::error!(target: "hm_server::online", "cannot offer a code to join with: {}", in_english(e)),
+            )
             .ok()
     });
     if let Some(d) = dedicated.clone() {
@@ -262,7 +265,7 @@ fn main() -> Result<()> {
         rt.spawn(async move {
             match Control::open(&save).await {
                 Ok(control) => control.serve(d).await,
-                Err(e) => tracing::warn!(target: "hm_server::online", "guests cannot be listed or removed: {e:#}"),
+                Err(e) => tracing::warn!(target: "hm_server::online", "guests cannot be listed or removed: {}", in_english(&e)),
             }
         });
     }

@@ -810,6 +810,31 @@ async fn whoever_has_just_left_can_be_removed() {
     assert!(matches!(bye, ServerMsg::Goodbye { reason, .. } if reason.contains("removed you")));
 }
 
+/// Somebody who only looked in has no realm that they would be known by.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_looks_in_twice_is_one_guest() {
+    let at = lily_server().await;
+    let (world, code) = Hosted::new(&at, solo(), quick(), 9).await;
+    let home = friend(&at, code).await;
+    let mut bob = home.enter(2, "Bob").await;
+    let listed = || {
+        let all = world.online.guests().into_iter();
+        all.map(|g| (g.names().join(" and "), g.gone)).collect::<Vec<_>>()
+    };
+    until("Bob on the list", || listed() == [("Bob".into(), false)]).await;
+    bob.send(ClientMsg::Leave).await;
+    while bob.next().await.is_some() {}
+    drop(home);
+    until("Bob gone", || listed() == [("Bob".into(), true)]).await;
+
+    let home = friend(&at, code).await;
+    let mut bob = home.enter(2, "Bob").await;
+    try_to_enter(&mut bob, JoinMode::Auto).await.unwrap();
+    until("Bob back, and only once", || listed() == [("Bob".into(), false)]).await;
+    world.online.ban(world.online.guests()[0].id).unwrap();
+    assert_eq!(listed(), []);
+}
+
 /// Also the realms they have left before.
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_stays_locked_after_a_removal() {
@@ -1249,6 +1274,7 @@ async fn no_two_servers_share_a_code() {
         why.contains("LILYPAD_IDENTITY") && why.contains("in use by another server"),
         "{why}"
     );
+    assert!(!why.contains(|c: char| c.is_control()), "{why:?}");
     Client::lobby((LOCAL, second.port).into(), hello(1, "Ana")).await;
     drop(second);
     let own = dir.path().join("rivers.key");
