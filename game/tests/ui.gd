@@ -794,7 +794,7 @@ func _heroes(hud: Node) -> void:
 	hud._close_all()
 	await _all_heroes(hud, "", func(_what: Control, _where: String) -> void: pass)
 	var other: int = game.civs().filter(func(c: Dictionary) -> bool: return int(c.id) != game.my_civ())[0].id
-	heroes.pretend = load("res://tests/made_up.gd").world(game, other)
+	heroes.pretend = _made_up().world(game, other)
 	hud._road.refresh()
 	await _frames(2)
 	_check(hud._windows.size() == 1 and hud._windows[0] == hud._road._scene, "a scene comes up by itself while nothing else is going on")
@@ -921,7 +921,7 @@ func _news(hud: Node, at: String) -> void:
 ## Opens all there is about heroes, and hands each to `look`.
 func _all_heroes(hud: Node, at: String, look: Callable) -> void:
 	var heroes: GDScript = load("res://ui/heroes/heroes.gd")
-	var made_up: GDScript = load("res://tests/made_up.gd")
+	var made_up: GDScript = _made_up()
 	var other: int = game.civs().filter(func(c: Dictionary) -> bool: return int(c.id) != game.my_civ())[0].id
 	heroes.pretend = made_up.world(game, other)
 	for tab: String in ["band", "roads", "relics"]:
@@ -1020,7 +1020,7 @@ func _letters() -> void:
 ## Every text within a window can be read to its end: it is on the screen, within its window and its card, and not cut.
 ## Whatever is in a list may be scrolled to, so there only the width counts.
 func _whole(what: Control, where: String) -> void:
-	load("res://tests/made_up.gd").arrive(what)
+	_made_up().arrive(what)
 	var screen: Rect2 = Rect2(Vector2.ZERO, root.get_node("Ui").screen()).grow(1.5)
 	# The ribbon stands out at the top.
 	var frame := what.get_global_rect().grow_individual(4.0, 60.0, 4.0, 4.0)
@@ -1305,7 +1305,7 @@ func _forget() -> void:
 
 ## See `made_up.gd`.
 func _hold(on: bool) -> void:
-	_check(await load("res://tests/made_up.gd").hold(game, on), "the world %s" % ("waits for what is made up" if on else "goes on"))
+	_check(await _made_up().hold(game, on), "the world %s" % ("waits for what is made up" if on else "goes on"))
 
 
 ## As if this page had come up just now, however long the frames since then were.
@@ -1354,3 +1354,8 @@ func _finish() -> void:
 	for e in broken:
 		printerr("  ", e)
 	quit(0 if failures.is_empty() and broken.is_empty() else 1)
+
+
+## From beside this script and not from res://, because the exported game that this also runs against has no tests in it.
+func _made_up() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().path_join("made_up.gd"))

@@ -937,7 +937,7 @@ func _wild() -> void:
 ## Everything about heroes with something of everything on it, by focus alone and in large letters. `_road` plays the real thing.
 func _heroes() -> void:
 	var heroes: GDScript = load("res://ui/heroes/heroes.gd")
-	var made_up: GDScript = load("res://tests/made_up.gd")
+	var made_up: GDScript = _made_up()
 	var other: int = game.civs().filter(func(c: Dictionary) -> bool: return int(c.id) != game.my_civ())[0].id
 	for scale: float in [1.0, 1.5]:
 		await _letters(scale)
@@ -1145,7 +1145,7 @@ func _letters(scale: float) -> void:
 
 ## Nothing sticks out of the screen, and no line of text out of its window.
 func _fits(what: Control, where: String) -> void:
-	load("res://tests/made_up.gd").arrive(what)
+	_made_up().arrive(what)
 	var screen := root.get_visible_rect().grow(1.0)
 	_check(screen.encloses(what.get_global_rect()), "%s fits on the screen: %s in %s" % [where, what.get_global_rect(), screen])
 
@@ -1815,7 +1815,7 @@ func _forget() -> void:
 
 ## See `made_up.gd`.
 func _hold(on: bool) -> void:
-	_check(await load("res://tests/made_up.gd").hold(game, on), "the world %s" % ("waits for what is made up" if on else "goes on"))
+	_check(await _made_up().hold(game, on), "the world %s" % ("waits for what is made up" if on else "goes on"))
 
 
 ## As if the window on top had come up just now, or as if it went on listening in `left` milliseconds, however long the frames since
@@ -1870,3 +1870,8 @@ func _finish() -> void:
 	for e in broken:
 		printerr("  ", e)
 	quit(0 if failures.is_empty() and broken.is_empty() else 1)
+
+
+## From beside this script and not from res://, because the exported game that this also runs against has no tests in it.
+func _made_up() -> GDScript:
+	return load((get_script() as Script).resource_path.get_base_dir().path_join("made_up.gd"))
