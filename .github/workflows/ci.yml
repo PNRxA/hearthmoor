@@ -68,6 +68,7 @@ jobs:
         shell: bash
     env:
       CARGO_PROFILE_RELEASE_LTO: "off"
+      BROKEN: "SCRIPT ERROR|Parse Error|Failed to load"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -78,20 +79,23 @@ jobs:
       - run: scripts/build.sh --release
       - name: Import
         run: godot --headless --path game --import
+      # run.sh repeats the checks that failed in annotations, which can be read without the log.
       - name: Smoke test
-        run: timeout 600 godot --headless --path game --script res://tests/smoke.gd
+        run: |
+          bash .github/scripts/run.sh -t 10 -n '^smoke' "Smoke test" \
+            godot --headless --path game --script res://tests/smoke.gd
       - name: Every window opens without script errors
         run: |
-          timeout 600 godot --headless --path game --script res://tests/ui.gd 2>&1 | tee ui.log
-          ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load' ui.log
+          bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^ui' "Every window opens" \
+            godot --headless --path game --script res://tests/ui.gd
       - name: Every window can be used with a gamepad
         run: |
-          timeout 600 godot --headless --path game --script res://tests/pad.gd 2>&1 | tee pad.log
-          ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load' pad.log
+          bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^pad' "Gamepad" \
+            godot --headless --path game --script res://tests/pad.gd
       - name: Title screen without script errors
         run: |
-          timeout 120 godot --headless --path game --quit-after 120 2>&1 | tee title.log
-          ! grep -E 'SCRIPT ERROR|Parse Error|Failed to load' title.log
+          bash .github/scripts/run.sh -t 2 -f "$BROKEN" "Title screen" \
+            godot --headless --path game --quit-after 120
 
   art:
     name: Art is up to date
