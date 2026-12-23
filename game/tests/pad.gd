@@ -7,6 +7,8 @@ const SAVE := "Gamepad Test"
 ## The world of somebody else, which we join.
 const HOST := "Gamepad Test Host"
 const ROAD := "Gamepad Test Road"
+## Unsaved work of whoever runs this, which the workshop would ask about.
+const LOST := "user://recovery.cfg"
 const TIMEOUT_MS := 60_000
 const WILD_CHOICES: Array[String] = ["mud_bill", "green_shoots", "cold_hearths", "dam_across_the_stream", "meet_stag", "meet_moss",
 	"meet_winter", "meet_alderman", "meet_fathom"]
@@ -105,6 +107,8 @@ func _initialize() -> void:
 		settings._values[key] = settings.DEFAULTS[key]
 	bindings = load("res://ui/pad/bindings.gd")
 	bindings.apply()
+	var lost := FileAccess.get_file_as_bytes(LOST) if FileAccess.file_exists(LOST) else PackedByteArray()
+	DirAccess.remove_absolute(LOST)
 	_forget()
 	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
@@ -113,6 +117,8 @@ func _initialize() -> void:
 	await _title()
 	await _rebinding()
 	await _workshop()
+	await _unsaved()
+	await _long_words()
 	await _network()
 	await _opening()
 	await _errands()
@@ -128,6 +134,8 @@ func _initialize() -> void:
 	game.leave()
 	await _frames(3)
 	_forget()
+	if not lost.is_empty():
+		FileAccess.open(LOST, FileAccess.WRITE).store_buffer(lost)
 	settings._values = before
 	settings._save()
 	_finish()
@@ -946,11 +954,50 @@ func _heroes() -> void:
 			_fits(w[1], str(w[0]) + at)
 			(w[1] as Control).close()
 			await _frames(2)
+		await _on_the_road(hud, heroes, other, at)
 		heroes.pretend = {}
 		hud._road.refresh()
 		hud._close_all()
 	await _letters(1.0)
 	game.set_speed(1)
+
+
+## From how it went to the next question, with somebody who presses too fast, and along with friends to the first fire.
+func _on_the_road(hud: Node, heroes: GDScript, other: int, at: String) -> void:
+	var trip: Dictionary = heroes.pretend.trips[0]
+	hud._road.open_scene(int(trip.id))
+	await create_timer(0.7).timeout
+	trip.merge({"step": 2, "pages": [trip.pages[0], trip.pages[0]]}, true)
+	hud._road._scene.refresh()
+	await create_timer(0.5).timeout
+	var told: Control = hud._road._scene
+	_check(told.told(), "it tells how it went while the next question waits" + at)
+	await _all_reachable("how it went" + at)
+	await _press("south")
+	var next: Control = hud._road._scene
+	_check(next != null and next != told and not next.told(), "going on leads to the next question" + at)
+	if next == null:
+		return
+	# Advice closes the window at once, so a press that slips through shows.
+	trip.civ = other
+	await _press("south")
+	await _press("south")
+	_check(hud._road._scene == next, "which nobody answers by accident" + at)
+	trip.civ = game.my_civ()
+	await create_timer(0.7).timeout
+	_held("the next question" + at)
+	next.close()
+	await _frames(2)
+	var join: Dictionary = heroes.pretend.invites[1]
+	var plan: Control = load("res://ui/heroes/plan_win.gd").new({"quest": join.quest, "depth": join.depth, "join": join.id, "party": join.party})
+	hud.open_window(plan)
+	await _all_reachable("joining friends" + at)
+	# It opened without a press, and what is pressed at once is not meant for it.
+	await create_timer(0.7).timeout
+	await _choose("goes 1", "joining friends" + at)
+	_check(plan._party == [1] and plan._why.text in ["", "You cannot pay for that yet."], "one friend may join those who look for the first fire%s: %s %s" % [at, plan._party, plan._why.text])
+	plan.close()
+	await _frames(2)
 
 
 ## A hero from the first word to the end of an expedition, with nothing but the gamepad. The world runs fast, and stands still
@@ -1036,10 +1083,10 @@ func _road() -> void:
 		answered += 1
 		_check(await _until(func() -> bool: return not is_instance_valid(scene) or scene._left == null), "and it tells how it went")
 		if is_instance_valid(scene) and hud._windows.has(scene):
-			await _frames(3)
+			await create_timer(0.45).timeout
 			_held("how it went")
 			await _press("south")
-			_check(hud._road._scene == null, "one press goes on")
+			_check(not is_instance_valid(scene) or not hud._windows.has(scene), "one press goes on")
 	_check(answered > 0, "something happened on the way")
 	_check(await _until(func() -> bool: return o.call().past.size() == 1), "the story is kept")
 	await _still(true)
@@ -1098,6 +1145,29 @@ func _fits(what: Control, where: String) -> void:
 
 ## Windows change under the fingers all the time. The focus must stay with what it was on, or as near as it gets.
 func _refreshing() -> void:
+	# A long story waits until somebody has read it.
+	var story := "The ferry came back without a ferryman. ".repeat(17).strip_edges()
+	game.notice.emit("good", story, Vector2i(-1, -1))
+	game.notice.emit("info", "Something short.", Vector2i(-1, -1))
+	await _frames(3)
+	var news: Node = main._hud.notices
+	var row: Control = news.get_children().filter(func(c: Node) -> bool: return c.get_meta("text") == story)[0]
+	_check(not row.has_meta("fade") and news.get_child(0).has_meta("fade"), "only short news fades by itself")
+	_check(row.size.y < 200.0, "it does not fill the screen: %s" % row.size)
+	for i in 8:
+		game.notice.emit("info", "More news, %d." % i, Vector2i(-1, -1))
+	await _frames(3)
+	_check(is_instance_valid(row) and not row.is_queued_for_deletion(), "other news does not push it out")
+	_check(news.get_child(0).get_meta("text") == "More news, 7.", "and still comes through")
+	pad.map.enter_hud(news)
+	await create_timer(0.8).timeout
+	if await _walk_to(row, "a long story"):
+		await _press("south")
+	var page: Control = nav.scope()
+	_check(page != null and page.get_script() == load("res://ui/hud/read_win.gd") and page._text == story, "all of it is in a window of its own: %s, %s" % [page, main._hud._windows])
+	await _all_reachable("a long story")
+	await _press("east")
+	_check(main._hud._windows.is_empty(), "which stays until it is closed")
 	var hud: Node = main._hud
 	for id: String in hud.PANELS:
 		hud.toggle_panel(id)
@@ -1250,6 +1320,19 @@ func _click(at: Vector2) -> void:
 		await _frames(2)
 
 
+## A key of the keyboard, with the letter it writes.
+func _key(code: Key, letter := "") -> void:
+	for down: bool in [true, false]:
+		var k := InputEventKey.new()
+		k.keycode = code
+		k.physical_keycode = code
+		k.unicode = letter.unicode_at(0) if not letter.is_empty() else 0
+		k.pressed = down
+		Input.parse_input_event(k)
+		Input.flush_buffered_events()
+		await _frames(2)
+
+
 # --- Helpers -----------------------------------------------------------------------
 
 # --- Made by players ------------------------------------------------------------------
@@ -1258,7 +1341,7 @@ func _pick_in(box: Control, text: String) -> Button:
 	for b: Button in box.find_children("*", "Button", true, false):
 		if b.is_visible_in_tree() and (b.text == text or b.accessibility_name == text):
 			return b
-	_fail("there is no button '%s'" % text)
+	_fail("there is no button '%s' in %s" % [text, box.get("title")])
 	return null
 
 
@@ -1402,6 +1485,229 @@ func _workshop() -> void:
 		shop.call("delete", ["scenario", id])
 
 
+## What is not saved survives whatever ends the program, and the hands of a painter who opens a wheel.
+func _unsaved() -> void:
+	var shop := func(what: String, args: Array = []) -> Variant: return ClassDB.class_call_static.callv(["Workshop", what] + args)
+	var copies: GDScript = load("res://ui/workshop/recovery.gd")
+	copies.drop_all()
+	var quits: Array[int] = []
+	main._quit = func() -> void: quits.append(1)
+	var close := func() -> void: root.propagate_notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	var asked := func() -> bool: return main._asking != null
+	close.call()
+	await _frames(2)
+	_check(quits.size() == 1 and not asked.call(), "with nothing to lose the window simply closes")
+	quits.clear()
+	shop.call("new_map", [{"w": 64, "h": 64, "name": "ef"}])
+	shop.call("describe_map", ["ef", "", "One\nTwo"])
+	main._menu.edit_map.emit()
+	_check(await _until(func() -> bool: return main._editor != null), "a new map lies on the desk")
+	var ed: Node = main._editor
+	await _frames(10)
+	await _press("north")
+	await _press("east")
+	var at := func(tile: Vector2i) -> Dictionary: return shop.call("look_at", [tile])
+	var state := func() -> Dictionary: return shop.call("map_state")
+	# A wheel ends the stroke, and letting go of the brush afterwards goes nowhere.
+	shop.call("take_tool", [{"tool": "ground", "what": "sand"}])
+	await _go_to(Vector2i(30, 30))
+	_button("south", true)
+	await _frames(3)
+	_check(at.call(Vector2i(30, 30)).terrain == "sand", "the brush paints")
+	_button("l2", true)
+	await _frames(3)
+	_check(pad.map.wheel != null and not ed._pad._painting, "a wheel takes the brush off the map")
+	_button("south", false)
+	await _frames(2)
+	# Let go of without a choice, the wheel stays until the back button.
+	_button("l2", false)
+	await _frames(3)
+	await _press("east")
+	_check(pad.map.wheel == null, "the wheel is gone")
+	await _go_to(Vector2i(30, 38))
+	_check(at.call(Vector2i(30, 38)).terrain != "sand", "it does not go on by itself")
+	await _press("l1")
+	_check(at.call(Vector2i(30, 30)).terrain != "sand", "and the stroke can be undone")
+	# Lines stay lines in the window with the letters.
+	await _wheel("back", "Name and description")
+	# A window that opens by itself is deaf for a moment.
+	await create_timer(0.8).timeout
+	var about: Control = nav.scope()._about
+	nav.focus(about)
+	await _press("south")
+	await _do("Save")
+	_check(about.value() == "One\nTwo", "looking at a long text changes nothing: %s" % about.value().c_escape())
+	nav.focus(about)
+	await _press("south")
+	nav.focus(nav.scope()._field)
+	await _press("south")
+	var keys: Control = nav.scope()
+	while keys._at.y != keys._keys.size() - 1:
+		await _press("down")
+	while keys._keys[keys._at.y][keys._at.x].text != "New line":
+		await _press("right")
+	await _press("south")
+	await _write("x")
+	await _press("start")
+	_check(about.value().to_lower() == "one\ntwo\nx", "the letters can begin a line: %s" % about.value().c_escape())
+	await _press("east")
+	_check(ed._windows.is_empty() and str(state.call().about).to_lower() == "one\ntwo\nx", "leaving the window keeps what was written: %s" % str(state.call().about).c_escape())
+	# Every single click counts, also for those who draw lines with two of them.
+	settings.put("tap_drag", true)
+	shop.call("take_tool", [{"tool": "start"}])
+	ed.view.focus_tile(Vector2i(32, 32))
+	await create_timer(1.0).timeout
+	for i in 4:
+		var tile := Vector2(26 + (i % 2) * 12, 26 + (i / 2) * 12)
+		var cam: Rect2 = ed.view.camera_rect()
+		await _click(((tile + Vector2(0.5, 0.5) - cam.position) / cam.size * Vector2(root.size)).round())
+		_check(state.call().starts == i + 1, "click %d puts down a starting place: %s" % [i + 1, state.call().starts])
+	settings.put("tap_drag", false)
+	# Four are too many for so small a map.
+	await _press("north")
+	await _press("east")
+	for i in 3:
+		await _press("l1")
+	_check(state.call().starts == 1, "each click is undone by itself")
+	# Closing the window.
+	await _press("north")
+	await _press("east")
+	close.call()
+	await create_timer(0.8).timeout
+	_check(asked.call() and quits.is_empty(), "closing the window asks about a map that is not saved")
+	await _all_reachable("close the window")
+	close.call()
+	await _do("Stay")
+	_check(not asked.call() and quits.is_empty() and main._editor == ed, "and it can stay open")
+	_check(FileAccess.file_exists(copies.PATH), "a copy is kept meanwhile")
+	await _wheel("back", "Try it out")
+	if await _until(func() -> bool: return main._hud != null and not game.my_buildings("town_center").is_empty()):
+		await _until(func() -> bool: return nav.scope() == null)
+		close.call()
+		await create_timer(0.8).timeout
+		_check(asked.call() and quits.is_empty(), "it asks while the map is tried out too")
+		await _do("Stay")
+		await _press("start")
+		await _do("Back to the workshop")
+		await _until(func() -> bool: return main._editor != null)
+		await _frames(10)
+	else:
+		_fail("the map cannot be tried out: %s" % [main._editor.findings if main._editor != null else nav.scope()])
+		return
+	# As if the program had died and been started again.
+	copies.keep()
+	copies._ours = {}
+	main._editor.leave_requested.emit()
+	await _frames(10)
+	_check(not shop.call("has_map"), "the desk is empty")
+	await create_timer(0.8).timeout
+	await _all_reachable("unsaved work")
+	await _do("Go on with it")
+	_check(await _until(func() -> bool: return main._editor != null), "the copy opens")
+	await _frames(10)
+	_check(state.call().starts == 1 and state.call().name == "ef" and not state.call().saved, "with all that was in it: %s" % state.call())
+	close.call()
+	await create_timer(0.8).timeout
+	await _do("Leave it")
+	_check(quits.size() == 1 and copies.found().is_empty() and not FileAccess.file_exists(copies.PATH), "who leaves it is not asked again")
+	main._editor.leave_requested.emit()
+	await _frames(10)
+	_check(nav.scope() == main._menu._win, "nothing is offered now")
+	# The same for a scenario.
+	var table: GDScript = load("res://ui/workshop/scenario_editor.gd")
+	main._menu._win.write("")
+	await _frames(5)
+	table.form.name = "gh"
+	nav.scope()._changed()
+	copies.keep()
+	copies._ours = {}
+	table.saved = true
+	main._menu.open_workshop("scenario")
+	await create_timer(0.8).timeout
+	await _do("Go on with it")
+	_check(nav.scope().get_script() == table and table.form.name == "gh" and not table.saved, "a scenario comes back as well")
+	close.call()
+	await create_timer(0.8).timeout
+	_check(asked.call(), "and is asked about")
+	await _do("Save and leave")
+	_check(quits.size() == 2 and table.saved and table.id == "gh", "it is saved before the window closes: %s" % table.id)
+	shop.call("delete", ["scenario", "gh"])
+	main._menu.close_window()
+	copies.drop_all()
+	main._quit = func() -> void: quit()
+	await _frames(5)
+
+
+## The scenario editor with large letters, and with a keyboard that moves the focus.
+func _long_words() -> void:
+	var table: GDScript = load("res://ui/workshop/scenario_editor.gd")
+	for sizes: Array in [[1.5, 1.25], [1.0, 1.5], [1.5, 1.0], [1.5, 1.5]]:
+		settings.put("ui_scale", sizes[0])
+		settings.put("text_size", sizes[1])
+		await _frames(5)
+		main._menu.open_workshop("scenario")
+		main._menu._win.write("")
+		await _frames(5)
+		var win: Control = nav.scope()
+		for i in 4:
+			table.form.get_or_add("happening", []).append({"when": {"after_minutes": 5 + i}, "text": "Something happens.", "then": {"gives": {"gold": 10}}})
+			table.form.get_or_add("realm", []).append({"name": "Realm %d" % i, "culture": "aldermoor"})
+		await _press("right")
+		for page: Array in table.PAGES:
+			win._tabs.select(page[0])
+			win._turn(page[0])
+			await _frames(3)
+			await _all_reachable("scenario %s at %s" % [page[0], sizes])
+			for text: String in ["Add an event", "Add a realm"]:
+				var add: Array = win._sheet.get_children().filter(func(c: Node) -> bool: return c is Button and c.text == text)
+				if not add.is_empty():
+					nav.focus(win._tabs.button(page[0]))
+					await _walk_to(add[0], "%s at %s" % [text, sizes])
+		table.saved = true
+		main._menu.close_window()
+		await _frames(3)
+	settings.put("ui_scale", 1.0)
+	settings.put("text_size", 1.0)
+	settings.put("key_focus", true)
+	await _frames(5)
+	main._menu.open_workshop("scenario")
+	main._menu._win.write("")
+	await _frames(5)
+	var win: Control = nav.scope()
+	await _key(KEY_DOWN)
+	_check(not pad.on and pad.keys_on, "the keyboard moves the focus")
+	var long: Control = win._sheet.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n.get_script() == load("res://ui/workshop/long_text.gd"))[0]
+	nav.focus(long)
+	await _key(KEY_ENTER)
+	_check(long._edit.has_focus(), "Enter begins to write")
+	await _key(KEY_A, "a")
+	await _key(KEY_ENTER)
+	await _key(KEY_B, "b")
+	await _key(KEY_SPACE, " ")
+	await _key(KEY_UP)
+	await _key(KEY_END)
+	await _key(KEY_C, "c")
+	_check(table.form.get("tagline") == "ac\nb", "a long text can be written with the keyboard: %s" % str(table.form.get("tagline")).c_escape())
+	await _key(KEY_ESCAPE)
+	_check(nav.scope() == win and nav.current == long and not long._edit.has_focus(), "Escape only leaves the text")
+	await _key(KEY_ENTER)
+	await _key(KEY_TAB)
+	_check(nav.current != long and not long._edit.has_focus(), "Tab goes on from it")
+	win._tabs.select("world")
+	win._turn("world")
+	await _frames(3)
+	var list: Control = win._sheet.find_children("*", "OptionButton", true, false)[0]
+	nav.focus(list)
+	await _key(KEY_ENTER)
+	_check(nav.scope().get_script() == load("res://ui/pad/pick_list.gd"), "Enter opens a list")
+	await _key(KEY_ESCAPE)
+	_check(nav.scope() == win and main._menu._win != null, "Escape closes the list and nothing else")
+	settings.put("key_focus", false)
+	table.saved = true
+	main._menu.close_window()
+	await _press("down")
+
+
 func _do_title(text: String) -> void:
 	var b: Button = main._menu._column.get_children().filter(func(c: Button) -> bool: return c.text == text)[0]
 	if await _walk_to(b, "title"):
@@ -1476,7 +1782,7 @@ func _write_scenario(shop: Callable) -> void:
 	await _do("Save")
 	_check(table.saved and table.id == "cd", "it is saved as %s" % table.id)
 	await _do("Try it out")
-	_check(await _until(func() -> bool: return main._hud != null and not game.my_buildings("town_center").is_empty()), "the scenario can be played at once")
+	_check(await _until(func() -> bool: return main._hud != null and not game.my_buildings("town_center").is_empty()), "the scenario can be played at once: %s" % nav.scope())
 	if main._hud == null:
 		return
 	await _frames(10)

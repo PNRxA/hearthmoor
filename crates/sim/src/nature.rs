@@ -226,6 +226,9 @@ impl Sim {
 
     /// Raises a dilemma as soon as the realm has time for it.
     fn ask(&mut self, c: usize, d: Dilemma) {
+        if d.is_untold() {
+            return;
+        }
         let now = self.tick;
         let civ = &mut self.civs[c];
         let pending = civ.life.sequels.iter().any(|s| s.0 == d) || civ.dilemma.is_some_and(|o| o.0 == d);

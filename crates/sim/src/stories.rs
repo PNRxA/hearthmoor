@@ -79,6 +79,9 @@ impl Sim {
 
     /// Whether a dilemma can come up by itself now, or its sequel still makes sense.
     pub(crate) fn story_fits(&self, c: usize, d: D) -> bool {
+        if d.is_untold() {
+            return false;
+        }
         let civ = &self.civs[c];
         let id = CivId(c as u16);
         if let Some(t) = d.tale() {

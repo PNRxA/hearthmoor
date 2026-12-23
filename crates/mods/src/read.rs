@@ -107,11 +107,12 @@ pub fn parse(file: &str, text: &[u8]) -> Result<Table, Problem> {
         return Err(wrong(format!("This file is too large. It may have {most} KB at most.")));
     }
     let text = std::str::from_utf8(text).map_err(|_| wrong("This file is not UTF-8 text.".into()))?;
-    if depth(text) > limits::DEPTH {
+    let (depth, dots) = shape(text);
+    if depth > limits::DEPTH {
         return Err(wrong("There are too many brackets within brackets.".into()));
     }
     // `a.a.a.a = 1` makes a table for every dot.
-    if text.lines().any(|l| l.bytes().filter(|b| *b == b'.').count() > 200) {
+    if dots > limits::DOTS {
         return Err(wrong("There are too many dots in one line.".into()));
     }
     let table: Table = text.parse().map_err(|e: toml::de::Error| {
@@ -129,21 +130,60 @@ pub fn parse(file: &str, text: &[u8]) -> Result<Table, Problem> {
     Ok(table)
 }
 
-/// The most brackets that are ever open at once. Those in texts count too, which does no harm.
-fn depth(text: &str) -> usize {
-    let (mut now, mut most) = (0usize, 0);
-    for b in text.bytes() {
-        match b {
-            b'[' | b'{' => {
-                now += 1;
-                most = most.max(now);
+/// The most brackets that are ever open at once, and the most dots in one line. What is in texts and comments does not count: a map is
+/// a text full of dots. Nothing can hide in a text that is never closed, because a short one ends with its line here, and one
+/// in triple quotes that goes on to the end of the file has nothing after it.
+fn shape(text: &str) -> (usize, usize) {
+    let b = text.as_bytes();
+    let run = |from: usize, q: u8| b[from..].iter().take(6).take_while(|c| **c == q).count();
+    let (mut open, mut deepest, mut dots, mut most) = (0usize, 0, 0usize, 0);
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'#' => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
             }
-            b']' | b'}' => now = now.saturating_sub(1),
-            // A bracket that stays open does so to the end of its table at the latest, and tables begin on lines of their own.
+            q @ (b'"' | b'\'') => {
+                let long = run(i, q) >= 3;
+                i += if long { 3 } else { 1 };
+                while i < b.len() {
+                    if b[i] == b'\\' && q == b'"' {
+                        // Whatever follows is part of the text, apart from the end of a line.
+                        i += if !long && b.get(i + 1) == Some(&b'\n') { 1 } else { 2 };
+                    } else if long && b[i] == q {
+                        // Up to two quotes just before the three at the end belong to the text.
+                        let n = run(i, q).min(5);
+                        i += n;
+                        if n >= 3 {
+                            break;
+                        }
+                    } else if !long && (b[i] == q || b[i] == b'\n') {
+                        i += usize::from(b[i] == q);
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+                continue;
+            }
+            b'[' | b'{' => {
+                open += 1;
+                deepest = deepest.max(open);
+            }
+            b']' | b'}' => open = open.saturating_sub(1),
+            b'.' => {
+                dots += 1;
+                most = most.max(dots);
+            }
+            b'\n' => dots = 0,
             _ => {}
         }
+        i += 1;
     }
-    most
+    (deepest, most)
 }
 
 fn measure(v: &Value, level: usize, too_deep: &mut bool) {
@@ -161,18 +201,46 @@ fn measure(v: &Value, level: usize, too_deep: &mut bool) {
 /// Lower case letters, digits and underscores. Used for file names too, so nothing else gets through.
 pub fn is_id(s: &str) -> bool {
     let ok = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
-    (1..=limits::ID).contains(&s.len()) && s.starts_with(|c: char| c.is_ascii_lowercase()) && s.chars().all(ok)
+    (1..=limits::ID).contains(&s.len())
+        && s.starts_with(|c: char| c.is_ascii_lowercase())
+        && s.chars().all(ok)
+        && !is_device(s)
+}
+
+/// Windows opens a printer or the like instead of a file of this name, whatever its ending.
+pub fn is_device(s: &str) -> bool {
+    let port = |p: &str| {
+        s.strip_prefix(p)
+            .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+    };
+    matches!(s, "con" | "prn" | "aux" | "nul") || port("com") || port("lpt")
+}
+
+/// Marks that cannot be seen, or that turn the direction of everything after them.
+fn unseen(c: char) -> bool {
+    c.is_control() && c != '\n'
+        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
+}
+
+/// A text that somebody typed, so that it can be written and read again: [`text_trouble`] finds nothing in it.
+pub fn clean(s: &str, most: usize) -> String {
+    let fits = |c: char| match c {
+        '[' => '(',
+        ']' => ')',
+        '\t' => ' ',
+        c => c,
+    };
+    let s: String = s.chars().map(fits).filter(|c| !unseen(*c)).collect();
+    let s: String = s.trim().chars().take(most).collect();
+    s.trim_end().into()
 }
 
 /// What is wrong with a text, if anything.
 pub fn text_trouble(s: &str, most: usize) -> Option<String> {
-    // Marks that turn the direction of everything after them.
-    let sneaky =
-        |c: char| matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}');
     let n = s.chars().count();
     if n > most {
         Some(format!("This text has {n} characters. There is room for {most}."))
-    } else if s.chars().any(|c| c.is_control() && c != '\n' || sneaky(c)) {
+    } else if s.chars().any(unseen) {
         Some("This text has invisible control characters in it.".into())
     } else if s.contains(['[', ']']) {
         Some("Square brackets cannot be used in texts.".into())
@@ -277,6 +345,15 @@ impl<'a> Page<'a> {
             self.wrong(key, "This is missing.");
         }
     }
+    /// The id of something in the library, or `mod_id/its_id`.
+    pub fn reference(&self, key: &'static str) -> String {
+        let s = self.needs_text(key, limits::ID * 2 + 1);
+        let fine = s.split_once('/').map_or(is_id(&s), |(m, i)| is_id(m) && is_id(i));
+        if !s.is_empty() && !fine {
+            self.wrong(key, ID_RULE);
+        }
+        s
+    }
     pub fn id(&self, key: &'static str) -> String {
         let s = self.needs_text(key, limits::ID);
         if !s.is_empty() && !is_id(&s) {
@@ -342,10 +419,7 @@ impl<'a> Page<'a> {
         let got = v.as_str().and_then(find);
         if got.is_none() {
             let known = known.join(", ");
-            self.wrong(
-                key,
-                format!("Nothing is known by this name. It has to be one of these: {known}."),
-            );
+            self.wrong(key, format!("{UNKNOWN} It has to be one of these: {known}."));
         }
         got
     }
@@ -487,10 +561,7 @@ impl<'a> Page<'a> {
                 Some(t) => out.push((t, at, v)),
                 None => {
                     let known = known.join(", ");
-                    self.wrong(
-                        &at,
-                        format!("Nothing is known by this name. It has to be one of these: {known}."),
-                    );
+                    self.wrong(&at, format!("{UNKNOWN} It has to be one of these: {known}."));
                 }
             }
         }
@@ -498,5 +569,6 @@ impl<'a> Page<'a> {
     }
 }
 
+pub const UNKNOWN: &str = "Nothing is known by this name.";
 pub const ID_RULE: &str = "A name for files and references may only have small letters a to z, digits and underscores, has to begin with a \
-                           letter, and has 32 characters at most.";
+                           letter, and has 32 characters at most. Windows keeps a few names for itself, such as con, aux and nul.";

@@ -22,11 +22,22 @@ func build() -> void:
 	body.add_child(Form.row("Made by", _author))
 	body.add_child(Ui.label("Description", "Muted"))
 	body.add_child(_about)
-	var ok := Ui.button("Done", "", func() -> void:
-		Workshop.describe_map(_name.text, _author.text, _about.value())
-		close(), "PrimaryButton")
+	var ok := Ui.button("Done", "", close, "PrimaryButton")
 	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	body.add_child(ok)
+
+
+## What was written counts, however the window is left.
+func apply() -> void:
+	var now: Array[String] = [_name.text.strip_edges(), _author.text.strip_edges(), _about.value()]
+	if now != [str(_state["name"]), str(_state["author"]), str(_state["about"])]:
+		Workshop.describe_map(now[0], now[1], now[2])
+		_state = Workshop.map_state()
+
+
+func close() -> void:
+	apply()
+	super()
 
 
 func first_focus() -> Control:

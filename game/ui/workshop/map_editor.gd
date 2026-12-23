@@ -113,6 +113,9 @@ func _build_bar() -> void:
 	Ui.tip(_save, "Save (Ctrl + S)")
 	_try = Ui.button("Try it out", "play", try_out, "PrimaryButton")
 	Ui.tip(_try, "Try it out\nStarts a world on this map at once. When you leave it you are back here, and nothing that happened is kept.")
+	# On a narrow screen they show only their pictures.
+	_save.accessibility_name = "Save"
+	_try.accessibility_name = "Try it out"
 	_bar = Ui.box("TipPanel", Ui.hbox(8, [menu, _name, _undo, _redo, _save, _try]))
 	_bar.mouse_filter = Control.MOUSE_FILTER_STOP
 	_root.add_child(_bar)
@@ -332,6 +335,7 @@ func _save_now(then: Callable) -> String:
 	var made: Dictionary = Workshop.save_map()
 	if str(made["error"]).is_empty():
 		toast("Saved", false)
+		Recovery.keep()
 		_refresh()
 		if then.is_valid():
 			then.call_deferred()
@@ -387,6 +391,13 @@ func _open(w: Win) -> void:
 	Pad.nav.look_again()
 
 
+## Takes over what is written in a window that is still open.
+func settle() -> void:
+	for w in _windows:
+		if w is DescribeWin:
+			(w as DescribeWin).apply()
+
+
 func open_menu() -> void:
 	if _windows.is_empty():
 		_open(EditorMenu.new(self))
@@ -413,6 +424,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed:
 		return
+	# Something else lies over us, such as a list to choose from.
+	var over := Pad.nav.scope()
+	if over != null and over != _root and not (over is Win and _windows.has(over)):
+		return
 	if k.is_command_or_control_pressed():
 		if not _windows.is_empty():
 			return
@@ -431,12 +446,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if k.is_action("back") and not k.is_echo():
-		if Pad.nav.scope() == null or _windows.has(Pad.nav.scope()) or Pad.nav.in_hud:
-			if Pad.nav.in_hud:
-				_pad.leave_hud()
-			else:
-				back()
-			get_viewport().set_input_as_handled()
+		if over == _root and Pad.nav.in_hud:
+			_pad.leave_hud()
+		else:
+			back()
+		get_viewport().set_input_as_handled()
 		return
 	if not _windows.is_empty():
 		return

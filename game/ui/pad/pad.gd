@@ -303,6 +303,17 @@ func _key(k: InputEventKey) -> void:
 	use_pad(false)
 	if not _keys_wanted():
 		return
+	var writing := get_viewport().gui_get_focus_owner() as TextEdit
+	if writing != null and nav.scope() != null and nav.scope().is_ancestor_of(writing):
+		# Arrows, Enter and Space belong to a long text. Tab goes on from it, and Escape only leaves it.
+		if not k.keycode in [KEY_TAB, KEY_ESCAPE]:
+			return
+		_use_keys(true)
+		nav.leave_text(writing)
+		if k.keycode == KEY_TAB:
+			nav.step(-1 if k.shift_pressed else 1)
+		get_viewport().set_input_as_handled()
+		return
 	var typing := get_viewport().gui_get_focus_owner() is LineEdit
 	var way: Vector2 = {KEY_UP: Vector2.UP, KEY_DOWN: Vector2.DOWN, KEY_LEFT: Vector2.LEFT, KEY_RIGHT: Vector2.RIGHT}.get(k.keycode, Vector2.ZERO)
 	if nav.scope() == null or typing and k.keycode != KEY_TAB and way.y == 0.0:

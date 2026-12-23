@@ -21,7 +21,10 @@ func build() -> void:
 	var has: Variant = (h["gear"] as Dictionary)[_slot]
 	if has != null:
 		var line := Ui.hbox(8, [Ui.img(Ui.icon("home"), 32), Ui.para("Leave it at home: %s" % Db.label("relics", str(has)), "")])
-		list.add_child(Heroes.card(line, _take.bind(str(has), null)))
+		var leave := Heroes.card(line, _take.bind(str(has), null))
+		leave.accessibility_name = "Leave it at home: %s" % Db.label("relics", str(has))
+		leave.set_meta("nav_id", "leave")
+		list.add_child(leave)
 	for r: Dictionary in Heroes.own()["relics"]:
 		var id := str(r["relic"])
 		var d := Db.entry("relics", id)
@@ -36,6 +39,7 @@ func build() -> void:
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var c := Heroes.card(Ui.hbox(8, [Ui.img(Ui.icon("relic/" + id), 32), v]), _take.bind(id, _hero))
 		c.disabled = not by.is_empty() and str(by["post"]) != "home"
+		c.accessibility_name = str(d["name"])
 		c.set_meta("nav_id", "relic " + id)
 		Ui.tip(c, Heroes.relic_tip(id))
 		list.add_child(c)

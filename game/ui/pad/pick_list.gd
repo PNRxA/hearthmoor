@@ -44,6 +44,14 @@ func pad_action(action: String, pressed: bool) -> bool:
 	return false
 
 
+## The back key too, before whatever is open behind the list hears of it.
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.is_action_pressed("back") and Pad.nav.scope() == self:
+		close()
+		Pad.nav.look_again()
+		get_viewport().set_input_as_handled()
+
+
 func _pick(i: int) -> void:
 	if is_instance_valid(_from):
 		_from.select(i)

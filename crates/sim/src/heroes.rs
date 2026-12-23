@@ -167,6 +167,10 @@ impl Heroes {
     pub fn band(&self, c: usize) -> Option<&Band> {
         self.bands.get(c)
     }
+    /// Who would like to be a hero of a realm just now.
+    pub fn asking(&self, c: usize) -> Option<u32> {
+        self.band(c)?.asking.as_ref().map(|a| a.id)
+    }
     fn lead(&self, unit: UnitId) -> Option<&Lead> {
         self.leads.iter().find(|l| l.unit == unit.0)
     }
@@ -263,7 +267,8 @@ impl Sim {
         if !self.heroes.on {
             return;
         }
-        // Each part has its own tick of the second.
+        self.walkers_step();
+        // Each of the others has its own tick of the second.
         match self.tick % SECOND {
             2 => self.trips_step(),
             4 => {
@@ -296,6 +301,8 @@ impl Sim {
     /// The realm is no more. Its heroes scatter, and so do its treasures.
     pub(crate) fn heroes_fall(&mut self, civ: CivId) {
         let c = usize::from(civ.0);
+        // What hangs in a hall that somebody has just taken goes to them, not back into the hills.
+        self.relics_step();
         for l in &mut self.heroes.relics {
             if l.owner() == Some(civ) {
                 *l = Lies::Hidden;

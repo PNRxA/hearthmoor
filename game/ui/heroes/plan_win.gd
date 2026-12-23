@@ -144,7 +144,8 @@ func _refusal(cost: Dictionary) -> String:
 		return "Choose who goes."
 	if _party.size() > most:
 		return "That is one too many." if _party.size() == most + 1 else "That is too many."
-	if str(_place["quest"]) == "first_fire":
+	# It takes that many together, and whoever asks for company has seen to it already.
+	if _join < 0 and str(_place["quest"]) == "first_fire":
 		var level := int(Heroes.rules()["fire_level"])
 		if _party.size() < int(Heroes.rules()["fire_party"]):
 			return "It takes %d heroes to look for the First Fire." % int(Heroes.rules()["fire_party"])

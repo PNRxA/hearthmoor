@@ -167,6 +167,11 @@ impl Game {
         };
         let (sim, sessions, loadout) = match saved {
             Some((mut sessions, world)) => {
+                if let Some(t) = &cfg.trouble {
+                    tracing::warn!(
+                        "the settings ask for something that cannot be used. This world was made before and goes on without it: {t}"
+                    );
+                }
                 let loadout = sessions.kept.find(&Library::new(&cfg.library))?;
                 open(&loadout)?;
                 let mut sim =
@@ -187,6 +192,9 @@ impl Game {
                 (sim, sessions, Arc::new(loadout))
             }
             None => {
+                if let Some(t) = &cfg.trouble {
+                    anyhow::bail!("this world cannot be made:\n{t}");
+                }
                 open(&cfg.loadout)?;
                 let world = cfg.loadout.config(cfg.sim.clone());
                 let mut sim = cfg.loadout.world(world);
@@ -828,6 +836,10 @@ impl Game {
                 None if self.sim.open_seat().is_some() => (self.take_seat(peer)?, Entry::TookOver),
                 None => match self.found(peer, culture)? {
                     Some(civ) => (civ, Entry::Founded),
+                    // On the throne of a neighbour they would sit in a world that stands still.
+                    None if self.sim.waiting() => {
+                        return Err("This scenario leaves no room for a realm of your own, so it cannot begin".into());
+                    }
                     None => {
                         let civ = self.vacant_realm().ok_or(
                             "The world is full and every realm has a ruler. Ask one of them to let you rule alongside them",

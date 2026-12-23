@@ -120,7 +120,7 @@ fn scenario(s: &str) -> Parsed<Scenario> {
 }
 
 /// What the settings ask for from the library.
-fn made_by_players(args: &Args) -> Result<Loadout> {
+fn made_by_players(args: &Args) -> Result<(Loadout, Option<String>)> {
     // An empty variable in a compose file means that there is none.
     let named = |s: &Option<String>| s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
     let (scenario, map) = (named(&args.custom_scenario), named(&args.custom_map));
@@ -131,9 +131,13 @@ fn made_by_players(args: &Args) -> Result<Loadout> {
     let mods = args.mods.iter().map(|m| m.trim()).filter(|m| !m.is_empty());
     let mods: Vec<String> = mods.map(String::from).collect();
     let found = Library::new(&args.library).loadout(&mods, scenario.as_deref(), map.as_deref());
-    found.map_err(|problems| {
-        let all: Vec<String> = problems.iter().map(ToString::to_string).collect();
-        anyhow::anyhow!("this world cannot be made:\n{}", all.join("\n"))
+    // Whether that matters depends on whether there is a world already.
+    Ok(match found {
+        Ok(l) => (l, None),
+        Err(problems) => {
+            let all: Vec<String> = problems.iter().map(ToString::to_string).collect();
+            (Loadout::default(), Some(all.join("\n")))
+        }
     })
 }
 
@@ -168,7 +172,7 @@ fn main() -> Result<()> {
             scenario: None,
         },
     };
-    let loadout = made_by_players(&args)?;
+    let (loadout, trouble) = made_by_players(&args)?;
     let cfg = ServerConfig {
         bind: args.bind,
         name: args.name,
@@ -181,6 +185,7 @@ fn main() -> Result<()> {
         abandon_after: Duration::from_secs(u64::from(args.abandon_after) * 24 * 3600),
         sim: args.scenario.map_or(ordinary, SimConfig::scenario),
         loadout: Arc::new(loadout),
+        trouble,
         library: args.library,
     };
     let tuning = Tuning {

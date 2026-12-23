@@ -27,7 +27,12 @@ use hm_mods::{
     pack::ENDING,
     scenario::{self, Source},
 };
-use std::{fs, io::Read, path::PathBuf, sync::Arc};
+use std::{
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 /// Where the game keeps what players make. It is laid out like the library of a server.
 pub fn root() -> PathBuf {
@@ -272,6 +277,13 @@ impl Workshop {
 
     // -- keeping things in order --
 
+    /// What the scenarios are called that could not be played any more without this map.
+    #[func]
+    fn played_on(map: GString) -> PackedStringArray {
+        let all = library().played_on(&map.to_string());
+        all.iter().map(GString::from).collect()
+    }
+
     #[func]
     fn delete(kind: GString, id: GString) -> GString {
         let Some(kind) = kind_of(&kind) else {
@@ -337,15 +349,21 @@ impl Workshop {
             return VarDictionary::new();
         };
         let (id, path) = (id.to_string(), path.to_string());
-        let path = if path.is_empty() {
-            let _ = fs::create_dir_all(shared());
-            shared().join(format!("{id}.{ENDING}"))
-        } else {
-            PathBuf::from(path)
+        let made = library().export(kind, &id).map_err(|p| words(&p)).and_then(|bytes| {
+            let path = if path.is_empty() {
+                let _ = fs::create_dir_all(shared());
+                free_place(&shared(), &id, &bytes)
+            } else {
+                PathBuf::from(path)
+            };
+            let done = fs::write(&path, bytes).map(|()| path);
+            done.map_err(|e| format!("The file could not be written: {e}."))
+        });
+        let (path, error) = match made {
+            Ok(path) => (path.to_string_lossy().into_owned(), String::new()),
+            Err(what) => (String::new(), what),
         };
-        let made = library().export(kind, &id).map_err(|p| words(&p));
-        let made = made.and_then(|b| fs::write(&path, b).map_err(|e| format!("The file could not be written: {e}.")));
-        dict_of! { "path": path.to_string_lossy().into_owned(), "error": made.err().unwrap_or_default() }
+        dict_of! { "path": path, "error": error }
     }
 
     /// Files that could be taken in: `[{path, name, place}]`, from the folder for shared files and the one for downloads.
@@ -399,9 +417,17 @@ impl Workshop {
     #[func]
     fn scenario(id: GString) -> VarDictionary {
         let table = match id.to_string().as_str() {
-            "" => Ok(scenario::blank("New scenario")),
+            "" => Ok(scenario::blank(
+                "New scenario",
+                godot::global::randi() as u32 % 1_000_000,
+            )),
             id => match id.split_once('/') {
-                Some((m, i)) => library().a_mod(m).map(|m| m.scenario(i).table),
+                Some((m, i)) => library().a_mod(m).map(|a| {
+                    let mut t = a.scenario(i).table;
+                    // Whose buildings it may count without saying so.
+                    t.insert("home".into(), toml::Value::String(m.into()));
+                    t
+                }),
                 None => library().scenario(id).map(|s| s.table),
             },
         };
@@ -524,6 +550,8 @@ impl Workshop {
         let Some(e) = &mut d.editor else {
             return VarDictionary::new();
         };
+        // A stroke in progress is part of what is saved, so it ends here.
+        e.release();
         let id = d.id.clone().unwrap_or_else(|| lib.free_id(Kind::Map, &e.map().name));
         let made = lib.save_map(&id, e.map());
         if made.is_ok() {
@@ -532,6 +560,25 @@ impl Workshop {
             d.revision += 1;
         }
         done(made.map(|()| id))
+    }
+
+    /// The map on the desk as its file would say it, for a copy in case the program dies.
+    #[func]
+    fn map_text() -> GString {
+        let text = desk().borrow().editor.as_ref().map(|e| e.map().write());
+        GString::from(&text.unwrap_or_default())
+    }
+
+    /// Lays out what `map_text` once returned, as a map with changes that are not saved. `id` is where it was saved before, or "".
+    /// Returns "" or what is wrong.
+    #[func]
+    fn lay_out_text(text: GString, id: GString) -> GString {
+        let id = Some(id.to_string()).filter(|i| !i.is_empty());
+        outcome(MapFile::read("", text.to_string().as_bytes()).map(|m| {
+            let desk = desk();
+            desk.borrow_mut().lay_out(m, id);
+            desk.borrow_mut().set(Editor::is_new);
+        }))
     }
 
     #[func]
@@ -676,14 +723,18 @@ fn copy_name(name: &str) -> String {
 
 /// Without anything that cannot be written, and not too long.
 fn clean(s: &GString, most: usize) -> String {
-    let s = s.to_string();
-    let s: String = s
-        .trim()
-        .chars()
-        .filter(|c| !c.is_control() || *c == '\n')
-        .take(most)
-        .collect();
-    s.trim_end().into()
+    hm_mods::read::clean(&s.to_string(), most)
+}
+
+/// Where a file for others goes: under its own name, unless something else is there already.
+fn free_place(dir: &Path, id: &str, bytes: &[u8]) -> PathBuf {
+    let named = |n: u32| match n {
+        1 => dir.join(format!("{id}.{ENDING}")),
+        n => dir.join(format!("{id}_{n}.{ENDING}")),
+    };
+    // One that is the same is as good as new.
+    let fits = |p: &PathBuf| fs::symlink_metadata(p).is_err() || fs::read(p).is_ok_and(|old| old == bytes);
+    (1..10_000).map(named).find(fits).unwrap_or_else(|| named(1))
 }
 
 fn done(made: Result<String, Problems>) -> VarDictionary {

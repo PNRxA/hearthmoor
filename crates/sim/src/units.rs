@@ -26,6 +26,7 @@ const BERTH: f32 = 1.45;
 /// How far a squad looks for a place to rest.
 const REST_REACH: f32 = 10.0;
 const MAX_QUEUE: usize = 8;
+/// Squads of one realm, those in training and on board included.
 const MAX_UNITS: usize = 200;
 /// Side of a spatial bucket, in tiles.
 const CELL: usize = 8;
@@ -481,6 +482,18 @@ impl Sim {
         (self.path_for(who, from, via.center(), PATH_NODES).filter(closer)).or_else(|| direct.filter(closer))
     }
 
+    /// How many more squads a realm may have.
+    pub(crate) fn room_for_squads(&self, civ: CivId) -> usize {
+        let queues = self.buildings.iter().filter(|b| b.owner == civ).map(|b| b.queue.len());
+        let army = self
+            .units
+            .iter()
+            .filter(|u| u.owner == Some(civ))
+            .map(|u| 1 + u.cargo.len());
+        MAX_UNITS.saturating_sub(queues.chain(army).sum())
+    }
+
+    /// The way between two places, as far as it can be found within so many steps of the search.
     pub(crate) fn path_for(&self, who: impl Into<Mover>, from: Pos, to: Pos, nodes: usize) -> Option<Vec<Pos>> {
         let who = who.into();
         let (w, h) = (self.land.w, self.land.h);
@@ -575,15 +588,7 @@ impl Sim {
         {
             return Err(Er::NeedsTech(t));
         }
-        let queued: usize = (self.buildings.iter())
-            .filter(|b| b.owner == civ)
-            .map(|b| b.queue.len())
-            .sum();
-        let army: usize = (self.units.iter())
-            .filter(|u| u.owner == Some(civ))
-            .map(|u| 1 + u.cargo.len())
-            .sum();
-        if b.queue.len() >= MAX_QUEUE || army + queued >= MAX_UNITS {
+        if b.queue.len() >= MAX_QUEUE || self.room_for_squads(civ) == 0 {
             return Err(Er::LimitReached);
         }
         let few = match kind {

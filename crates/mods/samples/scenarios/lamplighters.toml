@@ -32,12 +32,14 @@ works = { fishery = 1 }
 name = "Kettle Rock"
 culture = "frostvale"
 start = 2
+knows = ["sailing"]
 opinion = 25
 
 [[realm]]
 name = "The Long Pier"
 culture = "rivermark"
 start = 3
+knows = ["sailing"]
 gifts = { gold = 60 }
 opinion = 15
 

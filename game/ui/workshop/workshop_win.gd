@@ -305,6 +305,13 @@ func _delete() -> void:
 		if not trouble.is_empty():
 			_tell("That did not work", trouble)
 	var after := "Worlds that were made with this mod will not open without it." if _kind == "mod" else "Worlds that were made with it are not affected."
+	var users: PackedStringArray = Workshop.played_on(id) if _kind == "map" else PackedStringArray()
+	if users.size() == 1:
+		after = "The scenario \"%s\" is played on it and cannot be played without it. %s" % [users[0], after]
+	elif users.size() > 3:
+		after = "%d scenarios are played on it and cannot be played without it. %s" % [users.size(), after]
+	elif not users.is_empty():
+		after = "These scenarios are played on it and cannot be played without it: %s. %s" % [", ".join(users), after]
 	SubWin.put_over(self, NoticeWin.new("Delete it?", "%s\nIt will be gone for good. %s" % [_entry()["name"], after],
 		[["Keep it", Callable(), true], ["Delete", sure, false]] as Array[Array]))
 
@@ -325,6 +332,31 @@ func _open_folder() -> void:
 	var path: String = Workshop.folder()
 	if OS.shell_open(path) != OK:
 		_tell("Your folder", path)
+
+
+# --- After an accident -------------------------------------------------------------------
+
+## Asks about work that was not saved when the program last died, one after the other.
+func offer_lost() -> void:
+	for kind in Recovery.found():
+		var drop := func() -> void:
+			Recovery.drop(kind)
+			offer_lost()
+		var name := Recovery.name_of(kind)
+		SubWin.put_over(self, NoticeWin.new("Unsaved work", "The game ended before %s was saved, but a copy of it was kept." % name, [
+			["Throw it away", drop, false], ["Go on with it", _go_on.bind(kind), true]] as Array[Array]))
+		return
+
+
+func _go_on(kind: String) -> void:
+	var trouble := Recovery.restore(kind)
+	if not trouble.is_empty():
+		Recovery.drop(kind)
+		_tell("The copy cannot be opened", trouble)
+	elif kind == "map":
+		_menu.edit_map.emit()
+	else:
+		write("", true)
 
 
 # --- Taking in --------------------------------------------------------------------------

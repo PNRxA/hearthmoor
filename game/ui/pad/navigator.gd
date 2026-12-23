@@ -177,6 +177,9 @@ func keep() -> void:
 	if owner_now is LineEdit and owner_now != current:
 		_take(owner_now as Control)
 		return
+	# Somebody writes a long text, which hands the focus back itself.
+	if owner_now is TextEdit and s.is_ancestor_of(owner_now):
+		return
 	if _turned != null and Engine.get_process_frames() > _turned_at + 1:
 		_enter_page(s)
 	if not _began:
@@ -307,6 +310,17 @@ func _take(c: Control) -> void:
 	Ui.hide_tip()
 	if Pad.on and c.has_meta("type_now"):
 		_type(c as LineEdit)
+
+
+## Back from writing a long text to the box that it is in.
+func leave_text(from: TextEdit) -> void:
+	from.release_focus()
+	var all := stops()
+	var c: Control = from
+	while c != null and not all.has(c):
+		c = c.get_parent() as Control
+	if c != null:
+		focus(c, true)
 
 
 func _leave() -> void:
@@ -455,8 +469,8 @@ static func _nearest(from: Control, way: Vector2, all: Array[Control]) -> Contro
 		if gap > 0.0:
 			cost += 40.0 if axis == 0 else 12.0
 		if list != home:
-			# Buttons with "nav_after" wait until the list above them has been walked to its end.
-			cost += 200.0 if home != null and c.has_meta("nav_after") and way.y > 0.0 else 14.0
+			# Buttons with "nav_after" wait until the list above them has been walked to its end, wherever in it the next one stands.
+			cost += 100000.0 if home != null and c.has_meta("nav_after") and way.y > 0.0 else 14.0
 		if cost < least:
 			least = cost
 			best = c

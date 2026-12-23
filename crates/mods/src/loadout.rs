@@ -100,7 +100,7 @@ impl Loadout {
         }
         let mut all = vec![EDITION];
         for m in &self.mods {
-            all.extend(m.hash.0);
+            all.extend(shown(m).hash().0);
         }
         if let Some(s) = &self.scenario {
             all.extend(Hash::of(s.text().as_bytes()).0);
@@ -138,18 +138,18 @@ impl Loadout {
         self.compile(&Pen::dry()).map(|l| l.1).unwrap_or_default()
     }
 
-    /// What everybody who joins needs, without the secrets of the scenario.
+    /// What everybody who joins needs, and nothing else: no scenario that is still to be played, no whole map.
     pub fn packs(&self) -> Vec<(Ref, Vec<u8>)> {
         let mut out: Vec<_> = (self.mods.iter())
             .map(|m| {
-                let bytes = m.pack.write();
+                let bytes = shown(m).write();
                 let r = Ref {
                     kind: Kind::Mod,
                     id: m.info.id.clone(),
                     name: m.info.name.clone(),
                     version: m.info.version.clone(),
                     size: bytes.len() as u32,
-                    hash: m.hash,
+                    hash: Hash::of(&bytes),
                 };
                 (r, bytes)
             })
@@ -193,10 +193,11 @@ impl Loadout {
 
     /// Settings of the world: those of the scenario if there is one, or else `usual`. The book has to be open.
     pub fn config(&self, usual: SimConfig) -> SimConfig {
-        if self.scenario.is_some() {
-            SimConfig::scenario(Scenario::Added)
-        } else {
-            usual
+        let Some(s) = &self.scenario else { return usual };
+        SimConfig {
+            // Another land every time, unless whoever made it wants this very one.
+            seed: s.seed().unwrap_or(usual.seed),
+            ..SimConfig::scenario(Scenario::Added)
         }
     }
 
@@ -206,5 +207,15 @@ impl Loadout {
             Some(m) => Sim::on(cfg, m.made()),
             None => Sim::new(cfg),
         }
+    }
+}
+
+/// The files of a mod that somebody who joins has any use for. Its maps and scenarios would only give away what is in them.
+fn shown(m: &Mod) -> Pack {
+    let files = m.pack.files.iter();
+    let files = files.filter(|(n, _)| !n.starts_with("maps/") && !n.starts_with("scenarios/"));
+    Pack {
+        kind: Kind::Mod,
+        files: files.map(|(n, b)| (n.clone(), b.clone())).collect(),
     }
 }

@@ -236,3 +236,15 @@ fn land_to_the_very_edge() {
         hm_sim::Sim::load(&sim.save()).unwrap();
     }
 }
+
+#[test]
+fn saving_in_the_middle_of_a_stroke() {
+    let mut e = new();
+    e.press(ground(Terrain::Sand), at(20, 20));
+    e.drag(at(30, 20));
+    e.has_saved();
+    e.release();
+    assert!(e.is_saved() && e.can_undo());
+    assert!(e.undo() && !e.is_saved());
+    assert!(e.redo() && e.is_saved());
+}

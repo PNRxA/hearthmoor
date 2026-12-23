@@ -1,6 +1,7 @@
 class_name EventBanner
 extends Control
-## Big moments, one at a time: new ages, wonders, epic news.
+## Big moments, one at a time: new ages, wonders, epic news. In front of any window, and beside the notices, which say the same
+## for longer.
 
 var _queue: Array[PackedStringArray] = []
 var _busy := false
@@ -35,10 +36,8 @@ func _next() -> void:
 		i.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		v.add_child(i)
 	var title := Ui.label(item[0], "Title" if item[0].length() <= 30 else "Head")
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	if item[0].length() > 44:
-		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		title.custom_minimum_size.x = minf(560.0, Ui.screen().x - 80.0)
+	var beside := Notices.WIDTH + Hud.EDGE * 2.0
+	_line(title, item[0].length() > 44, Ui.screen().x - beside - 40.0)
 	v.add_child(title)
 	var line := Ui.sprite("ui", "panel/flourish")
 	if line != null:
@@ -49,11 +48,11 @@ func _next() -> void:
 		v.add_child(f)
 	if not item[1].is_empty():
 		var sub := Ui.label(item[1], "Shadowed")
-		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_line(sub, false, Ui.screen().x - beside - 40.0)
 		v.add_child(sub)
 	var strip := PanelContainer.new()
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var back := ThemeBuilder.flat(Color(Ui.INK, 0.72))
+	var back := ThemeBuilder.flat(Color(Ui.INK, 0.9))
 	back.border_color = Ui.AMBER
 	back.border_width_top = 2
 	back.border_width_bottom = 2
@@ -61,6 +60,7 @@ func _next() -> void:
 	strip.add_theme_stylebox_override("panel", back)
 	strip.add_child(v)
 	strip.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	strip.offset_right = -beside
 	add_child(strip)
 	strip.position.y = roundf(Ui.screen().y * 0.2)
 	strip.modulate.a = 0.0
@@ -76,3 +76,11 @@ func _next() -> void:
 		strip.queue_free()
 		_busy = false
 		_next())
+
+
+## One line in the middle, or several where it is long or there is no room for it.
+static func _line(l: Label, long: bool, room: float) -> void:
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if long or l.get_combined_minimum_size().x > room:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = minf(560.0, room)

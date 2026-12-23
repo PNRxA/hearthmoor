@@ -3,6 +3,8 @@ extends RefCounted
 ## What everything about heroes, relics and expeditions has in common.
 
 const POSTS := {"home": "At home", "leading": "Leading a squad", "away": "On an expedition"}
+## Where somebody is who has been hurt.
+const HURT := {"home": "Hurt, and resting", "leading": "Leading a squad, although hurt", "away": "On an expedition, and hurt"}
 const STAGES := {"gathering": "Packing. Friends may still join", "walking": "On the way there", "deciding": "They need a decision", "resting": "Moving on",
 	"returning": "On the way home"}
 const DEPTHS: Array[String] = ["Close to home", "A long way out", "Far from anywhere"]
@@ -70,7 +72,7 @@ static func leader_of(unit: int) -> Dictionary:
 
 
 static func state(h: Dictionary) -> String:
-	return "Hurt, and resting" if hurt(h) else str(POSTS[str(h["post"])])
+	return str((HURT if hurt(h) else POSTS)[str(h["post"])])
 
 
 static func names(party: Array) -> String:

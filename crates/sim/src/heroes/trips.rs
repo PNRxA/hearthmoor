@@ -1,5 +1,5 @@
 //! Expeditions, from setting out to coming home. The world does not wait for them, and they do not wait for ever for
-//! anybody either: a scene that nobody decides ends in the careful way.
+//! anybody either: a scene that nobody decides always ends in the careful way, whatever friends have advised.
 
 use super::*;
 
@@ -49,6 +49,8 @@ pub(super) struct Trip {
     pub site: Option<u32>,
     pub depth: u8,
     pub party: Vec<(CivId, u32)>,
+    /// Everybody who set out, by name, for the story of those who do not come back.
+    pub names: Vec<(CivId, String)>,
     pub kit: Vec<Kit>,
     pub stage: TripStage,
     pub since: u64,
@@ -214,6 +216,11 @@ impl Sim {
         self.party_gift(t.party.iter().map(|p| (usize::from(p.0.0), p.1)), pick)
     }
 
+    /// How much faster than others a party travels, there and back.
+    fn swiftness(&self, t: &Trip) -> f32 {
+        1.0 + self.trip_gift(t, |g| if let Gift::Swift(v) = g { Some(*v) } else { None })
+    }
+
     /// Heroes who may go: ours, at home, well, and each only once.
     fn fit_to_go(&self, c: usize, heroes: &[PersonId]) -> Result<Vec<u32>, Er> {
         let mut out: Vec<u32> = Vec::new();
@@ -277,7 +284,8 @@ impl Sim {
                 return Err(Er::NotNow);
             }
         }
-        let same = |t: &Trip| t.civ == civ && t.quest == quest && t.site == site && t.outbound();
+        // The ways off the map are free again once a party is home and has rested, a place as soon as it is left.
+        let same = |t: &Trip| t.civ == civ && t.quest == quest && t.site == site && (t.outbound() || !quest.on_map());
         if self.heroes.trips.iter().any(same) {
             return Err(Er::TripUnderWay);
         }
@@ -300,6 +308,7 @@ impl Sim {
             .map(|o| o.id)
             .collect();
         let open = open && !friends.is_empty();
+        let names = who.iter().map(|h| (civ, self.hero_name(c, *h))).collect();
         self.heroes.trips.push(Trip {
             id,
             civ,
@@ -309,6 +318,7 @@ impl Sim {
             site,
             depth,
             party: who.iter().map(|h| (civ, *h)).collect(),
+            names,
             kit,
             stage: TripStage::Gathering,
             since: self.tick,
@@ -371,7 +381,9 @@ impl Sim {
             }
         }
         self.civs[c].mods_dirty = true;
+        let names: Vec<_> = who.iter().map(|h| (civ, self.hero_name(c, *h))).collect();
         let t = &mut self.heroes.trips[i];
+        t.names.extend(names);
         t.ally = Some(civ);
         t.party.extend(who.iter().map(|h| (civ, *h)));
         let realm = self.civs[c].name.clone();
@@ -390,7 +402,7 @@ impl Sim {
         let t = &self.heroes.trips[i];
         let (civ, quest, site) = (t.civ, t.quest, t.site);
         let c = usize::from(civ.0);
-        let swift = 1.0 + self.trip_gift(t, |g| if let Gift::Swift(v) = g { Some(*v) } else { None });
+        let swift = self.swiftness(t);
         let home = self.capital(civ).unwrap_or(t.walk.from);
         let at = site
             .and_then(|s| self.heroes.bands[c].known.iter().find(|k| k.id == s))
@@ -449,33 +461,32 @@ impl Sim {
     }
 
     /// The way from home to a place in short straight pieces. As the crow flies where feet do not go.
-    fn stretches(&self, civ: CivId, home: TilePos, at: TilePos) -> Vec<TilePos> {
+    pub(super) fn stretches(&self, civ: CivId, home: TilePos, at: TilePos) -> Vec<TilePos> {
         let door = self.open_spot(Some(civ), home.center()).unwrap_or(home.center());
         let mut out = vec![door.tile()];
         let path = (self.foot_joined(home, at))
             .then(|| self.path_for(Some(civ), door, at.center(), crate::units::PATH_NODES))
             .flatten()
             .filter(|p| p.last().is_some_and(|l| l.dist(at.center()) < 4.0));
+        // Across open ground a path is one long line, which is cut into pieces like any other.
+        let go = |out: &mut Vec<TilePos>, to: Pos| {
+            let from = out[out.len() - 1].center();
+            let n = (from.dist(to) / LEG as f32).ceil().max(1.0) as usize;
+            for k in 1..=n {
+                let f = k as f32 / n as f32;
+                out.push(Pos::new(from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f).tile());
+            }
+        };
         let mut run = 0.0;
         for p in path.iter().flatten() {
-            let last = out[out.len() - 1].center();
-            run += p.dist(last);
+            run += p.dist(out[out.len() - 1].center());
             if run >= LEG as f32 {
-                out.push(p.tile());
+                go(&mut out, *p);
                 run = 0.0;
             }
         }
-        if path.is_none() {
-            let d = door.dist(at.center());
-            let n = (d / LEG as f32).ceil().max(1.0) as usize;
-            for k in 1..n {
-                let f = k as f32 / n as f32;
-                let to = at.center();
-                out.push(Pos::new(door.x + (to.x - door.x) * f, door.y + (to.y - door.y) * f).tile());
-            }
-        }
         if out[out.len() - 1] != at || out.len() == 1 {
-            out.push(at);
+            go(&mut out, at.center());
         }
         out
     }
@@ -490,6 +501,7 @@ impl Sim {
             }
             let t = &self.heroes.trips[i];
             let due = t.until <= now;
+            let told = (t.id, t.pages.len());
             match t.stage {
                 TripStage::Gathering if due => self.depart(i),
                 TripStage::Walking | TripStage::Returning if t.way.is_empty() => {
@@ -497,11 +509,10 @@ impl Sim {
                         self.come_to_end(i);
                     }
                 }
-                TripStage::Walking | TripStage::Returning => self.walk_on(i),
+                // Nobody has answered, so they are careful. What friends think is only for the ruler to know.
                 TripStage::Deciding if due => {
-                    // Friends who came along may have had an idea.
-                    let choice = t.advice.unwrap_or(2);
-                    self.play_out(i, usize::from(choice));
+                    self.play_out(i, 2);
+                    self.tell_unasked(told);
                 }
                 TripStage::Resting if due => {
                     if t.arrived {
@@ -515,6 +526,28 @@ impl Sim {
         }
     }
 
+    /// How a scene ended that the ruler did not decide, and so may not have seen.
+    fn tell_unasked(&mut self, (id, pages): (u32, usize)) {
+        let Some(t) = self.heroes.trips.iter().find(|t| t.id == id) else {
+            return;
+        };
+        let (civ, text) = (t.civ, t.pages.get(pages).map(|p| p.text.clone()));
+        if let Some(text) = text {
+            self.tell(civ, NoticeKind::Info, text, None);
+        }
+    }
+
+    /// Those on foot go on as soon as they reach the end of a stretch, or a long way would take longer than it says.
+    pub(super) fn walkers_step(&mut self) {
+        for i in (0..self.heroes.trips.len()).rev() {
+            let t = &self.heroes.trips[i];
+            let walking = matches!(t.stage, TripStage::Walking | TripStage::Returning);
+            if walking && !t.way.is_empty() && !t.party.is_empty() {
+                self.walk_on(i);
+            }
+        }
+    }
+
     fn walk_on(&mut self, i: usize) {
         let now = self.tick;
         let t = &mut self.heroes.trips[i];
@@ -524,7 +557,11 @@ impl Sim {
         t.leg += 1;
         if t.leg + 1 >= t.way.len() {
             t.leg = t.way.len() - 1;
-            t.walk = Walk::resting(t.way[t.leg]);
+            // They go home as fast as they came.
+            t.walk = Walk {
+                speed: t.walk.speed,
+                ..Walk::resting(t.way[t.leg])
+            };
             self.come_to_end(i);
             return;
         }
@@ -570,10 +607,10 @@ impl Sim {
         }
         let t = &mut self.heroes.trips[i];
         t.arrived = true;
-        // The way was too short for a camp.
+        // The way was too short for a camp, and for what would have happened there.
         if !t.camped && !t.way.is_empty() {
             t.camped = true;
-            t.step = 1;
+            t.scenes.drain(..t.scenes.len().min(1));
         }
         let (civ, quest, site) = (t.civ, t.quest, t.site);
         let place = [("place", quest.name())];
@@ -590,7 +627,8 @@ impl Sim {
             self.meet_rivals(i, id);
         }
         let at = self.heroes.trips[i].way.last().copied();
-        for r in self.heroes.trips[i].realms() {
+        // Whoever sent them is asked a question at once. Friends hear that they are there.
+        if let Some(r) = self.heroes.trips[i].ally {
             self.tell(r, NoticeKind::Info, fill(ARRIVED, &place), at);
         }
         self.open_scene(i);
@@ -634,10 +672,15 @@ impl Sim {
 
     pub(crate) fn decide_expedition(&mut self, civ: CivId, id: u32, step: u8, choice: u8) -> Result<(), Er> {
         let i = self.trip_index(id)?;
-        let t = &mut self.heroes.trips[i];
+        let t = &self.heroes.trips[i];
         if t.civ != civ && t.ally != Some(civ) {
             return Err(Er::Gone);
         }
+        // Nobody listens to friends who are none any more.
+        if t.civ != civ && self.relation(civ, t.civ) != Relation::Allied {
+            return Err(Er::NotYours);
+        }
+        let t = &mut self.heroes.trips[i];
         // Somebody else at the same table may have been quicker.
         if t.stage != TripStage::Deciding || t.step != step {
             return Err(Er::NotNow);
@@ -753,28 +796,39 @@ impl Sim {
             self.shift_opinion(host, r, warmth);
         }
         let now = self.tick;
+        let died = self.heroes.hero(o, hero).is_none();
         let t = &mut self.heroes.trips[i];
+        // What was written for a wound is not true of somebody who died of it.
+        let text = match (died, t.party.is_empty()) {
+            (false, _) => text,
+            (true, false) => fill(DIED_AMONG_FRIENDS, &[("name", &name)]),
+            (true, true) => fill(DIED_ALONE, &[("name", &name)]),
+        };
+        // No notice: whoever decides reads it in the window, and it stays in the story.
         t.pages.push(TripPage {
             scene,
             choice: choice.min(2) as u8,
             won,
-            text: text.clone(),
+            text,
             finds: finds.0,
         });
-        for r in t.realms().collect::<Vec<_>>() {
-            let kind = if won { NoticeKind::Good } else { NoticeKind::Info };
-            self.tell(r, kind, text.clone(), None);
-        }
-        if self.heroes.trips[i].party.is_empty() {
+        if t.party.is_empty() {
             self.lose_party(i);
             return;
         }
+        // Nobody of theirs is left to come home and tell the story.
+        if died && !t.party.iter().any(|p| p.0 == owner) {
+            let t = t.clone();
+            self.remember_lost(owner, &t);
+        }
         let t = &mut self.heroes.trips[i];
         // With nobody left of those whose idea it was, their friends decide.
-        if !t.party.iter().any(|p| p.0 == t.civ)
-            && let Some(a) = t.ally.take()
-        {
-            t.civ = a;
+        if !t.party.iter().any(|p| p.0 == t.civ) {
+            if let Some(a) = t.ally.take() {
+                t.civ = a;
+            }
+        } else if t.ally.is_some_and(|a| !t.party.iter().any(|p| p.0 == a)) {
+            t.ally = None;
         }
         t.step += 1;
         if usize::from(t.step) < t.scenes.len() {
@@ -938,6 +992,7 @@ impl Sim {
 
     fn turn_home(&mut self, i: usize, early: bool) {
         let now = self.tick;
+        let swift = self.swiftness(&self.heroes.trips[i]);
         let t = &mut self.heroes.trips[i];
         let off_map = t.way.is_empty();
         let gone = match t.stage {
@@ -950,6 +1005,7 @@ impl Sim {
         t.stage = TripStage::Returning;
         if off_map {
             let far = if t.quest == Quest::FirstFire { FIRE_WAY } else { FAR_WAY };
+            let far = (far as f32 / swift) as u64;
             (t.since, t.until) = (now, now + gone.min(far));
         } else {
             // Back along the pieces behind them, from where they are.
@@ -1054,16 +1110,15 @@ impl Sim {
                 band.rested = self.tick + SEASON_OFF;
             }
             if !t.pages.is_empty() {
-                band.past.push(PastTrip {
+                band.remember(PastTrip {
+                    id: t.id,
                     quest: t.quest,
                     tick: self.tick,
                     names: names.join(", "),
                     haul: haul.clone(),
                     pages: t.pages.clone(),
+                    lost: false,
                 });
-                if band.past.len() > PAST_KEPT {
-                    band.past.remove(0);
-                }
                 self.folk_road_news(c, News::HeroHome, &leader, t.quest.name());
             }
             let text = fill(HOME_AGAIN, &[("name", &leader), ("place", t.quest.name())]);
@@ -1081,12 +1136,15 @@ impl Sim {
             }
         }
         self.heroes.trips.remove(i);
+        // Whoever carried the rest did not come home with it.
+        self.unpack(t.id);
     }
 
     /// Somebody has been to the first fire and back.
-    fn light_home(&mut self, civ: CivId, leader: &str, t: &Trip) {
+    pub(super) fn light_home(&mut self, civ: CivId, leader: &str, t: &Trip) {
         let c = usize::from(civ.0);
-        self.heroes.bands[c].lit = true;
+        // The world hears of a realm's first time, and it counts once.
+        let again = std::mem::replace(&mut self.heroes.bands[c].lit, true);
         let realm = self.civs[c].name.clone();
         let ember = t.pages.last().is_some_and(|p| p.won && p.choice < 2) && t.civ == civ;
         let mut line = FIRE_FOUND;
@@ -1104,6 +1162,13 @@ impl Sim {
                 _ => {}
             }
         }
+        if again {
+            if line == EMBER_FOUND {
+                let text = fill(RELIC_FOUND, &[("thing", Relic::FirstEmber.name())]);
+                self.tell(civ, NoticeKind::Good, text, None);
+            }
+            return;
+        }
         let text = fill(line, &[("name", leader), ("realm", &realm)]);
         self.folk_road_news(c, News::FirstFire, leader, "");
         if self.heroes.fire.is_none() {
@@ -1120,8 +1185,28 @@ impl Sim {
         let t = self.heroes.trips.remove(i);
         self.unpack(t.id);
         for r in t.realms() {
+            self.remember_lost(r, &t);
             let text = fill(LOST_PARTY, &[("place", t.quest.name())]);
             self.tell(r, NoticeKind::Danger, text, None);
+        }
+    }
+
+    /// Those at home learn how it ended, although nobody came back to tell them.
+    fn remember_lost(&mut self, civ: CivId, t: &Trip) {
+        let names: Vec<&str> = (t.names.iter()).filter(|n| n.0 == civ).map(|n| n.1.as_str()).collect();
+        let tick = self.tick;
+        if let Some(band) = self.heroes.bands.get_mut(usize::from(civ.0))
+            && !t.pages.is_empty()
+        {
+            band.remember(PastTrip {
+                id: t.id,
+                quest: t.quest,
+                tick,
+                names: names.join(", "),
+                haul: String::new(),
+                pages: t.pages.clone(),
+                lost: true,
+            });
         }
     }
 
@@ -1160,6 +1245,15 @@ impl Sim {
         for id in over {
             self.heroes.trips.retain(|t| t.id != id);
             self.unpack(id);
+        }
+    }
+}
+
+impl Band {
+    fn remember(&mut self, trip: PastTrip) {
+        self.past.push(trip);
+        if self.past.len() > PAST_KEPT {
+            self.past.remove(0);
         }
     }
 }

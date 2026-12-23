@@ -63,6 +63,8 @@ pub struct UnitDef {
     /// Damage per attack.
     pub attack: f32,
     pub armor: f32,
+    /// Its shots go straight through armour.
+    pub pierce: bool,
     /// In tiles; about 1.2 for melee.
     pub range: f32,
     pub attack_secs: f32,
@@ -118,6 +120,7 @@ const NOBODY: UnitDef = UnitDef {
     hp: 1.0,
     attack: 0.0,
     armor: 0.0,
+    pierce: false,
     range: 0.0,
     attack_secs: 1.0,
     speed: 1.0,
@@ -141,6 +144,7 @@ macro_rules! unit {
             hp: $hp,
             attack: $atk,
             armor: $armor,
+            pierce: false,
             range: $range,
             attack_secs: $every,
             speed: $speed,
@@ -186,8 +190,11 @@ impl UnitKind {
                 cost &[(Food, 60.0), (Weapons, 12.0), (Gold, 25.0)], pop 2, train 24.0, hp 170.0, atk 16.0, armor 3.0, range 1.2, every 1.2, speed 1.7, vision 6.0, upkeep 3.5, tech Some(Tech::IronWorking), figures 5, trainable true),
             unit!(Ranged, "Rain arrows from behind the lines.",
                 cost &[(Food, 40.0), (Wood, 45.0), (Gold, 15.0)], pop 2, train 18.0, hp 80.0, atk 9.0, armor 0.0, range 5.0, every 1.6, speed 1.8, vision 8.0, upkeep 2.0, tech Some(Tech::Archery), figures 5, trainable true),
-            unit!(Ranged, "Slow to load, but bolts punch straight through armour.",
-                cost &[(Food, 50.0), (Weapons, 10.0), (Gold, 35.0)], pop 2, train 26.0, hp 110.0, atk 20.0, armor 1.0, range 5.5, every 2.4, speed 1.6, vision 8.0, upkeep 4.0, tech Some(Tech::Machinery), figures 5, trainable true),
+            UnitDef {
+                pierce: true,
+                ..unit!(Ranged, "Slow to load, but bolts punch straight through armour.",
+                cost &[(Food, 50.0), (Weapons, 10.0), (Gold, 35.0)], pop 2, train 26.0, hp 110.0, atk 20.0, armor 1.0, range 5.5, every 2.4, speed 1.6, vision 8.0, upkeep 4.0, tech Some(Tech::Machinery), figures 5, trainable true)
+            },
             unit!(Cavalry, "Swift riders for raids and for running down archers.",
                 cost &[(Food, 80.0), (Gold, 40.0)], pop 2, train 24.0, hp 140.0, atk 13.0, armor 1.0, range 1.2, every 1.2, speed 3.2, vision 8.0, upkeep 3.5, tech Some(Tech::HorsebackRiding), figures 3, trainable true),
             unit!(Cavalry, "Heavy horse in full plate. Devastating on the charge.",

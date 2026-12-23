@@ -60,7 +60,7 @@ func _fill(o: Dictionary) -> void:
 		_all.add_child(Ui.para("You know of no old place that anybody has left alone. Scouts find them, and new ones turn up over time."))
 	_map_pieces(o)
 	if not (o["past"] as Array).is_empty():
-		_all.add_child(Ui.para("Home again", "Head"))
+		_all.add_child(Ui.para("Expeditions of the past", "Head"))
 		var rows := CardFlow.new(Ui.em(270.0), 3)
 		var past: Array = (o["past"] as Array).duplicate()
 		past.reverse()
@@ -85,7 +85,7 @@ func _trip(t: Dictionary) -> Control:
 	row.add_theme_constant_override("v_separation", 4)
 	row.add_child(Heroes.faces(t["party"] as Array))
 	if stage == "deciding":
-		row.add_child(_button("Decide" if mine else "Advise them", "expedition", func() -> void: _hud.open_window(SceneWin.new(id)), "decide %d" % id, "PrimaryButton"))
+		row.add_child(_button("Decide" if mine else "Advise them", "expedition", func() -> void: _hud._road.open_scene(id), "decide %d" % id, "PrimaryButton"))
 	if not (t["pages"] as Array).is_empty():
 		row.add_child(_button("The story so far", "score", func() -> void: _read(str(t["quest"]), t["pages"] as Array, str(t["haul"])), "story %d" % id))
 	if mine and stage != "returning":
@@ -183,11 +183,12 @@ func _map_pieces(o: Dictionary) -> void:
 func _past(p: Dictionary) -> Control:
 	var v := Ui.vbox(-2, [Ui.para(Db.label("quests", str(p["quest"])), ""), Ui.para("%s, %s" % [p["names"], Timeline.when(int(p["tick"])).to_lower()])])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var c := Heroes.card(Ui.hbox(8, [Ui.img(Ui.icon("quest/" + str(p["quest"])), 32), v]), func() -> void: _read(str(p["quest"]), p["pages"] as Array, str(p["haul"])))
+	var c := Heroes.card(Ui.hbox(8, [Ui.img(Ui.icon("quest/" + str(p["quest"])), 32), v]), func() -> void: _read(str(p["quest"]), p["pages"] as Array, str(p["haul"]), bool(p["lost"])))
 	c.set_meta("nav_id", "past %d" % int(p["tick"]))
-	Ui.tip(c, "%s\nThey brought home: %s" % [Db.label("quests", str(p["quest"])), p["haul"] if not str(p["haul"]).is_empty() else "stories"])
+	var end := "They brought home: %s" % (p["haul"] if not str(p["haul"]).is_empty() else "stories")
+	Ui.tip(c, "%s\n%s" % [Db.label("quests", str(p["quest"])), "Nobody came home from this expedition." if bool(p["lost"]) else end])
 	return c
 
 
-func _read(quest: String, pages: Array, haul: String) -> void:
-	_hud.open_window(TaleWin.new(quest, pages, haul))
+func _read(quest: String, pages: Array, haul: String, lost := false) -> void:
+	_hud.open_window(TaleWin.new(quest, pages, haul, lost))

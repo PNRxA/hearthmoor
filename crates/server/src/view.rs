@@ -721,8 +721,8 @@ mod tests {
                 println!(
                     "{kind:?}, seed {seed}, {secs} s: {tiles} bytes of tiles, at most {worst} at once, {news} of news; otherwise {quiet:?}"
                 );
-                // Towns that grow can send more at once than any flood.
-                let most = quiet[1].max(8_000);
+                // Towns that grow can send more at once than any flood, and a little more or less if a fire is on when they do.
+                let most = (quiet[1] + quiet[1] / 20).max(8_000);
                 assert!(tiles < quiet[0] + 30_000 && worst <= most, "{kind:?}: {tiles}, {worst}");
                 assert!(
                     news / (secs as usize) < 400,

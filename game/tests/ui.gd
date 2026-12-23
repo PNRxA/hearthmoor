@@ -49,8 +49,10 @@ func _initialize() -> void:
 		_fail("GameClient is missing: run scripts/build.sh, then godot --headless --path game --import")
 		_finish()
 		return
-	for path: String in ["user://records.cfg", "user://learn.cfg"]:
+	for path: String in ["user://records.cfg", "user://learn.cfg", "user://recovery.cfg"]:
 		notes[path] = FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()
+	# The workshop would ask about it.
+	DirAccess.remove_absolute("user://recovery.cfg")
 	_forget()
 	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
@@ -105,6 +107,118 @@ func _made_by_players() -> void:
 	settings.put("text_size", mine[1])
 	root.size = was
 	await _frames(5)
+	await _contests()
+	await _strangers()
+
+
+## What is counted decides which numbers make sense, and what it is called.
+func _contests() -> void:
+	var trials: GDScript = load("res://ui/trial/trials.gd")
+	main._menu.open_workshop("scenario")
+	main._menu._win.write("")
+	await _frames(3)
+	var win: Control = root.get_node("Pad").nav.scope()
+	var table: GDScript = win.get_script()
+	for kind: String in ["race", "at_the_bell"]:
+		table.form.contest = {"counts": "people", "kind": kind, "goal": 60, "minutes": [60, 45, 30]}
+		if kind != "race":
+			table.form.contest = {"counts": "people", "kind": kind, "marks": [30, 50, 80], "minutes": 30}
+		for c: Array in table.COUNTS:
+			if c[0] == "rank" and kind == "race":
+				continue
+			win._tabs.select("goal")
+			win._turn("goal")
+			await _frames(1)
+			var list: OptionButton = win._sheet.find_children("*", "OptionButton", true, false)[0]
+			for i in list.item_count:
+				if list.get_item_text(i) == c[1]:
+					list.select(i)
+					list.item_selected.emit(i)
+			await _frames(2)
+			_check(table.form.contest.counts == c[0] and table._too_easy() == 0, "%s, %s: not won on the first day: %s" % [kind, c[0], table.form.contest])
+			win._check()
+			_check(win._problems.is_empty(), "%s, %s can be played: %s" % [kind, c[0], win._problems])
+	table.form.contest = {"counts": "stock", "of": "gold", "kind": "race", "goal": 60, "minutes": [60, 45, 30]}
+	_check(table._too_easy() == 80, "a goal that is met on the first day is pointed out")
+	win._turn("goal")
+	await _frames(2)
+	_whole(win, "scenario editor, a goal too low")
+	table.form.contest = {"counts": "rank", "kind": "at_the_bell", "minutes": 30, "marks": [20, 10, 5]}
+	win._turn("goal")
+	await _frames(2)
+	win._check()
+	_check(win._problems.size() == 1 and str(trials.mark(trials.from_file(table.form), 0)).contains("16th"), "there is no twentieth place: %s" % [win._problems])
+	table.saved = true
+	main._menu.close_window()
+	# The best result with a building of a mod is found again, so the file and the world have to agree on its name.
+	var f := {"format": 1, "name": "Bakers", "mods": ["ferry_tales"], "contest": {"counts": "buildings", "of": "ferry_tales.ferry_bakery", "kind": "race",
+		"goal": 3, "minutes": [60, 45, 30]}}
+	var card: Dictionary = trials.from_file(f)
+	_check(str(ClassDB.class_call_static("Workshop", "lay_out_scenario", f)).is_empty(), "the bakers can be tried out")
+	main._start_solo("", {"draft": true, "draft_scenario": true, "new": true})
+	if await _until(func() -> bool: return main._hud != null and root.get_node("Db").own().get("trial") is Dictionary):
+		var world: Dictionary = trials.def(trials.ADDED)
+		_check(world.of == card.of and trials._slot(world) == trials._slot(card), "a building of a mod has one name: %s and %s" % [world.of, card.of])
+	else:
+		_fail("the bakers never began")
+	main._bench = ""
+	main._leave()
+	await _frames(5)
+
+
+## One file that makes no sense costs nobody the others, and nothing disappears without a word.
+func _strangers() -> void:
+	var trials: GDScript = load("res://ui/trial/trials.gd")
+	var cards: GDScript = load("res://ui/trial/scenario_win.gd")
+	var shop_of := func(what: String, args: Array) -> Variant:
+		return ClassDB.class_call_static.callv(["Workshop", what] + args)
+	var dir := "user://workshop/scenarios"
+	DirAccess.make_dir_recursive_absolute(dir)
+	var head := "format = 1\nname = \"%s\"\n"
+	var bad: Array[String] = ["contest = \"people\"\n", "endings = 4\nworld = []\n", "[contest]\nmarks = [\"a\", {}, 3]\nminutes = \"x\"\n", "[contest]\ncounts = \"rank\"\nmarks = [90, 0, -4]\n"]
+	for i in bad.size():
+		var file := FileAccess.open("%s/bad_%d.toml" % [dir, i], FileAccess.WRITE)
+		file.store_string(head % "Bad" + bad[i])
+		file.close()
+		var card: Dictionary = trials.from_file(shop_of.call("scenario", ["bad_%d" % i]))
+		_check(card.name == "Bad" and (card.marks as PackedInt32Array).size() == 3, "a file that makes no sense can be looked at: %s" % bad[i].left(20))
+		for medal in 3:
+			trials.mark(card, medal)
+	var bay: String = shop_of.call("duplicate", ["map", "four_rivers"]).id
+	var good := FileAccess.open("%s/regatta.toml" % dir, FileAccess.WRITE)
+	good.store_string(head % "Regatta" + "map = \"%s\"\n" % bay)
+	good.close()
+	main._menu._open(cards.new(main._menu))
+	await _frames(3)
+	var made: Array = main._menu._win._cards.keys().filter(func(k: String) -> bool: return k.begins_with(cards.MADE))
+	_check(made.has(cards.MADE + "regatta") and made.has(cards.MADE + "lamplighters") and not made.any(func(k: String) -> bool: return k.contains("bad")),
+		"only what can be played has a card: %s" % [made])
+	main._menu.close_window()
+	# Deleting its map says which scenario would be left without one.
+	main._menu.open_workshop("map")
+	var shop: Control = main._menu._win
+	shop._choose(bay)
+	shop._delete()
+	await _frames(3)
+	var ask: Control = root.get_node("Pad").nav.scope()
+	var said := " ".join(ask.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text))
+	_check(ask != shop and said.contains("The scenario \"Regatta\" is played on it"), "deleting a map names who needs it: %s" % said)
+	_whole(ask, "deleting a map that is needed")
+	ask.close()
+	main._menu.close_window()
+	# What was shared before is not replaced by something else.
+	var one: Dictionary = shop_of.call("export", ["map", bay, ""])
+	var before := FileAccess.get_file_as_bytes(one.path)
+	_check(shop_of.call("export", ["map", bay, ""]).path == one.path, "the same thing is shared under the same name")
+	shop_of.call("rename", ["map", bay, "[Other] Bay"])
+	var two: Dictionary = shop_of.call("export", ["map", bay, ""])
+	_check(two.error == "" and two.path != one.path and FileAccess.get_file_as_bytes(one.path) == before, "something else gets another name: %s" % two)
+	_check(shop_of.call("entry", ["map", bay]).name == "(Other) Bay", "a name with brackets does not spoil the file")
+	for path: String in [one.path, two.path]:
+		DirAccess.remove_absolute(path)
+	shop_of.call("delete", ["map", bay])
+	for id: String in ["regatta", "bad_0", "bad_1", "bad_2", "bad_3"]:
+		shop_of.call("delete", ["scenario", id])
 
 
 func _workshop(at: String) -> void:
@@ -194,6 +308,8 @@ func _map_editor(at: String) -> void:
 	for part: Control in [ed._bar, ed._checks, ed._info, ed.small]:
 		if part.visible:
 			_whole(part, "map editor, %s" % part.name + at)
+	for b: Button in ed._bar.find_children("*", "Button", true, false):
+		_check(not b.text.is_empty() or not b.accessibility_name.is_empty(), "every button above the map has a name" + at)
 	var tools: Rect2 = ed.tools.get_global_rect()
 	_check(not tools.intersects(ed._checks.get_global_rect()) and not tools.intersects(ed._bar.get_global_rect()), "nothing lies over the tools" + at)
 	for open: Callable in [ed.open_menu, ed.describe, ed.scramble, func() -> void: ed._open(load("res://ui/workshop/editor_help.gd").new())]:
@@ -694,8 +810,8 @@ func _heroes(hud: Node) -> void:
 	heroes.pretend.trips[0].merge({"stage": "resting", "step": 2, "pages": [heroes.pretend.trips[0].pages[0], heroes.pretend.trips[0].pages[0]]}, true)
 	win.refresh()
 	await _frames(2)
-	_check(win._left == null and win._all.get_child_count() == 2, "the same page tells how it went")
-	hud._close_all()
+	_check(win.told() and win._all.find_children("*", "Button", true, false).size() == 1, "the same page tells how it went")
+	await _outcomes(hud, heroes, win, other)
 	for s: Dictionary in heroes.pretend.sites:
 		hud._selection._tile._show_site(s)
 		_check(hud._selection._tile._plan.visible != bool(s.spent), "a place on the map can be visited until it is empty")
@@ -708,6 +824,93 @@ func _heroes(hud: Node) -> void:
 	heroes.pretend = {}
 	hud._road.refresh()
 	await _frames(2)
+
+
+## The page that tells how something went stays until it is put away, whatever happens to the party meanwhile.
+func _outcomes(hud: Node, heroes: GDScript, win: Control, other: int) -> void:
+	var trip: Dictionary = heroes.pretend.trips[0]
+	var page: Dictionary = trip.pages[0]
+	var says := func(w: Control, words: String) -> bool:
+		return w._all.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.is_visible_in_tree() and l.text.contains(words))
+	_check(not says.call(win, "next decision"), "nobody is waiting yet")
+	trip.stage = "deciding"
+	hud._road.refresh()
+	win.refresh()
+	await _frames(2)
+	_check(win.told() and hud._windows.has(win), "it stays when the next question comes up")
+	_check(says.call(win, "next decision"), "and says that there is one")
+	win._go_on()
+	await create_timer(0.45).timeout
+	win._go_on()
+	await _frames(3)
+	var next: Control = hud._road._scene
+	_check(next != null and next != win and not next.told() and next._step == 2, "the next question has a window of its own")
+	if next == null:
+		return
+	# Advice closes the window at once, so an answer that slips through shows.
+	trip.civ = other
+	next._say(0)
+	await _frames(3)
+	_check(hud._road._scene == next, "which does not take the second half of a double click for an answer")
+	await create_timer(0.65).timeout
+	next._say(0)
+	await _frames(3)
+	_check(hud._road._scene == null, "but a press after that")
+	trip.civ = game.my_civ()
+	# Without a camp the first question is about the place itself, and no page has been written before it.
+	for step: int in [0, 1]:
+		trip.merge({"stage": "deciding", "step": step, "pages": []}, true)
+		hud._road.open_scene(70)
+		win = hud._road._scene
+		_check(not win.told(), "a way without a camp asks as well")
+		trip.merge({"stage": "resting", "step": step + 1, "pages": [page]}, true)
+		win.refresh()
+		_check(win.told() and says.call(win, str(page.text)), "and tells how it went")
+		hud._close_all()
+		await _frames(2)
+	# The last of them dies, and the expedition is over in the same moment.
+	trip.merge({"stage": "deciding", "step": 1, "pages": [page]}, true)
+	hud._road.open_scene(70)
+	win = hud._road._scene
+	heroes.pretend.trips.erase(trip)
+	var end := page.duplicate()
+	end.text = "This time it was too much."
+	heroes.pretend.past.append({"id": 70, "lost": true, "quest": trip.quest, "tick": 9500, "names": "Bartholomew Featherstonehaugh", "haul": "", "pages": [page, end]})
+	win.refresh()
+	await _frames(2)
+	_check(win.told() and says.call(win, str(end.text)) and says.call(win, "Nobody came home"), "even the end of a party is told")
+	hud._close_all()
+	heroes.pretend.trips.push_front(trip)
+	# One friend is enough company on the way to the first fire. The others are going already.
+	var join: Dictionary = heroes.pretend.invites[1]
+	var plan: Control = load("res://ui/heroes/plan_win.gd").new({"quest": join.quest, "depth": join.depth, "join": join.id, "party": join.party})
+	hud.open_window(plan)
+	plan._heroes[1].pressed.emit()
+	await _frames(1)
+	_check(plan._party == [1] and plan._why.text in ["", "You cannot pay for that yet."], "a friend can join those who look for the first fire: %s" % plan._why.text)
+	hud._close_all()
+	var where := func(post: String) -> String: return heroes.state({"post": post, "hurt_until": heroes.now() + 100})
+	_check(where.call("home").contains("resting") and not where.call("away").contains("resting") and where.call("away").contains("expedition") and where.call("leading").contains("squad"),
+		"somebody hurt on the road is not said to rest at home")
+
+
+## Big news stands in front of an open window, and beside the notices.
+func _news(hud: Node, at: String) -> void:
+	hud.open_heroes("roads")
+	hud.banner._queue.clear()
+	for c: Node in hud.banner.get_children():
+		c.free()
+	hud.banner._busy = false
+	hud.banner.show_event("Bartholomew Featherstonehaugh of The Free Cities of Somewhere has stood at the first fire, and brought home an ember of it.", "")
+	await _frames(20)
+	var strip: Control = hud.banner.get_child(0)
+	_check(hud.banner.get_canvas_layer_node().layer > hud._windows[0].get_canvas_layer_node().layer, "big news is in front of the windows" + at)
+	_check(not strip.get_global_rect().intersects(hud.notices.get_global_rect()), "and not over the notices" + at)
+	_whole(strip, "big news" + at)
+	hud.banner._queue.clear()
+	strip.free()
+	hud.banner._busy = false
+	hud._close_all()
 
 
 ## Opens all there is about heroes, and hands each to `look`.
@@ -779,8 +982,10 @@ func _letters() -> void:
 			_whole(hud._windows[0], "realm, " + id + at)
 		hud._close_all()
 		await _all_heroes(hud, at, _whole)
+		await _news(hud, at)
 		root.size = Vector2i(1024, 768)
 		await _frames(6)
+		await _news(hud, at + ", 1024 x 768")
 		await _all_heroes(hud, at + ", 1024 x 768", _whole)
 		root.size = Vector2i(1280, 720)
 		await _frames(6)

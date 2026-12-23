@@ -153,12 +153,15 @@ impl Trial {
 
 /// What a tally is worth at the bell or at the end of a siege.
 fn worth(tally: Tally, marks: [u32; 3], value: u32) -> Option<Medal> {
-    let good = |mark: u32| match tally {
+    (Medal::ALL.iter().rev().copied()).find(|m| reached(tally, marks[m.index()], value))
+}
+
+fn reached(tally: Tally, mark: u32, value: u32) -> bool {
+    match tally {
         // The best place is the first.
         Tally::Rank => value > 0 && value <= mark,
         _ => value >= mark,
-    };
-    (Medal::ALL.iter().rev().copied()).find(|m| good(marks[m.index()]))
+    }
 }
 
 /// What reaching the goal of a race after `ticks` is worth. Rivals who were first cost one medal, but not the last one.
@@ -270,9 +273,12 @@ impl Sim {
             ),
         }
     }
-    /// Technologies everybody here grows up with.
-    pub(crate) fn lore(&self) -> &'static [Tech] {
-        self.scenario().map_or(&[], |s| s.def().lore)
+    /// Technologies that a new realm grows up with: everybody's in the scenarios of the game, and the founder's in one that a player
+    /// has made. There the other realms have a list of their own.
+    pub(crate) fn lore(&self, human: bool) -> &'static [Tech] {
+        let all = self.scenario().map_or(&[][..], |s| s.def().lore);
+        let theirs = self.scenario() != Some(Scenario::Added) || human && self.mustering();
+        if theirs { all } else { &[] }
     }
 
     // -- the start --
@@ -335,7 +341,17 @@ impl Sim {
         }
         for (kind, n) in def.works {
             for _ in 0..*n {
-                self.starter_work(civ, at, *kind);
+                let stands = [false, true]
+                    .iter()
+                    .any(|afar| self.starter_work(civ, at, *kind, *afar).is_some());
+                if !stands {
+                    self.civs[c].refund(kind.def().cost, 1.0);
+                    let text = format!(
+                        "There is no good place for this near your town: {}. You have been given what it costs instead.",
+                        kind.name()
+                    );
+                    self.tell(civ, NoticeKind::Info, text, Some(at));
+                }
             }
         }
         // Places are handed out by score, so everybody needs one from the start.
@@ -515,18 +531,20 @@ impl Sim {
     pub(crate) fn trial_value(&self, c: usize) -> Option<u32> {
         self.trial.as_ref()?.runs.get(&(c as u16)).map(|r| r.value)
     }
-    /// When the clock started for a realm: with its scenario if it takes part in one, or else with the world.
+    /// Whether that value has got as far as `n`. For places among the realms this means at least as far up.
+    pub(crate) fn tally_reached(&self, c: usize, n: u32) -> bool {
+        let tally = self.trial.as_ref().map(|t| t.def().tally);
+        (self.trial_value(c).zip(tally)).is_some_and(|(v, tally)| reached(tally, n, v))
+    }
+    /// When the clock started for a realm: with its scenario if it takes part in one, or else when it was founded.
     pub(crate) fn day_one(&self, c: usize) -> u64 {
         let t = self.trial.as_ref().filter(|t| t.runs.contains_key(&(c as u16)));
-        t.and_then(|t| t.began).unwrap_or(0)
+        t.and_then(|t| t.began).unwrap_or(self.civs[c].since)
     }
 
     fn contest_step(&mut self, t: &mut Trial) {
         let def = t.def();
         let contest = def.contest;
-        if contest.is_none() && def.happenings.is_empty() {
-            return;
-        }
         let ran = self.tick - t.began.unwrap_or(self.tick);
         let bell = def.minutes > 0 && ran >= u64::from(def.minutes) * MINUTE;
         if let Some(Contest::Race {
@@ -697,7 +715,7 @@ impl Sim {
     }
 
     /// Warbands on their way to this realm, or already making a mess of it.
-    fn raiding(&self, civ: CivId) -> usize {
+    pub(crate) fn raiding(&self, civ: CivId) -> usize {
         let after = |r: Raider| matches!(r.phase, RaidPhase::Raid { on, .. } if on == civ);
         self.units.iter().filter(|u| u.raider.is_some_and(after)).count()
     }
@@ -748,13 +766,13 @@ impl Sim {
                 continue;
             };
             let Some(p) = self.open_spot(None, p) else { continue };
-            let end = self
-                .path_for(None, p, mid, units::PATH_NODES)
-                .and_then(|p| p.last().copied());
-            let near = end.is_some_and(|e| e.dist(mid) < 14.0);
             let d = p.dist(mid);
-            if near && self.land.joined(p.tile(), town) && d > 16.0 && best.is_none_or(|b| d > b.0 + 4.0) {
-                best = Some((d, side, p));
+            // Looking for a way takes longest, so it comes last.
+            if d > 16.0 && self.land.joined(p.tile(), town) && best.is_none_or(|b| d > b.0 + 4.0) {
+                let way = self.path_for(None, p, mid, units::PATH_NODES);
+                if (way.and_then(|w| w.last().copied())).is_some_and(|e| e.dist(mid) < 14.0) {
+                    best = Some((d, side, p));
+                }
             }
             if best.is_some_and(|b| b.0 > 26.0) {
                 break;

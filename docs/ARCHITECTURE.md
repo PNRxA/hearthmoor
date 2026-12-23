@@ -154,8 +154,12 @@ table entry opts in) everything in here is inert. It rolls its own dice, so such
   the chronicle tell what became of them.
 - An expedition is a row of scenes from `content/src/heroes/scenes.rs`. `Sim::trip_odds` weighs the craft a choice asks for against who went, what they
   carry, what they packed and who is hurt. A party that gets no answer in time takes the careful way, which never kills, so an absent ruler
-  loses nothing but a chance. Stewards answer scenes and send nobody.
-- A party on the map walks in straight legs (`Walk`), like animals. Off the map (`Quest::FarIsles`, `LongRoad`, `FirstFire`) there is only a clock.
+  loses nothing but a chance. What an ally advises is shown to whoever decides and never counts as an answer. Stewards answer scenes and send nobody.
+- `SceneWin` asks and then tells how it went, from the page that the answer has added to the story. It stays until it is put away, and the next
+  question gets a window of its own (`HeroesDesk`). There is no notice of an outcome unless nobody answered. A party that is lost goes to `past`
+  with `lost` set, under the number it had, so that the last page can still be read.
+- A party on the map walks in straight legs (`Walk`) of about six tiles, like animals. Half way there is a camp with a scene. A way of a single
+  leg has neither. Off the map (`Quest::FarIsles`, `LongRoad`, `FirstFire`) there is only a clock.
 - One allied realm may join while a party gathers. Both see all of the story, the owner decides, the other can advise. The finds are shared.
 - Five pieces of a torn map open the way to the First Fire. The first realm to see it earns the deed `the_first_hearth`. The world goes on afterwards.
 - Realms know places they have explored, as they last saw them. They see parties of others only in sight, and never whose hands a relic is in.
@@ -341,9 +345,14 @@ promise what does not happen. A sequel or a chance is part of the list, but ther
   happens on the network thread. If anything is wrong the player gets a sentence and stays outside.
 - The hash of each pack is what both sides compare, not the fingerprint of the book: a client compiles a scenario without its secrets, so its book differs from
   the server's in exactly those, and nothing else in it depends on them.
-- Maps are not sent: tiles arrive as they are explored, as always. A scenario goes out without its happenings and starting places, since they are secrets.
+- Maps are not sent: tiles arrive as they are explored, as always. A scenario goes out without its happenings, its starting places and the seed, size and lie of
+  its land, since they are secrets, and a mod goes out without its maps and scenarios. The hash of what is sent is the one in the lobby; a save keeps the hash of the
+  whole mod.
+- What a stranger wrote may be silly but not expensive. `tale.rs` lets eight happenings come to a realm in one second, sends no more than 40 warbands at a time, and stops
+  at the usual number of squads. `Sim::seat` keeps a starting place in every world that a player has made until somebody founds a realm there. `tests/fuzz.rs` in
+  `hm-mods` runs whole worlds from random mods and scenarios.
 - A save begins with the id, version and hash of its mods, and holds the text of its scenario. Loading looks for the same mods and otherwise says which are missing or
-  changed. The map is not needed again.
+  changed. The map is not needed again, and neither is what the settings ask for: `ServerConfig::trouble` only matters to a server without a save.
 - Received packs lie in `user://received` under their hash, never among the player's own mods.
 
 ### The Workshop in the interface

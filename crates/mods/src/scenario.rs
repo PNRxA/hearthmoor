@@ -12,7 +12,7 @@ use toml::{Table, Value};
 
 pub const FORMAT: u32 = 1;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Source {
     pub table: Table,
     /// For complaints.
@@ -27,7 +27,7 @@ pub struct Card {
     pub name: String,
     pub author: String,
     pub tagline: String,
-    /// The id of a map. Without one the world is made by chance.
+    /// The id of a map, or `mod_id/map_id`. Without one the world is made by chance.
     pub map: Option<String>,
     /// Ids of mods.
     pub mods: Vec<String>,
@@ -55,12 +55,11 @@ impl Source {
     pub fn card(&self) -> Result<Card, Problems> {
         let desk = Desk::default();
         let p = Page::new(&desk, &self.file, &self.table);
-        let id = |p: &Page, key| p.has(key).then(|| p.id(key));
         let c = Card {
             name: p.needs_text("name", limits::NAME),
             author: p.text("author", limits::NAME).unwrap_or_default(),
             tagline: p.text("tagline", limits::LINE).unwrap_or_default(),
-            map: id(&p, "map"),
+            map: p.has("map").then(|| p.reference("map")),
             mods: p.texts("mods", limits::MODS, limits::ID).unwrap_or_default(),
         };
         if c.mods.iter().any(|m| !crate::read::is_id(m)) {
@@ -69,11 +68,29 @@ impl Source {
         desk.sign(c)
     }
 
-    /// What a player may know: all but the things that are still to happen, and who starts where.
+    /// What it is called, as far as that can be read.
+    pub fn name(&self) -> Option<String> {
+        let name = crate::read::clean(self.table.get("name")?.as_str()?, limits::NAME);
+        Some(name).filter(|n| !n.is_empty())
+    }
+
+    /// The seed of its world, if whoever made it has chosen one.
+    pub fn seed(&self) -> Option<u64> {
+        let world = self.table.get("world")?.as_table()?;
+        world.get("seed")?.as_integer().and_then(|n| u64::try_from(n).ok())
+    }
+
+    /// What a player may know: all but the things that are still to happen, who starts where, and what the land is made from, since
+    /// anybody could make the same land at home and look at all of it.
     pub fn redacted(&self) -> Self {
         let mut s = self.clone();
         for k in ["happening", "mood", "map"] {
             s.table.remove(k);
+        }
+        if let Some(Value::Table(w)) = s.table.get_mut("world") {
+            for k in ["seed", "size", "lie"] {
+                w.remove(k);
+            }
         }
         if let Some(Value::Table(f)) = s.table.get_mut("founder") {
             f.remove("start");
@@ -188,7 +205,9 @@ fn contest(p: &Page, d: &mut ScenarioDef, names: &Names) {
     } else {
         c.needs("marks");
         d.minutes = c.whole("minutes", 1, 240).unwrap_or(30);
-        let m = c.three("marks", 1_000_000).unwrap_or([1; 3]);
+        // There are no more places than realms.
+        let most = if rank { limits::REALMS as u32 + 1 } else { 1_000_000 };
+        let m = c.three("marks", most).unwrap_or([1; 3]);
         let rising = m[0] <= m[1] && m[1] <= m[2];
         let falling = m[0] >= m[1] && m[1] >= m[2];
         if m.contains(&0) || if rank { !falling } else { !rising } {
@@ -327,18 +346,12 @@ pub fn write(s: &Source, mut names: Names, book: &mut Book, desk: &Desk, pen: &P
     for h in p.pages("happening", limits::HAPPENINGS) {
         let when = rules::triggers(&h, &names);
         if when.is_empty() {
-            h.wrong(
-                "when",
-                "This has to say when it happens, such as { after_minutes = 5 }.",
-            );
+            h.wrong("when", rules::NEVER);
         }
         let text = h.text("text", limits::TEXT).unwrap_or_default();
         let outcomes = rules::outcomes(&h, "then", &names, true, true, pen);
         if text.is_empty() && outcomes.is_empty() {
-            h.wrong(
-                "",
-                "Nothing happens here. It needs a text, or something under \"then\", or both.",
-            );
+            h.wrong("", rules::NOTHING);
         }
         all.push(Happening {
             when: pen.list(when),
@@ -354,13 +367,18 @@ pub fn write(s: &Source, mut names: Names, book: &mut Book, desk: &Desk, pen: &P
     book.scenarios[Scenario::Added.index()] = (name, d);
 }
 
-/// The smallest one there can be.
-pub fn blank(name: &str) -> Table {
+/// The smallest one there can be. Its land comes from `seed`.
+pub fn blank(name: &str, seed: u32) -> Table {
     let mut t = Table::new();
     t.insert("format".into(), Value::Integer(FORMAT.into()));
     t.insert("name".into(), Value::String(name.into()));
     let mut world = Table::new();
-    for (k, v) in [("size", 192), ("rivals", 3), ("seed", 1), ("truce_minutes", 10)] {
+    for (k, v) in [
+        ("size", 192),
+        ("rivals", 3),
+        ("seed", seed.into()),
+        ("truce_minutes", 10),
+    ] {
         world.insert(k.into(), Value::Integer(v));
     }
     t.insert("world".into(), Value::Table(world));

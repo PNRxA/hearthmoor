@@ -236,7 +236,7 @@ impl Sim {
                 target,
                 damage,
                 class,
-                pierce: u.kind == UnitKind::Crossbowman,
+                pierce: def.pierce,
                 melee,
             };
             hits.push(hit);

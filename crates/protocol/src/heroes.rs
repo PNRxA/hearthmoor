@@ -197,11 +197,15 @@ pub struct PartyView {
 /// An expedition that is over.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PastTrip {
+    /// The number it had as a [`TripView`].
+    pub id: u32,
     pub quest: Quest,
     pub tick: u64,
     pub names: String,
     pub haul: String,
     pub pages: Vec<TripPage>,
+    /// Nobody came back from it.
+    pub lost: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

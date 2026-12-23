@@ -42,7 +42,7 @@ impl Sim {
         }
         let civ = &self.civs[c];
         // An unhealthy realm is asking for trouble.
-        let plague = civ.health < 45.0 && civ.pop > 25 && self.rng.chance(0.5);
+        let plague = civ.health < 45.0 && civ.pop > 25 && self.rng.chance(0.5) && !Dilemma::Plague.is_untold();
         let d = if plague {
             Dilemma::Plague
         } else {

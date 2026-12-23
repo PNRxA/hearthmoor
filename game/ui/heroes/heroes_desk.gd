@@ -79,10 +79,20 @@ func open_scene(trip: int) -> void:
 		return
 	_hud._build.open("")
 	_scene = SceneWin.new(trip)
+	var told := _scene.told
 	_scene.closed.connect(func() -> void:
-		_scene = null
-		_clock.call_deferred())
+		_after.call_deferred(told.call())
+		_scene = null)
 	_hud.open_window(_scene)
+	_clock()
+
+
+## Whoever has read how it went goes on with what came up meanwhile. Whoever has put a question aside has not asked for another.
+func _after(told: bool) -> void:
+	var t := Heroes.deciding()
+	var free := _hud.idle() or _hud._windows.size() == 1 and _hud._windows[0] is HeroesPanel
+	if told and not t.is_empty() and free:
+		open_scene(int(t["id"]))
 	_clock()
 
 

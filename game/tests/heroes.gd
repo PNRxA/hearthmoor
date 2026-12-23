@@ -114,7 +114,7 @@ func _initialize() -> void:
 	await _wait(4)
 	var past: Array = game.heroes().past
 	if not past.is_empty():
-		var tale: Control = load("res://ui/heroes/tale_win.gd").new(past[-1].quest, past[-1].pages, past[-1].haul)
+		var tale: Control = load("res://ui/heroes/tale_win.gd").new(past[-1].quest, past[-1].pages, past[-1].haul, past[-1].lost)
 		hud.open_window(tale)
 		await _shot("tale")
 	hud._close_all()

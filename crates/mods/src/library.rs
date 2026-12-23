@@ -8,13 +8,14 @@
 use crate::{
     Kind, Loadout, MapFile, Mod, Pack, limits,
     pack::{ENDING, Files, belongs},
-    read::{Problem, Problems, is_id},
-    samples,
+    package::compile,
+    read::{Pen, Problem, Problems, is_device, is_id},
+    rules, samples,
     scenario::Source,
 };
 use std::{
     fs, io,
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -63,14 +64,51 @@ fn slurp(path: &Path, most: usize) -> io::Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Writes beside the old file first, so that a power cut costs nobody their map.
+/// Writes beside the old file first and looks whether all of it has arrived, so that neither a power cut nor a full disk costs anybody
+/// their map.
 fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
     let draft = path.with_extension("tmp");
-    fs::write(&draft, bytes)?;
-    fs::rename(&draft, path)
+    let done = write(&draft, bytes).and_then(|()| fs::rename(&draft, path));
+    if done.is_err() {
+        let _ = fs::remove_file(&draft);
+    }
+    done
+}
+
+/// Writes a file and reads it back.
+fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut f = fs::File::create(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    drop(f);
+    if fs::read(path)? != bytes {
+        return Err(io::Error::other("what was written is not what the disk gives back"));
+    }
+    Ok(())
+}
+
+/// A folder of our own, and not a link to one of somebody else's.
+fn is_folder(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+}
+
+/// Removes whatever is there. Of a link only the link goes, not what is behind it.
+fn clear(path: &Path) -> io::Result<()> {
+    let done = match fs::symlink_metadata(path) {
+        Ok(m) if m.is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
+        Err(e) => Err(e),
+    };
+    done.or_else(|e| {
+        if e.kind() == io::ErrorKind::NotFound {
+            Ok(())
+        } else {
+            Err(e)
+        }
+    })
 }
 
 /// Names in a folder, in order. Links are left out.
@@ -92,7 +130,12 @@ pub fn folder(dir: &Path) -> Result<Files, Problems> {
     let mut sum = 0;
     let mut problems = Problems::new();
     for sub in ["", "maps/", "scenarios/", "art/"] {
-        for n in names(&dir.join(sub), false) {
+        let inside = dir.join(sub.trim_end_matches('/'));
+        // The folder of a mod may itself be a link that its maker has put there. Those within could lead anywhere.
+        if !sub.is_empty() && !is_folder(&inside) {
+            continue;
+        }
+        for n in names(&inside, false) {
             let name = format!("{sub}{n}");
             if !belongs(Kind::Mod, &name) {
                 if !n.starts_with('.') && (n.ends_with(".toml") || sub == "art/" && n.ends_with(".png")) {
@@ -150,6 +193,9 @@ impl Library {
     pub fn ids(&self, kind: Kind) -> Vec<String> {
         let mut out: Vec<String> = match kind {
             Kind::Mod => {
+                for n in names(&self.dir(kind), true) {
+                    n.strip_prefix(OLD).filter(|id| is_id(id)).inspect(|id| self.mend(id));
+                }
                 let packed = names(&self.dir(kind), false).into_iter();
                 let packed = packed.filter_map(|n| n.strip_suffix(&format!(".{ENDING}")).map(String::from));
                 names(&self.dir(kind), true).into_iter().chain(packed).collect()
@@ -172,10 +218,9 @@ impl Library {
 
     fn text(&self, kind: Kind, id: &str) -> Result<Vec<u8>, Problems> {
         let path = self.path(kind, id)?;
-        if !path.exists()
-            && let Some(s) = samples::text(kind, id)
-        {
-            return Ok(s.to_vec());
+        if !path.exists() {
+            let missing = || no(format!("There is no {} \"{id}\" here.", kind.id()));
+            return samples::text(kind, id).map(<[u8]>::to_vec).ok_or_else(missing);
         }
         slurp(&path, limits::FILE).map_err(|e| failed(&e))
     }
@@ -187,7 +232,8 @@ impl Library {
     }
     pub fn a_mod(&self, id: &str) -> Result<Mod, Problems> {
         let dir = self.path(Kind::Mod, id)?;
-        let m = if dir.is_dir() {
+        self.mend(id);
+        let m = if is_folder(&dir) {
             Mod::from_files(folder(&dir)?)?
         } else if self.packed(id).exists() {
             let bytes = slurp(&self.packed(id), limits::PACK + 64 * 1024).map_err(|e| failed(&e))?;
@@ -218,8 +264,16 @@ impl Library {
                 }
                 Err(p) => e.problems = all(&p),
             },
-            Kind::Scenario => match self.scenario(id).and_then(|s| s.card()) {
-                Ok(c) => (e.name, e.author, e.about) = (c.name, c.author, c.tagline),
+            Kind::Scenario => match self.scenario(id) {
+                Ok(s) => {
+                    match s.card() {
+                        Ok(c) => (e.name, e.author, e.about) = (c.name, c.author, c.tagline),
+                        // Even one that is full of mistakes is easier to find by its name.
+                        Err(_) => e.name = s.name().unwrap_or(e.name),
+                    }
+                    // All of it, for whoever wants to play it reads every field.
+                    e.problems = all(&self.gather(Vec::new(), Some(s), None).err().unwrap_or_default());
+                }
                 Err(p) => e.problems = all(&p),
             },
             Kind::Mod => match self.a_mod(id) {
@@ -252,6 +306,11 @@ impl Library {
             format!("{}_{id}", kind.id())
         };
         let id: String = id.trim_matches('_').chars().take(26).collect();
+        let id = if is_device(&id) {
+            format!("{id}_{}", kind.id())
+        } else {
+            id
+        };
         let taken = |id: &str| self.has(kind, id) || samples::ids(kind).any(|s| s == id);
         let more = (2..10_000).map(|n| format!("{id}_{n}"));
         std::iter::once(id.clone())
@@ -261,22 +320,73 @@ impl Library {
     }
 
     pub fn save_map(&self, id: &str, m: &MapFile) -> Result<(), Problems> {
-        put(&self.path(Kind::Map, id)?, m.write().as_bytes()).map_err(|e| failed(&e))
+        let (path, text) = (self.path(Kind::Map, id)?, m.write());
+        // Whatever is saved has to open again. If it would not, the old file stays.
+        MapFile::read(&format!("maps/{id}.toml"), text.as_bytes())?;
+        put(&path, text.as_bytes()).map_err(|e| failed(&e))
     }
     pub fn save_scenario(&self, id: &str, s: &Source) -> Result<(), Problems> {
-        put(&self.path(Kind::Scenario, id)?, s.text().as_bytes()).map_err(|e| failed(&e))
+        let (path, text) = (self.path(Kind::Scenario, id)?, s.text());
+        Source::read(&format!("scenarios/{id}.toml"), text.as_bytes()).map_err(|p| vec![p])?;
+        put(&path, text.as_bytes()).map_err(|e| failed(&e))
     }
-    /// Keeps the files of a mod as they are.
+    /// Keeps the files of a mod as they are. An older one stays until all of the new one is there.
     pub fn save_mod(&self, m: &Mod) -> Result<(), Problems> {
-        let dir = self.path(Kind::Mod, &m.info.id)?;
-        self.delete(Kind::Mod, &m.info.id)?;
-        for (name, bytes) in &m.pack.files {
-            // `Pack::new` has made sure of it. It costs nothing to look again before writing.
-            if belongs(Kind::Mod, name) {
-                put(&dir.join(name), bytes).map_err(|e| failed(&e))?;
+        let id = &m.info.id;
+        let path = self.path(Kind::Mod, id)?;
+        self.mend(id);
+        let (new, old) = (self.beside(NEW, id), self.beside(OLD, id));
+        let lay_out = || -> io::Result<()> {
+            clear(&new)?;
+            for (name, bytes) in &m.pack.files {
+                // `Pack::new` has made sure of it. It costs nothing to look again before writing.
+                if belongs(Kind::Mod, name) {
+                    let file = new.join(name);
+                    file.parent().map_or(Ok(()), fs::create_dir_all)?;
+                    write(&file, bytes)?;
+                }
             }
+            clear(&old)
+        };
+        let swap = || -> io::Result<()> {
+            if fs::symlink_metadata(&path).is_ok() {
+                fs::rename(&path, &old)?;
+            }
+            fs::rename(&new, &path)
+        };
+        if let Err(e) = lay_out().and_then(|()| swap()) {
+            let _ = clear(&new);
+            self.mend(id);
+            return Err(failed(&e));
         }
+        // From here on the new one counts, whatever else is still lying around.
+        let _ = clear(&old);
+        let _ = fs::remove_file(self.packed(id));
         Ok(())
+    }
+    fn beside(&self, what: &str, id: &str) -> PathBuf {
+        self.dir(Kind::Mod).join(format!("{what}{id}"))
+    }
+    /// Puts back what [`Self::save_mod`] has moved aside, if the game was cut off before the new one was in its place.
+    fn mend(&self, id: &str) {
+        let (path, old) = (self.dir(Kind::Mod).join(id), self.beside(OLD, id));
+        if fs::symlink_metadata(&path).is_err() && fs::symlink_metadata(&old).is_ok() {
+            let _ = fs::rename(old, path);
+        }
+    }
+
+    /// What the scenarios are called that are played on this map. If it comes with the game, they can do without the player's.
+    pub fn played_on(&self, map: &str) -> Vec<String> {
+        if samples::ids(Kind::Map).any(|s| s == map) {
+            return Vec::new();
+        }
+        let all = self.ids(Kind::Scenario).into_iter();
+        all.filter_map(|id| {
+            let s = self.scenario(&id).ok()?;
+            let on = s.table.get("map").and_then(toml::Value::as_str) == Some(map);
+            on.then(|| s.name().unwrap_or(id))
+        })
+        .collect()
     }
 
     /// Only what the player owns. It is no mistake if there is nothing.
@@ -285,12 +395,9 @@ impl Library {
         let done = match kind {
             Kind::Mod => {
                 let _ = fs::remove_file(self.packed(id));
-                match fs::symlink_metadata(&path) {
-                    Ok(m) if m.is_dir() => fs::remove_dir_all(&path),
-                    // Somebody else's folder is behind a link. Only the link goes.
-                    Ok(_) => fs::remove_file(&path),
-                    Err(e) => Err(e),
-                }
+                // Or it would come back.
+                let _ = clear(&self.beside(OLD, id));
+                clear(&path)
             }
             _ => fs::remove_file(&path),
         };
@@ -310,8 +417,11 @@ impl Library {
             Kind::Scenario => {
                 let s = self.scenario(id)?;
                 let mut files = Files::from([("scenario.toml".into(), self.text(kind, id)?)]);
-                if let Some(m) = s.card()?.map {
-                    self.map(&m)?;
+                // Nobody has any use for one that cannot be played.
+                let l = self.gather(Vec::new(), Some(s.clone()), None)?;
+                // The map of a mod comes with that mod.
+                let own = |m: &String| from_mod(m).is_none() && theirs(m, &s, l.mods()).is_none();
+                if let Some(m) = s.card()?.map.filter(own) {
                     files.insert("map.toml".into(), self.text(Kind::Map, &m)?);
                 }
                 files
@@ -335,8 +445,14 @@ impl Library {
             Kind::Scenario => {
                 let mut s = Source::read("scenario.toml", pack.file("scenario.toml")).map_err(one)?;
                 let card = s.card()?;
-                if card.map.is_some() {
-                    let m = MapFile::read("map.toml", pack.file("map.toml"))?;
+                // The map of a mod is not in here, but with that mod.
+                let with_mod =
+                    |m: &String| from_mod(m).is_some() || s.home.is_some() && pack.file("map.toml").is_empty();
+                let map = (card.map.as_ref().filter(|m| !with_mod(m)))
+                    .map(|_| MapFile::read("map.toml", pack.file("map.toml")))
+                    .transpose()?;
+                self.look_over(&s, &card.mods, map.as_ref())?;
+                if let Some(m) = map {
                     let id = self.free_id(Kind::Map, &m.name);
                     self.save_map(&id, &m)?;
                     s.table.insert("map".into(), toml::Value::String(id));
@@ -354,6 +470,21 @@ impl Library {
                 Ok((Kind::Mod, m.info.id))
             }
         }
+    }
+
+    /// Whether a scenario from somebody else makes sense. Its mods may still be missing, and then so are their names.
+    fn look_over(&self, s: &Source, mods: &[String], map: Option<&MapFile>) -> Result<(), Problems> {
+        let mut ids: Vec<&String> = mods.iter().chain(&s.home).collect();
+        ids.sort();
+        ids.dedup();
+        let here: Vec<Mod> = ids.iter().filter_map(|id| self.a_mod(id).ok()).collect();
+        let mut wrong = map.map(|m| s.on_map(m)).unwrap_or_default();
+        let refs: Vec<&Mod> = here.iter().collect();
+        wrong.extend(compile(&refs, Some(s), &Pen::dry()).err().unwrap_or_default());
+        if here.len() < ids.len() {
+            wrong.retain(|p| !rules::may_need_a_mod(p));
+        }
+        if wrong.is_empty() { Ok(()) } else { Err(wrong) }
     }
 
     /// Everything a world needs, by id. A scenario or map of a mod is called `mod_id/its_id`. A scenario brings its own map and mods.
@@ -380,6 +511,7 @@ impl Library {
     pub fn gather(&self, mut ids: Vec<String>, source: Option<Source>, map: Option<&str>) -> Result<Loadout, Problems> {
         ids.extend(map.and_then(from_mod).map(|m| m.0));
         let card = source.as_ref().map(Source::card).transpose()?.unwrap_or_default();
+        ids.extend(card.map.as_deref().and_then(from_mod).map(|m| m.0));
         ids.extend(card.mods);
         ids.extend(source.as_ref().and_then(|s| s.home.clone()));
         ids.sort();
@@ -396,11 +528,10 @@ impl Library {
         let map = match wanted {
             None => None,
             Some(id) => {
-                let home = source.as_ref().and_then(|s| s.home.clone());
-                let place = from_mod(&id).or(home.map(|h| (h, id.clone())));
-                let theirs = place.and_then(|(m, i)| mods.iter().find(|x| x.info.id == m)?.maps.get(&i).cloned());
-                Some(match theirs {
-                    Some(m) => m,
+                let plain = Source::default();
+                Some(match theirs(&id, source.as_ref().unwrap_or(&plain), &mods) {
+                    Some(m) => m.clone(),
+                    None if from_mod(&id).is_some() => return Err(no(format!("There is no map \"{id}\" here."))),
                     None => self.map(&id)?,
                 })
             }
@@ -413,6 +544,16 @@ impl Library {
 fn from_mod(id: &str) -> Option<(String, String)> {
     id.split_once('/').map(|(m, i)| (m.to_string(), i.to_string()))
 }
+
+/// The map that a scenario asks for, if it is one of a mod.
+fn theirs<'a>(id: &str, s: &Source, mods: &'a [Mod]) -> Option<&'a MapFile> {
+    let (m, i) = from_mod(id).or_else(|| Some((s.home.clone()?, id.to_string())))?;
+    mods.iter().find(|x| x.info.id == m)?.maps.get(&i)
+}
+
+/// In front of the folders that a mod is changed with. No id begins like this.
+const NEW: &str = ".new_";
+const OLD: &str = ".old_";
 
 /// Said when a mod would replace another one.
 pub const ALREADY: &str = "There is a mod with this id already.";

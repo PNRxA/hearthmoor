@@ -217,7 +217,8 @@ impl Sim {
             other: t
                 .rival
                 .map_or_else(String::new, |r| self.civs[usize::from(r.0)].name.clone()),
-            advice: t.advice,
+            // A friend's, not that of somebody who has fallen out with us.
+            advice: (t.advice).filter(|_| t.ally.is_some_and(|a| self.relation(a, t.civ) == Relation::Allied)),
             pages: t.pages.clone(),
             haul: self.haul_words(t, civ),
         }

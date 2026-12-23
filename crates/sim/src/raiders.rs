@@ -46,7 +46,7 @@ impl Sim {
     }
 
     pub(crate) fn raiders_step(&mut self) {
-        if !self.cfg.raiders || !self.tick.is_multiple_of(10) {
+        if !self.tick.is_multiple_of(10) {
             return;
         }
         for i in 0..self.units.len() {
@@ -65,6 +65,10 @@ impl Sim {
             .collect();
         for id in lost {
             self.units.remove(id.0);
+        }
+        // In a world without raiders nobody lives in camps, but a story can still send some.
+        if !self.cfg.raiders {
+            return;
         }
         for p in 0..self.pois.len() {
             let poi = &self.pois[p];

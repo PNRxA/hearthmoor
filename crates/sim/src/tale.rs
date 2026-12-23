@@ -7,6 +7,12 @@ use crate::*;
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
 /// Citizens who stay whatever a story says.
 const STAYERS: u32 = 4;
+/// No story brings more people into a realm that has so many already.
+const CROWD: u32 = 5000;
+/// Warbands that stories may have on their way to one realm at the same time.
+const HORDE: usize = 40;
+/// Happenings that come to one realm in the same second. The others have to wait for the next.
+const AT_ONCE: usize = 8;
 
 fn ticks(minutes: f32) -> u64 {
     (minutes * MINUTE as f32) as u64
@@ -44,7 +50,7 @@ impl Sim {
             Trigger::HasMet(yes) => civ.met.iter().any(|o| *o != me.0) == yes,
             Trigger::CampsCleared(n) => civ.camps_cleared >= n,
             Trigger::SitesExplored(n) => civ.explored_sites >= n,
-            Trigger::TallyAtLeast(n) => self.trial_value(c).is_some_and(|v| v >= n),
+            Trigger::TallyAtLeast(n) => self.tally_reached(c, n),
         }
     }
 
@@ -77,7 +83,7 @@ impl Sim {
                 Outcome::Goods(r, n) => {
                     civ.take(r, -n);
                 }
-                Outcome::People(n) if n >= 0 => civ.pop += n as u32,
+                Outcome::People(n) if n >= 0 => civ.pop = civ.pop.max(CROWD.min(civ.pop.saturating_add(n as u32))),
                 Outcome::People(n) => civ.pop = civ.pop.min(STAYERS).max(civ.pop.saturating_sub(n.unsigned_abs())),
                 Outcome::Mood(m, t) => {
                     civ.set_temp(TempKind::Told(m), now + ticks(t));
@@ -96,7 +102,11 @@ impl Sim {
                     }
                 }
                 Outcome::Raid(n) => {
-                    if let Some(side) = self.send_warbands(id, n as usize, false, now + 5 * MINUTE) {
+                    let n = (n as usize).min(HORDE.saturating_sub(self.raiding(id)));
+                    if n == 0 {
+                        continue;
+                    }
+                    if let Some(side) = self.send_warbands(id, n, false, now + 5 * MINUTE) {
                         // They were sent for, truce or no truce.
                         self.civs[c].protected_until = self.civs[c].protected_until.min(now);
                         let text = format!("Raiders have been sighted, heading for your lands from the {side}.");
@@ -106,7 +116,8 @@ impl Sim {
                 Outcome::Danger(h) => self.danger(c, h),
                 Outcome::Troops(k, n) => {
                     let Some(at) = home.map(TilePos::center) else { continue };
-                    for _ in 0..n {
+                    let room = self.room_for_squads(id);
+                    for _ in 0..(n as usize).min(room) {
                         let door = Pos::new(at.x, at.y + 2.5);
                         let spot = self.open_spot(Some(id), door).unwrap_or(door);
                         self.add_unit(k, Some(id), spot);
@@ -134,10 +145,15 @@ impl Sim {
 
     /// Whatever the scenario has in store for this realm now. Once a second.
     pub(crate) fn happenings_step(&mut self, c: usize, all: &'static [Happening]) {
+        let mut left = AT_ONCE;
         for (i, h) in all.iter().enumerate() {
+            if left == 0 {
+                return;
+            }
             if !self.is_due(c, i) || !self.ready_for(c, h.when) {
                 continue;
             }
+            left -= 1;
             self.has_happened(c, i, h.again_minutes);
             let kind = if h.bad { NoticeKind::Warning } else { NoticeKind::Good };
             let id = CivId(c as u16);

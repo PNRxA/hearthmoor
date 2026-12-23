@@ -22,7 +22,7 @@ const TRIGGERS: Array[Array] = [
 	["has_met_others", "The realm has met another", "flag"],
 	["camps_cleared", "Camps cleared, at least", "num", 1, 100, 1],
 	["sites_explored", "Sites explored, at least", "num", 1, 100, 1],
-	["tally_at_least", "What is counted has reached", "num", 1, 1000000, 20],
+	["tally_at_least", "What is counted has come to this number or place", "num", 1, 1000000, 20],
 ]
 const OUTCOMES: Array[Array] = [
 	["gives", "Goods arrive", "goods", "resource", 5000, 50],

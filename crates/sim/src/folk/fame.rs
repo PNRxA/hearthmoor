@@ -975,6 +975,8 @@ impl Sim {
         let taken: Vec<u32> = (self.civs[c].life.candidates.iter())
             .chain(&self.civs[c].life.governors)
             .filter_map(|g| g.own.as_ref().map(|o| o.id))
+            // Nor somebody who is asking to be a hero just now.
+            .chain(self.heroes.asking(c))
             .collect();
         self.at_desk(c, |sim, d| {
             let day = d.day;
@@ -998,14 +1000,19 @@ impl Sim {
         .flatten()
     }
 
-    /// Clears up after those who are no longer in the register but were down for an office.
+    /// Clears up after those who are no longer in the register but were down for an office, or who have found something
+    /// else to do while they waited for one.
     pub(crate) fn vacate(&mut self, c: usize) {
         let Some(r) = self.folk.realms.get(c) else { return };
         let gone = |o: &Option<Volunteer>| o.as_ref().is_some_and(|o| r.get(o.id).is_none());
         let life = &mut self.civs[c].life;
         let mut told: Vec<String> = Vec::new();
         // Somebody else has been waiting in the corridor, and under another name the agent's work goes on.
-        for g in life.candidates.iter_mut().filter(|g| gone(&g.own)) {
+        let busy = |o: &Option<Volunteer>| {
+            let p = o.as_ref().and_then(|o| r.get(o.id));
+            p.is_some_and(|p| !matches!(p.duty, Duty::Free | Duty::Work(_)))
+        };
+        for g in (life.candidates.iter_mut()).filter(|g| gone(&g.own) || busy(&g.own)) {
             let old = g.name().to_string();
             g.own = None;
             told.push(fill(NO_LONGER_WAITING, &[("name", &old), ("other", g.name())]));

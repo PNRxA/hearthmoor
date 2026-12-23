@@ -182,3 +182,54 @@ async fn more_players_than_starting_places() {
         assert!(c.own.is_some());
     }
 }
+
+/// What the settings ask for only matters to a world that is still to be made.
+#[tokio::test]
+async fn a_saved_world_needs_neither_its_map_nor_its_scenario() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::new(dir.path());
+    let map = library.map("four_rivers").unwrap();
+    library.save_map("home", &map).unwrap();
+    // As the server does it at its start.
+    let cfg = || {
+        let (loadout, trouble) = match library.loadout(&[], None, Some("home")) {
+            Ok(l) => (l, None),
+            Err(p) => (Loadout::default(), Some(p[0].to_string())),
+        };
+        ServerConfig {
+            save_path: Some(dir.path().join("world.hearth")),
+            library: dir.path().into(),
+            trouble,
+            ..with(loadout)
+        }
+    };
+    drop(spawn_with(cfg(), quick()).unwrap());
+    library.delete(Kind::Map, "home").unwrap();
+    {
+        let s = spawn_with(cfg(), quick()).unwrap();
+        let c = Client::lobby(s.addr, hello(1, "Ann")).await;
+        assert_eq!(c.lobby.clone().unwrap().map, Some(map.name));
+    }
+    // Without a save it does matter, and it says what is missing.
+    std::fs::rename(dir.path().join("world.hearth"), dir.path().join("kept.hearth")).unwrap();
+    for n in 1..=3 {
+        let _ = std::fs::remove_file(dir.path().join(format!("world.hearth.bak{n}")));
+    }
+    let why = match spawn_with(cfg(), quick()) {
+        Ok(_) => panic!("it started"),
+        Err(e) => format!("{e:#}"),
+    };
+    assert!(why.contains("There is no map \"home\" here."), "{why}");
+}
+
+/// The first who joins founds a realm of their own, however many rivals the scenario asks for.
+#[tokio::test]
+async fn a_crowded_scenario_begins_all_the_same() {
+    let text = b"format = 1\nname = \"Crowd\"\n[world]\nsize = 128\nseed = 100\nrivals = 15\n";
+    let s = hm_mods::scenario::Source::read("s", text).unwrap();
+    let s = spawn_with(with(Loadout::new(Vec::new(), Some(s), None).unwrap()), quick()).unwrap();
+    let mut c = Client::lobby(s.addr, hello(1, "Ann")).await;
+    c.join(JoinMode::Auto).await;
+    c.watch(Duration::from_millis(600)).await;
+    assert!(c.own.as_ref().unwrap().trial.is_some());
+}

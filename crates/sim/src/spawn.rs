@@ -101,6 +101,22 @@ impl Sim {
             && !(self.pois.iter()).any(|p| p.camp.is_none() && p.at.center().dist(at.center()) < 2.5)
     }
 
+    /// In a world that a player has made, the first starting place belongs to whoever founds it, however long they take: the one the
+    /// scenario names, or else the first that it promises to no other realm.
+    pub(crate) fn place_for_founder(&self) -> Option<u16> {
+        let d = self.scenario().map(Scenario::def);
+        let named = d.and_then(|d| d.start).filter(|s| usize::from(*s) < self.starts.len());
+        let promised = |s: u16| d.is_some_and(|d| d.realms.iter().any(|r| r.start == Some(s)));
+        let free = |s: &u16| !promised(*s) && self.start_ok(self.starts[usize::from(*s)], 0.0);
+        named.or_else(|| (0..self.starts.len() as u16).find(free))
+    }
+
+    /// Whether somebody who settles here leaves the founder their place.
+    pub(crate) fn off_seat(&self, at: Pos, spacing: f32) -> bool {
+        let seat = self.seat.and_then(|s| self.starts.get(usize::from(s)));
+        seat.is_none_or(|s| s.center().dist(at) >= spacing)
+    }
+
     /// Whether a scenario keeps this start for somebody who is not there yet.
     fn kept(&self, start: usize) -> bool {
         let Some(d) = self.scenario().map(Scenario::def).filter(|_| self.waiting()) else {
@@ -124,7 +140,7 @@ impl Sim {
         for spacing in [34.0, 27.0, 22.0] {
             let best = (self.starts.iter().enumerate())
                 .filter(|(i, _)| !self.kept(*i))
-                .filter(|(_, at)| self.start_ok(**at, spacing))
+                .filter(|(_, at)| self.start_ok(**at, spacing) && self.off_seat(at.center(), spacing))
                 .map(|(i, at)| (score(self, *at, i), *at))
                 .max_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, at)) = best {
@@ -137,7 +153,7 @@ impl Sim {
             let at = self.land.pos_of(self.rng.below(self.land.tiles.len()));
             // Nobody starts out marooned.
             let marooned = !self.starts.is_empty() && !self.starts.iter().any(|s| self.land.joined(*s, at));
-            if marooned || !self.start_ok(at, 22.0) {
+            if marooned || !self.start_ok(at, 22.0) || !self.off_seat(at.center(), 22.0) {
                 continue;
             }
             let c = at.center();
@@ -161,9 +177,13 @@ impl Sim {
 
     /// Settles a new realm. `None` if the world is full.
     pub fn spawn_civ(&mut self, spec: CivSpec) -> Option<CivId> {
-        let first = spec.controller == Controller::Human && self.waiting();
-        let kept = self.scenario().and_then(|s| s.def().start).filter(|_| first);
-        self.spawn_at(spec, kept)
+        if spec.controller != Controller::Human {
+            return self.spawn_at(spec, None);
+        }
+        let first = self.scenario().and_then(|s| s.def().start).filter(|_| self.waiting());
+        // From here on nothing is kept for anybody. If there is no room even now, the place was not good enough either.
+        let seat = self.seat.take().or(first);
+        self.spawn_at(spec, seat)
     }
 
     /// `start` is one of the prepared places, by number. If it cannot be had, another one is found.
@@ -204,6 +224,7 @@ impl Sim {
             controller: spec.controller,
             color,
             fallen: false,
+            since: self.tick,
             stock: Stock::default(),
             rates: Stock::default(),
             flows: Stock::default(),
@@ -284,7 +305,7 @@ impl Sim {
             civ.stock[r.index()] = civ.stock[r.index()].max(*n);
         }
         self.civs.push(civ);
-        for t in self.lore() {
+        for t in self.lore(human) {
             self.learn(c, *t, true);
         }
         // Cheapest first, so prerequisites and earlier ages come before what builds on them.
@@ -382,26 +403,28 @@ impl Sim {
             BuildingKind::Forager
         };
         for kind in [BuildingKind::Well, BuildingKind::Shrine, BuildingKind::LumberCamp] {
-            self.starter_work(id, at, kind);
+            self.starter_work(id, at, kind, false);
         }
         let mut made = 0.0;
         for kind in [BuildingKind::Forager, food, food, food, food, food] {
             if made > need * 1.5 {
                 break;
             }
-            if let (Some(quality), Some(r)) = (self.starter_work(id, at, kind), kind.def().recipe) {
+            if let (Some(quality), Some(r)) = (self.starter_work(id, at, kind, false), kind.def().recipe) {
                 made += r.outputs[0].1 * 60.0 / r.secs * quality;
             }
         }
     }
 
-    /// Puts one finished workplace on the best spot near the town hall. Returns how good that spot is.
-    pub(crate) fn starter_work(&mut self, id: CivId, at: TilePos, kind: BuildingKind) -> Option<f32> {
+    /// Puts one finished workplace on the best spot near the town hall. Returns how good that spot is. If it may stand `afar`, land
+    /// that belongs to nobody will do as well, as long as one can walk there.
+    pub(crate) fn starter_work(&mut self, id: CivId, at: TilePos, kind: BuildingKind, afar: bool) -> Option<f32> {
         let mut best: Option<(f32, f32, TilePos)> = None;
-        for p in self.land.disc(at.center(), 9.5) {
+        for p in self.land.disc(at.center(), if afar { 24.0 } else { 9.5 }) {
             let size = kind.def().size;
             let lane = self.land.edge(p, size).all(|q| self.land.building_at(q).is_none());
-            if !lane || self.check_ground(kind, p, |o| o == Some(id), Some(id)).is_err() {
+            let ours = |o: Option<CivId>| o == Some(id) || afar && o.is_none();
+            if !lane || self.check_ground(kind, p, ours, Some(id)).is_err() || afar && !self.land.joined(at, p) {
                 continue;
             }
             let Some(q) = self.land.site_quality(kind, p) else {

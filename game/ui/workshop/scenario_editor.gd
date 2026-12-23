@@ -17,6 +17,16 @@ const COUNTS: Array[Array] = [
 	["stock", "Goods in store", "storage"], ["buildings", "Buildings of one kind", "build"], ["techs", "Technologies", "research"],
 	["land", "Tiles of land", "land"], ["camps", "Camps cleared", "danger"], ["sites", "Sites explored", "explore"], ["score", "Score", "laurel"],
 ]
+## Numbers to begin with for each of them: the goal of a race, and what the medals take at the bell. More than a realm starts with, and
+## within reach in half an hour or an hour.
+const FITTING := {
+	"people": [60, [30, 50, 80]], "trade_gold": [600, [200, 400, 700]], "rank": [1, [4, 2, 1]], "stock": [800, [400, 600, 800]],
+	"buildings": [10, [4, 7, 10]], "techs": [10, [4, 7, 10]], "land": [1000, [600, 800, 1100]], "camps": [3, [1, 2, 3]],
+	"sites": [6, [2, 4, 7]], "score": [300, [150, 220, 320]],
+}
+## Roughly what a realm has of it on its first day, for advice. Goods are by name.
+const FIRST_DAY := {"people": 10, "land": 370, "score": 75, "gold": 80, "food": 200, "wood": 190, "stone": 75}
+const PLACES := 16
 const SIZES: Array[int] = [128, 160, 192, 224, 256, 288, 320, 352, 384]
 ## The page a field of the file is on, by how its name begins.
 const WHERE := {"world": "world", "map": "world", "mods": "world", "founder": "realms", "realm": "realms", "contest": "goal", "happening": "events", "mood": "events"}
@@ -362,9 +372,10 @@ func _goal() -> void:
 			"none":
 				form.erase("contest")
 			"at_the_bell":
-				form["contest"] = {"counts": counts, "kind": now, "minutes": 30, "marks": [4, 2, 1] if counts == "rank" else [30, 50, 80]}
+				form["contest"] = {"counts": counts, "kind": now, "minutes": 30, "marks": _fitting(counts, "marks")}
 			"race":
-				form["contest"] = {"counts": "people" if counts == "rank" else counts, "kind": now, "goal": 60, "minutes": [60, 45, 30]}
+				counts = "people" if counts == "rank" else counts
+				form["contest"] = {"counts": counts, "kind": now, "goal": _fitting(counts, "goal"), "minutes": [60, 45, 30]}
 		if c.has("of") and form.has("contest") and str((form["contest"] as Dictionary)["counts"]) == counts:
 			(form["contest"] as Dictionary)["of"] = c["of"]
 		_changed()
@@ -378,8 +389,9 @@ func _goal() -> void:
 	var typed: Array[Array] = []
 	typed.assign(all)
 	_sheet.add_child(Form.row("What is counted", Vocab.option(typed, counts, func(now: String) -> void:
-		if (now == "rank") != (counts == "rank") and kind == "at_the_bell":
-			c["marks"] = [4, 2, 1] if now == "rank" else [30, 50, 80]
+		# Sixty people are a goal, sixty gold are there on the first day.
+		var key := "goal" if kind == "race" else "marks"
+		c[key] = _fitting(now, key)
 		c["counts"] = now
 		c.erase("of")
 		if now in ["stock", "buildings"]:
@@ -401,7 +413,7 @@ func _goal() -> void:
 		_sheet.add_child(one)
 	else:
 		_number_goal(c, "minutes", "Minutes until the bell", 1, 240)
-		_three(c, "marks", "It takes, for %s", 1000000)
+		_three(c, "marks", "It takes, for %s", PLACES if counts == "rank" else 1000000)
 	_head("What the card will say")
 	_preview = Ui.vbox(0)
 	_sheet.add_child(_preview)
@@ -414,6 +426,31 @@ var _preview: VBoxContainer
 func _show_medals() -> void:
 	HudWin.clear(_preview)
 	_preview.add_child(ScenarioWin.medals(Trials.from_file(form), -1))
+	var there := _too_easy()
+	if there > 0:
+		_preview.add_child(ScenarioWin._point("warning", "A realm has about %s of this on its first day, so a medal would be won at once." % Ui.num(there)))
+
+
+## How much of what is counted is there on the first day, if that is enough for a medal already. 0 if it is not.
+static func _too_easy() -> int:
+	var c: Dictionary = form.get("contest", {})
+	var counts := str(c.get("counts", ""))
+	var of := str(c.get("of", ""))
+	var there := int(FIRST_DAY.get(of if counts == "stock" else counts, 0))
+	if counts == "stock":
+		var gifts: Variant = _sub(form, "founder").get("gifts")
+		there += int((gifts as Dictionary).get(of, 0)) if gifts is Dictionary else 0
+	var least := int(c.get("goal", 0))
+	if str(c.get("kind", "")) != "race":
+		var marks: Variant = c.get("marks")
+		least = int((marks as Array)[0]) if marks is Array and not (marks as Array).is_empty() else 0
+	return there if there >= least else 0
+
+
+## A copy, because it is written into the scenario.
+static func _fitting(counts: String, key: String) -> Variant:
+	var both: Array = FITTING.get(counts, FITTING["people"])
+	return both[0] if key == "goal" else (both[1] as Array).duplicate()
 
 
 func _goal_changed() -> void:
@@ -523,6 +560,7 @@ func _save() -> bool:
 		return false
 	id = str(made["id"])
 	saved = true
+	Recovery.keep()
 	_say()
 	Ui.flash(_state)
 	return true
@@ -550,6 +588,7 @@ func close() -> void:
 		["Stay", Callable(), false],
 		["Leave it", func() -> void:
 			saved = true
+			Recovery.keep()
 			close(), false],
 		["Save and leave", func() -> void:
 			if _save():

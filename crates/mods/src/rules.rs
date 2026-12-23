@@ -338,6 +338,14 @@ pub fn changed_unit(p: &Page, (name, d): &mut (&'static str, UnitDef), pen: &Pen
 
 // -- moods, stories and what they do --
 
+pub const NEVER: &str = "This has to say when it happens, such as { after_minutes = 5 }.";
+pub const NOTHING: &str = "Nothing happens here. It needs a text, or something under \"then\", or both.";
+
+/// Whether this can come from nothing but the lack of a mod that would know some name.
+pub fn may_need_a_mod(p: &crate::read::Problem) -> bool {
+    p.what.starts_with(crate::read::UNKNOWN) || p.what == NEVER || p.what == NOTHING
+}
+
 type MakeEffect = fn(f32) -> Effect;
 /// Id, what it makes, and how large it may be. Those that are not points are percentages.
 const EFFECTS: [(&str, MakeEffect, bool); 20] = [

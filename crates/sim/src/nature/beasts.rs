@@ -710,6 +710,11 @@ impl Sim {
 
     /// Who sees it now, and what they make of it.
     fn glimpse(&mut self, t: &mut Tale) {
+        let story = Dilemma::ALL.iter().find(|d| d.legend() == Some(t.legend));
+        // Nobody would ever be asked what to do about it, so nobody hears of it either.
+        let Some(story) = story.filter(|d| !d.is_untold()) else {
+            return;
+        };
         let now = self.tick;
         let at = t.leg.pos(now as f64).tile();
         let i = self.land.idx(at) as u32;
@@ -749,10 +754,7 @@ impl Sim {
                 );
                 self.tell(me, NoticeKind::Info, text, Some(at));
             } else {
-                let d = Dilemma::ALL.iter().find(|d| d.legend() == Some(t.legend));
-                if let Some(d) = d {
-                    self.ask(c, *d);
-                }
+                self.ask(c, *story);
             }
         }
     }

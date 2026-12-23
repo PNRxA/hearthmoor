@@ -334,14 +334,6 @@ pub fn compile(mods: &[&Mod], play: Option<&scenario::Source>, pen: &Pen) -> Res
             }
             p.done();
         }
-        // Soldiers without a place to train are of no use to anybody.
-        for (id, k) in &names.units {
-            let train = |b: &(&str, BuildingDef)| b.1.trains.contains(k);
-            if !names.trained.borrow().contains(k) && !book.buildings.iter().any(train) {
-                let what = "No building trains this unit. Add it to the \"trains\" of one.";
-                desk.complain(Problem::new("units.toml", &format!("unit.{id}"), what));
-            }
-        }
         if let Some(p) = m.page(&desk, "stories.toml") {
             // Those have been read above.
             p.has("mood");
@@ -373,6 +365,14 @@ pub fn compile(mods: &[&Mod], play: Option<&scenario::Source>, pen: &Pen) -> Res
                 s.done();
             }
             p.done();
+        }
+        // Soldiers whom nobody can ever have are of no use to anybody. Buildings train them, and stories may send them.
+        for (id, k) in &names.units {
+            let train = |b: &(&str, BuildingDef)| b.1.trains.contains(k);
+            if !names.trained.borrow().contains(k) && !book.buildings.iter().any(train) {
+                let what = "Nobody ever gets this unit. Add it to the \"trains\" of a building, or to the \"troops\" of a story.";
+                desk.complain(Problem::new("units.toml", &format!("unit.{id}"), what));
+            }
         }
         if let Some(p) = m.page(&desk, "names.toml") {
             for (id, c) in p.named("culture", Culture::COUNT) {

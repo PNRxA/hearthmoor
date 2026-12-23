@@ -246,6 +246,8 @@ impl Editor {
         self.saved = None;
     }
     pub fn has_saved(&mut self) {
+        // A stroke that ended later would be a step more, and the steps would no longer agree with the file.
+        self.release();
         self.saved = Some(self.at);
     }
     pub fn can_undo(&self) -> bool {

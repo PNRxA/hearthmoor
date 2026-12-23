@@ -49,6 +49,8 @@ pub(crate) struct Civ {
     pub controller: Controller,
     pub color: u8,
     pub fallen: bool,
+    /// When it was founded.
+    pub since: u64,
 
     pub stock: Stock,
     pub rates: Stock,

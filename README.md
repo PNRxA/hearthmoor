@@ -34,6 +34,8 @@ a dedicated server that never sleeps.
 - **Living seasons.** Day and night, weather, and winters in which farms rest.
 - **A land with moods.** Rivers flood and leave good mud, woods burn and grow back, winters bite. There is always a warning, something to
   prepare, and neighbours who remember who sent help. Five beasts have names. Gentle, normal, harsh, or off.
+- **Heroes and expeditions.** One of your people, or a stranger, asks to take to the road. Send them to old places and off the edge of the map,
+  alone or with an ally's, and say what they do when something happens. They may bring home one of twenty-one relics, and some do not come home.
 - **War and peace.** Squads drawn from your own population, walls, towers and siege engines; pacts, alliances, gifts,
   trade routes and a market whose prices move with every sale.
 - **The sea.** Fishing boats, trade ships on long routes between docks, transports that land an army on any beach, and

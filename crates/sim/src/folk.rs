@@ -192,6 +192,8 @@ fn gravity(c: Chapter) -> u8 {
         Moved | TookWork | MadeFriends | SavedRow | Turned => 1,
         MovedUp | FellOut | MadeUp | Sick | Hungry | HadChild => 2,
         CameHome | Enlisted | Wounded | BurntOut | LostParent | Captured | Settled => 3,
+        // The calling of a hero is read from it as long as they live, and on their stone.
+        TookToRoad => 5,
         _ => 4,
     }
 }

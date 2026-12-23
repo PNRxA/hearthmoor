@@ -1,9 +1,12 @@
 class_name OnScreenKeyboard
 extends PanelContainer
 ## Letters for people who hold a gamepad. Types into a text field, which keeps the focus all the while.
+## A field with the meta "lines" takes several lines, and says with it which sign stands for a new one.
 
 const ROWS: Array[String] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-", ":/_!?&@#()"]
 const WIDE: Array[Array] = [["Shift", 2], ["Space", 4], ["Delete", 2], ["Done", 2]]
+## With a field that takes several lines.
+const WIDE_LINES: Array[Array] = [["Shift", 2], ["Space", 2], ["New line", 2], ["Delete", 2], ["Done", 2]]
 const CELL := Vector2(44, 38)
 
 var _line: LineEdit
@@ -54,7 +57,7 @@ func _ready() -> void:
 		v.add_child(row)
 	var last := Ui.hbox(2)
 	var cells: Array[Button] = []
-	for w in WIDE:
+	for w in WIDE_LINES if _line.has_meta("lines") else WIDE:
 		var b := _key(str(w[0]), int(w[1]))
 		last.add_child(b)
 		cells.append(b)
@@ -163,6 +166,8 @@ func _press_key(text: String) -> void:
 			_shift = not _shift
 		"Space":
 			_line.insert_text_at_caret(" ")
+		"New line":
+			_line.insert_text_at_caret(str(_line.get_meta("lines")))
 		"Delete":
 			if _line.caret_column > 0:
 				_line.delete_char_at_caret()

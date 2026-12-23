@@ -197,3 +197,17 @@ fn stories_say_what_they_do() {
     assert!(Dilemma::OldTree.def().text.contains("road to the ferry"));
     assert!(Culture::Rivermark.names().women.contains(&"Oarlind"));
 }
+
+#[test]
+fn there_is_no_twentieth_place() {
+    let with = |marks: &str| {
+        let text = format!(
+            "format = 1\nname = \"Ranks\"\n[contest]\ncounts = \"rank\"\nkind = \"at_the_bell\"\nminutes = 30\nmarks = {marks}\n"
+        );
+        let s = hm_mods::scenario::Source::read("ranks.toml", text.as_bytes()).unwrap();
+        library().gather(Vec::new(), Some(s), None)
+    };
+    assert!(with("[16, 2, 1]").is_ok());
+    let bad = with("[20, 10, 5]").err().unwrap();
+    assert!(bad.iter().any(|p| p.field.contains("marks")), "{bad:?}");
+}

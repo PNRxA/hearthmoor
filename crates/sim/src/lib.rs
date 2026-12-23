@@ -137,6 +137,8 @@ pub struct Sim {
     rng: rng::Rng,
     land: Land,
     starts: Vec<TilePos>,
+    /// Which of them waits for whoever founds the first realm that is not the computer's, see [`Self::place_for_founder`].
+    seat: Option<u16>,
     civs: Vec<Civ>,
     buildings: Table<Building>,
     units: Table<Unit>,
@@ -172,17 +174,18 @@ impl Sim {
         // Keep the grid small enough for its indices and the protocol's frames.
         let (w, h) = (cfg.width.min(MAX_SIDE), cfg.height.min(MAX_SIDE));
         let map = worldgen::generate_kind(cfg.seed, w, h, cfg.rules.map);
-        Self::populate(cfg, map, &[])
+        let made = cfg.rules.scenario == Some(Scenario::Added);
+        Self::populate(cfg, map, &[], made)
     }
 
     /// The same on a map that was made by hand. Its size replaces the one in `cfg`. It must have at least one start, and
     /// every place on it must lie inside it.
     pub fn on(mut cfg: SimConfig, made: MadeMap) -> Self {
         (cfg.width, cfg.height) = (made.map.w, made.map.h);
-        Self::populate(cfg, made.map, &made.herds)
+        Self::populate(cfg, made.map, &made.herds, true)
     }
 
-    fn populate(cfg: SimConfig, map: worldgen::Map, herds: &[(Beast, TilePos, u8)]) -> Self {
+    fn populate(cfg: SimConfig, map: worldgen::Map, herds: &[(Beast, TilePos, u8)], made: bool) -> Self {
         let tiles = (map.terrain.iter().zip(&map.feature))
             .map(|(&terrain, &feature)| Tile {
                 terrain,
@@ -198,6 +201,7 @@ impl Sim {
             tick: 0,
             land: Land::new(map.w, map.h, tiles),
             starts: map.starts,
+            seat: None,
             civs: Vec::new(),
             buildings: Table::default(),
             units: Table::default(),
@@ -227,6 +231,9 @@ impl Sim {
             if sim.cfg.raiders || !matches!(kind, PoiKind::RaiderCamp | PoiKind::PirateCove) {
                 sim.add_poi(kind, at);
             }
+        }
+        if made {
+            sim.seat = sim.place_for_founder();
         }
         for k in 0..usize::from(sim.cfg.ai_civs).min(MAX_CIVS) {
             if !sim.settle_rival(k) {

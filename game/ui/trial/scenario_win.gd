@@ -36,7 +36,11 @@ func build() -> void:
 	for e in Trials.made():
 		var id := MADE + str(e["id"])
 		var pic: Texture2D = Workshop.picture(str(e["map"])) if e["map"] != null else null
-		var d := Trials.from_file(Workshop.scenario(str(e["id"])))
+		var file: Dictionary = Workshop.scenario(str(e["id"]))
+		# It may have gone since the list was made. The others are still there.
+		if file.is_empty():
+			continue
+		var d := Trials.from_file(file)
 		var note := Trials.length(d).trim_prefix("about ").replace("minutes", "min") if str(d["contest"]) != "none" else ""
 		_add_card(id, str(e["name"]), "An example that came with the game." if bool(e.get("sample", false)) else "Made by a player.",
 			pic if pic != null else Ui.icon("workshop/scenario"), note, int(Trials.best_of(d).get("medal", -1)))

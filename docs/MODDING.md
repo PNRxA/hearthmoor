@@ -27,7 +27,7 @@ workshop/
 ```
 
 The name of a file without its ending is the **id** of what is in it. Ids are made of small letters, digits and `_`, begin with a
-letter and have at most 32 characters.
+letter and have at most 32 characters. Windows keeps a few names for itself, such as `con`, `aux` and `nul`, so they cannot be used either.
 
 The game comes with examples that you can look at, copy and take apart: the maps `four_rivers` and `lantern_isles`, the scenario
 `lamplighters` and the mod `ferry_tales`. "Make a copy" in the Workshop puts them into your folder as plain files.
@@ -133,7 +133,7 @@ short. Both sides of a map are 64 to 512 tiles long, and it need not be square.
 | `^` | mountain | `y` | young trees |
 
 - A `[[start]]` is the middle of a place where a town hall can stand: three by three tiles of open ground, four tiles from the edge,
-  and 22 tiles from the next one. The first one goes to whoever founds the world.
+  and 22 tiles from the next one. The first one is kept for whoever founds the world.
 - A `[[site]]` is a camp or a site. Pirate coves need the sea beside them.
 - A `[[herd]]` belongs to worlds with a wild nature. Without `heads` it is as large as such herds are. If a map has no herds at all, the
   game scatters some.
@@ -218,18 +218,22 @@ text = "Everybody on the pier smells the tea."
 then = { people_come = 3 }
 ```
 
-**`map`** is the id of a map. Leave it out for a land made by chance, and set `lie`, `size` (128 to 384) and `seed` under `[world]`.
-The map of a mod is called `mod_id/map_id`.
+**`map`** is the id of a map. Leave it out for a land made by chance, and set `lie`, `size` (128 to 384) and `seed` under `[world]`. The
+same seed always makes the same land. Without a `seed` it is another one every time. The map of a mod is called `mod_id/map_id`, such as
+`map = "tea_and_trouble/two_shores"`, and that mod is then used as well.
 
 **`mods`** lists what the scenario needs. What a mod adds is called `mod_id.its_id`, in quotation marks if it is left of the `=`.
 
 **`[world]`** may have `rivals` (0 to 15), `temperament`, `raiders` and `wildness` (each of the two can be `"none"`), `age` for everybody,
-`pace`, `truce_minutes` (0 to 240) and `endless_winter`.
+`pace`, `truce_minutes` (0 to 240) and `endless_winter`. If there is not enough room for all rivals, some of them stay away: a place is always
+kept for the founder. With `raiders = "none"` there are no camps, but a happening can still send raiders.
 
-**`[founder]`** is about the realm of whoever plays: `start` (which starting place of the map, counted from 1), `gifts`, `knows`, `works` (up to
-six buildings that stand already) and `sworn_off` (buildings nobody of that realm may ever build).
+**`[founder]`** is about the realm of whoever plays: `start` (which starting place of the map, counted from 1; without it, the first one that no
+other realm asks for), `gifts`, `knows`, `works` (up to six of each building that stand already) and `sworn_off` (buildings that realm may not
+build until the scenario is over). `works` are put up near the town hall, or a short walk away if they need a shore or a wood. If there is no
+place for one at all, the founder is told so and given what it costs.
 
-**`[[realm]]`** describes one of the other realms. `opinion` is what it thinks of the players, from -100 to 100. There are always at least as many
+**`[[realm]]`** describes one of the other realms, with `start`, `gifts` and `knows` of its own. `opinion` is what it thinks of the players, from -100 to 100. There are always at least as many
 rivals as realms with a name.
 
 **`[contest]`** says what is counted: `people`, `trade_gold`, `rank` (place among the realms), `stock`, `buildings`, `techs`, `land`, `camps`,
@@ -239,7 +243,7 @@ rivals as realms with a name.
   they fall, such as `[4, 2, 1]`.
 - `kind = "race"`: who reaches `goal` within three times gets a medal, such as `minutes = [60, 45, 30]`. With `contested = true` a
   rival can get there first, which costs you one medal.
-- Without a contest the scenario is just a story, and lasts as long as you like.
+- Without a contest the scenario is just a story, and lasts as long as you like, or until a happening `ends` it or the realm falls.
 
 ```toml
 # scenarios/first_to_fifty.toml
@@ -262,7 +266,8 @@ contested = true
 ```
 
 **`[[happening]]`** is something that happens to each realm that takes part, once, as soon as all of its `when` is true. With
-`again_minutes` it can happen again after that time. It needs a `text`, or a `then`, or both. See [When and then](#when-and-then).
+`again_minutes` it can happen again after that time. It needs a `text`, or a `then`, or both. If more than eight are due for a realm in the
+same second, the others follow in the next. See [When and then](#when-and-then).
 
 ## A mod, file by file
 
@@ -312,6 +317,7 @@ radius = 7
 tech = "brewing"
 limit = 5
 looks_like = "tavern"
+# Needs a file art/tea_house.png. Leave this line out and it looks like the tavern of the game.
 picture = "tea_house"
 citizens_for_each = 50
 
@@ -398,8 +404,8 @@ cost = { food = 30, wood = 45 }
 ```
 
 `[unit.<id>]` adds a squad. `name`, `about`, `looks_like` and `cost` have to be there. Everything that you do not say is as it is with the
-unit it looks like, including what it is strong and weak against. That has to be a soldier that players can train. Some building or
-story has to give the unit to somebody, or the game complains.
+unit it looks like, including what it is strong and weak against and whether its shots pierce armour. That has to be a soldier that players
+can train. Some building has to train the unit, or a story has to send it, or the game complains.
 
 | Field | Range |
 | --- | --- |
@@ -477,8 +483,9 @@ game itself writes under each answer what it costs and does, so that never has t
 are points: `food`, `gathering`, `industry`, `gold`, `knowledge`, `culture`, `happiness`, `health`, `growth`, `house_capacity`, `storage`,
 `build_speed`, `attack`, `unit_health`, `unit_speed`, `train_speed`, `building_strength`, `trade`, `upkeep`, `preparedness`.
 
-`[change.<id>]` gives a story of the game another `name` or `text`, or keeps it from ever being told with `never = true`. What its answers do
-stays the same, so please describe the same decision.
+`[change.<id>]` gives a story of the game another `name` or `text`, or keeps it from ever being told with `never = true`, as a sequel or in
+any other way. If that is a meeting with a beast that has a name, such as `meet_stag`, the beast still roams the woods, but nobody ever
+hears of it. What the answers of a story do stays the same, so please describe the same decision.
 
 ### names.toml
 
@@ -502,7 +509,7 @@ Stories and happenings use the same words.
 
 | Field | True if |
 | --- | --- |
-| `after_minutes` | The realm, or the clock of the scenario, is that old. 0 to 600 |
+| `after_minutes` | So many minutes have passed since the scenario began, or since the realm was founded if it takes no part in one. 0 to 600 |
 | `people_at_least`, `people_at_most` | It has that many people |
 | `has`, `lacks` | At least, or less than, so much of some goods is in store, like `has = { gold = 50 }` |
 | `owns` | That many finished buildings stand, like `owns = { market = 1 }` |
@@ -514,21 +521,21 @@ Stories and happenings use the same words.
 | `at_war` | `true` if another realm is at war with it, `false` if none is |
 | `has_met_others` | `true` if it has met another realm, `false` if not |
 | `camps_cleared`, `sites_explored` | It has done that many |
-| `tally_at_least` | What the scenario counts has got that far. Never true outside scenarios |
+| `tally_at_least` | What the scenario counts has got that far. If it counts `rank`, the realm has that place or a better one. Never true outside scenarios |
 
 **`then`**: all of it happens.
 
 | Field | What happens |
 | --- | --- |
 | `gives`, `takes` | Goods arrive, as far as there is room, or go, as far as there are any. Each up to 5000 |
-| `people_come`, `people_leave` | 1 to 50 |
+| `people_come`, `people_leave` | 1 to 50. Nobody else comes to a realm of 5000 |
 | `mood` | `{ id = "warm_cups", minutes = 10 }`, for 0.5 to 240 minutes |
 | `knowledge`, `culture` | 1 to 2000 points |
 | `teaches` | Up to four technologies |
 | `reveals` | The land around the capital, 5 to 120 tiles |
-| `raiders` | 1 to 30 warbands come for the capital |
+| `raiders` | 1 to 30 warbands come for the capital, as long as no more than 40 are on their way to that realm at the same time |
 | `danger` | A danger of nature. Only in worlds with a wild nature |
-| `troops` | Soldiers join, like `troops = { archer = 2 }`, up to 10 of each |
+| `troops` | Soldiers join, like `troops = { archer = 2 }`, up to 10 of each. A realm has room for 200 squads of every kind together |
 | `opinion` | What all realms that know this one think of it changes, -50 to 50 |
 | `later` | `{ story = "the_carpet_returns", minutes = 15 }`, after 1 to 240 minutes |
 | `chance` | `{ percent = 40, then = { ... }, otherwise = { ... } }`. There cannot be a chance within a chance |
@@ -537,12 +544,13 @@ Stories and happenings use the same words.
 ## Sharing and playing with others
 
 "Share" in the Workshop makes one file out of a map, scenario or mod, with the ending `.hearthpack`. A scenario takes its map with it, but not
-its mods, which have to be shared on their own. "Take in a file" reads such a file, checks all of it, and only then puts it into your
+its mods, which have to be shared on their own. What cannot be played as it is cannot be shared either. "Take in a file" reads such a file, checks all of it, and only then puts it into your
 folder. Files in your downloads folder are listed there. Nothing that arrives this way can overwrite something of yours without
 asking.
 
 Choose maps and mods under "Extras" when you found a new world. Friends who join need nothing: the server says what the world uses,
-and their game fetches it, checks it against its fingerprint, and uses it for that world alone.
+and their game fetches it, checks it against its fingerprint, and uses it for that world alone. They are not sent what is still to happen
+in a scenario, nor the map, nor what the land was made from.
 
 A world remembers its mods. If one is missing or has been changed since, the save is not opened, and the game says which one. That way a
 world never falls apart quietly. Give a changed mod a new version number, and start a new world with it.

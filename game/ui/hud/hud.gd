@@ -113,7 +113,7 @@ func _ready() -> void:
 	_players = PlayerList.new(self)
 	_root.add_child(_players)
 	_root.add_child(PlacementTip.new(view))
-	_root.add_child(banner)
+	_top_root.add_child(banner)
 	view.mode_changed.connect(_on_mode)
 	view.target_picked.connect(_on_target)
 	view.hover_changed.connect(func(info: Dictionary) -> void: _hover = info)

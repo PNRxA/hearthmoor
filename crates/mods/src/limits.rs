@@ -17,6 +17,8 @@ pub const FILES: usize = 96;
 pub const MODS: usize = 16;
 /// Levels of tables within tables. Nothing here needs more than seven.
 pub const DEPTH: usize = 12;
+/// Dots in one line, outside of texts.
+pub const DOTS: usize = 200;
 /// Complaints about one thing. After that nobody reads on.
 pub const PROBLEMS: usize = 40;
 

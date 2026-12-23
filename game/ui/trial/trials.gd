@@ -60,22 +60,45 @@ static func made() -> Array[Dictionary]:
 
 ## A scenario as it is written in its file, in the words of the catalogue, so that the same screens can show it.
 static func from_file(f: Dictionary) -> Dictionary:
-	var endings: Dictionary = f.get("endings", {})
-	var contest: Dictionary = f.get("contest", {})
+	# Somebody wrote it by hand, perhaps, so nothing is certain to be what it should be.
+	var part := func(key: String) -> Dictionary:
+		var v: Variant = f.get(key)
+		return v if v is Dictionary else {}
+	var number := func(v: Variant) -> int:
+		return int(v) if v is int or v is float else 0
+	var endings: Dictionary = part.call("endings")
+	var contest: Dictionary = part.call("contest")
 	var race := str(contest.get("kind", "")) == "race"
 	var marks := PackedInt32Array([0, 0, 0])
 	var three: Variant = contest.get("minutes" if race else "marks")
 	if three is Array:
 		for i in mini(3, (three as Array).size()):
-			marks[i] = int((three as Array)[i])
+			marks[i] = number.call((three as Array)[i])
 	var of := str(contest.get("of", ""))
-	var counted := Db.label("resources" if str(contest.get("counts")) == "stock" else "buildings", of) if not of.is_empty() else ""
+	var counted := ""
+	if not of.is_empty():
+		counted = Db.label("resources", of) if str(contest.get("counts")) == "stock" else _building(of, f)
 	return {"id": ADDED, "name": str(f.get("name", "")), "desc": str(f.get("tagline", "")), "setup": str(f.get("setup", "")),
 		"goal": str(f.get("goal", "")), "twist": str(f.get("twist", "")), "hint": str(f.get("hint", "")),
 		"endings": ["nothing", "bronze", "silver", "gold"].map(func(k: String) -> String: return str(endings.get(k, ""))),
 		"tally": str(contest.get("counts", "people")), "of": counted, "contest": "none" if contest.is_empty() else ("race" if race else "bell"),
-		"amount": int(contest.get("goal", 0)), "marks": marks, "minutes": marks[0] if race else int(contest.get("minutes", 0)),
-		"rivals": int((f.get("world", {}) as Dictionary).get("rivals", 0)), "lesson": false}
+		"amount": number.call(contest.get("goal")), "marks": marks,
+		"minutes": marks[0] if race else number.call(contest.get("minutes")), "rivals": number.call(part.call("world").get("rivals")), "lesson": false}
+
+
+## What a building is called in a scenario, also if one of its mods has added it. Once the world is open the catalogue knows it by the
+## same name, so that the best result is found by it.
+static func _building(id: String, f: Dictionary) -> String:
+	var name := Db.label("buildings", id)
+	var mods: Array = (f.get("mods") as Array).duplicate() if f.get("mods") is Array else []
+	if f.has("home"):
+		mods.append(str(f["home"]))
+	for t: Dictionary in Workshop.things_of(mods):
+		var own := str(t["id"]).get_slice(".", 1)
+		# Within its own mod it goes without the name of that. One that a mod only changes has no name there if it keeps its old one.
+		if str(t["sort"]) == "building" and (str(t["id"]) == id or own == id) and str(t["name"]) != own:
+			name = str(t["name"])
+	return name
 
 
 ## A name for a new world that is not taken yet.
@@ -176,7 +199,7 @@ static func mark(d: Dictionary, medal: int) -> String:
 			return "%d attacks" % m
 	match str(d["tally"]):
 		"rank":
-			return "%s place" % PLACES[m - 1] + (" or better" if m > 1 else "")
+			return "%s place" % PLACES[clampi(m - 1, 0, PLACES.size() - 1)] + (" or better" if m > 1 else "")
 		"least_people":
 			return "%d people in each" % m
 		"people":

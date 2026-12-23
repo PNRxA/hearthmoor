@@ -67,7 +67,7 @@ func _fill_column(saves: Array[Dictionary]) -> void:
 	_add("Join Game", "players", func() -> void: _open(JoinGame.new(self)))
 	_add("Settings", "settings", func() -> void: _open(SettingsWin.new()))
 	_add("Credits", "score", func() -> void: _open(CreditsWin.new()))
-	_add("Quit", "exit", func() -> void: get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST); get_tree().quit())
+	_add("Quit", "exit", func() -> void: get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST))
 
 
 func _add(text: String, icon_id: String, action: Callable, variation := "") -> Button:
@@ -108,9 +108,13 @@ func _open(w: Win) -> void:
 	add_child(w)
 
 
-## What players make themselves. `kind` is "map", "scenario" or "mod".
-func open_workshop(kind: String) -> void:
-	_open(WorkshopWin.new(self, kind))
+## What players make themselves. `kind` is "map", "scenario" or "mod". Offers what an accident has left behind, unless we `resume`
+## something else.
+func open_workshop(kind: String, resume := false) -> void:
+	var w := WorkshopWin.new(self, kind)
+	_open(w)
+	if not resume:
+		w.offer_lost()
 
 
 ## Goes on with the scenario that was being written.

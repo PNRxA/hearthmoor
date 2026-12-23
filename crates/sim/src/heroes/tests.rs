@@ -479,3 +479,395 @@ fn every_scene_can_be_played_to_every_end() {
         }
     }
 }
+
+/// What a realm has been told since the last time.
+fn told(sim: &mut Sim, civ: CivId) -> Vec<String> {
+    (sim.drain_events().into_iter())
+        .filter_map(|e| match e {
+            SimEvent::Notice(Audience::Civ(c), n) if c == civ => Some(n.text),
+            SimEvent::Notice(Audience::All, n) => Some(n.text),
+            _ => None,
+        })
+        .collect()
+}
+
+fn answer(sim: &mut Sim, civ: CivId, choice: u8) -> Result<(), Er> {
+    let (trip, step) = (sim.heroes.trips[0].id, sim.heroes.trips[0].step);
+    sim.command(civ, &Command::DecideExpedition { trip, step, choice })
+}
+
+#[test]
+fn advice_never_decides() {
+    let mut sim = road();
+    let a = hero(&mut sim, A, Calling::Captain);
+    let z = hero(&mut sim, Z, Calling::Healer);
+    let s = place(&mut sim);
+    befriend(&mut sim);
+    sim.command(A, &go(&s, &[a], true)).unwrap();
+    let trip = sim.heroes.trips[0].id;
+    sim.command(Z, &Command::JoinExpedition { trip, heroes: vec![z] })
+        .unwrap();
+    assert!(until_asked(&mut sim));
+    answer(&mut sim, Z, 0).unwrap();
+    assert_eq!(sim.heroes_for(A).trips[0].advice, Some(0));
+    told(&mut sim, A);
+    run(&mut sim, 151);
+    let page = &sim.heroes.trips[0].pages[0];
+    assert_eq!(page.choice, 2, "nobody answered, so they were careful");
+    let text = page.text.clone();
+    assert!(told(&mut sim, A).contains(&text), "the ruler hears how it went");
+    // Those who have fallen out are not heard.
+    assert!(until_asked(&mut sim));
+    answer(&mut sim, Z, 1).unwrap();
+    sim.pact_mut(A, Z).relation = Relation::Neutral;
+    assert_eq!(sim.heroes_for(A).trips[0].advice, None);
+    assert_eq!(answer(&mut sim, Z, 0), Err(Er::NotYours));
+}
+
+#[test]
+fn every_way_worth_the_name_has_a_camp() {
+    for seed in 100..106 {
+        let mut sim = Sim::new(SimConfig {
+            seed,
+            width: 160,
+            height: 160,
+            ai_civs: 2,
+            ..Default::default()
+        });
+        run(&mut sim, 1);
+        let home = sim.capital(A).unwrap();
+        for s in &sim.heroes.sites {
+            let way = sim.stretches(A, home, s.at);
+            let longest = (way.windows(2).map(|w| w[0].center().dist(w[1].center()))).fold(0.0, f32::max);
+            assert!(longest <= 7.5, "a stretch of {longest} tiles");
+            assert!(way.len() > 2 || way[0].center().dist(s.at.center()) <= 7.5);
+        }
+    }
+}
+
+#[test]
+fn a_way_too_short_for_a_camp_skips_its_scene_and_nothing_else() {
+    let mut sim = road();
+    let h = hero(&mut sim, A, Calling::Ranger);
+    let s = place(&mut sim);
+    sim.command(A, &go(&s, &[h], false)).unwrap();
+    let t = &mut sim.heroes.trips[0];
+    let last = t.way.len() - 1;
+    (t.way, t.leg) = (t.way[last - 1..].to_vec(), 0);
+    t.walk.from = t.way[0];
+    t.walk.to = t.way[1];
+    let mut asked = 0;
+    while until_asked(&mut sim) {
+        let t = &sim.heroes.trips[0];
+        // The window finds the page of a scene by the number of its step.
+        assert_eq!((usize::from(t.step), t.scenes.len()), (t.pages.len(), 2));
+        answer(&mut sim, A, 2).unwrap();
+        assert_eq!(sim.heroes.trips[0].pages.len(), asked + 1);
+        asked += 1;
+        run(&mut sim, 1);
+    }
+    assert_eq!(asked, 2);
+}
+
+#[test]
+fn the_way_back_is_as_fast_as_the_way_there() {
+    let mut sim = road();
+    let h = hero(&mut sim, A, Calling::Ranger);
+    let s = place(&mut sim);
+    sim.command(A, &go(&s, &[h], false)).unwrap();
+    let speed = sim.heroes.trips[0].walk.speed;
+    assert!((speed - 1.0).abs() > 0.05, "or this shows nothing");
+    while until_asked(&mut sim) {
+        answer(&mut sim, A, 2).unwrap();
+        let t = &sim.heroes.trips[0];
+        assert_eq!(t.walk.speed, speed);
+        if t.stage == TripStage::Returning {
+            // The clock tells the truth about it, give or take a moment.
+            let wait = t.until - sim.tick;
+            let from = sim.tick;
+            while !sim.heroes.trips.is_empty() {
+                sim.step();
+            }
+            assert!((sim.tick - from).abs_diff(wait) <= 2 * SECOND, "{wait}");
+            return;
+        }
+        run(&mut sim, 1);
+    }
+    panic!("they never turned for home");
+}
+
+#[test]
+fn a_far_way_takes_one_party_at_a_time() {
+    let mut sim = road();
+    let party = [Calling::Ranger, Calling::Healer].map(|k| hero(&mut sim, A, k));
+    sim.civs[0].age = Age::Reason;
+    let post = sim.capital(A).unwrap().center();
+    let at = (sim.land.disc(post, 20.0))
+        .find(|p| sim.check_build(A, BuildingKind::TradingPost, *p).is_ok())
+        .or_else(|| sim.land.disc(post, 12.0).find(|p| sim.land.building_at(*p).is_none()))
+        .unwrap();
+    let id = sim.place(A, BuildingKind::TradingPost, at);
+    sim.finish(id, true);
+    let far = |h| Command::SendExpedition {
+        quest: Quest::LongRoad,
+        site: None,
+        heroes: vec![h],
+        kit: vec![],
+        open: false,
+    };
+    let staff = |sim: &mut Sim| sim.buildings.get_mut(id.0).unwrap().workers = 9;
+    staff(&mut sim);
+    sim.command(A, &far(party[0])).unwrap();
+    while sim.heroes.trips[0].stage != TripStage::Returning {
+        assert!(until_asked(&mut sim));
+        answer(&mut sim, A, 2).unwrap();
+        run(&mut sim, 1);
+    }
+    staff(&mut sim);
+    assert_eq!(sim.command(A, &far(party[1])), Err(Er::TripUnderWay));
+    while !sim.heroes.trips.is_empty() {
+        run(&mut sim, 1);
+    }
+    staff(&mut sim);
+    assert_eq!(sim.command(A, &far(party[1])), Err(Er::NotNow), "the way rests");
+}
+
+#[test]
+fn the_first_fire_counts_once_for_a_realm() {
+    let mut sim = road();
+    let h = hero(&mut sim, A, Calling::Ranger);
+    let s = place(&mut sim);
+    sim.command(A, &go(&s, &[h], false)).unwrap();
+    let t = sim.heroes.trips[0].clone();
+    sim.heroes.fire = Some((Z, "Somebody".into()));
+    let before = sim.civs[0].life.prestige;
+    sim.light_home(A, "Wren", &t);
+    let once = sim.civs[0].life.prestige;
+    assert!(once > before);
+    let events = sim.chronicle_for(A).events.len();
+    told(&mut sim, A);
+    sim.light_home(A, "Wren", &t);
+    assert_eq!(sim.civs[0].life.prestige, once);
+    assert!(told(&mut sim, A).is_empty());
+    assert_eq!(sim.chronicle_for(A).events.len(), events);
+}
+
+#[test]
+fn a_lost_party_leaves_its_story() {
+    let mut sim = road();
+    let mut s = place(&mut sim);
+    s.spent = None;
+    // Dying takes bad luck, so try until it happens: once alone, once with somebody who goes on.
+    let mut seen = [false; 2];
+    for n in 0..4000 {
+        if seen == [true; 2] {
+            break;
+        }
+        let k = usize::from(seen[0]);
+        sim.heroes.trips.clear();
+        for b in &mut sim.heroes.bands {
+            (b.heroes, b.past) = (vec![], vec![]);
+        }
+        sim.heroes.rng = Rng::new(n);
+        sim.civs[0].stock = [2000.0; Resource::COUNT];
+        sim.heroes.sites.retain(|x| x.id != s.id);
+        sim.heroes.sites.push(s.clone());
+        sim.learn_of(0, s.clone(), false);
+        let party: Vec<PersonId> = (0..=k).map(|_| hero(&mut sim, A, Calling::Captain)).collect();
+        let names: Vec<String> = party.iter().map(|h| sim.hero_name(0, h.0)).collect();
+        sim.command(A, &go(&s, &party, false)).unwrap();
+        let trip = sim.heroes.trips[0].id;
+        sim.heroes.trips[0].scenes = vec![Scene::WolvesAtDusk];
+        for h in &mut sim.heroes.bands[0].heroes {
+            h.hurt = u64::MAX;
+        }
+        sim.open_scene(0);
+        told(&mut sim, A);
+        sim.play_out(0, 0);
+        let (view, news) = (sim.heroes_for(A), told(&mut sim, A));
+        if view.heroes.len() == party.len() {
+            continue;
+        }
+        seen[k] = true;
+        let page = match view.past.first() {
+            Some(p) => {
+                assert_eq!((k, p.id, p.lost), (0, trip, true));
+                assert_eq!(p.names, names[0]);
+                assert!(news.iter().any(|n| n.contains("donkey")));
+                p.pages.last().unwrap()
+            }
+            None => view.trips[0].pages.last().unwrap(),
+        };
+        assert_eq!((view.trips.len(), view.done), (k, 0));
+        assert!(page.text.contains("too much"), "not the text of a wound: {}", page.text);
+        assert!(!news.iter().any(|n| n.contains("the arm to show for it")), "{news:?}");
+    }
+    assert_eq!(seen, [true; 2]);
+}
+
+#[test]
+fn a_trip_is_not_all_the_news() {
+    let mut sim = road();
+    let h = hero(&mut sim, A, Calling::Ranger);
+    let s = place(&mut sim);
+    let place = s.quest.name();
+    told(&mut sim, A);
+    sim.command(A, &go(&s, &[h], false)).unwrap();
+    let mut pages = Vec::new();
+    while until_asked(&mut sim) {
+        answer(&mut sim, A, 2).unwrap();
+        pages = sim.heroes.trips[0].pages.clone();
+        run(&mut sim, 1);
+    }
+    let news = told(&mut sim, A);
+    assert!(
+        pages.len() == 3 && pages.iter().all(|p| !news.contains(&p.text)),
+        "{news:?}"
+    );
+    let arrived = fill(ARRIVED, &[("place", place)]);
+    assert!(!news.contains(&arrived), "the question says as much");
+}
+
+#[test]
+fn what_hangs_in_a_hall_goes_with_the_hall() {
+    let mut sim = road();
+    let hall = sim.buildings.iter().find(|b| b.owner == Z && b.is_town()).unwrap().id;
+    sim.heroes.relics[0] = Lies::Shown(Z, hall);
+    sim.heroes.relics[1] = Lies::Stored(Z);
+    told(&mut sim, A);
+    sim.take_town(hall, Some(A));
+    run(&mut sim, 2);
+    assert!(sim.civs[1].fallen, "it was their last");
+    assert_eq!(sim.heroes.relics[0], Lies::Shown(A, hall));
+    assert_eq!(sim.heroes.relics[1], Lies::Hidden);
+    let won = fill(RELIC_WON, &[("thing", Relic::ALL[0].name())]);
+    assert!(told(&mut sim, A).contains(&won));
+}
+
+#[test]
+fn a_hero_stays_a_hero_in_the_story_of_their_life() {
+    let mut sim = road();
+    let h = hero(&mut sim, A, Calling::Ranger);
+    for k in 0..40 {
+        sim.folk_road_page(0, h.0, Chapter::CameBack, k);
+    }
+    let p = sim.folk.realm(0).unwrap().get(h.0).unwrap();
+    assert_eq!(p.calling(), Some(Calling::Ranger));
+}
+
+#[test]
+fn nobody_holds_two_offices() {
+    let mut sim = road();
+    sim.civs[0].age = Age::Reason;
+    sim.civs[0].pop = 30;
+    run(&mut sim, 60);
+    let grown = |sim: &Sim| {
+        let people = &sim.folk.realm(0).unwrap().people;
+        people
+            .iter()
+            .find(|p| (24..36).contains(&sim.folk_face(p).2))
+            .unwrap()
+            .id
+    };
+    let id = grown(&sim);
+    sim.command(
+        A,
+        &Command::Follow {
+            person: PersonId(id),
+            on: true,
+        },
+    )
+    .unwrap();
+    let asks = Asking {
+        id,
+        stranger: None,
+        calling: Calling::Envoy,
+        line: 0,
+        until: u64::MAX,
+    };
+    let own = (0..100).find_map(|_| {
+        let v = sim.folk_volunteer(0, 0.4)?;
+        (v.id == id).then_some(v)
+    });
+    let own = own.expect("they would take up an office");
+    sim.heroes.bands[0].asking = Some(asks);
+    for _ in 0..100 {
+        assert!(
+            sim.folk_volunteer(0, 0.4).is_none_or(|v| v.id != id),
+            "they have other plans"
+        );
+    }
+    // And the other way about: they were at the hall already when they took to the road.
+    sim.civs[0].life.candidates.clear();
+    sim.civs[0].life.next_candidates = 0;
+    while sim.civs[0].life.candidates.is_empty() {
+        sim.step();
+    }
+    sim.civs[0].life.candidates[2].own = Some(own);
+    sim.civs[0].stock = [2000.0; Resource::COUNT];
+    sim.heroes.bands[0].asking = Some(Asking {
+        id,
+        stranger: None,
+        calling: Calling::Envoy,
+        line: 0,
+        until: u64::MAX,
+    });
+    sim.command(A, &Command::HireHero).unwrap();
+    assert_eq!(sim.command(A, &Command::HireGovernor { choice: 2 }), Err(Er::Gone));
+    assert!(sim.civs[0].life.candidates[2].own.is_none(), "somebody else sits there");
+    let duty = sim.folk.realm(0).unwrap().get(id).unwrap().duty;
+    assert_eq!(duty, crate::folk::Duty::Hero);
+}
+
+#[test]
+fn computers_buy_only_what_they_can_use() {
+    let mut sim = Sim::new(SimConfig {
+        seed: 11,
+        width: 160,
+        height: 160,
+        ai_civs: 1,
+        raiders: false,
+        protection_ticks: 0,
+        ..Default::default()
+    });
+    let me = sim
+        .spawn_civ(CivSpec {
+            name: "Ash".into(),
+            culture: Culture::Aldermoor,
+            controller: Controller::Human,
+        })
+        .unwrap();
+    sim.introduce(me, A);
+    run(&mut sim, 2);
+    sim.pact_mut(me, A).relation = Relation::Allied;
+    let last = Relic::COUNT - 1;
+    // Offered for five minutes, over and over.
+    let offer = |sim: &mut Sim| {
+        for _ in 0..5 * 60 {
+            sim.civs[0].stock[Resource::Gold.index()] = 3000.0;
+            if sim.heroes.relics[last] != Lies::Stored(me) {
+                return true;
+            }
+            let deal = Deal::Relic {
+                relic: Relic::ALL[last],
+                gold: 50,
+            };
+            let _ = sim.command(me, &Command::Propose { to: A, deal });
+            run(sim, 1);
+        }
+        false
+    };
+    let hall = sim.buildings.iter().find(|b| b.owner == A && b.is_town()).unwrap().id;
+    // More on show than do any good, and nobody at home to carry it.
+    for r in sim.heroes.relics.iter_mut().take(SHELF_AT_WORK) {
+        *r = Lies::Shown(A, hall);
+    }
+    sim.heroes.bands[0].next_asking = u64::MAX;
+    sim.heroes.bands[0].heroes.clear();
+    sim.heroes.relics[last] = Lies::Stored(me);
+    assert!(!offer(&mut sim), "it would only be given away again");
+    for r in sim.heroes.relics.iter_mut().take(SHELF_AT_WORK) {
+        *r = Lies::Hidden;
+    }
+    assert!(offer(&mut sim), "there is a place for it now");
+}

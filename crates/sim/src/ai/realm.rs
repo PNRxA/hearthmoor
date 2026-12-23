@@ -269,6 +269,7 @@ impl Mind<'_> {
     /// Answers proposals.
     pub(super) fn offers(&mut self) {
         let mine: Vec<OfferView> = self.own.offers.iter().filter(|o| o.to == self.me).cloned().collect();
+        let mut bought = false;
         for o in mine {
             let Some(them) = self.civ(o.from) else { continue };
             let (score, relation) = (them.score as f32, them.relation);
@@ -292,9 +293,14 @@ impl Mind<'_> {
                     let margin = 1.08 - feeling.clamp(-40.0, 60.0) / 400.0;
                     self.can_spare(take) && self.worth(give) >= self.worth(take) * margin
                 }
-                Deal::Relic { gold, .. } => {
+                // One at a time, and only what will be used. Otherwise it would end as a present for the best friend,
+                // who may well be the one who sold it.
+                Deal::Relic { relic, gold } => {
                     let fair = RELIC_WORTH * (0.8 + feeling.clamp(-40.0, 60.0) / 200.0);
-                    *gold as f32 <= fair && self.can_spare(&[(Resource::Gold, *gold)])
+                    let wanted = *gold as f32 <= fair && self.can_spare(&[(Resource::Gold, *gold)]);
+                    let accept = wanted && !bought && self.has_use_for(*relic);
+                    bought |= accept;
+                    accept
                 }
             };
             self.out.push(Command::Respond { offer: o.id, accept });
@@ -629,7 +635,7 @@ impl Mind<'_> {
         match self.mem.settling.filter(|s| s.0 == id) {
             Some((_, at, since)) if self.now < since + 4 * MINUTE => {
                 if pos.tile() == at {
-                    if self.own.stock[R::Wood.index()] >= cost[0].1 && self.own.stock[R::Stone.index()] >= cost[1].1 {
+                    if cost.iter().all(|(r, n)| self.own.stock[r.index()] >= *n) {
                         self.out.push(Command::FoundTown { unit: id });
                         // If that is refused, look elsewhere soon.
                         if let Some(s) = &mut self.mem.settling {

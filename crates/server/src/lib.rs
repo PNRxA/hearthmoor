@@ -49,6 +49,8 @@ pub struct ServerConfig {
     pub sim: SimConfig,
     /// Mods, and perhaps a scenario or a map that somebody made. Used only when there is no save to continue.
     pub loadout: Arc<Loadout>,
+    /// Why what was asked for from the library cannot be used. A world that has been saved does not need it and goes on all the same.
+    pub trouble: Option<String>,
     /// Where the mods of a save are looked for.
     pub library: PathBuf,
 }
@@ -66,6 +68,7 @@ impl Default for ServerConfig {
             abandon_after: Duration::from_secs(7 * 24 * 3600),
             sim: SimConfig::default(),
             loadout: Arc::default(),
+            trouble: None,
             library: PathBuf::new(),
         }
     }

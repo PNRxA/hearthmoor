@@ -415,6 +415,10 @@ impl Sim {
         if (self.buildings.iter()).any(|b| b.is_town() && b.center().dist(here) < TOWN_SPACING) {
             return Err(Er::TooCloseToTown);
         }
+        // Somebody is still to come, and has been promised this place.
+        if !self.off_seat(here, TOWN_SPACING) {
+            return Err(Er::TooCloseToTown);
+        }
         let c = usize::from(civ.0);
         self.civs[c].pay(kind.def().cost)?;
         if let Some(u) = self.units.remove(unit.0) {

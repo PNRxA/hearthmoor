@@ -101,7 +101,7 @@ pub fn heroes(h: &HeroesView) -> VarDictionary {
     });
     let past = h.past.iter().map(|p| {
         dict_of! {
-            "quest": p.quest.id(), "tick": p.tick as i64, "names": p.names, "haul": p.haul,
+            "id": p.id, "quest": p.quest.id(), "tick": p.tick as i64, "names": p.names, "haul": p.haul, "lost": p.lost,
             "pages": dicts(p.pages.iter().map(page)),
         }
     });

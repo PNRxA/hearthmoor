@@ -83,6 +83,17 @@ impl Mind<'_> {
         }
     }
 
+    /// Whether a relic from somebody else would find a place, on display or with somebody at home. What waits in the
+    /// store room comes first, so nothing is bought only to be handed on.
+    pub(super) fn has_use_for(&self, relic: Relic) -> bool {
+        let view = self.sim.heroes_for(self.me);
+        if view.relics.iter().any(|r| r.place == RelicPlace::Stored) {
+            return false;
+        }
+        let shown = (view.relics.iter()).filter(|r| matches!(r.place, RelicPlace::Shown(_)));
+        shown.count() < SHELF_AT_WORK && !view.shelves.is_empty() || free_hands(&view, relic).is_some()
+    }
+
     /// Four on show, the rest for those who go out.
     fn arrange_relics(&mut self, view: &HeroesView) {
         let shown = view
@@ -100,12 +111,10 @@ impl Mind<'_> {
             self.out.push(Command::ShowRelic { relic, building: *b });
             return;
         }
-        let slot = relic.def().slot.index();
-        let free = |h: &&HeroView| h.post == HeroPost::Home && h.gear[slot].is_none();
-        if let Some(h) = view.heroes.iter().find(free) {
+        if let Some(hero) = free_hands(view, relic) {
             self.out.push(Command::CarryRelic {
                 relic,
-                hero: Some(h.id),
+                hero: Some(hero),
             });
             return;
         }
@@ -242,4 +251,11 @@ impl Mind<'_> {
             open: friends && depth > 1,
         });
     }
+}
+
+/// Somebody at home who carries nothing in the place of this relic.
+fn free_hands(view: &HeroesView, relic: Relic) -> Option<PersonId> {
+    let slot = relic.def().slot.index();
+    let free = |h: &&HeroView| h.post == HeroPost::Home && h.gear[slot].is_none();
+    view.heroes.iter().find(free).map(|h| h.id)
 }

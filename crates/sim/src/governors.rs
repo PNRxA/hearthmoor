@@ -241,7 +241,7 @@ impl Sim {
         let wanted = self.civs[c].life.candidates[choice].name().to_string();
         self.vacate(c);
         if self.civs[c].life.candidates[choice].name() != wanted {
-            // They have died in the meantime. Somebody else is sitting there.
+            // They have died in the meantime, or taken to the road. Somebody else is sitting there.
             return Err(Er::Gone);
         }
         let fee = self.governor_fee(c);

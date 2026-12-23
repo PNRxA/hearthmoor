@@ -117,6 +117,8 @@ hearthmoor-server --mods ferry_tales --custom-map four_rivers --save saves/river
   most 9 MB. It is data only, checked again on arrival, and used for this world alone.
 - The world remembers its mods. If one of them is missing or has been changed since, the server refuses to start, says which one,
   and leaves the save alone. To update a mod, start a new world.
+- A map or scenario is only needed for a new world. If its file is gone or broken later, the world that was made with it goes on, and the
+  log says so.
 
 [MODDING.md](MODDING.md) explains how all of these are made.
 

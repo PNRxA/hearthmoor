@@ -1,6 +1,7 @@
 class_name SceneWin
 extends Win
-## Something happens to a party, and somebody has to say what they do. Afterwards the same page tells how it went.
+## Something happens to a party, and somebody has to say what they do. Afterwards the same page tells how it went, and stays
+## until it has been read. The next question gets a window of its own, or a press meant for this page would answer it.
 
 const FRAME := 82.0
 
@@ -9,8 +10,14 @@ var _step := -1
 var _all: VBoxContainer
 var _left: Meter
 var _again := 0.0
-## An answer is on its way.
-var _said := false
+## Pages the story had when the question came up. The next one is the answer to it.
+var _pages := 0
+## Since when there has been something to press.
+var _since := 0
+## This is the page that tells how it went.
+var _told := false
+## They have gone on meanwhile, and ask something else.
+var _more: Label
 
 
 func _init(trip: int) -> void:
@@ -57,20 +64,29 @@ func trip() -> int:
 	return _trip
 
 
+## Whether it tells how something went, and is done with when it closes.
+func told() -> bool:
+	return _told
+
+
 func refresh() -> void:
 	var t := Heroes.find("trips", "id", _trip)
-	if t.is_empty():
-		# They are home, or nobody is left. The last page stays to be read.
-		if _step >= 0 and _left != null:
-			close.call_deferred()
+	if _told:
+		_wait(t)
 		return
-	if str(t["stage"]) == "deciding":
-		if int(t["step"]) != _step:
-			_ask(t)
-		else:
-			_advise(t)
-	elif _step >= 0 and _left != null and (t["pages"] as Array).size() > _step:
-		_tell(t)
+	# If nobody came back, the story is with those that are over.
+	var over := Heroes.find("past", "id", _trip) if t.is_empty() else {}
+	var pages: Array = t.get("pages", over.get("pages", []))
+	if _step >= 0 and pages.size() > _pages:
+		_tell(pages[_pages] as Dictionary, bool(over.get("lost", false)))
+		_wait(t)
+	elif t.is_empty() or str(t["stage"]) != "deciding":
+		# They were called back.
+		close.call_deferred()
+	elif int(t["step"]) != _step:
+		_ask(t)
+	else:
+		_advise(t)
 
 
 func _head(scene: Dictionary, text: Control) -> void:
@@ -82,7 +98,8 @@ func _head(scene: Dictionary, text: Control) -> void:
 
 func _ask(t: Dictionary) -> void:
 	_step = int(t["step"])
-	_said = false
+	_pages = (t["pages"] as Array).size()
+	_since = Time.get_ticks_msec()
 	var s := Db.entry("scenes", str(t["scene"]))
 	var mine: bool = int(t["civ"]) == Game.my_civ()
 	var words := Ui.para(str(s["desc"]).replace("{realm}", str(t["other"])), "")
@@ -125,7 +142,9 @@ func _choice(i: int, c: Dictionary, t: Dictionary) -> Button:
 
 
 func _say(i: int) -> void:
-	_said = true
+	if Time.get_ticks_msec() - _since < Navigator.SURPRISE:
+		# Nobody has read it yet. That was the second half of a double click.
+		return
 	Game.command("decide_expedition", {"trip": _trip, "step": _step, "choice": i})
 	if int(Heroes.find("trips", "id", _trip).get("civ", -1)) != Game.my_civ():
 		close()
@@ -150,17 +169,32 @@ func _clock() -> void:
 
 
 ## How it went.
-func _tell(t: Dictionary) -> void:
-	var p: Dictionary = (t["pages"] as Array)[_step]
+func _tell(p: Dictionary, lost: bool) -> void:
 	var s := Db.entry("scenes", str(p["scene"]))
 	_left = null
-	_said = true
+	_told = true
+	_since = Time.get_ticks_msec()
 	var v := Ui.vbox(6, [Ui.para(str(((s["choices"] as Array)[int(p["choice"])] as Dictionary)["label"]), "Amber"), Ui.para(str(p["text"]), "")])
 	if not str(p["finds"]).is_empty():
 		v.add_child(Ui.para(str(p["finds"]), "Good" if bool(p["won"]) else "Muted"))
+	if lost:
+		v.add_child(Ui.para("Nobody came home from this expedition.", "Bad"))
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_head(s, v)
-	var on := Ui.button("Go on", "check", close, "PrimaryButton")
+	_more = Ui.para("They have come further meanwhile, and are waiting for your next decision.", "Amber")
+	_more.visible = false
+	_all.add_child(_more)
+	var on := Ui.button("Go on", "check", _go_on, "PrimaryButton")
 	on.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_all.add_child(on)
 	fit.call_deferred()
+
+
+func _go_on() -> void:
+	if Time.get_ticks_msec() - _since >= Navigator.HASTE:
+		close()
+
+
+## Says so if the next question is there already.
+func _wait(t: Dictionary) -> void:
+	_more.visible = not t.is_empty() and Heroes.must_decide(t)

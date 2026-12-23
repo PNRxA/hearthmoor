@@ -62,7 +62,8 @@ func _write() -> void:
 	if not Pad.on:
 		_edit.grab_focus()
 		return
-	SubWin.put_over(self, AskWin.new(_name, "Text", value().replace("\n", " "), _limit, func(text: String) -> String:
-		put(text)
-		edited.emit(text)
-		return ""))
+	SubWin.put_over(self, AskWin.new(_name, "Text", value(), _limit, func(text: String) -> String:
+		if text != value():
+			put(text)
+			edited.emit(text)
+		return "", true))

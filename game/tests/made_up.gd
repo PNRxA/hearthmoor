@@ -53,9 +53,10 @@ static func world(game: Node, other: int) -> Dictionary:
 		"relics": relics, "shelves": [hall], "sites": sites,
 		"ways": [{"quest": "far_isles", "depth": 2, "way": 700, "needs": "", "rests_until": now + 3000}, {"quest": "long_road", "depth": 2, "way": 700, "needs": "", "rests_until": 0},
 			{"quest": "first_fire", "depth": 3, "way": 1000, "needs": "The way is on an old map that was torn up. You have 3 of its 5 pieces.", "rests_until": 0}],
-		"trips": [trip, walking], "invites": [{"id": 80, "civ": other, "quest": "far_isles", "depth": 2, "party": [went[1]], "until": now + 500}], "pieces": 3,
-		"past": [{"quest": "barrow", "tick": 9000, "names": "Bartholomew Featherstonehaugh, Alexandrina Winterbottom", "haul": trip["haul"], "pages": [page, page, page]},
-			{"quest": "wreck", "tick": 4000, "names": "Ottilie Zuckerkandl", "haul": "", "pages": [page]}],
+		"trips": [trip, walking], "invites": [{"id": 80, "civ": other, "quest": "far_isles", "depth": 2, "party": [went[1]], "until": now + 500},
+			{"id": 81, "civ": other, "quest": "first_fire", "depth": 3, "party": [went[1], went[1], went[1]], "until": now + 700}], "pieces": 3,
+		"past": [{"id": 40, "lost": false, "quest": "barrow", "tick": 9000, "names": "Bartholomew Featherstonehaugh, Alexandrina Winterbottom", "haul": trip["haul"], "pages": [page, page, page]},
+			{"id": 30, "lost": true, "quest": "wreck", "tick": 4000, "names": "Ottilie Zuckerkandl", "haul": "", "pages": [page]}],
 		"fire": "", "done": 6}
 
 
@@ -63,11 +64,13 @@ static func world(game: Node, other: int) -> Dictionary:
 static func windows(hud: Node, state: Dictionary) -> Array[Array]:
 	var out: Array[Array] = []
 	out.append(["plan", load("res://ui/heroes/plan_win.gd").new(state["sites"][0])])
-	var join: Dictionary = state["invites"][0]
-	out.append(["join", load("res://ui/heroes/plan_win.gd").new({"quest": join["quest"], "depth": join["depth"], "join": join["id"], "party": join["party"]})])
+	for join: Dictionary in state["invites"]:
+		out.append(["join, " + str(join["quest"]), load("res://ui/heroes/plan_win.gd").new({"quest": join["quest"], "depth": join["depth"], "join": join["id"], "party": join["party"]})])
 	out.append(["scene", load("res://ui/heroes/scene_win.gd").new(70)])
 	var tale: Dictionary = state["past"][0]
 	out.append(["tale", load("res://ui/heroes/tale_win.gd").new(tale["quest"], tale["pages"], tale["haul"])])
+	var lost: Dictionary = state["past"][1]
+	out.append(["tale of the lost", load("res://ui/heroes/tale_win.gd").new(lost["quest"], lost["pages"], lost["haul"], lost["lost"])])
 	for slot: String in ["hand", "worn", "charm"]:
 		out.append(["gear " + slot, load("res://ui/heroes/gear_win.gd").new(1, slot)])
 	return out

@@ -3,6 +3,8 @@ extends ViewPad
 ## A gamepad in the map editor. The buttons are those of the game, with a meaning of their own here.
 
 const SIZES: Array[int] = [1, 2, 3, 5, 7, 9, 12, 15]
+## One tile further.
+const NUDGES: Dictionary[String, Vector2i] = {"focus_hud": Vector2i.DOWN, "next_alert": Vector2i.UP, "next_idle": Vector2i.RIGHT, "prev_idle": Vector2i.LEFT}
 
 var _editor: MapEditor
 
@@ -55,6 +57,9 @@ func act(action: String, pressed: bool) -> void:
 	if wheel != null:
 		_act_wheel(action, pressed)
 		return
+	if pressed and _painting and action != "pad_select" and not action in NUDGES:
+		# Letting go of the brush would go to the wheel.
+		_paint(false)
 	match action:
 		"pad_select":
 			_paint(pressed)
@@ -79,9 +84,9 @@ func act(action: String, pressed: bool) -> void:
 			_editor.fly_home()
 		"overlay" when pressed:
 			enter_hud(_editor._checks)
-		"focus_hud", "next_alert", "next_idle", "prev_idle":
+		_ when NUDGES.has(action):
 			if pressed:
-				view.pad_nudge({"focus_hud": Vector2i.DOWN, "next_alert": Vector2i.UP, "next_idle": Vector2i.RIGHT, "prev_idle": Vector2i.LEFT}[action])
+				view.pad_nudge(NUDGES[action])
 
 
 func _tools() -> Array[Dictionary]:

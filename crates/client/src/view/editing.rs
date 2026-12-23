@@ -37,7 +37,8 @@ fn trouble(e: &Editor, tool: Tool, p: TilePos) -> Option<&'static str> {
 }
 
 impl Stage {
-    /// Puts the tool down. False if it has nothing to do here.
+    /// Puts the tool down. False if it has nothing to do here, or if it is done already: what is put down once has no line that
+    /// goes on until the next click.
     pub fn begin_stroke(&mut self, m: &mut Mirror, at: TilePos) -> bool {
         let desk = desk();
         let mut d = desk.borrow_mut();
@@ -49,7 +50,10 @@ impl Stage {
             return false;
         }
         d.edit(m, |e| e.press(tool, at));
-        true
+        if !tool.is_broad() {
+            d.edit(m, Editor::release);
+        }
+        tool.is_broad()
     }
 
     pub fn end_stroke(&mut self, m: &mut Mirror) {
