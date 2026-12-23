@@ -261,6 +261,9 @@ impl Client {
                 Some(Ok(Message::Binary(b))) => {
                     assert!(b.len() <= MAX_SERVER_FRAME);
                     let msg = decode::<ServerMsg>(&b).expect("valid message");
+                    let mut bounded = msg.clone();
+                    bound(&mut bounded);
+                    assert!(encode(&bounded)[..] == b[..], "clients would cut this: {msg:?}");
                     *self.received.entry(kind(&msg)).or_default() += b.len() as u64;
                     self.apply(&msg);
                     if let (ServerMsg::CoRuleRequest { player, .. }, true) = (&msg, self.agreeable) {

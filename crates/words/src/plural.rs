@@ -49,7 +49,11 @@ impl Plural {
     /// The form for a number. Fractions count as many.
     pub fn form(&self, n: f64) -> usize {
         let n = n.abs();
-        let whole = if n.fract() == 0.0 { n as u64 } else { n as u64 + 2 };
+        let whole = if n.fract() == 0.0 {
+            n as u64
+        } else {
+            (n as u64).saturating_add(2)
+        };
         (self.rule.of(whole) as usize).min(self.forms - 1)
     }
 }

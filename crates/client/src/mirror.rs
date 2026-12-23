@@ -255,13 +255,19 @@ impl Mirror {
             looks_changed |= self.buildings.remove(&id).is_some();
             self.casts.remove(&id);
         }
+        // Found once: looking through everything for each of them takes forever in a huge realm.
+        let plans: Vec<_> = (self.buildings.values().filter(|b| is_planned(b.id)))
+            .map(|b| (b.id, b.at))
+            .collect();
         for b in changed {
             if let Some(old) = &mut self.unconfirmed {
                 old.buildings.remove(&b.id);
             }
             // The real thing takes the place of our plan.
             if !is_planned(b.id) && Some(b.owner) == self.my_civ {
-                self.buildings.retain(|id, old| !is_planned(*id) || old.at != b.at);
+                for (id, _) in plans.iter().filter(|p| p.1 == b.at) {
+                    self.buildings.remove(id);
+                }
             }
             let looks = |b: &BuildingView| (b.kind, b.owner, b.at, b.tier, b.state, b.faith);
             let new = looks(&b);

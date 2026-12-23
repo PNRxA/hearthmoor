@@ -1187,7 +1187,7 @@ struct Program {
 fn program(save: &std::path::Path, args: &[&str]) -> std::process::Command {
     let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_hearthmoor-server"));
     c.args(args).arg("--save").arg(save).env("NO_COLOR", "1");
-    c.env_remove("LILYPAD_SERVER");
+    c.env_remove("LILYPAD_SERVER").env_remove("HEARTHMOOR_JOIN_CODE");
     c
 }
 
@@ -1249,7 +1249,7 @@ async fn a_dedicated_server_keeps_its_code() {
         codes.push(code);
     }
     assert_eq!(codes[0], codes[1]);
-    assert!(dir.path().join("lilypad.key").exists());
+    assert!(dir.path().join("world.hearth.lilypad.key").exists());
 
     // Whatever is wrong with Lilypad, the ordinary port is open.
     for lilypad in ["", "not an address", "127.0.0.1:1"] {
@@ -1259,27 +1259,111 @@ async fn a_dedicated_server_keeps_its_code() {
     }
 }
 
-/// Two worlds in one folder would share a key, and so a code, and friends would end up in either.
+/// Several worlds in one folder have a code each, and friends end up in the right one.
 #[tokio::test(flavor = "multi_thread")]
-async fn no_two_servers_share_a_code() {
+async fn every_world_has_a_code_of_its_own() {
     let at = lily_server().await;
     let address = at.address("127.0.0.1").to_string();
     let dir = tempfile::tempdir().unwrap();
-    let mut first = Program::start(&dir.path().join("world.hearth"), &address, &[]);
-    let code = first.code();
-    let rivers = dir.path().join("rivers.hearth");
-    let mut second = Program::start(&rivers, &address, &[("RUST_LOG", "hm_server=debug")]);
-    let why = second.says("cannot offer a code");
-    assert!(
-        why.contains("LILYPAD_IDENTITY") && why.contains("in use by another server"),
-        "{why}"
-    );
-    assert!(!why.contains(|c: char| c.is_control()), "{why:?}");
-    Client::lobby((LOCAL, second.port).into(), hello(1, "Ana")).await;
+    let file = |name: &str| dir.path().join(name);
+    let world = async |code: &str| {
+        let home = friend(&at, code).await;
+        let mut bob = Client::connect(home.addr).await;
+        match bob.next().await {
+            Some(ServerMsg::Challenge { world, .. }) => world,
+            m => panic!("{m:?}"),
+        }
+    };
+    // Names that differ only after a dot.
+    let mut first = Program::start(&file("Rivers 1.2"), &address, &[]);
+    let mut second = Program::start(&file("Rivers 1.3"), &address, &[]);
+    let (one, two) = (first.code(), second.code());
+    assert_ne!(one, two);
+    assert_ne!(world(&one).await, world(&two).await);
     drop(second);
-    let own = dir.path().join("rivers.key");
-    let mut second = Program::start(&rivers, &address, &[("LILYPAD_IDENTITY", own.to_str().unwrap())]);
-    assert_ne!(second.code(), code);
+
+    // A copy with the key would have the same code. While both run, only one may.
+    for part in ["", ".lilypad.key"] {
+        std::fs::copy(file(&format!("Rivers 1.3{part}")), file(&format!("Copy{part}"))).unwrap();
+    }
+    let mut second = Program::start(&file("Rivers 1.3"), &address, &[]);
+    assert_eq!(second.code(), two);
+    let refused = |save: &str, identity: &str| {
+        let mut server = Program::start(&file(save), &address, &[("LILYPAD_IDENTITY", identity)]);
+        let why = server.says("cannot offer a code");
+        assert!(!why.contains(|c: char| c.is_control()), "{why:?}");
+        (server, why)
+    };
+    let (copy, why) = refused("Copy", "");
+    assert!(why.contains("Copy.lilypad.key is a copy of"), "{why}");
+    Client::lobby((LOCAL, copy.port).into(), hello(1, "Ana")).await;
+    drop(copy);
+    let same = file("Rivers 1.3.lilypad.key");
+    let (copy, why) = refused("Copy", same.to_str().unwrap());
+    assert!(why.contains("in use by another server"), "{why}");
+    drop(copy);
+
+    // Without the key it is a world with a code of its own.
+    std::fs::remove_file(file("Copy.lilypad.key")).unwrap();
+    let code = Program::start(&file("Copy"), &address, &[]).code();
+    assert!(code != one && code != two);
+
+    // And renamed together with its key, a world keeps its code.
+    drop(first);
+    for part in ["", ".lilypad.key"] {
+        std::fs::rename(file(&format!("Rivers 1.2{part}")), file(&format!("Lakes{part}"))).unwrap();
+    }
+    assert_eq!(Program::start(&file("Lakes"), &address, &[]).code(), one);
+}
+
+/// Releases are built with an address. Whoever does not ask for a code must not find their server talking to somebody.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_has_to_be_asked_for() {
+    let at = lily_server().await;
+    let address = at.address("127.0.0.1").to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let save = dir.path().join("world.hearth");
+    let key = dir.path().join("world.hearth.lilypad.key");
+    let quiet = async |lilypad: &str, env: &[(&str, &str)]| {
+        let mut server = Program::start(&save, lilypad, env);
+        server.says("listening on");
+        Client::lobby((LOCAL, server.port).into(), hello(1, "Ana")).await;
+        sleep(Duration::from_secs(1)).await;
+        assert!(!key.exists(), "{env:?}");
+    };
+    quiet("", &[]).await;
+    quiet("", &[("HEARTHMOOR_JOIN_CODE", "false")]).await;
+    quiet("off", &[("HEARTHMOOR_JOIN_CODE", "true")]).await;
+
+    let mut server = Program::start(&save, &address, &[("HEARTHMOOR_JOIN_CODE", "true")]);
+    friend(&at, server.code()).await;
+    drop(server);
+
+    // This program was built without an address, unless somebody runs the tests like a release.
+    if hm_server::online::built_in().is_none() {
+        let out = program(&save, &["--join-code"]).output().unwrap();
+        let why = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && why.contains("LILYPAD_SERVER"), "{why}");
+    }
+}
+
+/// Lilypad lets go of guests without a connection to the game. Ours have one all the time, also while they only read or wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn those_who_wait_in_the_lobby_are_not_let_go() {
+    let at = lily_server().await;
+    let server = spawn_with(solo(), quick()).unwrap();
+    let home = lily(&at);
+    home.set_patience(2, 4);
+    let door = GuestDoor::open(server.door(), home, 16, 15, false).unwrap();
+    let online = door.host_with(HostOptions::default());
+    let code = timeout(PATIENCE, online.online()).await.unwrap().unwrap();
+    let waiting = friend(&at, code).await;
+    let mut bob = waiting.enter(2, "Bob").await;
+    let idle = friend(&at, code).await;
+    assert_eq!(timeout(PATIENCE, idle.joining.ended()).await.unwrap(), Error::NotUsed);
+    bob.watch(Duration::from_secs(8)).await;
+    assert!(matches!(waiting.joining.status(), JoinStatus::Connected { .. }));
+    bob.join(JoinMode::Auto).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

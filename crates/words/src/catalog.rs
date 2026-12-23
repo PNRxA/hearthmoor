@@ -83,7 +83,7 @@ impl Catalog {
     pub fn add(&mut self, file: &po::File) {
         for e in file.entries.iter().filter(|e| e.is_done() && !e.text.is_empty()) {
             let forms = if e.many.is_some() { self.plural.forms } else { 1 };
-            let fits = |s: &String| s.len() <= 200 + 8 * e.text.len();
+            let fits = |s: &String| s.len() <= 100 + 4 * e.text.len();
             if e.said.len() == forms && e.said.iter().all(fits) {
                 self.texts
                     .entry(key(e.context.as_deref(), &e.text))

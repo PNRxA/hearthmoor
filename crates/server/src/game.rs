@@ -47,8 +47,6 @@ const FAREWELL: Duration = Duration::from_millis(1500);
 const MESSAGES_PER_TURN: u32 = 256;
 /// The same in time, so that costly orders cannot hold up the world.
 const MESSAGE_TIME: Duration = Duration::from_millis(20);
-/// Effects per civ and update; more would only be noise.
-const MAX_FX: usize = 128;
 /// The world is beyond repair when this many steps in a row fail.
 const MAX_FAILED_STEPS: u32 = 20;
 const SERVER_FULL: &str = mark!("The server is full");
@@ -467,7 +465,7 @@ impl Game {
                 let pending = self.events.entry(civ).or_default();
                 match &event {
                     SimEvent::Notice(_, n) => pending.notices.push(n.clone()),
-                    SimEvent::Fx(_, f) if pending.fx.len() < MAX_FX => pending.fx.push(*f),
+                    SimEvent::Fx(_, f) if pending.fx.len() < FX_PER_FRAME => pending.fx.push(*f),
                     SimEvent::Fx(..) => {}
                 }
             }
@@ -1897,7 +1895,13 @@ mod tests {
 
         fn heard(&mut self) -> Vec<ServerMsg> {
             std::iter::from_fn(|| self.queue.try_recv().ok())
-                .filter_map(|m| decode(&m.into_data()).ok())
+                .filter_map(|m| {
+                    let bytes = m.into_data();
+                    let mut msg = decode(&bytes).ok()?;
+                    bound(&mut msg);
+                    assert!(encode(&msg)[..] == bytes[..], "clients would cut this: {msg:?}");
+                    Some(msg)
+                })
                 .collect()
         }
 

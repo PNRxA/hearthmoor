@@ -137,6 +137,12 @@ impl Lock {
     }
 }
 
+/// Whether a server has a [`Lock`] on this file.
+pub fn is_locked(of: &Path) -> bool {
+    let lock = File::options().write(true).open(with_suffix(of, ".lock"));
+    lock.is_ok_and(|f| matches!(f.try_lock(), Err(TryLockError::WouldBlock)))
+}
+
 impl Drop for Lock {
     fn drop(&mut self) {
         self.file = None;

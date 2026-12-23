@@ -160,7 +160,22 @@ fn no_text_takes_long_to_read() {
         "\u{1e}n\u{1f}\u{5}1".repeat(long / 5),
     ] {
         let read = english(&format!("\u{e}{text}\u{f}"));
-        assert!(read.len() <= 64 * 1024, "{}", read.len());
+        assert!(read.len() <= 8 * 1024, "{}", read.len());
+    }
+    for text in ["{", "[", "{[", "{a} ["] {
+        dress_up(&text.repeat(long / text.len()));
+    }
+    // A translation that is nothing but places, said very often.
+    let mut de = german();
+    let entry = po::Entry {
+        text: "a".into(),
+        said: vec!["{x}".repeat(34)],
+        ..Default::default()
+    };
+    de.add(&po::File { entries: vec![entry] });
+    let often = "\u{e}a\u{f}".repeat(2_000);
+    for _ in 0..long / often.len() {
+        read(&often, &de);
     }
     // Every level doubles what is in it, and there are as many of them as one frame from a server can hold.
     let mut m = "x".to_string();
@@ -189,10 +204,10 @@ fn a_translation_is_not_a_book() {
         ..Default::default()
     };
     de.add(&po::File {
-        entries: vec![entry("a", 1_400), entry("b", 200)],
+        entries: vec![entry("a", 105), entry("b", 104)],
     });
     assert_eq!(read(&say!("a"), &de), "a");
-    assert_eq!(read(&say!("b"), &de).len(), 200);
+    assert_eq!(read(&say!("b"), &de).len(), 104);
 }
 
 #[test]
@@ -212,6 +227,8 @@ fn plural_rules_of_many_languages() {
     assert_eq!(rule("nplurals=2; plural=(n > 1);", &[0, 1, 2]), [0, 0, 1]);
     assert_eq!(rule("nplurals=1; plural=0;", &[0, 1, 2]), [0, 0, 0]);
     assert_eq!(Plural::default().form(1.5), 1);
+    // More than any whole number.
+    assert_eq!(Plural::default().form(f64::INFINITY), 1);
     for bad in [
         "",
         "nplurals=2;",

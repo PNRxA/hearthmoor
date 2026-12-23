@@ -16,8 +16,11 @@ const NUMBER: char = '\u{5}';
 
 /// Messages within messages. A list of many things is one level for each of them.
 const DEEPEST: usize = 40;
-/// Bytes of a text that are read, and that come of it. The server may be a stranger's.
-const LONGEST: usize = 64 * 1024;
+/// Bytes of a text that are read, and that come of it. The server may be a stranger's, and Godot lays out a paragraph of 64 KB for
+/// seconds.
+const LONGEST: usize = 8 * 1024;
+/// Bytes that may come of a text in any case. Beyond that it is a few for each that is read.
+const SHORT: usize = 100;
 /// Bytes that may be written on the way for each that is read, and in any case, so that no text takes longer than its length allows. What
 /// stands in a message in a message is written once for each.
 const FOR_EACH: usize = 32;
@@ -224,7 +227,9 @@ fn write(text: &str, out: &mut String, left: &mut usize) {
 /// Fills the places of a text. Those that nothing is given for stay as they are: the interface puts keys there later.
 fn put_in(text: &str, with: &[(&str, String)], out: &mut String, left: &mut usize) {
     let mut rest = text;
-    while let Some(i) = rest.find('{') {
+    while *left > 0
+        && let Some(i) = rest.find('{')
+    {
         write(&rest[..i], out, left);
         rest = &rest[i + 1..];
         // Never looks further than the name goes, or many open braces would each search everything behind them.
@@ -257,7 +262,8 @@ pub fn read(text: &str, lang: &Catalog) -> String {
     let mut out = String::with_capacity(rest.len());
     let mut left = AT_LEAST + FOR_EACH * rest.len();
     plain(&mut rest, lang, 0, &mut out, &mut left, &mut |_| false);
-    out.truncate(out.floor_char_boundary(LONGEST));
+    // Short messages say something short in any language.
+    out.truncate(out.floor_char_boundary(LONGEST.min(SHORT + 3 * text.len())));
     out
 }
 
@@ -271,7 +277,7 @@ fn plain(
     ends: &mut dyn FnMut(char) -> bool,
 ) {
     while let Some(c) = rest.chars().next() {
-        if ends(c) {
+        if ends(c) || depth == 0 && out.len() >= LONGEST {
             return;
         }
         *rest = &rest[c.len_utf8()..];

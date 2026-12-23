@@ -16632,6 +16632,10 @@ msgid "That game is full."
 msgstr "そのゲームは満員です。"
 
 #: crates/client/src/online.rs
+msgid "The connection was closed because your game did not use it. You can join again."
+msgstr "ゲームが接続を使っていなかったため、接続が閉じられました。もう一度参加できます。"
+
+#: crates/client/src/online.rs
 msgid "That game is not letting anybody new in at the moment."
 msgstr "そのゲームは今、新しい人を入れていません。"
 

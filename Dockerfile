@@ -4,6 +4,8 @@ WORKDIR /src
 COPY . .
 # The client crate pulls in Godot, which a server has no use for.
 RUN rm -rf crates/client
+# The Lilypad server that --join-code uses. Released images have one; without it, set LILYPAD_SERVER when the server runs.
+ARG LILYPAD_SERVER=""
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
     cargo build --release --package hm-server --bin hearthmoor-server \
     && cp target/release/hearthmoor-server /hearthmoor-server \

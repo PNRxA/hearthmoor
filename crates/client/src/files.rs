@@ -209,7 +209,7 @@ mod tests {
     fn lists_and_deletes_saves() {
         let dir = temp("saves");
         assert!(list_saves(&dir.join("missing")).is_empty());
-        for f in ["One.hearth", "notes.txt", "One.hearth.bak1"] {
+        for f in ["One.hearth", "notes.txt", "One.hearth.bak1", "One.hearth.lilypad.key"] {
             fs::write(dir.join(f), "").unwrap();
         }
         let saves = list_saves(&dir);

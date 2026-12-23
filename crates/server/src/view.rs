@@ -13,15 +13,12 @@ use std::{
     hash::Hash,
 };
 
-/// Tiles per `Tiles` frame (about 30 kB).
-const TILES_PER_FRAME: usize = 4096;
-/// Tiles sent to one player per update, so that a big map does not delay everything else.
+/// Tiles sent to one player per update, so that a big map does not delay everything else. One frame has about 30 kB.
 const TILES_PER_UPDATE: usize = 4 * TILES_PER_FRAME;
 /// The same for somebody on a slow line, who still wants to see something of the map.
 const TILES_AT_LEAST: usize = 512;
 /// About.
 const BYTES_PER_TILE: usize = 8;
-const ENTITIES_PER_FRAME: usize = 256;
 
 /// One replicated thing: the newest version, the rounded version that was last considered a change, and when.
 struct Tracked<T> {

@@ -26,7 +26,7 @@ Players of one world may speak different languages, so nothing but the client ev
 `say!("{town} has fallen.", town)` is a `String` that holds the English text, open, and what belongs into it, between control characters. Names and
 chat are cleaned of those. Messages can be put into messages. They are saved and sent like any text, which is why old saves load: a sentence without
 control characters is shown as it is, so an old chronicle stays English. The server may be a stranger's, so reading a text takes and gives no
-more than its length allows, and nothing beyond 64 kB is read. What players send to a server is cleaned before it gets into a message.
+more than its length allows, and nothing beyond 8 kB is read. What players send to a server is cleaned before it gets into a message.
 
 - The client puts every text it hands to GDScript into its language (`crates/client/src/say.rs`, and `dict_of!`). The catalogue is a thread's own, as the
   book is. `say::turn_to` changes it; the interface is then built anew.
@@ -277,6 +277,11 @@ impl Door { pub fn open(&self, bind: SocketAddr, max_players: u32) -> anyhow::Re
             pub fn open_for(&self, bind: SocketAddr, max_players: u32, guests: Guests) -> anyhow::Result<SocketAddr>; }
 ```
 
+The server a client talks to may be a stranger's. So `bound` (`crates/protocol/src/bounds.rs`) goes over every message as soon as it is decoded,
+and cuts names, texts and lists that are longer than our own server would ever send them. It names every field there is, so a new one does not
+compile until somebody has decided about it. The tests of the server check that nothing honest is cut. `GameClient` then takes on no more in a frame
+than it can show, and of a flood of notices, chats, pings and effects only the latest.
+
 Join flow and message order are documented on `ClientMsg` / `ServerMsg`. Updates go out at 5 Hz and only contain what changed.
 Solo games may pause; shared games never do. A scenario stands still until its first player founds a realm.
 
@@ -387,7 +392,13 @@ has that code any more. `code_state()` tells the menus whether the code is of an
 the challenge said that it is `lasting`.
 
 **Which Lilypad server.** The variable `LILYPAD_SERVER` when the game runs, else the one it was built with, which only released versions
-have. Set but empty, or `off`, it turns online play off; without any, menus say that it is not set up.
+have. Set but empty, or `off`, it turns online play off; without any, menus say that it is not set up. A dedicated server
+is built with the same address, but goes there only with `--join-code` (`online::address`), and an empty variable counts as none there,
+because compose files pass such on. `release.yml` has the address in one place and looks for it in everything that it has built.
+
+**The key of a world.** A dedicated server keeps it beside the save, as `<save>.lilypad.key` (`online::key_file`), so every world has its
+own code. A lock keeps two servers from the same file, and one that finds a copy of its key in use beside it goes on without a code. Worlds
+hosted from the game have no file and get another code each time.
 
 **Addresses and routers.** Two players who meet learn each other's addresses, and the Lilypad server sees everybody's. Lilypad also asks
 the router for a port (UPnP, NAT-PMP, PCP), which we leave on, because it often makes the difference between a direct way and a relay.

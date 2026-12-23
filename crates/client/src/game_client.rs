@@ -62,6 +62,12 @@ impl State {
     }
 }
 
+/// The server may be a stranger's. What comes faster than this waits for the next frame.
+const FRAME_TIME: Duration = Duration::from_millis(50);
+const FRAME_SIGNALS: usize = 256;
+/// Notices, chats and the like of each kind that are shown in one frame, the latest.
+const FRAME_NEWS: usize = 40;
+
 /// Signals waiting for the end of the frame, when nothing is borrowed and handlers may call us back.
 enum Out {
     State(State),
@@ -98,6 +104,36 @@ enum Topic {
 }
 
 impl Out {
+    /// What may be left out if there is too much of its kind: which kind, and how many of the latest are enough.
+    fn enough(&self) -> Option<(usize, usize)> {
+        match self {
+            Out::Notice(_) => Some((0, FRAME_NEWS)),
+            Out::Chat(..) => Some((1, FRAME_NEWS)),
+            Out::MapPing(..) => Some((2, FRAME_NEWS)),
+            Out::CoRuleRequest(..) => Some((3, FRAME_NEWS)),
+            Out::Fx(_) => Some((4, FX_PER_FRAME)),
+            // Handlers only look at the latest.
+            Out::Person(_) => Some((5, 8)),
+            Out::Lobby => Some((6, 1)),
+            Out::CoRulePending(_) => Some((7, 1)),
+            Out::State(_) | Out::Failed(_) | Out::Book | Out::CommandFailed(..) => None,
+            Out::Dilemma(_) | Out::Age(_) | Out::Tech(_) | Out::Era(_) => None,
+        }
+    }
+
+    /// Leaves out the oldest of each kind that there is too much of.
+    fn thin(all: &mut VecDeque<Self>) {
+        let mut seen = [0; 8];
+        let mut keep = Vec::with_capacity(all.len());
+        for out in all.iter().rev() {
+            keep.push(out.enough().is_none_or(|(kind, most)| {
+                seen[kind] += 1;
+                seen[kind] <= most
+            }));
+        }
+        all.retain(|_| keep.pop().unwrap_or(true));
+    }
+
     /// What handlers of this signal look at, which must have been announced before it.
     fn about(&self) -> Option<Topic> {
         match self {
@@ -1114,7 +1150,11 @@ impl GameClient {
     }
 
     fn receive(&mut self) {
-        while let Some(event) = self.link.as_ref().and_then(Link::poll) {
+        let start = Instant::now();
+        while self.signals_out.len() < FRAME_SIGNALS
+            && start.elapsed() < FRAME_TIME
+            && let Some(event) = self.link.as_ref().and_then(Link::poll)
+        {
             match event {
                 Event::Hosting(door, open_at) => {
                     self.door = Some(door);
@@ -1362,6 +1402,7 @@ impl GameClient {
 
     /// Handlers may call any method here, including `leave`, which empties the queue.
     fn emit_signals(&mut self) {
+        Out::thin(&mut self.signals_out);
         while let Some(next) = self.signals_out.front() {
             if let Some(topic) = next.about() {
                 self.emit_update(topic, Duration::ZERO);
@@ -1513,6 +1554,23 @@ mod tests {
         assert_eq!(locked_reason(&mirror, kind), "");
         mirror.civs[1].wonders.push(kind);
         assert_eq!(locked_reason(&mirror, kind), CommandError::WonderTaken.word());
+    }
+
+    #[test]
+    fn a_flood_of_news_is_thinned() {
+        let chat = |i: usize| Out::Chat(String::new(), 0, ChatChannel::World, i.to_string());
+        let mut all: VecDeque<Out> = (0..5000).flat_map(|i| [chat(i), Out::Era(i as u32)]).collect();
+        all.push_front(Out::State(State::Playing));
+        Out::thin(&mut all);
+        let chats = all.iter().filter_map(|o| match o {
+            Out::Chat(.., text) => Some(text.clone()),
+            _ => None,
+        });
+        let latest: Vec<String> = (5000 - FRAME_NEWS..5000).map(|i| i.to_string()).collect();
+        assert_eq!(chats.collect::<Vec<_>>(), latest);
+        // What the interface must not miss is all there, in its place.
+        assert!(matches!(all[0], Out::State(State::Playing)));
+        assert_eq!(all.iter().filter(|o| matches!(o, Out::Era(_))).count(), 5000);
     }
 
     #[test]

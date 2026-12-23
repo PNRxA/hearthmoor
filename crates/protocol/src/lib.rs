@@ -3,6 +3,7 @@
 //! Transport is one WebSocket per player. Every binary frame is one [`ClientMsg`] or [`ServerMsg`].
 
 mod belief;
+mod bounds;
 mod codec;
 mod command;
 mod folk;
@@ -15,6 +16,7 @@ mod trial;
 mod view;
 
 pub use belief::*;
+pub use bounds::*;
 pub use codec::*;
 pub use command::*;
 pub use folk::*;

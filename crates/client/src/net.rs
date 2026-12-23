@@ -394,6 +394,7 @@ impl Connection {
                     let Ok(mut msg) = decode::<ServerMsg>(&bytes) else {
                         return End::Final(say!("This server speaks a different version of Hearthmoor"));
                     };
+                    bound(&mut msg);
                     let next = match &msg {
                         ServerMsg::Lobby(lobby) => self.luggage.lobby(&lobby.packs),
                         ServerMsg::PackPart { pack, part, bytes } => self.luggage.part(*pack, *part, bytes),
@@ -551,12 +552,14 @@ async fn reach(way: &Way, expected: bool, hello: &Hello) -> Result<(Socket, Hell
     let Some(Ok(Message::Binary(first))) = first else {
         return Err(lost());
     };
+    let mut first = decode(&first);
+    first.iter_mut().for_each(bound);
     let Ok(ServerMsg::Challenge {
         world,
         nonce,
         deed,
         lasting,
-    }) = decode(&first)
+    }) = first
     else {
         return Err(End::Final(say!(
             "The server sent something this game does not understand"

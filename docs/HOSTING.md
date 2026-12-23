@@ -72,8 +72,9 @@ Every flag has an environment variable. Flags win.
 | `--mods` | `HEARTHMOOR_MODS` | none | New worlds only. Ids of mods, with commas between them |
 | `--custom-map` | `HEARTHMOOR_CUSTOM_MAP` | none | New worlds only. Id of a map from the library |
 | `--custom-scenario` | `HEARTHMOOR_CUSTOM_SCENARIO` | none | New worlds only. Id of a scenario from the library |
-| `--lilypad-server` | `LILYPAD_SERVER` | none | Lets friends join with a code. See [Joining with a code](#joining-with-a-code) |
-| `--lilypad-identity` | `LILYPAD_IDENTITY` | `lilypad.key` beside the save | File with the key behind that code, created if missing. One for each server |
+| `--join-code` | `HEARTHMOOR_JOIN_CODE` | off | Lets friends join with a code. See [Joining with a code](#joining-with-a-code) |
+| `--lilypad-server` | `LILYPAD_SERVER` | the one it was built with | Another server for that, and then `--join-code` is not needed. `off` means no code at all |
+| `--lilypad-identity` | `LILYPAD_IDENTITY` | the save with `.lilypad.key` after its name | File with the key behind that code, created if missing. One for each world |
 | `--lilypad-seats` | `LILYPAD_SEATS` | three quarters of the seats | How many of them players with a code may take |
 
 `RUST_LOG=hm_server=debug` shows more detail.
@@ -165,11 +166,18 @@ In Compose, add Caddy as a second service, use `reverse_proxy hearthmoor:7777`, 
 
 With [Lilypad](https://github.com/PNRxA/lilypad), players can join with a short code instead of an address. No port has to be opened
 and no certificate is needed: the way is encrypted from one end to the other, and players talk to your server directly where their
-networks allow it. You need the address of a Lilypad server, of the form `host:port/key`. For players with the released game it has to be
-the one that game knows: it is written beside `LILYPAD_SERVER` in [release.yml](../.github/workflows/release.yml).
+networks allow it. Ask for it with `--join-code`, or in a container with `HEARTHMOOR_JOIN_CODE=true`:
+
+```sh
+hearthmoor-server --name "The Old Country" --join-code
+```
+
+Released servers and images know the same Lilypad server as the released game. One that you build yourself, also with
+`docker compose up --build`, knows none and says so: give it the address of one, of the form `host:port/key`, or take the released image:
 
 ```sh
 hearthmoor-server --name "The Old Country" --lilypad-server lily.example.com:5459/the-key-it-prints
+docker run -d -p 7777:7777 -v saves:/saves -e HEARTHMOOR_JOIN_CODE=true ghcr.io/pnrxa/hearthmoor-server
 ```
 
 The code appears in the log, and stays the same as long as the file of `--lilypad-identity` does:
@@ -178,13 +186,15 @@ The code appears in the log, and stays the same as long as the file of `--lilypa
 friends can join with the code 7K3M-QX9D
 ```
 
-- Without the variable, or if it is empty or `off`, nothing of this happens and nobody is contacted.
+- Without `--join-code` and without an address, nothing of this happens and nobody is contacted. The same goes for the address `off`,
+  whatever else is set.
 - The ordinary port works at the same time, and goes on working if the Lilypad server is away or its address is wrong. The log says
   what is the matter. Players who are connected directly stay; new ones have to wait until it is back.
-- **Keep `lilypad.key` with your backups, and to yourself.** Without it there is another code, and whoever has it can pass for your
-  server. In the container it lies in the `saves` volume, beside the world.
-- **One key for each server.** If several servers keep their saves in one folder, give each of them its own `--lilypad-identity`. The
-  second one with the same key says so in the log and goes on without a code.
+- **Keep the key with your backups, and to yourself.** For `world.hearth` it is the file `world.hearth.lilypad.key`. Without it there is
+  another code, and whoever has it can pass for your server. In the container it lies in the `saves` volume, beside the world.
+- **One key for each world.** Several worlds in one folder have a code each. If you rename a world, rename its key with it. If you copy a
+  world, leave the key out, and the copy gets a code of its own. Of two servers with the same key in one folder, the second says so in
+  the log and goes on without a code. In different folders nobody notices, and friends end up in either.
 - Players with a code take three quarters of the seats at most, or as many as `--lilypad-seats` says. The rest is always free for those
   who come to the ordinary port. Whoever connects and then does not play makes room again after half a minute.
 - After an update, a player whose game does not fit is told who has to update: they, or you.
@@ -193,7 +203,7 @@ friends can join with the code 7K3M-QX9D
   server sees the address of everybody.
 - The server asks your router to open a port by itself (UPnP), if the router allows that. It helps players to connect directly, and is
   not needed. To prevent it, turn UPnP off in the router.
-- Players must have the same Lilypad server as yours. If yours is another one than that of the released game, they have to start the game
+- Players must have the same Lilypad server as yours. If you have set another one than that of the released game, they have to start the game
   with the variable `LILYPAD_SERVER` as well.
 - The program `lilypad host` is no replacement for this option. It passes players on to the ordinary port, where they all seem to
   come from your own computer.
@@ -226,7 +236,7 @@ docker compose exec hearthmoor hearthmoor-server --guests
   the number.
 - Somebody who means it can come back as a new person, with a new key and without their old realm. Then renew the code.
 - `--new-code` gives you another code and makes the old one worthless for good. Everybody who came with it has to leave and needs the new
-  one, but finds their realm again. The old key is kept as `lilypad.key.old`.
+  one, but finds their realm again. The old key is kept as `world.hearth.lilypad.key.old`.
 - Only somebody who can read the file `world.hearth.control` beside the save can do any of this. It is there while the server runs.
 
 ## Players and addresses
