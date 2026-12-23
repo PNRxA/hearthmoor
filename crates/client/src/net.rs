@@ -8,7 +8,7 @@ use crate::{
 };
 use futures_util::{SinkExt, StreamExt};
 use hm_protocol::*;
-use hm_server::{Door, ServerConfig, ServerHandle, Tuning, online::Error};
+use hm_server::{Door, ServerConfig, ServerHandle, Tuning, online::Error, patient::Patient};
 use lilypad::JoinStatus;
 use std::{
     io,
@@ -227,7 +227,7 @@ enum Way {
     Code(Arc<Invitation>),
 }
 
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+type Socket = WebSocketStream<MaybeTlsStream<Patient<TcpStream>>>;
 
 enum End {
     /// We hung up.
@@ -325,6 +325,8 @@ impl Connection {
                 false
             }
             End::Lost(_) => !self.expected,
+            // Only our place was needed.
+            End::Dismissed(reason) if reason == CROWDED => false,
             // The host may have thrown us out, and then that is what counts.
             End::Dismissed(_) => true,
             _ => false,
@@ -600,7 +602,7 @@ async fn dial(address: &Address) -> Result<Socket, String> {
         .max_message_size(Some(MAX_SERVER_FRAME))
         .max_frame_size(Some(MAX_SERVER_FRAME));
     let connector = if address.secure { tls()? } else { Connector::Plain };
-    let ws = client_async_tls_with_config(address.url(), tcp, Some(config), Some(connector)).await;
+    let ws = client_async_tls_with_config(address.url(), Patient::new(tcp), Some(config), Some(connector)).await;
     ws.map(|(socket, _)| socket).map_err(|e| match e {
         tungstenite::Error::Url(_) | tungstenite::Error::HttpFormat(_) => format!("{address} is not a server address"),
         tungstenite::Error::Io(_) | tungstenite::Error::Tls(_) if address.secure => {

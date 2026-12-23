@@ -45,8 +45,9 @@ const QUEUE_BYTES: u64 = 4 * 1024 * 1024;
 const PULSE: Duration = Duration::from_millis(100);
 /// Connections that one guest may have. One to play, one that is dead but not known to be, and one to spare.
 const GUEST_CONNECTIONS: u32 = 3;
-/// How long a client may take to hang up after our goodbye.
-const LINGER: Duration = Duration::from_millis(400);
+/// How long a client may take to hang up after our goodbye. Those who hear it do so at once. This is for those who are behind: if we
+/// closed the socket before, their next word would make the system drop what is still under way to them, the goodbye with it.
+const LINGER: Duration = Duration::from_secs(5);
 /// Longest list a single order may carry.
 const MAX_LIST: usize = 1024;
 
@@ -59,6 +60,8 @@ pub enum ToGame {
     Gone(ConnId),
     /// Whoever has come from this stand-in address is not welcome any more.
     Banish(IpAddr),
+    /// Whoever is only at the door and came from this stand-in address has to go, because there is no room.
+    ShowOut(IpAddr),
     /// The door for guests closes, for this reason.
     Dismiss(String),
 }
@@ -155,6 +158,7 @@ impl Outbox {
 
     /// Closes the connection once everything queued has been sent.
     pub fn close(&self) {
+        self.flow.finish();
         if self.tx.try_send(Message::Close(None)).is_err() {
             self.kill.cancel();
         }
@@ -167,6 +171,7 @@ impl Outbox {
 
     /// Hangs up; `back_soon` asks the client to keep trying to come back.
     pub fn hang_up(&self, reason: &str, back_soon: bool) {
+        self.flow.finish();
         self.send(&ServerMsg::Goodbye {
             reason: reason.into(),
             back_soon,
@@ -371,8 +376,7 @@ async fn connection(
             () = kill.cancelled() => Err(anyhow::anyhow!("cut off")),
         };
         match done {
-            // Closing the socket while the client is still talking would reset the connection, and it might never
-            // read our goodbye. Let it hang up first.
+            // Let it hang up first.
             Ok(()) => drop(timeout(LINGER, peer_gone.cancelled()).await),
             Err(e) => tracing::debug!("connection {id}: {e:#}"),
         }
@@ -441,18 +445,24 @@ async fn connection(
         read_loop(id, &mut source, &out, game, &ping_ms, stall).await
     }
     .await;
-    hung_up.cancel();
     if joined {
         let _ = game.send(ToGame::Gone(id)).await;
     }
     if result.is_err() {
         out.close();
     }
+    // If it was us who ended it, the client may still be talking. What it says is of no interest, but has to be read, or closing the
+    // socket would reset the connection.
+    let hear_out = async {
+        while let Some(Ok(_)) = source.next().await {}
+        hung_up.cancel();
+        std::future::pending::<()>().await;
+    };
     // The writer stops by itself after a close; do not wait forever for a dead peer.
-    drop(source);
     let abort = writer.abort_handle();
-    if timeout(Duration::from_secs(3), writer).await.is_err() {
-        abort.abort();
+    tokio::select! {
+        r = timeout(LINGER + Duration::from_secs(1), writer) => if r.is_err() { abort.abort() },
+        () = hear_out => {}
     }
     result
 }

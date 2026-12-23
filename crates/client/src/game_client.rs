@@ -1107,7 +1107,9 @@ impl GameClient {
                 }
                 Event::Ended(reason) => {
                     let been_in = matches!(self.state, State::Playing | State::Lobby) || !self.dropped.is_empty();
-                    let state = self.invitation.as_ref().map_or("", |i| i.code_state(been_in));
+                    // Whoever only had to make room may use the code again.
+                    let code = self.invitation.as_ref().filter(|_| reason != hm_protocol::CROWDED);
+                    let state = code.map_or("", |i| i.code_state(been_in));
                     self.fail(reason);
                     self.code_state = state;
                 }

@@ -21,6 +21,9 @@ const LATE: Duration = Duration::from_millis(600);
 const SLOW: Duration = Duration::from_millis(350);
 const QUICK: Duration = Duration::from_millis(120);
 
+/// If answers are slow, how often to find out whether the line itself has become longer.
+const DOUBT: Duration = Duration::from_secs(30);
+
 pub struct Flow(Mutex<State>);
 
 /// Counts in bytes since the beginning, so that nothing is ever counted twice.
@@ -34,6 +37,12 @@ struct State {
     number: u64,
     last: Option<Instant>,
     quickest: Option<Duration>,
+    /// Since when that holds. Lines change: from a direct way to a relay, or when somebody turns on a VPN.
+    since: Option<Instant>,
+    /// Is it the line or what we send? To find out nothing new is sent until everything has arrived, and then a ping alone.
+    doubt: bool,
+    /// The last word has been said.
+    over: bool,
 }
 
 impl Default for Flow {
@@ -47,6 +56,9 @@ impl Default for Flow {
             number: 0,
             last: None,
             quickest: None,
+            since: None,
+            doubt: false,
+            over: false,
         }))
     }
 }
@@ -79,7 +91,7 @@ impl Flow {
     pub fn ask(&self, now: Instant, idle: Duration) -> Option<u64> {
         let mut s = self.lock();
         let quiet = s.last.is_none_or(|at| now.saturating_duration_since(at) >= idle);
-        if s.asked.is_some() || s.written == s.arrived && !quiet {
+        if s.over || s.asked.is_some() || s.written == s.arrived && !quiet && !s.doubt {
             return None;
         }
         s.number += 1;
@@ -88,17 +100,29 @@ impl Flow {
         Some(s.number)
     }
 
+    /// No more questions: only the goodbye is still to come, and an answer to one may find the door closed.
+    pub fn finish(&self) {
+        self.lock().over = true;
+    }
+
     /// Returns how long the answer took. `None` if nobody has asked that.
     pub fn answer(&self, number: u64, now: Instant) -> Option<Duration> {
         let mut s = self.lock();
         let (_, at, written) = s.asked.take_if(|a| a.0 == number)?;
         let took = now.saturating_duration_since(at);
-        let quickest = s.quickest.map_or(took, |q| q.min(took));
-        s.quickest = Some(quickest);
         let news = written - s.arrived;
         s.arrived = written;
+        if s.doubt && news == 0 {
+            (s.doubt, s.quickest) = (false, None);
+        }
+        if s.quickest.is_none_or(|q| took < q) {
+            s.quickest = Some(took);
+            s.since = Some(now);
+        }
+        let quickest = s.quickest.unwrap_or(took);
         let extra = took - quickest;
         if extra > SLOW {
+            s.doubt |= s.since.is_none_or(|t| now.saturating_duration_since(t) > DOUBT);
             s.window = (s.window / 2).max(NARROW);
         } else if extra < QUICK && news >= s.window / 2 {
             s.window = (s.window * 2).min(WIDE);
@@ -109,7 +133,7 @@ impl Flow {
     /// How much more may be sent without falling behind. Zero for those who are behind already.
     pub fn room(&self, now: Instant) -> usize {
         let s = self.lock();
-        if s.is_late(now) {
+        if s.is_late(now) || s.doubt {
             return 0;
         }
         s.window.saturating_sub(s.queued - s.arrived) as usize
@@ -138,12 +162,17 @@ mod tests {
     /// Plays ten minutes over a line that takes so many bytes per second, with updates five times a second. Buffers on the way
     /// take anything. Returns how old the last news was when it arrived, and how much came in all.
     fn play(rate: u64, delay: Duration, update: usize) -> (Duration, u64) {
+        play_over(rate, |_| delay, update)
+    }
+
+    /// The same if the delay changes. It gets the seconds since the beginning.
+    fn play_over(rate: u64, delay: impl Fn(u64) -> Duration, update: usize) -> (Duration, u64) {
         let (f, start) = (Flow::default(), Instant::now());
         // When the line is free, and what is on it: when it arrives, and the number of the ping if it is one.
         let (mut free, mut answers) = (start, Vec::<(Instant, u64)>::new());
         let (mut worst, mut came) = (Duration::ZERO, 0);
         for step in 0..60_000 {
-            let now = start + Duration::from_millis(10 * step);
+            let (now, delay) = (start + Duration::from_millis(10 * step), delay(step / 100));
             answers.retain(|(at, number)| {
                 if *at <= now {
                     f.answer(*number, *at);
@@ -180,6 +209,16 @@ mod tests {
             let (old, came) = play(1_000_000, delay, 8_000);
             assert!(old < delay + ms(20), "{old:?}");
             assert!(came >= 2_999 * 8_000, "{came}");
+        }
+    }
+
+    #[test]
+    fn a_line_may_get_longer() {
+        let ms = Duration::from_millis;
+        for longer in [400, 650] {
+            // After two minutes, as when a direct way is lost and a relay on the other side of the world takes over.
+            let (_, came) = play_over(1_000_000, |s| ms(if s < 120 { 5 } else { longer }), 8_000);
+            assert!(came >= 2_800 * 8_000, "{longer}: {}", came / 8_000);
         }
     }
 }

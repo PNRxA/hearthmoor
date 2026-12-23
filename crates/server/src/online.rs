@@ -26,14 +26,15 @@ const OFF: &str = "off";
 const SWEEP: Duration = Duration::from_millis(500);
 /// Time for a goodbye to arrive.
 const FAREWELL: Duration = Duration::from_millis(500);
-/// So many places are kept free for the next ones to come, if need be by showing out who has been at the door for longest.
+/// At least so many places are kept free for the next ones to come, or a fifth of them, if need be by showing out who has been at the
+/// door for longest.
 const SPARE: usize = 4;
 
 /// How many may come with the code when so many of them may play. The game counts the seats and refuses whoever is one too many.
 /// Lilypad lets in many more, or a few who only stand in the door would keep everybody else out until [`keep_house`] finds them.
 /// It also takes half a minute to notice that somebody's game has crashed, and they can return to their seat at once.
 pub fn max_guests(seats: u32) -> usize {
-    seats as usize * 2 + 16
+    seats as usize * 2 + 48
 }
 
 /// The address of the Lilypad server out of a setting. `None` if it is empty or says "off".
@@ -116,11 +117,20 @@ impl GuestDoor {
     }
 }
 
-/// Shows out whoever takes up a place for nothing: those who have been banished, those who never come on to the game, and when it
-/// gets crowded those who have been at the door for longest without entering. Lilypad only knows that their program is alive.
+/// Shows out whoever takes up a place for nothing: those who have been banished, and those who never come on to the game. Lilypad only
+/// knows that their program is alive.
+///
+/// When it gets crowded, that goes for others too. A Lilypad server lets one address join about four times a second, so with the usual
+/// patience one program could hold every place. First those go who have been silent for longest, though a slow line gets a few
+/// seconds, and then those who have been at the door for longest. They hear why and may come back. Nobody goes who plays or waits for
+/// an answer from the rulers of a realm.
 async fn keep_house(hosting: Weak<Hosting>, door: Door, most: usize) {
     let patience = door.shared.tuning.guest_patience;
-    // Since when they have been silent, and since when they have not played.
+    let (silence, dawdling) = (patience / 8, patience / 5);
+    let spare = SPARE.max(most / 5);
+    // Whom we have told to go, and when.
+    let mut told: HashMap<PeerId, Instant> = HashMap::new();
+    // Since when they have been silent, and since when they have had nothing to wait for.
     let mut idle: HashMap<PeerId, (Instant, Instant)> = HashMap::new();
     loop {
         tokio::time::sleep(SWEEP.min(patience / 2)).await;
@@ -128,25 +138,40 @@ async fn keep_house(hosting: Weak<Hosting>, door: Door, most: usize) {
         let (peers, visitors, unwelcome) = (hosting.peers(), door.guests(), door.unwelcome());
         let now = Instant::now();
         idle.retain(|id, _| peers.iter().any(|p| p.id == *id));
-        let mut waiting = Vec::new();
+        told.retain(|id, _| idle.contains_key(id));
+        let (mut waiting, mut leaving) = (Vec::new(), 0);
         for p in &peers {
             let (silent, outside) = idle.entry(p.id).or_insert((now, now));
             let mut players = visitors.iter().filter(|v| v.ip == p.stand_in_ip()).peekable();
-            if players.peek().is_some() {
+            let here = players.peek().is_some();
+            if here {
                 *silent = now;
             }
-            if players.any(|v| v.realm.is_some()) {
+            if players.any(|v| v.realm.is_some() || v.asking) {
                 *outside = now;
+                told.remove(&p.id);
             }
-            if unwelcome.contains(&p.stand_in_ip()) || now - *silent > patience {
+            let asked_to_go = told.get(&p.id).is_some_and(|at| now - *at > FAREWELL);
+            if unwelcome.contains(&p.stand_in_ip()) || now - *silent > patience || asked_to_go {
                 hosting.kick(p.id);
-            } else if now - *outside > patience {
-                waiting.push((*outside, p.id));
+                leaving += 1;
+            } else if told.contains_key(&p.id) {
+                leaving += 1;
+            } else if !here && now - *silent > silence || here && now - *outside > dawdling {
+                waiting.push((here, if here { *outside } else { *silent }, p));
             }
         }
-        waiting.sort_by_key(|(since, _)| *since);
-        for (_, id) in waiting.into_iter().take((peers.len() + SPARE).saturating_sub(most)) {
-            hosting.kick(id);
+        waiting.sort_by_key(|(here, since, _)| (*here, *since));
+        for (here, _, p) in waiting
+            .into_iter()
+            .take((peers.len() - leaving + spare).saturating_sub(most))
+        {
+            if here {
+                door.show_out(p.stand_in_ip());
+                told.insert(p.id, now);
+            } else {
+                hosting.kick(p.id);
+            }
         }
     }
 }

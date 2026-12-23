@@ -9,10 +9,10 @@ use crate::{
     online::{Dedicated, Guest, HostStatus, Online, Route},
     save::with_suffix,
 };
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use std::{
     fs::{self, File},
-    io::{Read, Write},
+    io::{ErrorKind, Read, Write},
     net::{Ipv4Addr, TcpStream},
     path::{Path, PathBuf},
     sync::Arc,
@@ -21,10 +21,18 @@ use std::{
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
+    sync::{Mutex, Semaphore},
+    task::JoinSet,
     time::timeout,
 };
 
 const PATIENCE: Duration = Duration::from_secs(20);
+/// For whoever has not shown yet that they know the secret, and how many of those may be here at a time.
+const INTRODUCTION: Duration = Duration::from_secs(2);
+const STRANGERS: usize = 64;
+/// How long a question waits for the ones before it. With the time that the longest takes that is less than [`PATIENCE`], so nothing is
+/// ever done for somebody who has given up.
+const TURN: Duration = Duration::from_secs(8);
 /// Longer than any question.
 const MAX_QUESTION: u64 = 1024;
 
@@ -76,7 +84,14 @@ pub fn ask(save: &Path, question: &Question) -> Result<String> {
     stream.set_read_timeout(Some(PATIENCE))?;
     stream.write_all(format!("{secret} {}\n", question.words()).as_bytes())?;
     let mut answer = String::new();
-    stream.read_to_string(&mut answer)?;
+    if let Err(e) = stream.read_to_string(&mut answer) {
+        ensure!(
+            !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
+            "the server has not answered for {} seconds. Its log says whether it has done what you asked",
+            PATIENCE.as_secs()
+        );
+        return Err(e).context("the server hung up");
+    }
     match answer.split_at_checked(1) {
         Some(("+", answer)) => Ok(answer.into()),
         Some(("-", reason)) => bail!("{reason}"),
@@ -87,7 +102,7 @@ pub fn ask(save: &Path, question: &Question) -> Result<String> {
 /// Removes its file when dropped.
 pub struct Control {
     file: PathBuf,
-    secret: String,
+    secret: Arc<str>,
     listener: TcpListener,
 }
 
@@ -107,41 +122,77 @@ impl Control {
             .open(&file)
             .with_context(|| format!("creating {}", file.display()))?;
         writeln!(f, "{} {secret}", listener.local_addr()?.port())?;
-        Ok(Self { file, secret, listener })
+        Ok(Self {
+            file,
+            secret: secret.into(),
+            listener,
+        })
     }
 
-    /// One question at a time.
+    /// Carries out one question at a time, but whoever connects and says nothing holds up nobody.
     pub async fn serve(self, server: Arc<Dedicated>) {
+        let (strangers, turn) = (Arc::new(Semaphore::new(STRANGERS)), Arc::new(Mutex::new(())));
+        let mut tasks = JoinSet::new();
         loop {
-            let Ok((stream, _)) = self.listener.accept().await else {
+            while tasks.try_join_next().is_some() {}
+            let Ok(stranger) = strangers.clone().acquire_owned().await else {
+                return;
+            };
+            let Ok((mut stream, _)) = self.listener.accept().await else {
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
             };
-            let _ = timeout(PATIENCE, self.answer(stream, &server)).await;
+            let (secret, server, turn) = (self.secret.clone(), server.clone(), turn.clone());
+            tasks.spawn(async move {
+                let question = timeout(INTRODUCTION, question(&mut stream, &secret)).await;
+                drop(stranger);
+                let Ok(Ok(question)) = question else { return };
+                let answer = match timeout(TURN, turn.lock()).await {
+                    Ok(_turn) => reply(&server, &question).await,
+                    Err(_) => Err(anyhow!(
+                        "the server is busy with other questions, so nothing was done. Try again"
+                    )),
+                };
+                let answer = answer.map_or_else(|e| format!("-{e:#}"), |text| format!("+{text}"));
+                let _ = timeout(INTRODUCTION, async {
+                    stream.write_all(answer.as_bytes()).await?;
+                    stream.shutdown().await
+                })
+                .await;
+            });
         }
     }
+}
 
-    async fn answer(&self, mut stream: tokio::net::TcpStream, server: &Dedicated) -> Result<()> {
-        let mut said = Vec::new();
-        let mut reader = (&mut stream).take(MAX_QUESTION);
-        while !said.ends_with(b"\n") {
-            ensure!(
-                timeout(Duration::from_secs(2), reader.read_buf(&mut said)).await?? > 0,
-                "hung up"
-            );
-        }
-        let said = String::from_utf8(said)?;
-        let (secret, question) = said.trim_end().split_once(' ').context("no question")?;
-        ensure!(same(secret, &self.secret), "wrong secret");
-        let question = Question::parse(question).context("not a question")?;
-        let answer = match reply(server, &question).await {
-            Ok(text) => format!("+{text}"),
-            Err(e) => format!("-{e:#}"),
-        };
-        stream.write_all(answer.as_bytes()).await?;
-        stream.shutdown().await?;
-        Ok(())
+/// An error means that they do not know the secret, or that this is no question.
+async fn question(stream: &mut tokio::net::TcpStream, secret: &str) -> Result<Question> {
+    let mut said = Vec::new();
+    let mut reader = stream.take(MAX_QUESTION);
+    while !said.ends_with(b"\n") {
+        ensure!(reader.read_buf(&mut said).await? > 0, "hung up");
     }
+    let said = String::from_utf8(said)?;
+    let (theirs, question) = said.trim_end().split_once(' ').context("no question")?;
+    ensure!(same(theirs, secret), "wrong secret");
+    Question::parse(question).context("not a question")
+}
+
+/// Whom the owner means: a number from the list, or else a name. Players choose their names, so a number always goes first, and nobody
+/// is removed if more than one goes by that name.
+fn find<'a>(guests: &'a [Guest], who: &str) -> Result<&'a Guest> {
+    if let Some(guest) = guests.iter().find(|g| g.id.to_string() == who) {
+        return Ok(guest);
+    }
+    let called = |g: &&Guest| g.players.iter().any(|p| p.name.to_lowercase() == who.to_lowercase());
+    let mut named = guests.iter().filter(called);
+    let guest = named
+        .next()
+        .with_context(|| format!("nobody called \"{who}\" is here with the code"))?;
+    ensure!(
+        named.next().is_none(),
+        "more than one guest is called \"{who}\". Use the number that --guests shows"
+    );
+    Ok(guest)
 }
 
 impl Drop for Control {
@@ -162,13 +213,7 @@ async fn reply(server: &Dedicated, question: &Question) -> Result<String> {
         Question::Guests => Ok(list(&online)),
         Question::Remove(who) => {
             let guests = online.guests();
-            let named = |g: &&Guest| {
-                g.id.to_string() == *who || g.players.iter().any(|p| p.name.to_lowercase() == who.to_lowercase())
-            };
-            let guest = guests
-                .iter()
-                .find(named)
-                .with_context(|| format!("nobody called \"{who}\" is here with the code"))?;
+            let guest = find(&guests, who)?;
             // The code of a dedicated server stays, and that is what this would tell us.
             let _ = online.ban(guest.id);
             tracing::info!("removed {}", describe(guest));

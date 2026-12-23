@@ -10,6 +10,7 @@ mod game;
 mod kept;
 mod net;
 pub mod online;
+pub mod patient;
 pub mod proof;
 mod save;
 mod text;
@@ -97,7 +98,8 @@ pub struct Tuning {
     pub connections_per_ip: u32,
     /// Realms one address may found or take over per ten minutes. Does not apply to the machine that runs a solo game.
     pub claims_per_ip: usize,
-    /// How long somebody may hold a place among those who came with a code without coming on to the game.
+    /// How long somebody may hold a place among those who came with a code without coming on to the game. Much less when it is
+    /// crowded, see [`online`].
     pub guest_patience: Duration,
     /// Believe `X-Forwarded-For`. Only for servers reachable solely through a reverse proxy.
     pub trust_proxy: bool,
@@ -193,6 +195,8 @@ pub struct Visitor {
     pub name: String,
     /// The realm they rule. `None` while they are only at the door.
     pub realm: Option<String>,
+    /// They wait for the rulers of a realm to let them in.
+    pub asking: bool,
 }
 
 /// Turns the address that a connection seems to come from into the one for limits and trust.
@@ -248,6 +252,12 @@ impl Door {
     /// of them in again for as long as this server runs, wherever they come from. See [`Door::unwelcome`].
     pub fn banish(&self, ip: IpAddr) {
         let (game, msg) = (self.game.clone(), net::ToGame::Banish(ip));
+        self.runtime.spawn(async move { game.send(msg).await });
+    }
+
+    /// Tells whoever came from this stand-in address and does not play that their place is needed.
+    pub fn show_out(&self, ip: IpAddr) {
+        let (game, msg) = (self.game.clone(), net::ToGame::ShowOut(ip));
         self.runtime.spawn(async move { game.send(msg).await });
     }
 

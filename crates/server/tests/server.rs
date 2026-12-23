@@ -891,6 +891,110 @@ async fn shared_servers_ask_everyone_to_come_back() {
     assert!(matches!(bye, ServerMsg::Goodbye { back_soon: true, .. }));
 }
 
+/// Says a few things to a server that has hung up long ago, as somebody whose game was stuck for a moment.
+async fn chatter(c: &mut Client) {
+    for n in 0..3 {
+        c.send(ClientMsg::Ping { nonce: n }).await;
+        sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_was_not_listening_hears_that_the_server_stops() {
+    let s = server();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    sleep(Duration::from_millis(500)).await;
+    tokio::task::spawn_blocking(move || s.stop()).await.unwrap();
+    chatter(&mut ana).await;
+    let bye = ana.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+    assert!(matches!(bye, ServerMsg::Goodbye { back_soon: true, .. }));
+}
+
+/// The server goes on without them, and their line has not delivered everything yet.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_is_behind_hears_the_goodbye() {
+    let s = server();
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(4096).unwrap();
+    let slow = socket.connect(s.addr).await.unwrap();
+    let mut old = Client::over(slow, s.addr, None).await.unwrap();
+    old.send(ClientMsg::Hello(hello(1, "Ana"))).await;
+    old.until(|c, _| c.lobby.is_some()).await;
+    old.send(ClientMsg::Join(JoinMode::Auto)).await;
+    sleep(Duration::from_millis(500)).await;
+    let _new = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    sleep(Duration::from_millis(1500)).await;
+    chatter(&mut old).await;
+    let bye = old.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+    assert!(matches!(bye, ServerMsg::Goodbye { back_soon: false, reason } if reason.contains("somewhere else")));
+}
+
+/// They went on talking, and the server did not listen any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_is_refused_hears_why() {
+    let s = server();
+    let mut bob = Client::connect(s.addr).await;
+    let old_version = Hello {
+        version: 1,
+        ..hello(2, "Bob")
+    };
+    bob.send(ClientMsg::Hello(old_version)).await;
+    chatter(&mut bob).await;
+    sleep(Duration::from_millis(500)).await;
+    chatter(&mut bob).await;
+    bob.refused().await;
+}
+
+/// Nobody who quits their own game wants to wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_is_quick() {
+    let s = server();
+    let mut all = vec![
+        Client::play(s.addr, 1, "Ana", JoinMode::Auto).await,
+        Client::play(s.addr, 2, "Bob", JoinMode::Auto).await,
+    ];
+    let listening = all.drain(..).map(|mut c| {
+        tokio::spawn(async move {
+            c.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+        })
+    });
+    let listening: Vec<_> = listening.collect();
+    sleep(Duration::from_millis(300)).await;
+    let start = Instant::now();
+    tokio::task::spawn_blocking(move || s.stop()).await.unwrap();
+    assert!(start.elapsed() < Duration::from_millis(1000), "{:?}", start.elapsed());
+    for l in listening {
+        l.await.unwrap();
+    }
+    // Even if somebody has gone to sleep.
+    let s = server();
+    let _stuck = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    let start = Instant::now();
+    tokio::task::spawn_blocking(move || s.stop()).await.unwrap();
+    assert!(start.elapsed() < Duration::from_millis(3000), "{:?}", start.elapsed());
+}
+
+/// Questions of somebody who is behind wait for them to catch up.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_question_is_forgotten() {
+    let s = server();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    let hall = ana.buildings.values().find(|b| b.kind == BuildingKind::TownCenter);
+    let hall = hall.expect("everybody starts with one").id;
+    let who = ana.who_is_at(hall).await[0].id;
+    sleep(Duration::from_millis(1500)).await;
+    ana.send(ClientMsg::Folk(FolkQuery::Places(vec![hall]))).await;
+    ana.send(ClientMsg::Folk(FolkQuery::Person(who))).await;
+    sleep(Duration::from_millis(200)).await;
+    let (mut places, mut person) = (false, false);
+    ana.until(|_, m| {
+        places |= matches!(m, ServerMsg::Places(_));
+        person |= matches!(m, ServerMsg::Person { .. });
+        places && person
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn joining_twice_enters_once() {
     let s = server();

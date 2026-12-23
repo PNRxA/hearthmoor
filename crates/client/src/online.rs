@@ -348,7 +348,9 @@ mod tests {
     use futures_util::{SinkExt, StreamExt};
     use hm_content::*;
     use hm_protocol::*;
-    use hm_server::{ServerConfig, ServerHandle, SimConfig, online::HostOptions, proof::WorldKey, spawn};
+    use hm_server::{
+        ServerConfig, ServerHandle, SimConfig, Tuning, online::HostOptions, proof::WorldKey, spawn, spawn_with,
+    };
     use iroh_base::SecretKey;
     use lilypad_server::Server;
     use std::time::Instant;
@@ -483,6 +485,34 @@ mod tests {
         let gone = Arc::new(Invitation::new(friend, &code.to_string(), options, ROOT).unwrap());
         let nobody = open(gone);
         assert_eq!(ended(&nobody), Error::ServerUnreachable.to_string());
+    }
+
+    #[test]
+    fn whoever_makes_room_for_others_hears_why() {
+        let rt = Runtime::new().unwrap();
+        let at = rt.block_on(lily_server());
+        let tuning = Tuning {
+            guest_patience: Duration::from_secs(4),
+            ..Tuning::default()
+        };
+        let config = ServerConfig {
+            bind: "127.0.0.1:0".parse().unwrap(),
+            solo: true,
+            ..ServerConfig::default()
+        };
+        let server = spawn_with(config, tuning).unwrap();
+        let door = GuestDoor::open(server.door(), lily(&at), OPEN_GAME_PLAYERS, 15, false).unwrap();
+        let options = HostOptions {
+            max_guests: 4,
+            ..HostOptions::default()
+        };
+        let online = door.host_with(options);
+        let code = rt.block_on(async { timeout(PATIENCE, online.online()).await.unwrap().unwrap() });
+        let (guest, _) = link(&at, &code.to_string());
+        assert!(matches!(next(&guest), Event::Msg(ServerMsg::Lobby(_))));
+        assert_eq!(ended(&guest), CROWDED, "and not that the host has removed them");
+        let (guest, _) = link(&at, &code.to_string());
+        play(&guest);
     }
 
     /// Somebody else's program behind a code, which may say anything.
