@@ -201,8 +201,9 @@ func _fill(guests: Array) -> void:
 		var row: Array = _rows[id]
 		var names := ", ".join(players.map(func(p: Dictionary) -> String: return str(p["name"])))
 		var who := "Somebody who is still arriving" if players.is_empty() else names
-		(row[1] as Label).text = who if players.is_empty() else "\n".join(players.map(describe))
-		(row[2] as Label).text = way_text(str(g["route"]), int(g["ping_ms"]))
+		var gone := bool(g["gone"])
+		(row[1] as Label).text = who if players.is_empty() else "\n".join(players.map(describe.bind(gone)))
+		(row[2] as Label).text = "Has left, but can come back" if gone else way_text(str(g["route"]), int(g["ping_ms"]))
 		var bin: Button = row[3]
 		bin.text = "Really remove?" if _sure == id else "Remove"
 		bin.accessibility_name = ("Really remove %s" if _sure == id else "Remove %s") % who
@@ -212,9 +213,9 @@ func _fill(guests: Array) -> void:
 
 
 ## Names in a world are unique, and the realm helps to tell who is who.
-static func describe(p: Dictionary) -> String:
+static func describe(p: Dictionary, gone := false) -> String:
 	if str(p["realm"]).is_empty():
-		return "%s, at the door" % p["name"]
+		return str(p["name"]) if gone else "%s, at the door" % p["name"]
 	return "%s, ruler of %s" % [p["name"], p["realm"]]
 
 
@@ -225,7 +226,7 @@ func _add(id: String) -> void:
 	var bin := Ui.button("Remove", "", _remove.bind(id), "SmallButton")
 	bin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bin.set_meta("nav_id", "remove " + id)
-	Ui.tip(bin, "Remove this guest\nThey have to leave at once and lose their seat, also on your own throne if you shared it. The code changes so that they cannot come back with it, and their game is not let in again while this world is open. Everybody else stays.")
+	Ui.tip(bin, "Remove this guest\nThey have to leave at once, if they are still here, and lose their seat, also on your own throne if you shared it. The code changes so that they cannot come back with it, and their game is not let in again while this world is open. Everybody else stays.")
 	var text := Ui.vbox(0, [name, way])
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := Ui.box("CardPanel", Ui.hbox(8, [text, bin]))
@@ -239,9 +240,14 @@ func _remove(id: String) -> void:
 		_refresh()
 		return
 	_sure = ""
-	var trouble: String = Game.remove_guest(id)
-	if trouble.is_empty():
-		_say("")
+	_removed(Game.remove_guest(id))
+
+
+## Says what has become of it, see `remove_guest` of the bridge.
+func _removed(result: Dictionary) -> void:
+	var trouble := str(result["trouble"])
+	if trouble.is_empty() or not bool(result["removed"]):
+		_say(trouble)
 	else:
 		_say("%s\nThe guest is gone, but the code is still the same, and they could come back with it as somebody new." % trouble, bool((ask.call() as Dictionary)["open"]))
 	_refresh()

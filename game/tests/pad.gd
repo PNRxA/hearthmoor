@@ -521,7 +521,7 @@ func _hosting() -> void:
 	_check(await _until(func() -> bool: return game.online().status == "retrying"), "nobody answers, and it goes on trying: %s" % [game.online()])
 	_check(await _until(func() -> bool: return str(win._state.text).begins_with(game.online().reason) and str(win._state.text).contains("keeps trying by itself")), "which the window says: %s" % win._state.text)
 	_held("hosting, once it has begun")
-	var guests := [{"id": "a", "players": [{"name": "Agnes", "realm": "Oakhearth"}], "route": "direct", "ping_ms": 23}, {"id": "b", "players": [], "route": "relayed", "ping_ms": 140}]
+	var guests := [{"id": "a", "players": [{"name": "Agnes", "realm": "Oakhearth"}], "route": "direct", "ping_ms": 23, "gone": false}, {"id": "b", "players": [], "route": "relayed", "ping_ms": 140, "gone": false}]
 	win.ask = func() -> Dictionary: return {"status": "online", "code": "7K3M-QX9D", "reason": "", "open": true, "hidden": false, "guests": guests}
 	win._refresh()
 	await _all_reachable("hosting")

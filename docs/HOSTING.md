@@ -222,6 +222,8 @@ docker compose exec hearthmoor hearthmoor-server --guests
 
 - `--remove-guest` ends the seat of that player at once, and their part in a throne they shared. A realm they ruled alone goes to the
   computer. The server does not let their game in again until it is restarted. The code stays the same.
+- Whoever has left stays on the list for ten minutes, marked "has left", and can be removed all the same. If two go by the same name, use
+  the number.
 - Somebody who means it can come back as a new person, with a new key and without their old realm. Then renew the code.
 - `--new-code` gives you another code and makes the old one worthless for good. Everybody who came with it has to leave and needs the new
   one, but finds their realm again. The old key is kept as `lilypad.key.old`.

@@ -325,10 +325,7 @@ impl Connection {
                 false
             }
             End::Lost(_) => !self.expected,
-            // Only our place was needed.
-            End::Dismissed(reason) if reason == CROWDED => false,
-            // The host may have thrown us out, and then that is what counts.
-            End::Dismissed(_) => true,
+            // Whoever is dismissed has heard why.
             _ => false,
         };
         if !ask {
@@ -338,19 +335,17 @@ impl Connection {
             r = timeout(REASON_TIME, invitation.ended()) => r,
             _ = hung_up(&mut self.outgoing) => return End::Left,
         };
-        match (over, &end) {
-            (Err(_), _) => end,
-            (Ok(Error::Kicked), _) => End::Final(said(&Error::Kicked)),
-            (Ok(_), End::Dismissed(_)) => end,
+        match over {
+            Err(_) => end,
             // A line that was down for longer than Lilypad waits, or a server that was killed.
-            (Ok(why), _) if self.auto_join || self.playing => {
+            Ok(why) if self.auto_join || self.playing => {
                 if is_final(&why) {
                     return End::Final(said(&why));
                 }
                 self.expected = true;
                 End::Lost(said(&why))
             }
-            (Ok(why), _) => End::Final(said(&why)),
+            Ok(why) => End::Final(said(&why)),
         }
     }
 

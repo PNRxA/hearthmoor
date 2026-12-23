@@ -531,8 +531,8 @@ func _hosting() -> void:
 	var mine: Array = [settings.num("ui_scale"), settings.num("text_size")]
 	var guest := func(id: String, names: Array, route: String, ping: int) -> Dictionary:
 		var players := names.map(func(n: String) -> Dictionary: return {"name": n, "realm": "" if n == "Cuthbert" else "Saint Bartholomew under the Hill"})
-		return {"id": id, "players": players, "route": route, "ping_ms": ping}
-	var guests: Array = [guest.call("a", ["Agnes"], "direct", 23), guest.call("b", ["Bartholomew the Third", "Cuthbert"], "relayed", 1234), guest.call("c", [], "direct", 0)]
+		return {"id": id, "players": players, "route": route, "ping_ms": ping, "gone": id == "d"}
+	var guests: Array = [guest.call("a", ["Agnes"], "direct", 23), guest.call("b", ["Bartholomew the Third", "Cuthbert"], "relayed", 1234), guest.call("c", [], "direct", 0), guest.call("d", ["Dorothea", "Cuthbert"], "direct", 9)]
 	var old := "The online server is too old to give out a new code."
 	var gone := "The online server can't be reached at the moment."
 	# Windows would still be on their way to their places.
@@ -578,8 +578,8 @@ func _hosting() -> void:
 ## A code that nobody else should see, and what the window says over time.
 func _covered() -> void:
 	var settings: Node = root.get_node("Settings")
-	var bob := {"id": "b", "players": [{"name": "Bob", "realm": "Thornwick"}], "route": "direct", "ping_ms": 9}
-	var eve := {"id": "e", "players": [{"name": "Bob 2", "realm": ""}], "route": "direct", "ping_ms": 9}
+	var bob := {"id": "b", "players": [{"name": "Bob", "realm": "Thornwick"}], "route": "direct", "ping_ms": 9, "gone": false}
+	var eve := {"id": "e", "players": [{"name": "Bob 2", "realm": ""}], "route": "direct", "ping_ms": 9, "gone": false}
 	var state := {"status": "online", "code": "7K3M-QX9D", "reason": "", "open": true, "hidden": false, "guests": []}
 	var open := func() -> Control:
 		var w: Control = load("res://ui/hud/online_win.gd").new()
@@ -597,6 +597,16 @@ func _covered() -> void:
 	win._refresh()
 	await _frames(2)
 	_check(win._rows["b"][1].text == "Bob, ruler of Thornwick" and win._rows["e"][1].text == "Bob 2, at the door", "two of the same name can be told apart")
+	bob.gone = true
+	eve.gone = true
+	win._refresh()
+	_check(win._rows["b"][1].text == "Bob, ruler of Thornwick" and win._rows["e"][1].text == "Bob 2" and win._rows["b"][2].text.begins_with("Has left") and not win._rows["b"][3].disabled, "whoever has left is still there to be removed")
+	win._removed({"removed": false, "trouble": "Nobody was removed."})
+	_check(win._message.text == "Nobody was removed." and not win._shut.visible, "it is said if nobody was removed")
+	win._removed({"removed": true, "trouble": "The code stays."})
+	_check(win._message.text.contains("The code stays.") and win._message.text.contains("still the same") and win._shut.visible, "and if the code is the old one")
+	win._removed({"removed": true, "trouble": ""})
+	_check(not win._message.visible, "and nothing if all is well")
 	state.guests = []
 	win._refresh()
 	await _frames(2)

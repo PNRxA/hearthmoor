@@ -156,6 +156,11 @@ impl Outbox {
         self.flow.room(Instant::now())
     }
 
+    /// To be called when the client has been sent the newest state, see [`Flow::told`].
+    pub fn told(&self) {
+        self.flow.told(Instant::now());
+    }
+
     /// Closes the connection once everything queued has been sent.
     pub fn close(&self) {
         self.flow.finish();
@@ -199,6 +204,13 @@ impl IpCounts {
             *n += 1;
             IpGuard(self, ip)
         })
+    }
+}
+
+impl IpCounts {
+    pub fn has(&self, ip: IpAddr) -> bool {
+        let map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        map.contains_key(&subnet(ip))
     }
 }
 

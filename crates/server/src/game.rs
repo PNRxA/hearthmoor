@@ -52,7 +52,6 @@ const MAX_FX: usize = 128;
 const MAX_FAILED_STEPS: u32 = 20;
 const SERVER_FULL: &str = "The server is full";
 const CODE_FULL: &str = "All places for players who join with a code are taken";
-const BANISHED: &str = "The host has removed you from this world.";
 /// Realms that all who come with a code may found or take over in [`CLAIMS_WINDOW`], and seats that newcomers among them may share.
 /// Whoever joins again is somebody else to us, so limits for each of them stop nobody who means it. Half their seats if that is more.
 const CLAIMS_BY_CODE: usize = 8;
@@ -62,6 +61,8 @@ const CLAIMS_OF_GUEST: usize = 2;
 const ASKED_BY_CODE: usize = 3;
 /// How long to believe that the world has no room for another realm. Looking for some takes a while.
 const NO_ROOM: Duration = Duration::from_secs(10);
+/// How long guests are remembered at least after they have gone. Longer than the host can still remove them, see [`crate::online`].
+const REMEMBERED: Duration = Duration::from_secs(1200);
 /// How many keys one guest may show, and how many guests are remembered before old ones are forgotten.
 const KEYS_OF_GUEST: usize = 32;
 const GUESTS_KNOWN: usize = 512;
@@ -97,6 +98,7 @@ struct Player {
     cursors_sent: usize,
     /// Came with a code.
     guest: bool,
+    from: IpAddr,
     due: Due,
     /// Their last question about places and about a person, if they are behind and have not been answered yet.
     curious: [Option<FolkQuery>; 2],
@@ -513,6 +515,7 @@ impl Game {
                     out.send(&folk(&self.sim, p.civ, query));
                 }
                 p.sync.send(view, tick, out);
+                out.told();
             }
         }
         self.send_cursors();
@@ -525,6 +528,7 @@ impl Game {
                 .filter(|c| c.stage == Stage::Lobby && !c.hello.out.congested())
             {
                 self.send_lobby(&lobby, c);
+                c.hello.out.told();
             }
         }
         if start >= self.next_save {
@@ -705,11 +709,28 @@ impl Game {
                 Some(Visitor {
                     ip: c.hello.peer.ip,
                     name: p.name.clone(),
+                    who: c.player,
                     realm: Some(self.civ_name(p.civ)),
+                    away: false,
                     asking: false,
                 })
             })
             .collect();
+        let gone =
+            |id: &PlayerId, p: &Player| p.guest && p.out().is_none() && !self.conns.values().any(|c| c.player == *id);
+        guests.extend(
+            self.players
+                .iter()
+                .filter(|(id, p)| gone(id, p))
+                .map(|(id, p)| Visitor {
+                    ip: p.from,
+                    name: p.name.clone(),
+                    who: *id,
+                    realm: Some(self.civ_name(p.civ)),
+                    away: true,
+                    asking: false,
+                }),
+        );
         for (_, c) in at_door {
             // Nobody at the door goes by the name of somebody who plays, unless it is their own seat that waits for them.
             let own = self.players.get(&c.player).map(|p| p.name.clone());
@@ -718,7 +739,9 @@ impl Game {
             guests.push(Visitor {
                 ip: c.hello.peer.ip,
                 name,
+                who: c.player,
                 realm: None,
+                away: false,
                 asking: matches!(c.stage, Stage::Asking(..)),
             });
         }
@@ -986,7 +1009,7 @@ impl Game {
         if self.seen.len() >= GUESTS_KNOWN {
             let here: HashSet<IpAddr> = self.conns.values().map(|c| subnet(c.hello.peer.ip)).collect();
             self.seen
-                .retain(|ip, k| here.contains(ip) || k.at.elapsed() < CLAIMS_WINDOW);
+                .retain(|ip, k| here.contains(ip) || k.at.elapsed() < REMEMBERED);
         }
         let known = self.seen.entry(ip).or_insert_with(Known::new);
         known.at = Instant::now();
@@ -1009,9 +1032,9 @@ impl Game {
     }
 
     fn show_out(&self, hello: &Greeting) {
-        hello.out.goodbye(BANISHED);
+        hello.out.goodbye(REMOVED);
         let mut unwelcome = self.shared.unwelcome.lock().unwrap_or_else(|e| e.into_inner());
-        unwelcome.push(hello.peer.ip);
+        unwelcome.push((hello.peer.ip, Instant::now().into_std()));
     }
 
     /// The host has removed this guest. Holds for every key they have shown, wherever else it turns up.
@@ -1044,8 +1067,9 @@ impl Game {
         self.asked.retain(|(by, _), a| !a.guest || here.contains(by));
     }
 
-    /// Ends their rule at once. What others rule as well they lose for good. A realm of their own goes to the computer, so that
-    /// somebody else can have it: they have no way back to it for now, and in a solo game nobody would ever be given it.
+    /// Ends their rule at once. What others rule as well they lose for good. Realms of their own go to the computer, also those that
+    /// they have left before, so that somebody else can have them: they have no way back for now, and in a solo game nobody would ever
+    /// be given them.
     fn take_back(&mut self, key: &TokenHash) {
         let home = self.sessions.accounts.get(key).and_then(|a| a.civ);
         let others = |civ: CivId| {
@@ -1060,7 +1084,7 @@ impl Game {
             .get(key)
             .map(|a| a.ruled.clone())
             .unwrap_or_default();
-        let shared: Vec<CivId> = ruled.into_iter().chain(home).filter(|civ| others(*civ)).collect();
+        let (shared, own): (Vec<CivId>, Vec<CivId>) = ruled.into_iter().chain(home).partition(|civ| others(*civ));
         if let Some(account) = self.sessions.accounts.get_mut(key) {
             account.ruled.retain(|civ| !shared.contains(civ));
             account.civ = account.civ.filter(|civ| !shared.contains(civ));
@@ -1069,12 +1093,11 @@ impl Game {
             self.dethrone(id);
             self.after_departure();
         }
-        if let Some(c) = home
-            .filter(|civ| !shared.contains(civ))
-            .and_then(|civ| self.civ_info(civ))
-            && c.ruler == Ruler::Steward
-        {
-            self.abandon(c);
+        for civ in own {
+            // The second time, if it is in there twice, no steward has it any more.
+            if let Some(c) = self.civ_info(civ).filter(|c| c.ruler == Ruler::Steward) {
+                self.abandon(c);
+            }
         }
     }
 
@@ -1361,7 +1384,7 @@ impl Game {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         c.stage = Stage::Playing;
         let (id, token, out, raw_name) = (c.player, c.hello.token, c.hello.out.clone(), c.hello.name.clone());
-        let (ping_ms, Peer { local, guest, .. }) = (c.hello.ping_ms.clone(), c.hello.peer);
+        let (ping_ms, Peer { local, guest, ip: from }) = (c.hello.ping_ms.clone(), c.hello.peer);
 
         // Reconnecting within the grace period is nobody else's business.
         let mut seamless = false;
@@ -1411,6 +1434,7 @@ impl Game {
             cursor: None,
             cursors_sent: 0,
             guest,
+            from,
             due: Due::default(),
             curious: [None, None],
         };

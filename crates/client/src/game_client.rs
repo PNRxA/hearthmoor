@@ -19,7 +19,7 @@ use hm_mods::{Look, Looks};
 use hm_protocol::*;
 use hm_server::{
     Door, ServerConfig,
-    online::{Error, HostStatus},
+    online::{Error, HostStatus, NotRemoved},
 };
 use hm_sim::SimConfig;
 use lilypad::JoinStatus;
@@ -342,7 +342,8 @@ impl GameClient {
     }
 
     /// How hosting online is going: `{status, code, reason, open, hidden, guests}`. `hidden` says whether our address is kept from
-    /// guests. A guest is `{id, players, route, ping_ms}` with `{name, realm}` for each player, `realm` being "" at the door.
+    /// guests. A guest is `{id, players, route, ping_ms, gone}` with `{name, realm}` for each player, `realm` being "" at the door.
+    /// `gone` is for those who have left lately and can still be removed.
     #[func]
     fn online(&self) -> VarDictionary {
         let Some(o) = self.desk.online() else {
@@ -364,6 +365,7 @@ impl GameClient {
                 "players": dict::dicts(players),
                 "route": route_id(g.route),
                 "ping_ms": g.ping.as_millis() as i64,
+                "gone": g.gone,
             }
         });
         dict::dict_of! {
@@ -384,17 +386,28 @@ impl GameClient {
         }
     }
 
-    /// Removes a guest, by their `id` in `online`, and changes the code so that they cannot come back. If that is not possible they are
-    /// removed all the same, and this returns why.
+    /// Removes a guest, by their `id` in `online`, and changes the code so that they cannot come back. Returns `{removed, trouble}`:
+    /// whether they are, and if the code could not be changed, or nobody was removed, why.
     #[func]
-    fn remove_guest(&mut self, id: GString) -> GString {
+    fn remove_guest(&mut self, id: GString) -> VarDictionary {
         let id = id.to_string();
-        let found = |o: &hm_server::online::Online| o.guests().into_iter().find(|g| g.id.to_string() == id);
-        let done = self.desk.online().and_then(|o| Some(o.ban(found(o)?.id)));
-        match done {
-            Some(Err(e)) => GString::from(&e.to_string()),
-            _ => GString::new(),
-        }
+        let done = match self.desk.online() {
+            None => Err("Your world is not online any more, so nobody was removed.".to_string()),
+            Some(o) => match o
+                .guests()
+                .into_iter()
+                .find(|g| g.id.to_string() == id)
+                .map(|g| o.ban(g.id))
+            {
+                Some(Ok(())) => Ok(String::new()),
+                Some(Err(NotRemoved::SameCode(e))) => Ok(e.to_string()),
+                Some(Err(NotRemoved::Unknown)) | None => {
+                    Err("This guest is not on the list any more, so nobody was removed.".to_string())
+                }
+            },
+        };
+        let removed = done.is_ok();
+        dict::dict_of! { "removed": removed, "trouble": done.unwrap_or_else(|e| e) }
     }
 
     /// How we are connected to the world we are in: `{way, code, host, lasting, route, ping_ms}`. `way` is "own", "address", "code" or "".
@@ -1107,9 +1120,8 @@ impl GameClient {
                 }
                 Event::Ended(reason) => {
                     let been_in = matches!(self.state, State::Playing | State::Lobby) || !self.dropped.is_empty();
-                    // Whoever only had to make room may use the code again.
-                    let code = self.invitation.as_ref().filter(|_| reason != hm_protocol::CROWDED);
-                    let state = code.map_or("", |i| i.code_state(been_in));
+                    let code = self.invitation.as_ref();
+                    let state = code.map_or("", |i| i.code_state(been_in, &reason));
                     self.fail(reason);
                     self.code_state = state;
                 }

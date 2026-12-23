@@ -6,7 +6,7 @@
 
 use crate::{
     net::random,
-    online::{Dedicated, Guest, HostStatus, Online, Route},
+    online::{Dedicated, Guest, HostStatus, NotRemoved, Online, Route},
     save::with_suffix,
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -214,8 +214,12 @@ async fn reply(server: &Dedicated, question: &Question) -> Result<String> {
         Question::Remove(who) => {
             let guests = online.guests();
             let guest = find(&guests, who)?;
-            // The code of a dedicated server stays, and that is what this would tell us.
-            let _ = online.ban(guest.id);
+            // The code of a dedicated server stays, and that is what the other error would tell us.
+            ensure!(
+                online.ban(guest.id) != Err(NotRemoved::Unknown),
+                "{} is not on the list any more, so nobody was removed",
+                describe(guest)
+            );
             tracing::info!("removed {}", describe(guest));
             Ok(format!(
                 "Removed {}. The same player cannot come back until this server restarts.\nThe code is still the same, so they \
@@ -247,13 +251,16 @@ fn list(online: &Online) -> String {
             Route::Direct => "direct",
             Route::Relayed => "relayed",
         };
-        format!("\n{}  {} ({route}, {} ms)", g.id, describe(g), g.ping.as_millis())
+        match g.gone {
+            true => format!("\n{}  {} (has left)", g.id, describe(g)),
+            false => format!("\n{}  {} ({route}, {} ms)", g.id, describe(g), g.ping.as_millis()),
+        }
     });
     let lines: String = lines.collect();
     if lines.is_empty() {
-        code + "\nNobody is here with the code."
+        code + "\nNobody has come with the code lately."
     } else {
-        code + "\nHere with the code:" + &lines
+        code + "\nCame with the code:" + &lines
     }
 }
 
@@ -263,6 +270,7 @@ fn describe(guest: &Guest) -> String {
         .iter()
         .map(|p| match &p.realm {
             Some(realm) => format!("{}, ruler of {realm}", p.name),
+            None if guest.gone => p.name.clone(),
             None => format!("{}, at the door", p.name),
         })
         .collect();

@@ -752,6 +752,153 @@ async fn a_crowd_at_the_door_leaves_room_for_others() {
     assert_eq!(turned_away, 0);
 }
 
+/// What they have here waits for them, so leaving must not save anybody from being removed.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_has_just_left_can_be_removed() {
+    let at = lily_server().await;
+    let (world, code) = Hosted::new(&at, solo(), quick(), 9).await;
+    let mut ana = Client::play(world.server.addr, 1, "Ana", JoinMode::Auto).await;
+    ana.agreeable = true;
+    let throne = ana.civ;
+    let mut home = friend(&at, code).await;
+    let mut eve = home.enter(2, "Eve").await;
+    let (shared, ()) = tokio::join!(
+        try_to_enter(&mut eve, JoinMode::CoRule(throne)),
+        ana.watch(Duration::from_secs(1))
+    );
+    assert_eq!(shared, Ok(throne));
+    // They leave and come back as another guest, and it is still one person.
+    for _ in 0..2 {
+        let listed = || {
+            world
+                .online
+                .guests()
+                .iter()
+                .map(|g| g.names().join(" and "))
+                .collect::<Vec<_>>()
+        };
+        until("Eve on the list", || listed() == ["Eve"]).await;
+        drop((eve, home));
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(listed(), ["Eve"], "after they have left");
+        home = friend(&at, code).await;
+        eve = home.enter(2, "Eve").await;
+        until("one Eve", || listed() == ["Eve"]).await;
+    }
+    until("Eve on the list", || {
+        world.online.guests().iter().any(|g| !g.names().is_empty())
+    })
+    .await;
+    // The host is still being asked whether they are sure.
+    let id = world.online.guests()[0].id;
+    drop((eve, home));
+    sleep(Duration::from_secs(2)).await;
+    assert!(world.online.ban(id).is_ok());
+    assert!(world.online.guests().is_empty());
+    assert!(
+        world.online.ban(id).is_err(),
+        "and nobody claims to have removed them twice"
+    );
+    let new = timeout(PATIENCE, world.online.online()).await.unwrap().unwrap();
+    assert_ne!(new, code);
+    let home = friend(&at, new).await;
+    let mut eve = Client::connect(home.addr).await;
+    eve.sign_in(2, "Eve", &home.host()).await;
+    let bye = eve
+        .until(|_, m| matches!(m, ServerMsg::Goodbye { .. } | ServerMsg::Lobby(_)))
+        .await;
+    assert!(matches!(bye, ServerMsg::Goodbye { reason, .. } if reason.contains("removed you")));
+}
+
+/// Also the realms they have left before.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_stays_locked_after_a_removal() {
+    let at = lily_server().await;
+    let (world, code) = Hosted::new(&at, solo(), quick(), 9).await;
+    let mut ana = Client::play(world.server.addr, 1, "Ana", JoinMode::Auto).await;
+    let home = friend(&at, code).await;
+    let mut realms = Vec::new();
+    let mut eve = home.enter(2, "Eve").await;
+    for _ in 0..2 {
+        realms.push(try_to_enter(&mut eve, JoinMode::NewCiv).await.unwrap());
+        eve.send(ClientMsg::Leave).await;
+        while eve.next().await.is_some() {}
+        eve = home.enter(2, "Eve").await;
+    }
+    assert_ne!(realms[0], realms[1]);
+    until("Eve on the list", || !world.online.guests().is_empty()).await;
+    world.online.ban(world.online.guests()[0].id).unwrap();
+    ana.until(|c, _| realms.iter().all(|r| c.ruler_of(*r).is_some_and(|r| r.0 == Ruler::Ai)))
+        .await;
+}
+
+/// Four places, which counts as crowded with the first guest.
+async fn crowded(at: &Server) -> (Hosted, Code) {
+    let tuning = Tuning {
+        guest_patience: Duration::from_secs(6),
+        grace: Duration::from_secs(6),
+        ..quick()
+    };
+    Hosted::new(at, solo(), tuning, 4).await
+}
+
+/// Whoever asks to share a realm gets time for an answer, but not for ever.
+#[tokio::test(flavor = "multi_thread")]
+async fn asking_is_no_way_to_stay_in_a_crowd() {
+    let at = lily_server().await;
+    let (_world, code) = crowded(&at).await;
+    let home = friend(&at, code).await;
+    let mut bob = home.enter(2, "Bob").await;
+    let realm = try_to_enter(&mut bob, JoinMode::Auto).await.unwrap();
+    let other = friend(&at, code).await;
+    let mut eve = other.enter(3, "Eve").await;
+    eve.send(ClientMsg::Join(JoinMode::CoRule(realm))).await;
+    eve.until(|_, m| matches!(m, ServerMsg::CoRulePending { .. })).await;
+    let start = Instant::now();
+    let bye = eve.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+    assert!(matches!(bye, ServerMsg::Goodbye { reason, .. } if reason == CROWDED));
+    assert!(start.elapsed() > Duration::from_secs(2), "{:?}", start.elapsed());
+}
+
+/// Whose game has lost the connection for a moment has a seat that waits, and so has to have a place.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crowd_does_not_cost_anybody_their_seat() {
+    let at = lily_server().await;
+    let (_world, code) = crowded(&at).await;
+    let home = friend(&at, code).await;
+    let mut bob = home.enter(2, "Bob").await;
+    let realm = try_to_enter(&mut bob, JoinMode::Auto).await.unwrap();
+    bob.watch(Duration::from_millis(500)).await;
+    drop(bob);
+    sleep(Duration::from_secs(4)).await;
+    assert!(matches!(home.joining.status(), JoinStatus::Connected { .. }));
+    let mut bob = home.enter(2, "Bob").await;
+    bob.join(JoinMode::Auto).await;
+    assert!(bob.resumed && bob.civ == realm);
+}
+
+/// For a moment after a new code there are two who let guests in, and either only knows their own.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_is_not_welcome_is_told_to_those_who_know_them() {
+    let s = spawn_with(solo(), quick()).unwrap();
+    let ip = std::net::IpAddr::from([10, 1, 2, 3]);
+    let guests = Guests {
+        who: Arc::new(move |_| ip),
+        host: Arc::new(|| Some([9; 32])),
+        lasting: false,
+        seats: 4,
+    };
+    let door = s.door();
+    let addr = door.open_for((LOCAL, 0).into(), 5, guests).unwrap();
+    door.banish(ip);
+    let mut eve = Client::connect(addr).await;
+    eve.sign_in(2, "Eve", &[9; 32]).await;
+    eve.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+    assert!(door.unwelcome(&[[10, 1, 2, 4].into()]).is_empty());
+    assert_eq!(door.unwelcome(&[ip]), [ip]);
+    assert!(door.unwelcome(&[ip]).is_empty(), "once is enough");
+}
+
 /// One guest who lets themselves in as co-ruler again and again.
 #[tokio::test(flavor = "multi_thread")]
 async fn some_seats_are_kept_for_those_who_come_by_address() {
@@ -818,7 +965,7 @@ async fn silent_guests_do_not_keep_others_out() {
     );
     assert_eq!(timeout(PATIENCE, cleo.joining.ended()).await.unwrap(), Error::Kicked);
     let _more = friend(&at, code).await.enter(5, "Eve").await;
-    sleep(Duration::from_secs(4)).await;
+    sleep(Duration::from_secs(2)).await;
     assert!(matches!(dan.joining.status(), JoinStatus::Connected { .. }));
     playing.watch(Duration::from_millis(500)).await;
     assert!(matches!(bob.joining.status(), JoinStatus::Connected { .. }));
@@ -1144,6 +1291,30 @@ async fn the_owner_of_a_dedicated_server_can_remove_guests() {
     drop(silent);
     assert!(matches!(other.joining.status(), JoinStatus::Connected { .. }));
     assert_eq!(timeout(PATIENCE, home.joining.ended()).await.unwrap(), Error::Kicked);
+
+    // Those who have left are on the list too, and it is no way out.
+    drop((_eve, other));
+    let away = friend(&at, &code).await;
+    let mut cleo = away.enter(4, "Cleo").await;
+    cleo.join(JoinMode::Auto).await;
+    cleo.watch(Duration::from_millis(500)).await;
+    assert!(ask(&["--guests"]).1.contains("Cleo, ruler of "));
+    drop((cleo, away));
+    sleep(Duration::from_secs(1)).await;
+    let (_, list) = ask(&["--guests"]);
+    assert!(
+        list.lines()
+            .any(|l| l.contains("Cleo, ruler of ") && l.ends_with("(has left)")),
+        "{list}"
+    );
+    let (ok, done) = ask(&["--remove-guest", "cleo"]);
+    assert!(ok && done.contains("Removed Cleo"), "{done}");
+    assert!(!ask(&["--guests"]).1.contains("Cleo"));
+    let away = friend(&at, &code).await;
+    let mut cleo = Client::connect(away.addr).await;
+    cleo.sign_in(4, "Cleo", &away.host()).await;
+    cleo.until(|_, m| matches!(m, ServerMsg::Goodbye { reason, .. } if reason == REMOVED))
+        .await;
 
     let (ok, new) = ask(&["--new-code"]);
     assert!(ok && !new.contains(&code), "{new}");

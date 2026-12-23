@@ -29,6 +29,8 @@ pub use view::*;
 /// Bump on any change to the types in this crate or the enums in `hm-content`.
 pub const PROTOCOL_VERSION: u32 = 10;
 pub const DEFAULT_PORT: u16 = 7777;
+/// Said to guests whom the host has removed, and to nobody else. There is no way back for them.
+pub const REMOVED: &str = "The host has removed you from this world.";
 /// Said to guests who only stood at the door when others needed the room. Clients know it: whoever hears this may come back at once.
 pub const CROWDED: &str =
     "This world is crowded, and others were waiting for your place. You can join again whenever you like.";

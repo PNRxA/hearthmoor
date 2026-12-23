@@ -2,7 +2,7 @@
 //! Nothing here waits for the network, so the game may ask every frame. See "Online play" in docs/ARCHITECTURE.md.
 
 use crate::{address::Address, files};
-use hm_protocol::{PROTOCOL_VERSION, deed, oath, watchword};
+use hm_protocol::{CROWDED, PROTOCOL_VERSION, REMOVED, deed, oath, watchword};
 use hm_server::{
     Door,
     online::{Error, GuestDoor, HostStatus, Lilypad, Online, Route, lilypad, wanted},
@@ -42,6 +42,11 @@ pub fn trouble() -> String {
 
 /// What went wrong, in words for players. Lilypad has them too, but does not know which of two versions is the older one.
 pub fn said(e: &Error) -> String {
+    if *e == Error::Kicked {
+        // Whoever is removed by the host hears `REMOVED` from the game. Lilypad would say the same of those who only had no room.
+        return "Your friend's game has ended the connection. That happens when many people try to join at once. You can try again."
+            .into();
+    }
     let Error::VersionMismatch { host } = e else {
         return e.to_string();
     };
@@ -210,10 +215,13 @@ impl Invitation {
         })
     }
 
-    /// See `code_state` of the bridge. `been_in` says whether we have seen the world.
-    pub fn code_state(&self, been_in: bool) -> &'static str {
+    /// See `code_state` of the bridge. `been_in` says whether we have seen the world, and `reason` is what the player reads.
+    pub fn code_state(&self, been_in: bool, reason: &str) -> &'static str {
         match self.status() {
-            JoinStatus::Ended(Error::Kicked) => "removed",
+            _ if reason == REMOVED => "removed",
+            _ if reason == CROWDED => "",
+            // Without a word, so it was for lack of room, as far as anybody can tell.
+            JoinStatus::Ended(Error::Kicked) => "",
             JoinStatus::Ended(Error::BadCode | Error::WrongGame) => "wrong",
             _ if been_in && !self.is_lasting() => "spent",
             _ => "",
@@ -454,15 +462,28 @@ mod tests {
         play(&guest);
         assert!(!invitation.is_lasting());
         assert!(matches!(invitation.status(), JoinStatus::Connected { .. }));
+        // For lack of room, as the host's game does it by itself. Nobody was removed, so nobody is told that.
         online.kick(online.guests()[0].id);
-        assert_eq!(ended(&guest), Error::Kicked.to_string());
+        let why = ended(&guest);
+        assert!(why.contains("try again") && !why.contains("removed"), "{why}");
         assert_eq!(invitation.status(), JoinStatus::Ended(Error::Kicked));
+        assert_eq!(invitation.code_state(true, &why), "");
         // The code is still good, but whoever was thrown out does not knock again by themselves.
         std::thread::sleep(Duration::from_secs(3));
-        assert!(online.guests().is_empty());
+        assert!(online.guests().iter().all(|g| g.gone));
+
+        let (guest, invitation) = link(&at, &code.to_string());
+        play(&guest);
+        let here = online.guests().into_iter().find(|g| !g.gone).unwrap();
+        online.ban(here.id).unwrap();
+        let why = ended(&guest);
+        assert_eq!((why.as_str(), invitation.code_state(true, &why)), (REMOVED, "removed"));
+        assert!(online.guests().is_empty(), "nobody is left to be removed");
+        let code = rt.block_on(async { timeout(PATIENCE, online.online()).await.unwrap().unwrap() });
 
         // Everybody hears it when the world is closed.
-        let (guest, _) = link(&at, &code.to_string());
+        let friend = Arc::new(Invitation::new(lily(&at), &code.to_string(), JoinOptions::default(), [8; 32]).unwrap());
+        let guest = open(friend);
         play(&guest);
         server.stop();
         assert!(ended(&guest).contains("clos"));
