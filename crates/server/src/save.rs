@@ -3,7 +3,7 @@
 //! Layout: magic, format version (u32 LE), length of the sessions block (u64 LE), sessions (postcard),
 //! simulation bytes, SHA-256 of everything before it.
 
-use crate::{away::Away, kept::Kept};
+use crate::{away::Away, kept::Kept, proof::WorldSeed};
 use anyhow::{Context, Result, bail, ensure};
 use hm_protocol::CivId;
 use serde::{Deserialize, Serialize};
@@ -40,10 +40,10 @@ pub struct Sessions {
     /// from before it existed still load.
     #[serde(skip)]
     pub away: BTreeMap<CivId, Away>,
-    /// Tells this world from all others, see [`hm_protocol::ServerMsg::Challenge`]. Last in the save for the same reason.
+    /// Tells this world from all others, see [`crate::proof::WorldKey`]. Last in the save for the same reason.
     /// Older saves get one when they are loaded.
     #[serde(skip)]
-    pub world: Option<[u8; 16]>,
+    pub world: Option<WorldSeed>,
 }
 
 impl Sessions {
@@ -59,7 +59,7 @@ impl Sessions {
         if !rest.is_empty() {
             let (away, rest) = postcard::take_from_bytes(rest)?;
             sessions.away = away;
-            sessions.world = rest.try_into().ok().filter(|id| *id != [0; 16]);
+            sessions.world = rest.try_into().ok().filter(|seed| *seed != [0; 32]);
         }
         Ok(sessions)
     }
@@ -105,10 +105,42 @@ impl Clock {
 /// Exclusive owner of one save file and its backups.
 pub struct Store {
     path: PathBuf,
-    lock: Option<File>,
+    _lock: Lock,
 }
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+/// Keeps other servers away from a file for as long as it exists.
+pub struct Lock {
+    path: PathBuf,
+    file: Option<File>,
+}
+
+impl Lock {
+    pub fn new(of: &Path) -> Result<Self> {
+        let path = with_suffix(of, ".lock");
+        // Without emptying it: Windows may refuse that while another server holds the lock.
+        let mut options = File::options();
+        options.write(true).create(true).truncate(false);
+        let file = options
+            .open(&path)
+            .with_context(|| format!("creating {}", path.display()))?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => bail!("{} is in use by another server", of.display()),
+            // Some network file systems cannot lock; carry on without.
+            Err(TryLockError::Error(e)) => tracing::warn!("cannot lock {}: {e}", path.display()),
+        }
+        Ok(Self { path, file: Some(file) })
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        self.file = None;
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut s = OsString::from(path);
     s.push(suffix);
     s.into()
@@ -135,20 +167,8 @@ impl Store {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
-        let lock_path = with_suffix(&path, ".lock");
-        // Without emptying it: Windows may refuse that while another server holds the lock.
-        let mut options = File::options();
-        options.write(true).create(true).truncate(false);
-        let lock = options
-            .open(&lock_path)
-            .with_context(|| format!("creating {}", lock_path.display()))?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => bail!("{} is in use by another server", path.display()),
-            // Some network file systems cannot lock; carry on without.
-            Err(TryLockError::Error(e)) => tracing::warn!("cannot lock {}: {e}", lock_path.display()),
-        }
-        Ok(Self { path, lock: Some(lock) })
+        let lock = Lock::new(&path)?;
+        Ok(Self { path, _lock: lock })
     }
 
     /// `None` if there is no save yet. A save that exists but cannot be read is an error, never overwritten.
@@ -192,13 +212,6 @@ impl Store {
             let _ = File::open(dir).and_then(|d| d.sync_all());
         }
         Ok(())
-    }
-}
-
-impl Drop for Store {
-    fn drop(&mut self) {
-        self.lock = None;
-        let _ = fs::remove_file(with_suffix(&self.path, ".lock"));
     }
 }
 
@@ -316,9 +329,9 @@ mod tests {
         older.truncate(older.len() - 16);
         let older = Sessions::unpack(&older).unwrap();
         assert_eq!((older.away.len(), older.world), (1, None));
-        s.world = Some([9; 16]);
+        s.world = Some([9; 32]);
         let s = Sessions::unpack(&s.pack().unwrap()).unwrap();
-        assert_eq!((s.away.len(), s.accounts.len(), s.world), (1, 1, Some([9; 16])));
+        assert_eq!((s.away.len(), s.accounts.len(), s.world), (1, 1, Some([9; 32])));
     }
 
     #[test]

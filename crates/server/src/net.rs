@@ -1,19 +1,24 @@
 //! Sockets: accepting, handshakes, health checks and the two IO tasks behind every player.
 //! Nothing here touches the world; messages go to the game loop through a bounded channel.
 
-use crate::{Guests, Shared, save::TokenHash, text::Bucket};
+use crate::{
+    Guests, Shared,
+    flow::Flow,
+    proof::{Watchword, has_signed},
+    save::TokenHash,
+    text::Bucket,
+};
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt, stream::SplitSink, stream::SplitStream};
 use hm_protocol::*;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
-    hint::black_box,
     io::Cursor,
     net::{IpAddr, Ipv6Addr, SocketAddr},
     sync::{
         Arc, Mutex, Once,
-        atomic::{AtomicU16, AtomicUsize, Ordering::Relaxed},
+        atomic::{AtomicU16, Ordering::Relaxed},
     },
     time::{Duration, Instant},
 };
@@ -35,18 +40,27 @@ pub type ConnId = u64;
 const MAX_HEAD: usize = 8 * 1024;
 /// Messages that may wait for a client, and their total size, before it is considered lost.
 const QUEUE_MESSAGES: usize = 1024;
-const QUEUE_BYTES: usize = 4 * 1024 * 1024;
-/// Above this the client gets no world updates until it has caught up.
-const CONGESTED_BYTES: usize = 48 * 1024;
+const QUEUE_BYTES: u64 = 4 * 1024 * 1024;
+/// How often to see whether it is time for a ping.
+const PULSE: Duration = Duration::from_millis(100);
+/// Connections that one guest may have. One to play, one that is dead but not known to be, and one to spare.
+const GUEST_CONNECTIONS: u32 = 3;
 /// How long a client may take to hang up after our goodbye.
 const LINGER: Duration = Duration::from_millis(400);
 /// Longest list a single order may carry.
 const MAX_LIST: usize = 1024;
 
 pub enum ToGame {
-    Hello { conn: ConnId, hello: Greeting },
+    Hello {
+        conn: ConnId,
+        hello: Greeting,
+    },
     Msg(ConnId, ClientMsg),
     Gone(ConnId),
+    /// Whoever has come from this stand-in address is not welcome any more.
+    Banish(IpAddr),
+    /// The door for guests closes, for this reason.
+    Dismiss(String),
 }
 
 /// A client that passed version and password checks.
@@ -87,7 +101,7 @@ struct Caller<'a> {
 
 /// What a guest has to answer.
 struct Riddle<'a> {
-    world: [u8; 16],
+    world: [u8; 32],
     nonce: [u8; 32],
     guests: &'a Guests,
 }
@@ -103,7 +117,7 @@ pub fn random<const N: usize>() -> Option<[u8; N]> {
 #[derive(Clone)]
 pub struct Outbox {
     tx: mpsc::Sender<Message>,
-    queued: Arc<AtomicUsize>,
+    flow: Arc<Flow>,
     kill: CancellationToken,
 }
 
@@ -112,7 +126,7 @@ impl Outbox {
         let (tx, rx) = mpsc::channel(QUEUE_MESSAGES);
         let out = Self {
             tx,
-            queued: Arc::default(),
+            flow: Arc::default(),
             kill: CancellationToken::new(),
         };
         (out, rx)
@@ -124,14 +138,19 @@ impl Outbox {
 
     pub fn send_bytes(&self, bytes: Bytes) {
         let len = bytes.len();
-        let queued = self.queued.fetch_add(len, Relaxed) + len;
-        if queued > QUEUE_BYTES || self.tx.try_send(Message::Binary(bytes)).is_err() {
+        if self.flow.queue(len) > QUEUE_BYTES || self.tx.try_send(Message::Binary(bytes)).is_err() {
             self.kill.cancel();
         }
     }
 
+    /// The client gets no news of the world until it has caught up.
     pub fn congested(&self) -> bool {
-        self.queued.load(Relaxed) > CONGESTED_BYTES
+        self.room() == 0
+    }
+
+    /// Bytes that can be sent without making the client fall behind.
+    pub fn room(&self) -> usize {
+        self.flow.room(Instant::now())
     }
 
     /// Closes the connection once everything queued has been sent.
@@ -200,7 +219,12 @@ pub fn subnet(ip: IpAddr) -> IpAddr {
 
 pub async fn accept_loop(listener: TcpListener, entrance: Entrance, shared: Arc<Shared>, game: mpsc::Sender<ToGame>) {
     let entrance = Arc::new(entrance);
-    let seats = Arc::new(Semaphore::new(shared.max_players.load(Relaxed) as usize * 2 + 64));
+    let seats = match &*entrance {
+        Entrance::Ordinary => shared.max_players.load(Relaxed) as usize * 2 + 64,
+        // Everybody whom Lilypad lets in finds a place here, however many connections the others have.
+        Entrance::Guests(g) => crate::online::max_guests(g.seats) * GUEST_CONNECTIONS as usize,
+    };
+    let seats = Arc::new(Semaphore::new(seats));
     loop {
         let Ok(seat) = seats.clone().acquire_owned().await else {
             return;
@@ -255,7 +279,11 @@ async fn connection(
     let (peer, guest) = (caller.ip, caller.guests.is_some());
     // Lilypad passes on whatever the guest sends, so for guests this header is only a claim.
     let trust_proxy = tuning.trust_proxy && !guest;
-    let limited = |ip| shared.ips.enter(ip, tuning.connections_per_ip);
+    let limit = match guest {
+        true => tuning.connections_per_ip.min(GUEST_CONNECTIONS),
+        false => tuning.connections_per_ip,
+    };
+    let limited = |ip| shared.ips.enter(ip, limit);
     let crowded = || anyhow::anyhow!("too many connections from this address");
     let _direct = match peer.is_loopback() && !guest || trust_proxy {
         true => None,
@@ -331,16 +359,15 @@ async fn connection(
     let (sink, mut source) = ws.split();
     let (out, mut queue) = Outbox::new();
     let ping_ms = Arc::new(AtomicU16::new(0));
-    let epoch = Instant::now();
     let kill = out.kill.clone();
-    let queued = out.queued.clone();
+    let flow = out.flow.clone();
     let ping_every = tuning.ping_interval;
     let stall = tuning.idle_timeout;
     let hung_up = CancellationToken::new();
     let peer_gone = hung_up.clone();
     let writer = tokio::spawn(async move {
         let done = tokio::select! {
-            r = write_loop(sink, &mut queue, &queued, epoch, ping_every, stall) => r,
+            r = write_loop(sink, &mut queue, &flow, ping_every, stall) => r,
             () = kill.cancelled() => Err(anyhow::anyhow!("cut off")),
         };
         match done {
@@ -358,7 +385,7 @@ async fn connection(
         let riddle = match caller.guests {
             None => None,
             Some(guests) => Some(Riddle {
-                world: *shared.world.get().context("no world yet")?,
+                world: shared.world.get().context("no world yet")?.number(),
                 nonce: random().context("no random numbers")?,
                 guests,
             }),
@@ -367,6 +394,7 @@ async fn connection(
             out.send(&ServerMsg::Challenge {
                 world: r.world,
                 nonce: r.nonce,
+                deed: r.deed(shared).context("not online")?,
                 lasting: r.guests.lasting,
             });
         }
@@ -374,7 +402,21 @@ async fn connection(
             r = timeout(left(), next_binary(&mut source)) => r??,
             () = out.kill.cancelled() => return Ok(()),
         };
-        let (token, hello) = match check_hello(&hello, shared, riddle.as_ref()) {
+        // Every guest may guess as often as they like by coming again, so only so many of them at a time.
+        let turn = match guest && shared.password.is_some() {
+            true => Some(timeout(left(), shared.guesses.acquire()).await??),
+            false => None,
+        };
+        let checked = match (&riddle, &shared.password) {
+            (Some(r), Some(p)) => {
+                let (p, world) = (p.clone(), r.world);
+                // Slow by design, but only the first time.
+                let key = tokio::task::spawn_blocking(move || p.key(&world)).await?;
+                check_hello(&hello, shared, Some((r, Some(&key))))
+            }
+            (r, _) => check_hello(&hello, shared, r.as_ref().map(|r| (r, None))),
+        };
+        let (token, hello) = match checked {
             Ok(x) => x,
             Err(reason) => {
                 // Slows down password guessing.
@@ -384,6 +426,7 @@ async fn connection(
                 return Ok(());
             }
         };
+        drop(turn);
         let hello = Greeting {
             token,
             name: hello.name,
@@ -395,7 +438,7 @@ async fn connection(
         tracing::debug!("connection {id} from {} says hello", peer.ip);
         game.send(ToGame::Hello { conn: id, hello }).await?;
         joined = true;
-        read_loop(id, &mut source, &out, game, epoch, &ping_ms, stall).await
+        read_loop(id, &mut source, &out, game, &ping_ms, stall).await
     }
     .await;
     hung_up.cancel();
@@ -448,7 +491,6 @@ async fn read_loop<S: AsyncRead + AsyncWrite + Unpin>(
     source: &mut Source<S>,
     out: &Outbox,
     game: &mpsc::Sender<ToGame>,
-    epoch: Instant,
     ping_ms: &AtomicU16,
     idle: Duration,
 ) -> anyhow::Result<()> {
@@ -468,10 +510,10 @@ async fn read_loop<S: AsyncRead + AsyncWrite + Unpin>(
             None | Some(Ok(Message::Close(_))) => return Ok(()),
             Some(Err(tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed)) => return Ok(()),
             Some(Err(e)) => return Err(e.into()),
-            Some(Ok(Message::Pong(sent))) => {
-                if let Ok(sent) = sent[..].try_into().map(u64::from_le_bytes) {
-                    let rtt = (epoch.elapsed().as_millis() as u64).saturating_sub(sent);
-                    ping_ms.store(rtt.min(9999) as u16, Relaxed);
+            Some(Ok(Message::Pong(number))) => {
+                let number = number[..].try_into().map(u64::from_le_bytes);
+                if let Some(took) = number.ok().and_then(|n| out.flow.answer(n, Instant::now())) {
+                    ping_ms.store(took.as_millis().min(9999) as u16, Relaxed);
                 }
                 continue;
             }
@@ -513,20 +555,23 @@ async fn read_loop<S: AsyncRead + AsyncWrite + Unpin>(
 async fn write_loop<S: AsyncRead + AsyncWrite + Unpin>(
     mut sink: SplitSink<WebSocketStream<S>, Message>,
     queue: &mut mpsc::Receiver<Message>,
-    queued: &AtomicUsize,
-    epoch: Instant,
+    flow: &Flow,
     ping_every: Duration,
     stall: Duration,
 ) -> anyhow::Result<()> {
-    let mut ping = tokio::time::interval(ping_every);
-    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut pulse = tokio::time::interval(PULSE);
+    pulse.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let ping = || {
+        let number = flow.ask(Instant::now(), ping_every)?;
+        Some(Message::Ping(number.to_le_bytes().to_vec().into()))
+    };
     loop {
         let mut next = tokio::select! {
             m = queue.recv() => m,
-            _ = ping.tick() => {
-                let now = epoch.elapsed().as_millis() as u64;
-                Some(Message::Ping(now.to_le_bytes().to_vec().into()))
-            }
+            _ = pulse.tick() => match ping() {
+                Some(ping) => Some(ping),
+                None => continue,
+            },
         };
         if next.is_none() {
             next = Some(Message::Close(None));
@@ -544,54 +589,86 @@ async fn write_loop<S: AsyncRead + AsyncWrite + Unpin>(
             }
             next = queue.try_recv().ok();
         }
+        flow.wrote(sent);
+        // Right behind the news, so that the answer tells when that has arrived.
+        if let Some(ping) = ping() {
+            timeout(stall, sink.feed(ping)).await??;
+        }
         timeout(stall, sink.flush()).await??;
-        queued.fetch_sub(sent, Relaxed);
     }
 }
 
 /// Whose seat this is, and what they said.
-fn check_hello(frame: &[u8], shared: &Shared, riddle: Option<&Riddle>) -> Result<(TokenHash, Hello), String> {
+///
+/// Guests come with a riddle, and with the key that the password of this world makes if it has one.
+fn check_hello(
+    frame: &[u8],
+    shared: &Shared,
+    riddle: Option<(&Riddle, Option<&Watchword>)>,
+) -> Result<(TokenHash, Hello), String> {
     // The version leads the message, so it can be read even if the rest has changed shape.
     let version = match postcard::take_from_bytes::<(u32, u32)>(frame) {
         Ok(((0, version), _)) => version,
         _ => return Err("This does not look like a Hearthmoor client".into()),
     };
     if version != PROTOCOL_VERSION {
-        let (old, new) = if version < PROTOCOL_VERSION {
-            ("game", "server")
+        let who = if version < PROTOCOL_VERSION {
+            "Your game is older than this server. Please update your game"
         } else {
-            ("server", "game")
+            "This server is older than your game. Its owner has to update it"
         };
-        return Err(format!(
-            "Your {old} is older than the {new}. Please update it. (Game protocol {version}, server {PROTOCOL_VERSION})"
-        ));
+        // Newer games put it in their own words, and know the numbers by what stands before them.
+        return Err(format!("{who}. (Game protocol {version}, server {PROTOCOL_VERSION})"));
     }
     let Ok(ClientMsg::Hello(hello)) = decode(frame) else {
         return Err("Your game sent something this server does not understand".into());
     };
-    match (&shared.password, &hello.password) {
-        (None, _) => {}
-        (Some(want), Some(got)) if same_digest(want, &Sha256::digest(got).into()) => {}
-        (Some(_), None) => return Err("This server needs a password".into()),
-        (Some(_), Some(_)) => return Err("Wrong password".into()),
-    }
+    const WANTED: &str = "This server needs a password";
+    const WRONG: &str = "Wrong password";
     let token = match riddle {
-        None if hello.signature.is_some() => return Err("Nobody has asked for a signature here".into()),
-        None => Sha256::digest(hello.token).into(),
-        Some(r) => r.solved(&hello)?,
+        None => {
+            match (&shared.password, &hello.password) {
+                (None, _) => {}
+                (Some(want), Some(got)) if want.is(got) => {}
+                (Some(_), None) => return Err(WANTED.into()),
+                (Some(_), Some(_)) => return Err(WRONG.into()),
+            }
+            if hello.signature.is_some() {
+                return Err("Nobody has asked for a signature here".into());
+            }
+            Sha256::digest(hello.token).into()
+        }
+        Some((r, key)) => {
+            let token = r.solved(&hello)?;
+            match (key, &hello.watchword) {
+                (None, _) => {}
+                (Some(key), Some(said)) if r.knows(key, said) => {}
+                (Some(_), None) => return Err(WANTED.into()),
+                (Some(_), Some(_)) => return Err(WRONG.into()),
+            }
+            token
+        }
     };
     Ok((token, hello))
 }
 
 impl Riddle<'_> {
+    /// Shows that this is the world it says it is, on our own key.
+    fn deed(&self, shared: &Shared) -> Option<Vec<u8>> {
+        Some(shared.world.get()?.sign(&deed(&self.world, &(self.guests.host)()?)))
+    }
+
+    fn knows(&self, key: &Watchword, said: &[u8]) -> bool {
+        (self.guests.host)().is_some_and(|host| key.is(&watchword(&self.world, &self.nonce, &host), said))
+    }
+
     /// The seats of guests belong to keys. A key is no secret, so its seat must never open to somebody who sends it as a token
     /// through the ordinary door: hence the extra words in the hash.
     fn solved(&self, hello: &Hello) -> Result<TokenHash, String> {
         let signature = hello.signature.as_deref().unwrap_or_default();
-        let key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, hello.token);
         // Our own key, never one that the guest names. A wrong answer is the end and not a new seat: somebody in between would
         // be glad of one.
-        let fits = |host| key.verify(&oath(&self.world, &self.nonce, &host), signature).is_ok();
+        let fits = |host| has_signed(&hello.token, &oath(&self.world, &self.nonce, &host), signature);
         if !(self.guests.host)().is_some_and(fits) {
             return Err("This world could not make sure who you are. Check the code, and join again.".into());
         }
@@ -599,11 +676,6 @@ impl Riddle<'_> {
         hash.update(hello.token);
         Ok(hash.finalize().into())
     }
-}
-
-/// Constant-time comparison.
-fn same_digest(a: &[u8; 32], b: &[u8; 32]) -> bool {
-    black_box(a.iter().zip(b).fold(0, |acc, (x, y)| black_box(acc | (x ^ y)))) == 0
 }
 
 /// Rejects orders no honest client sends; otherwise returns the length of any list in it.
@@ -727,7 +799,7 @@ mod tests {
     #[test]
     fn overflowing_clients_are_cut_off() {
         let (out, _queue) = Outbox::new();
-        out.send_bytes(vec![0; CONGESTED_BYTES].into());
+        out.send_bytes(vec![0; out.room() - 1].into());
         assert!(!out.congested());
         out.send_bytes(vec![0; 1].into());
         assert!(out.congested() && !out.kill.is_cancelled());
@@ -737,7 +809,7 @@ mod tests {
         assert!(out.kill.is_cancelled());
 
         let (out, _queue) = Outbox::new();
-        out.send_bytes(vec![0; QUEUE_BYTES + 1].into());
+        out.send_bytes(vec![0; QUEUE_BYTES as usize + 1].into());
         assert!(out.kill.is_cancelled());
     }
 

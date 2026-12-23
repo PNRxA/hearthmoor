@@ -1,0 +1,11 @@
+[unit.boathook_guard]
+name = "Boathook Guards"
+about = "They have pushed off from worse shores than yours. Their hooks reach further than a sword."
+looks_like = "spearman"
+cost = { food = 40, wood = 40 }
+health = 100
+attack = 9
+range = 1.8
+speed = 1.8
+upkeep = 1.5
+train_seconds = 16

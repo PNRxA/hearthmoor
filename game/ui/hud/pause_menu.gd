@@ -83,7 +83,6 @@ func _offer_online(v: Control) -> void:
 		return
 	b.disabled = true
 	Ui.tip(b, "Host online\n%s" % trouble)
-	v.add_child(Ui.para(trouble))
 
 
 func _show_way() -> void:

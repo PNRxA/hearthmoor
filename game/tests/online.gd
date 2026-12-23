@@ -58,7 +58,7 @@ func _host() -> void:
 	var code: String = win._code.text
 	_leave_note("code", code)
 	_check(await _until(func() -> bool: return _players() == ["Ana", "Bob"]), "Bob appears")
-	_check(await _until(func() -> bool: return win._rows.values().any(func(r: Array) -> bool: return r.size() > 1 and r[1].text == "Bob")), "and is listed")
+	_check(await _until(func() -> bool: return win._rows.values().any(func(r: Array) -> bool: return r.size() > 1 and str(r[1].text).begins_with("Bob, ruler of "))), "and is listed")
 	var g: Dictionary = game.online().guests[0]
 	_check(await _until(func() -> bool: return game.online().guests[0].route == "direct"), "with a direct way: %s" % g)
 	await _read_note("bob_is_in")
@@ -72,6 +72,21 @@ func _host() -> void:
 	game.chat("world", "Welcome")
 	await _read_note("bob_heard")
 
+	slowest = 0.0
+	main._leave()
+	await _frames(3)
+	print("leaving took %.0f ms" % slowest)
+	_check(game.online().status == "off" and game.connect_state() == "offline", "leaving ends all of it")
+	await _read_note("bob_is_home")
+
+	# Another day, another code.
+	main._start_solo(SAVE, {"online": true})
+	_check(await _until(func() -> bool: return main._hud != null and game.online().status == "online"), "the world is online again")
+	code = str(game.online().code)
+	_leave_note("next_day", code)
+	_check(await _until(func() -> bool: return _players() == ["Ana", "Bob"]), "and Bob finds it")
+	await _read_note("bob_is_back")
+
 	win = load("res://ui/hud/online_win.gd").new()
 	main._hud.open_window(win)
 	await _frames(5)
@@ -83,23 +98,8 @@ func _host() -> void:
 	_check(await _until(func() -> bool: return game.online().status == "online" and not str(game.online().code).is_empty() and game.online().code != code), "the code is another one now")
 	await _read_note("bob_is_out")
 	_leave_note("new_code", str(game.online().code))
-	_check(await _until(func() -> bool: return _players() == ["Ana", "Bob"]), "whoever is told the new one comes back")
-	await _read_note("bob_is_back")
-
-	slowest = 0.0
-	main._leave()
-	await _frames(3)
-	print("leaving took %.0f ms" % slowest)
-	_check(game.online().status == "off" and game.connect_state() == "offline", "leaving ends all of it")
 	await _read_note("bob_is_done")
-
-	# Another day, another code.
-	main._start_solo(SAVE, {"online": true})
-	_check(await _until(func() -> bool: return game.online().status == "online"), "the world is online again")
-	_leave_note("next_day", str(game.online().code))
-	_check(await _until(func() -> bool: return _players() == ["Ana", "Bob"]), "and Bob finds it")
-	_leave_note("ana_has_seen_him", "")
-	await _read_note("bob_has_seen_it")
+	_check(_players() == ["Ana"], "nobody has slipped back in")
 	main._leave()
 	await _frames(3)
 	game.delete_save(SAVE)
@@ -135,36 +135,40 @@ func _guest() -> void:
 	_nothing_local()
 	_leave_note("bob_heard", "")
 
+	_check(await _until(func() -> bool: return main._notice != null), "Ana leaves, which is said: %s" % (main._notice._text if main._notice != null else ""))
+	_check(not main._notice._text.contains("127.0.0.1"), "without an address")
+	var offers := _buttons(main._notice)
+	_check(offers.has("Enter another code") and not offers.has("Try again") and main._notice._text.contains("ask your friend for the new one"), "her code is used up, and we are told what to do: %s" % [offers])
+	for b: Button in main._notice.find_children("*", "Button", true, false):
+		if b.text == "Enter another code":
+			b.pressed.emit()
+	await _frames(3)
+	_check(main._hud == null and main._menu._win != null and main._menu._win._code.text.is_empty(), "there is room for the new code")
+	_leave_note("bob_is_home", "")
+
+	var next_day: String = await _read_note("next_day")
+	await _join(next_day)
+	_check(await _until(func() -> bool: return main._lobby != null), "there is a next day")
+	main._lobby.chosen.emit("auto", -1)
+	_check(await _until(func() -> bool: return main._hud != null and game.my_civ() == civ), "and our realm has waited")
+	_nothing_local()
+	_leave_note("bob_is_back", "")
+
 	_check(await _until(func() -> bool: return main._notice != null), "being removed is said")
-	_check(main._notice._text == "The host removed you from the game.", "in plain words: %s" % main._notice._text)
-	_check(not _buttons(main._notice).has("Try again"), "and leads nowhere but home: %s" % _buttons(main._notice))
+	_check(main._notice._text.contains("removed you from"), "in plain words: %s" % main._notice._text)
+	_check(_buttons(main._notice) == ["Main menu"], "and leads nowhere but home: %s" % [_buttons(main._notice)])
 	await create_timer(3.0).timeout
 	_check(game.connect_state() == "offline", "nobody knocks again by themselves")
 	_dismiss()
-	await _join(code)
+	await _join(next_day)
 	_check(await _until(func() -> bool: return main._notice != null), "the old code is worth nothing: %s" % (main._notice._text if main._notice != null else ""))
 	_dismiss()
 	_leave_note("bob_is_out", "")
-
 	await _join(await _read_note("new_code"))
-	_check(await _until(func() -> bool: return main._lobby != null), "the new one is")
-	main._lobby.chosen.emit("auto", -1)
-	_check(await _until(func() -> bool: return main._hud != null and game.my_civ() == civ), "and our realm has waited")
-	_leave_note("bob_is_back", "")
-	_check(await _until(func() -> bool: return main._notice != null), "Ana leaves, which is said: %s" % (main._notice._text if main._notice != null else ""))
-	_check(not main._notice._text.contains("127.0.0.1"), "without an address")
+	_check(await _until(func() -> bool: return main._notice != null or main._lobby != null), "the new one gets an answer")
+	_check(main._lobby == null and main._notice != null and main._notice._text.contains("removed you"), "but not for somebody who was removed: %s" % (main._notice._text if main._notice != null else "let in"))
 	_dismiss()
 	_leave_note("bob_is_done", "")
-
-	await _join(await _read_note("next_day"))
-	_check(await _until(func() -> bool: return main._lobby != null), "there is a next day")
-	main._lobby.chosen.emit("auto", -1)
-	_check(await _until(func() -> bool: return main._hud != null and game.my_civ() == civ), "with the same realm")
-	_nothing_local()
-	await _read_note("ana_has_seen_him")
-	main._leave()
-	await _frames(3)
-	_leave_note("bob_has_seen_it", "")
 
 
 ## As a player would, except for the letters: those are in pad.gd.

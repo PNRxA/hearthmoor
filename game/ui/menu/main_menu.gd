@@ -109,9 +109,9 @@ func _open(w: Win) -> void:
 	add_child(w)
 
 
-## Where to join. The field for the code starts with `code`.
-func open_join(code := "") -> void:
-	_open(JoinGame.new(self, code))
+## Where to join. The fields for the code and the password start with these.
+func open_join(code := "", password := "") -> void:
+	_open(JoinGame.new(self, code, password))
 
 
 ## What players make themselves. `kind` is "map", "scenario" or "mod". Offers what an accident has left behind, unless we `resume`

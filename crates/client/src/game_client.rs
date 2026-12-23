@@ -147,8 +147,8 @@ pub struct GameClient {
     invitation: Option<Arc<Invitation>>,
     /// Go online as soon as our own world is there, and whether to hide our address.
     go_online: Option<bool>,
-    /// The host has thrown us out of the last world.
-    kicked: bool,
+    /// What has become of the code we joined with, see `code_state`.
+    code_state: &'static str,
     /// Why we are reconnecting.
     dropped: String,
     lobby: Option<Lobby>,
@@ -303,13 +303,19 @@ impl GameClient {
     fn join_code(&mut self, code: GString, password: GString, hide_ip: bool) {
         self.leave();
         let password = Some(password.to_string()).filter(|p| !p.is_empty());
+        let mut wrong = false;
         let invitation = match files::identity(&user_path("identity")) {
-            Ok(root) => self.desk.join(&code.to_string(), hide_ip, root),
+            Ok(root) => self.desk.join(&code.to_string(), hide_ip, root).inspect_err(|e| {
+                wrong = *e == Error::BadCode.to_string();
+            }),
             Err(e) => Err(format!("Could not read or create your player identity: {e}")),
         };
         match invitation {
             Ok(i) => self.open(Target::Code(Arc::new(i)), password),
-            Err(reason) => self.fail(reason),
+            Err(reason) => {
+                self.fail(reason);
+                self.code_state = if wrong { "wrong" } else { "" };
+            }
         }
     }
 
@@ -335,24 +341,27 @@ impl GameClient {
         self.desk.stop();
     }
 
-    /// How hosting online is going: `{status, code, reason, open, guests}`.
+    /// How hosting online is going: `{status, code, reason, open, hidden, guests}`. `hidden` says whether our address is kept from
+    /// guests. A guest is `{id, players, route, ping_ms}` with `{name, realm}` for each player, `realm` being "" at the door.
     #[func]
     fn online(&self) -> VarDictionary {
         let Some(o) = self.desk.online() else {
-            return dict::dict_of! { "status": "off", "code": "", "reason": "", "open": false, "guests": dict::dicts([]) };
+            return dict::dict_of! { "status": "off", "code": "", "reason": "", "open": false, "hidden": false, "guests": dict::dicts([]) };
         };
         let (status, reason) = match o.status() {
             HostStatus::Starting => ("starting", String::new()),
             HostStatus::Online => ("online", String::new()),
-            HostStatus::Retrying(e) => ("retrying", e.to_string()),
+            HostStatus::Retrying(e) => ("retrying", online::said_while_trying(&e)),
             HostStatus::Failed(e) => ("failed", e.to_string()),
         };
         let guests = o.guests();
         let guests = guests.iter().map(|g| {
-            let names: PackedStringArray = g.names.iter().map(GString::from).collect();
+            let players = g.players.iter().map(|p| {
+                dict::dict_of! { "name": p.name.as_str(), "realm": p.realm.clone().unwrap_or_default() }
+            });
             dict::dict_of! {
                 "id": g.id.to_string(),
-                "names": names,
+                "players": dict::dicts(players),
                 "route": route_id(g.route),
                 "ping_ms": g.ping.as_millis() as i64,
             }
@@ -362,6 +371,7 @@ impl GameClient {
             "code": o.code().map(|c| c.to_string()).unwrap_or_default(),
             "reason": reason,
             "open": o.is_open(),
+            "hidden": self.desk.is_hidden(),
             "guests": dict::dicts(guests),
         }
     }
@@ -412,10 +422,17 @@ impl GameClient {
         }
     }
 
-    /// Whether the last world ended for us because its host removed us.
+    /// Why it is no use to try the code again with which we joined last: "removed" if the host has shown us the door, "spent" if they
+    /// have closed their world and get another code next time, "wrong" if it cannot be anybody's, or "" if it may still work.
     #[func]
-    fn was_removed(&self) -> bool {
-        self.kicked
+    fn code_state(&self) -> GString {
+        self.code_state.into()
+    }
+
+    /// The code in a text that somebody has sent, or "" if there is none.
+    #[func]
+    fn find_code(&self, text: GString) -> GString {
+        GString::from(&online::find_code(&text.to_string()).unwrap_or_default())
     }
 
     #[func]
@@ -932,7 +949,7 @@ impl GameClient {
             Target::Code(i) => Some(i.clone()),
             _ => None,
         };
-        self.kicked = false;
+        self.code_state = "";
         let hello = Hello {
             version: PROTOCOL_VERSION,
             token,
@@ -940,6 +957,7 @@ impl GameClient {
             culture: self.culture,
             password,
             signature: None,
+            watchword: None,
         };
         let shelf = (!matches!(target, Target::Solo { .. })).then(|| user_path("received"));
         self.link = Some(Link::open(Session { target, hello, shelf }));
@@ -1088,9 +1106,10 @@ impl GameClient {
                     self.set_state(State::Connecting);
                 }
                 Event::Ended(reason) => {
-                    let end = self.invitation.as_ref().map(|i| i.status());
+                    let been_in = matches!(self.state, State::Playing | State::Lobby) || !self.dropped.is_empty();
+                    let state = self.invitation.as_ref().map_or("", |i| i.code_state(been_in));
                     self.fail(reason);
-                    self.kicked = end == Some(JoinStatus::Ended(Error::Kicked));
+                    self.code_state = state;
                 }
             }
         }
@@ -1107,7 +1126,13 @@ impl GameClient {
     /// Tells a host what they would otherwise only see in the window about it.
     fn tell_online_news(&mut self) {
         match self.desk.news() {
-            Some(News::Lost(e) | News::GivenUp(e)) => self.warn(e.to_string()),
+            Some(News::Lost(e)) => self.warn(format!(
+                "{} Your game keeps trying by itself. Guests who are here can play on, but nobody new can come in for now.",
+                online::said_while_trying(&e)
+            )),
+            Some(News::GivenUp(e)) => self.warn(format!(
+                "{e} Your world is not online any more. You can host it online again from the pause menu."
+            )),
             Some(News::Back) => self.signals_out.push_back(Out::Notice(Notice {
                 kind: NoticeKind::Good,
                 text: "Your world is online again, with the same code".into(),

@@ -154,6 +154,7 @@ mod tests {
             culture: hm_content::Culture::Aldermoor,
             password: Some("pw".into()),
             signature: None,
+            watchword: None,
         };
         let s = format!("{h:?}");
         assert!(!s.contains("42") && !s.contains("pw"));

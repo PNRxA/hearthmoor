@@ -24,18 +24,38 @@ pub struct Hello {
     pub token: [u8; 32],
     pub name: String,
     pub culture: Culture,
+    /// In plain words. Never in answer to a [`ServerMsg::Challenge`], see `watchword`.
     pub password: Option<String>,
     /// Ed25519, of [`oath`].
     pub signature: Option<Vec<u8>>,
+    /// Shows in answer to a [`ServerMsg::Challenge`] that we know the password, without telling it. HMAC-SHA256, of [`watchword`].
+    pub watchword: Option<Vec<u8>>,
 }
 
 /// What somebody who joins with a code signs to show that a seat is theirs. `host` is the public key of the host as their
 /// own computer has found it, and that is what keeps anybody in between from passing the challenge of another world on to
 /// them: be it a dishonest host or whoever hands out the codes, they have another key, so what is signed for them is worth
 /// nothing anywhere else. Every part has a fixed length, so there is only one way to read it.
-pub fn oath(world: &[u8; 16], nonce: &[u8; 32], host: &[u8; 32]) -> Vec<u8> {
-    let version = crate::PROTOCOL_VERSION.to_le_bytes();
-    [&b"hearthmoor guest seat 1\0"[..], &version, nonce, world, host].concat()
+pub fn oath(world: &[u8; 32], nonce: &[u8; 32], host: &[u8; 32]) -> Vec<u8> {
+    words(b"hearthmoor guest seat 1\0", &[world, nonce, host])
+}
+
+/// The same for the password of the world. The key is made slowly from the password, so that whoever is in between cannot
+/// simply try all short ones.
+pub fn watchword(world: &[u8; 32], nonce: &[u8; 32], host: &[u8; 32]) -> Vec<u8> {
+    words(b"hearthmoor watchword 1\0", &[world, nonce, host])
+}
+
+/// What a world signs to show guests that it is the one it says. Only its save holds the key to that. Good for one host only,
+/// whose own key nobody else has, so it need not be made anew for every guest.
+pub fn deed(world: &[u8; 32], host: &[u8; 32]) -> Vec<u8> {
+    words(b"hearthmoor world 1\0", &[world, host])
+}
+
+fn words(purpose: &[u8], parts: &[&[u8; 32]]) -> Vec<u8> {
+    let mut all = [purpose, &crate::PROTOCOL_VERSION.to_le_bytes()].concat();
+    parts.iter().for_each(|p| all.extend(*p));
+    all
 }
 
 impl std::fmt::Debug for Hello {
@@ -231,9 +251,11 @@ pub enum ServerMsg {
     },
     /// Who are you? Only for those who join with a code, and before their `Hello`.
     Challenge {
-        /// The same for as long as this world exists. Anybody who has been in it knows it, and any host can claim it.
-        world: [u8; 16],
+        /// The same for as long as this world exists: its public key.
+        world: [u8; 32],
         nonce: [u8; 32],
+        /// Ed25519, of [`deed`]. Without it anybody could claim to be a world they have heard of, and find out who plays there.
+        deed: Vec<u8>,
         /// The code will still be good another day.
         lasting: bool,
     },

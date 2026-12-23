@@ -287,23 +287,49 @@ nothing there, and strangers who find the port on this computer have to answer t
 **Who is it?** A token as sent to addresses would be worthless here: a dishonest host could use it to pose as a player elsewhere, and
 derived from `127.0.0.1` it would be the same for everybody's world. Instead the server speaks first:
 
-1. `ServerMsg::Challenge { world, nonce, lasting }`: a number that belongs to the world and is kept in its save, and one for this connection.
+1. `ServerMsg::Challenge { world, nonce, deed, lasting }`: the public key of the world, whose secret half is kept in its save, and a number
+   for this connection. The `deed` is signed with the key of the world and names the host. The game checks it before it says anything, so
+   nobody can claim to be a world they do not have, and find out which of its players has just come to them.
+   Older saves get such a key when they are first loaded.
 2. The game derives a key for this world from `user://identity` (`files::seed_for`) and answers with `Hello { token: public key, signature }`.
    What it signs (`hm_protocol::oath`) contains both numbers and `Joining::host_id()`, the key that the host has proven to own.
 3. The server checks that with its own `Hosting::host_id()` of the moment, never with one that the guest names. Somebody in between, who
    passes the question of another world on to a guest, gets an answer for the wrong host. That holds for whoever runs the Lilypad server too.
    A wrong signature ends the connection and never leads to a new seat. The ordinary door in turn refuses signatures.
 
-So a friend is the same person in the same world whatever its code is today, two hosts cannot find out that they know the same player, and
-coming back works for worlds that are hosted anew each evening. Seats of keys and of tokens are hashed differently, since a key is no
-secret. The key of the host does not change with `new_code()`, so guests who stayed can lose their connection and come back. Whatever
-the client files about a host goes under `lilypad:` and that key, never under the address or the code. What this does not do is to protect
-somebody new, who has no seat yet: a player who types the code of a dishonest host plays in that host's world, or through them. Somebody who comes to a dedicated server by address and by code is two people.
+**The password** is never sent to a guest door. The game proves that it knows it (`Hello::watchword`), for this world, this connection and
+this host, with a key that takes a moment to derive from the password. A dishonest host who hears it can only guess at the password, slowly.
+The ordinary door still gets the password itself, which is why HOSTING.md recommends TLS there.
+
+So a friend is the same person in the same world whatever its code is today, the hosts of two worlds cannot find out that they know the same
+player (unless one has a copy of the other's save), and coming back works for worlds that are hosted anew each evening. Seats of keys and of
+tokens are hashed differently, since a key is no secret. The key of the host does not change with `new_code()`, so guests who stayed can
+lose their connection and come back. Whatever the client files about a host goes under `lilypad:` and that key, never under the address or
+the code. What this does not do is to protect somebody new, who has no seat yet: a player who types the code of a dishonest host plays in
+that host's world, or through them. Somebody who comes to a dedicated server by address and by code is two people.
+
+**Limits for all guests together.** Joining with the code again gives a new stand-in, so a limit for each guest stops nobody. The door has
+limits of its own as well: seats (`Guests::seats`; a dedicated server keeps some for the ordinary port), realms that newcomers may claim
+in ten minutes, joins per second, and questions for a share in a realm. `keep_house` shows out who has been with Lilypad for 30 seconds without a
+connection to the game (`Tuning::guest_patience`), and the longest of those who are not playing when places run short. `max_guests` is well
+above the seats for that reason.
+
+**Removing a guest** (`Door::banish`) holds for every key that has been seen from them, as long as the server runs. Their seat ends at once,
+so does any share in a realm, the host's own included, and a realm of theirs goes to the computer. Somebody with a new key and the
+current code is a new person, which is why the game changes the code each time. A dedicated server keeps its code and has `--new-code`;
+its owner talks to it through `control.rs`: a port on this computer alone, and a secret in a file beside the save.
+
+**Slow lines** (`flow.rs`). Between the server and a guest sits Lilypad, which takes megabytes before a slow upload can be noticed, and the
+guest would play in the past. So a ping follows every batch of news, and the server counts what has not been answered. The window grows
+while answers come quickly and shrinks when they come late. While it is full, nothing more is queued: the next update has everything that has
+changed since the last one, so guests get fewer updates, but of the present. The first tiles come in portions for the same reason. This holds for
+players at the ordinary door too.
 
 **Joining.** `Target::Code` is a stranger's server like `Target::Remote`: none of what the own server may do (`ours`), mods are
 checked on arrival. The address is dialled and otherwise never mentioned, not in errors either. When the connection to the game breaks,
-the client asks Lilypad why. If the way itself is gone, its reason ends the game: the host has closed it, or has removed us. Only when
-the server said that it will be back, as dedicated ones do, the client looks for the same code again. Menus remember a code only if
+the client asks Lilypad why. If the host has removed us or has closed the world, that ends the game. In all other cases it looks
+for the same code again: for ten minutes if the server said that it will be back, as dedicated ones do, and else for two, or one if nobody
+has that code any more. `code_state()` tells the menus whether the code is of any use after the end. Menus remember a code only if
 the challenge said that it is `lasting`.
 
 **Which Lilypad server.** The variable `LILYPAD_SERVER` when the game runs, else the one it was built with, which only released versions
@@ -322,7 +348,7 @@ ends, because Lilypad's threads may still be running in it. For the game that ch
 reload the extension after a build any more and would ask for a restart. So nothing that runs in the editor itself may start Lilypad:
 no `@tool` script, no class of ours with `#[class(tool)]`. A game started from the editor is a process of its own.
 
-**A full game.** The game server counts the seats and refuses whoever is one too many. Lilypad's own limit is two higher
+**A full game.** The game server counts the seats and refuses whoever is one too many. Lilypad's own limit is twice as high and more
 (`online::max_guests`), because it notices only after half a minute that somebody's game has crashed, and they should be able to
 return to their seat at once.
 
@@ -442,13 +468,15 @@ Methods
 - `online_trouble() -> String` why nobody can play online in this build, or "" if everything is ready for it
 - `host_online(hide_ip: bool) -> String` puts our running world online, "" or why not. `start_solo` does it with the opts `online:bool,
   hide_ip:bool` once the world is there. `stop_online()` cuts off the guests who came with the code
-- `online() -> Dictionary` `{status: "off|starting|online|retrying|failed", code, reason, open, guests:[{id, names, route: "direct|relayed",
-  ping_ms}]}`, cheap enough to ask often. `reason` is a sentence for players. `names` has everybody who plays on that computer, or nobody yet.
+- `online() -> Dictionary` `{status: "off|starting|online|retrying|failed", code, reason, open, hidden, guests:[{id, players: [{name, realm}],
+  route: "direct|relayed", ping_ms}]}`, cheap enough to ask often. `reason` is a sentence for players. `players` has everybody who plays on that
+  computer, or nobody yet; `realm` is "" while they are still in the lobby. `hidden` says whether guests can find out our address.
   Losing the way to the Lilypad server and finding it again also comes as a `notice`
 - `set_online_open(open: bool)` whether anybody new may come in; `remove_guest(id: String) -> String` changes the code and removes the
-  guest. If the code could not be changed they are removed all the same, and it returns why
-- `join_code(code: String, password: String, hide_ip: bool)` looks for the world with this code. `was_removed() -> bool` whether the last
-  world ended for us because its host removed us
+  guest for as long as the world is open. If the code could not be changed they are removed all the same, and it returns why
+- `join_code(code: String, password: String, hide_ip: bool)` looks for the world with this code. `code_state() -> String` after the
+  end: "removed" by the host, "spent" if they have closed the world and get another code next time, "wrong" if it cannot be a code, or ""
+- `find_code(text: String) -> String` the code in a message that somebody has sent, or ""
 - `connection() -> Dictionary` `{way: "own|address|code" or "", code, host, lasting, route: "direct|relayed" or "", ping_ms}` how we got to the world we
   are in. The others are about codes; `host` is the public key of the host, the only thing to file anything about them under
 - `reconnect_reason() -> String` what happened to the connection, while `connecting` with a world still on screen

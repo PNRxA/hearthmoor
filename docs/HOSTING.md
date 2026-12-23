@@ -73,7 +73,8 @@ Every flag has an environment variable. Flags win.
 | `--custom-map` | `HEARTHMOOR_CUSTOM_MAP` | none | New worlds only. Id of a map from the library |
 | `--custom-scenario` | `HEARTHMOOR_CUSTOM_SCENARIO` | none | New worlds only. Id of a scenario from the library |
 | `--lilypad-server` | `LILYPAD_SERVER` | none | Lets friends join with a code. See [Joining with a code](#joining-with-a-code) |
-| `--lilypad-identity` | `LILYPAD_IDENTITY` | `lilypad.key` beside the save | File with the key behind that code, created if missing |
+| `--lilypad-identity` | `LILYPAD_IDENTITY` | `lilypad.key` beside the save | File with the key behind that code, created if missing. One for each server |
+| `--lilypad-seats` | `LILYPAD_SEATS` | three quarters of the seats | How many of them players with a code may take |
 
 `RUST_LOG=hm_server=debug` shows more detail.
 
@@ -164,7 +165,8 @@ In Compose, add Caddy as a second service, use `reverse_proxy hearthmoor:7777`, 
 
 With [Lilypad](https://github.com/PNRxA/lilypad), players can join with a short code instead of an address. No port has to be opened
 and no certificate is needed: the way is encrypted from one end to the other, and players talk to your server directly where their
-networks allow it. You need the address of a Lilypad server, of the form `host:port/key`:
+networks allow it. You need the address of a Lilypad server, of the form `host:port/key`. For players with the released game it has to be
+the one that game knows: it is written beside `LILYPAD_SERVER` in [release.yml](../.github/workflows/release.yml).
 
 ```sh
 hearthmoor-server --name "The Old Country" --lilypad-server lily.example.com:5459/the-key-it-prints
@@ -181,13 +183,18 @@ friends can join with the code 7K3M-QX9D
   what is the matter. Players who are connected directly stay; new ones have to wait until it is back.
 - **Keep `lilypad.key` with your backups, and to yourself.** Without it there is another code, and whoever has it can pass for your
   server. In the container it lies in the `saves` volume, beside the world.
+- **One key for each server.** If several servers keep their saves in one folder, give each of them its own `--lilypad-identity`. The
+  second one with the same key says so in the log and goes on without a code.
+- Players with a code take three quarters of the seats at most, or as many as `--lilypad-seats` says. The rest is always free for those
+  who come to the ordinary port. Whoever connects and then does not play makes room again after half a minute.
+- After an update, a player whose game does not fit is told who has to update: they, or you.
 - The limits per address (`--connections-per-ip` and the others) count every guest apart. `--trust-proxy` has no meaning for them.
 - Players and server learn each other's IP addresses, those in their local networks included. A player can hide theirs. The Lilypad
   server sees the address of everybody.
 - The server asks your router to open a port by itself (UPnP), if the router allows that. It helps players to connect directly, and is
   not needed. To prevent it, turn UPnP off in the router.
-- Players must have the same Lilypad server as yours. The released game knows one. Another one is used if the game is started with the
-  variable `LILYPAD_SERVER`.
+- Players must have the same Lilypad server as yours. If yours is another one than that of the released game, they have to start the game
+  with the variable `LILYPAD_SERVER` as well.
 - The program `lilypad host` is no replacement for this option. It passes players on to the ordinary port, where they all seem to
   come from your own computer.
 
@@ -195,8 +202,30 @@ Players who come with a code are recognised by a key of their own that they prov
 to its address. So they find their realm again even when the code has changed. But **who comes with a code and who comes to an address
 are two different people for the server**, even if it is the same game on the same computer. Tell your players to keep to one way.
 
-The same is true for a solo world that is hosted online from the menu. It gets another code each time, and friends still find their
-realms.
+A solo world that is hosted online from the menu gets another code each time, and friends still find their realms in it.
+
+### Removing somebody, and a new code
+
+Start the program again with the same `--save` and one of these. It asks the server that is running and ends:
+
+```sh
+hearthmoor-server --save saves/world.hearth --guests              # the code, and who has joined with it
+hearthmoor-server --save saves/world.hearth --remove-guest Bob    # by name, or by the number that --guests shows
+hearthmoor-server --save saves/world.hearth --new-code
+```
+
+In the container the save is known already:
+
+```sh
+docker compose exec hearthmoor hearthmoor-server --guests
+```
+
+- `--remove-guest` ends the seat of that player at once, and their part in a throne they shared. A realm they ruled alone goes to the
+  computer. The server does not let their game in again until it is restarted. The code stays the same.
+- Somebody who means it can come back as a new person, with a new key and without their old realm. Then renew the code.
+- `--new-code` gives you another code and makes the old one worthless for good. Everybody who came with it has to leave and needs the new
+  one, but finds their realm again. The old key is kept as `lilypad.key.old`.
+- Only somebody who can read the file `world.hearth.control` beside the save can do any of this. It is there while the server runs.
 
 ## Players and addresses
 

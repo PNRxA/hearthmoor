@@ -17,6 +17,10 @@ use std::{
 const TILES_PER_FRAME: usize = 4096;
 /// Tiles sent to one player per update, so that a big map does not delay everything else.
 const TILES_PER_UPDATE: usize = 4 * TILES_PER_FRAME;
+/// The same for somebody on a slow line, who still wants to see something of the map.
+const TILES_AT_LEAST: usize = 512;
+/// About.
+const BYTES_PER_TILE: usize = 8;
 const ENTITIES_PER_FRAME: usize = 256;
 
 /// One replicated thing: the newest version, the rounded version that was last considered a change, and when.
@@ -379,10 +383,11 @@ impl PlayerSync {
 
     /// Sends everything that changed since this player's last update.
     pub fn send(&mut self, view: &CivView, tick: u64, out: &Outbox) {
-        self.diff(view, tick, |m| out.send(&m));
+        let tiles = (out.room() / BYTES_PER_TILE).clamp(TILES_AT_LEAST, TILES_PER_UPDATE);
+        self.diff(view, tick, tiles, |m| out.send(&m));
     }
 
-    fn diff(&mut self, view: &CivView, tick: u64, mut out: impl FnMut(ServerMsg)) {
+    fn diff(&mut self, view: &CivView, tick: u64, most_tiles: usize, mut out: impl FnMut(ServerMsg)) {
         if self.civs_rev != view.civs_rev {
             self.civs_rev = view.civs_rev;
             out(ServerMsg::Civs(view.civs.clone()));
@@ -428,9 +433,7 @@ impl PlayerSync {
                 });
             }
         }
-        let now = self
-            .backlog
-            .split_off(self.backlog.len().saturating_sub(TILES_PER_UPDATE));
+        let now = self.backlog.split_off(self.backlog.len().saturating_sub(most_tiles));
         for chunk in now.rchunks(TILES_PER_FRAME) {
             let tiles = chunk
                 .iter()
@@ -592,7 +595,7 @@ mod tests {
     impl Mirror {
         fn update(&mut self, sync: &mut PlayerSync, v: &CivView) {
             self.frames = 0;
-            sync.diff(v, 0, |m| {
+            sync.diff(v, 0, TILES_PER_UPDATE, |m| {
                 self.frames += 1;
                 match m {
                     ServerMsg::Tiles(t) => {
@@ -675,7 +678,7 @@ mod tests {
         let mut sync = PlayerSync::default();
         v.refresh(&sim);
         while !sync.backlog.is_empty() || sync.tiles_rev < v.tiles_rev {
-            sync.diff(&v, 0, |_| {});
+            sync.diff(&v, 0, TILES_PER_UPDATE, |_| {});
         }
         let [mut tiles, mut worst, mut news] = [0; 3];
         for t in 0..secs * TICKS_PER_SECOND {
@@ -685,7 +688,7 @@ mod tests {
             }
             v.refresh(&sim);
             let mut now = 0;
-            sync.diff(&v, sim.tick(), |m| match &m {
+            sync.diff(&v, sim.tick(), TILES_PER_UPDATE, |m| match &m {
                 ServerMsg::Tiles(_) => now += encode(&m).len(),
                 ServerMsg::Nature(_) => news += encode(&m).len(),
                 _ => {}
@@ -777,7 +780,7 @@ mod tests {
                 }
                 let (view, sync) = &mut views[i];
                 view.refresh(&sim);
-                sync.diff(view, sim.tick(), |m| {
+                sync.diff(view, sim.tick(), TILES_PER_UPDATE, |m| {
                     if matches!(m, ServerMsg::Heroes(_) | ServerMsg::Parties(_)) {
                         bytes[i] += encode(&m).len();
                     }

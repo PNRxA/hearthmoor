@@ -12,7 +12,7 @@ const DEFAULTS := {
 	"reduced_motion": false, "reduced_flashing": false, "palette": "usual", "high_contrast": false, "plain_font": false, "text_size": 1.0,
 	"captions": false, "tap_drag": false, "rest_in_windows": false, "key_focus": false, "half_speed": false,
 	"vibration": true, "pad_glyphs": "auto", "swap_sticks": false, "invert_zoom": false, "hold_wheels": true, "cursor_speed": 1.0, "bindings": {},
-	"hide_ip": false,
+	"hide_ip": false, "hide_codes": false, "join_by": "",
 	"name": "", "culture": "aldermoor",
 }
 

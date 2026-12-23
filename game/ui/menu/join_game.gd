@@ -3,6 +3,8 @@ extends Win
 ## The way into somebody else's world: with a code that they have sent, or by the address of a server.
 
 const LABEL := 76.0
+## As long as a code can get with spaces and dashes in it.
+const CODE_LENGTH := 12
 
 var _menu: MainMenu
 var _tabs: Segments
@@ -11,14 +13,16 @@ var _code: LineEdit
 var _address: LineEdit
 var _password: LineEdit
 var _ruler: LineEdit
-## What is in the field for the code at first.
+## What is in the fields for the code and the password at first.
 var _first_code := ""
+var _first_password := ""
 
 
-func _init(menu: MainMenu, code := "") -> void:
+func _init(menu: MainMenu, code := "", password := "") -> void:
 	super("Join Game", Vector2(780, 470))
 	_menu = menu
 	_first_code = code
+	_first_password = password
 
 
 func build() -> void:
@@ -32,11 +36,13 @@ func build() -> void:
 	_tabs = Segments.new(4)
 	var with_code := _tabs.add("code", "With a code", "", "With a code\nA friend who hosts their world online has sent you one.", "TabButton")
 	_tabs.add("address", "By address", "", "By address\nFor servers that are always there, and for worlds that are open in your own network.", "TabButton")
-	_tabs.picked.connect(_turn)
+	_tabs.picked.connect(func(id: String) -> void:
+		Settings.put("join_by", id)
+		_turn(id))
 	left.add_child(_tabs)
 	left.add_child(_code_page())
 	left.add_child(_address_page(trouble))
-	_password = Form.line("", "If it has one")
+	_password = Form.line(_first_password, "If it has one")
 	_password.secret = true
 	left.add_child(Form.row("Password", _password, LABEL))
 	_ruler = Form.line(Settings.text("name"), "Your name", 24)
@@ -60,24 +66,38 @@ func build() -> void:
 	if not trouble.is_empty():
 		with_code.disabled = true
 		Ui.tip(with_code, "With a code\n%s" % trouble)
-	# Like the last time.
-	var by_address: bool = not Settings.recent_servers.is_empty() and not Settings.recent_servers[0].has("code")
+	# Like the last time. Before there were codes, only the servers tell.
+	var by_address := Settings.text("join_by") == "address"
+	if Settings.text("join_by").is_empty():
+		by_address = not Settings.recent_servers.is_empty() and not Settings.recent_servers[0].has("code")
 	_turn("address" if not trouble.is_empty() or by_address and _first_code.is_empty() else "code")
 
 
 func _code_page() -> Control:
 	var v := Ui.vbox(8)
 	_pages["code"] = v
-	var last := _recent(true)
-	_code = Form.line(_first_code if last.is_empty() or not _first_code.is_empty() else str(last[0]["address"]), "Like 7K3M-QX9D", 20)
-	_code.text_changed.connect(func(text: String) -> void:
-		var at := _code.caret_column
-		_code.text = text.to_upper()
-		_code.caret_column = at)
+	# Empty, or what is pasted would be stuck to what is there. Old codes are in the list below. There is room for the whole message in
+	# which a friend has sent theirs.
+	_code = Form.line(_first_code, "Like 7K3M-QX9D", 1000)
+	_code.secret = Settings.on("hide_codes")
+	_code.text_changed.connect(_on_code_typed)
 	v.add_child(Form.row("Code", _code, LABEL))
 	v.add_child(OnlineWin.hide_box())
-	_list(v, last)
+	_list(v, _recent(true))
 	return v
+
+
+## Finds the code in a message that has been pasted.
+func _on_code_typed(text: String) -> void:
+	var at := _code.caret_column
+	if text.length() > CODE_LENGTH:
+		var found: String = Game.find_code(text)
+		if not found.is_empty():
+			_code.text = found
+			_code.caret_column = found.length()
+	else:
+		_code.text = text.to_upper()
+		_code.caret_column = at
 
 
 func _address_page(trouble: String) -> Control:
@@ -114,7 +134,10 @@ func _list(into: Control, servers: Array[Dictionary]) -> void:
 func _row(s: Dictionary) -> Control:
 	var address := str(s.get("address", ""))
 	var server := str(s.get("name", ""))
-	var b := Ui.button(address if server.is_empty() else "%s  (%s)" % [server, address], "", func() -> void:
+	var text := address if server.is_empty() else "%s  (%s)" % [server, address]
+	if s.has("code") and Settings.on("hide_codes"):
+		text = "A server whose code is covered" if server.is_empty() else server
+	var b := Ui.button(text, "", func() -> void:
 		(_code if s.has("code") else _address).text = address
 		_join(), "CardButton")
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -138,9 +161,23 @@ func _join() -> void:
 		Ui.flash(field, Color(1.6, 0.8, 0.8))
 		Sound.play("ui_error")
 		return
+	Settings.put("join_by", _tabs.selected)
+	if not by_code and str(Game.online_trouble()).is_empty() and _is_code(where):
+		by_code = true
+		where = Game.find_code(where)
 	if not _ruler.text.strip_edges().is_empty():
 		Settings.put("name", _ruler.text.strip_edges())
 	if by_code:
 		_menu.join_code.emit(where, _password.text)
 	else:
 		_menu.join_server.emit(where, _password.text)
+
+
+## Whether this can only be meant as a code, although it is in the field for an address. Computers have names like "game-host", which
+## could be a code as well: a code has a digit, or is in capitals as we write it.
+static func _is_code(text: String) -> bool:
+	if str(Game.find_code(text)).is_empty():
+		return false
+	if text.contains(" "):
+		return true
+	return not text.contains(".") and not text.contains(":") and (text == text.to_upper() or RegEx.create_from_string("[0-9]").search(text) != null)

@@ -304,15 +304,27 @@ func _on_failed(reason: String) -> void:
 	if _notice != null:
 		_notice.queue_free()
 		_notice = null
-	var removed: bool = Game.was_removed()
+	# What has become of the code that we joined with.
+	var code_state := "" if _code.is_empty() else str(Game.code_state())
+	var removed := code_state == "removed"
 	var actions: Array[Array] = [["Main menu", _go_home, _at_home() or removed]]
 	if _editor != null or _menu != null and _menu.in_workshop():
 		actions = [["Back to work", _go_home, true]]
-	if not _code.is_empty() and _hud == null and not removed:
-		actions.push_front(["Change the code", func() -> void: _menu.open_join(_code), false])
-	# Nobody knocks again where they were shown the door.
-	if not _at_home() and not removed:
-		actions.push_front(["Try again", _join_again, true])
+	match code_state:
+		"removed":
+			# Nobody knocks again where they were shown the door.
+			pass
+		"spent":
+			# With the old code nobody will ever be found again.
+			reason += "\nTheir world has another code each time it is hosted, so ask your friend for the new one."
+			actions.push_front(["Enter another code", _ask_for_code.bind(""), true])
+		"wrong":
+			actions.push_front(["Change the code", _ask_for_code.bind(_code), true])
+		_:
+			if not _code.is_empty():
+				actions.push_front(["Change the code", _ask_for_code.bind(_code), false])
+			if not _at_home():
+				actions.push_front(["Try again", _join_again, true])
 	var title := "Could not connect"
 	if removed:
 		title = "You were removed"
@@ -331,6 +343,13 @@ func _on_failed(reason: String) -> void:
 		_notice.queue_free()
 		_notice = null)
 	_overlay.get_parent().add_child(_notice)
+
+
+## The password stays: it is usually the code that was wrong.
+func _ask_for_code(code: String) -> void:
+	_go_home()
+	if _menu != null:
+		_menu.open_join(code, _password)
 
 
 func _join_again() -> void:
@@ -390,6 +409,11 @@ func _start_afresh() -> void:
 		# Nothing of it was kept, so there is no world to go back into.
 		_leave()
 		return
+	if _at_home():
+		# As it is by now, not as it was when the world was opened. Friends who are here have to join again.
+		var again: Dictionary = _solo[1]
+		again["open"] = Game.is_open()
+		again["online"] = str((Game.online() as Dictionary)["status"]) != "off"
 	_leave()
 	if _at_home():
 		_start_solo(str(_solo[0]), _solo[1] as Dictionary)

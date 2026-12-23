@@ -9,6 +9,7 @@ use hm_protocol::*;
 use hm_server::*;
 use std::{
     fs,
+    path::Path,
     sync::atomic::Ordering::Relaxed,
     time::{Duration, Instant},
 };
@@ -257,8 +258,8 @@ async fn bad_versions_and_passwords_are_refused() {
         ..config()
     };
     let s = spawn_with(cfg, quick()).unwrap();
-    let old = Hello {
-        version: PROTOCOL_VERSION + 1,
+    let of_version = |version| Hello {
+        version,
         ..hello(1, "Ana")
     };
     let wrong = Hello {
@@ -266,7 +267,15 @@ async fn bad_versions_and_passwords_are_refused() {
         ..hello(1, "Ana")
     };
     for (hello, expect) in [
-        (old, "older"),
+        // Whoever has to update is told so. The first release had 9.
+        (
+            of_version(PROTOCOL_VERSION + 1),
+            "This server is older than your game. Its owner has to update it.",
+        ),
+        (
+            of_version(9),
+            "Your game is older than this server. Please update your game.",
+        ),
         (hello(1, "Ana"), "needs a password"),
         (wrong, "Wrong password"),
     ] {
@@ -557,6 +566,41 @@ async fn worlds_survive_a_restart() {
     let error = format!("{:#}", spawn_with(cfg, quick()).err().unwrap());
     assert!(error.contains("left untouched"), "{error}");
     assert_eq!(fs::read(&path).unwrap(), bytes);
+}
+
+/// `tests/v0.1.0` was made by that release: a world with a mod and two rulers on a server with a password, and the same mod as its
+/// library keeps it. Nobody may lose their world to an update.
+#[tokio::test]
+async fn worlds_from_the_first_release_live_on() {
+    let old = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/v0.1.0");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("world.hearth");
+    fs::copy(old.join("world.hearth"), &path).unwrap();
+    let cfg = ServerConfig {
+        save_path: Some(path),
+        password: Some("moss".into()),
+        ..config()
+    };
+    // Twice, because the second time it is a save of our own.
+    for _ in 0..2 {
+        let s = spawn_with(cfg.clone(), quick()).unwrap();
+        for (n, name, realm) in [(1, "Ann", "Oakhearth"), (2, "Bob", "Thornwick")] {
+            let hello = Hello {
+                password: Some("moss".into()),
+                ..hello(n, name)
+            };
+            let mut c = Client::lobby(s.addr, hello).await;
+            assert_eq!(c.lobby.as_ref().unwrap().packs[0].name, "Ferry Tales");
+            c.join(JoinMode::Auto).await;
+            c.until(|c, _| !c.civs.is_empty()).await;
+            assert!(c.resumed && c.size == (128, 128), "{name} has kept their seat");
+            assert_eq!(c.civs.iter().find(|v| v.id == c.civ).unwrap().name, realm);
+            assert!(!c.buildings.is_empty() && c.world.tick > 20);
+        }
+        s.stop();
+    }
+    let m = Library::new(old.join("library")).a_mod("ferry_tales").unwrap();
+    assert_eq!(m.info.name, "Ferry Tales");
 }
 
 #[tokio::test]

@@ -478,6 +478,26 @@ func _with_a_code(win: Control) -> void:
 	_check(main._menu._win._tabs.selected == "address" and main._menu._win._address.is_visible_in_tree(), "a shoulder button turns to addresses")
 
 
+## Whoever wants to host a new world at once learns what that gives away, and can hide it.
+func _before_hosting() -> void:
+	OS.set_environment("LILYPAD_SERVER", NOWHERE % 1)
+	main._menu._open(load("res://ui/menu/new_game.gd").new(main._menu))
+	await _frames(5)
+	var win: Control = main._menu._win
+	await _walk_to(win._online._box, "new game")
+	await _press("south")
+	await _frames(3)
+	var hide: Array = win.find_children("*", "CheckBox", true, false).filter(func(c: CheckBox) -> bool: return c.text == "Hide my IP address")
+	_check(win._online.is_on() and hide.size() == 1 and hide[0].is_visible_in_tree(), "hosting comes with a choice")
+	await _walk_to(hide[0], "new game")
+	await _press("south")
+	_check(bool(root.get_node("Settings").on("hide_ip")), "the address can be hidden")
+	await _press("south")
+	await _all_reachable("new game, online")
+	main._menu.close_window()
+	await _frames(3)
+
+
 ## Hosting, with guests who are only made up. The real thing is in online.gd.
 func _hosting() -> void:
 	var hud: Node = main._hud
@@ -499,14 +519,19 @@ func _hosting() -> void:
 	await _walk_to(win._go, "hosting")
 	await _press("south")
 	_check(await _until(func() -> bool: return game.online().status == "retrying"), "nobody answers, and it goes on trying: %s" % [game.online()])
-	_check(await _until(func() -> bool: return win._state.text == game.online().reason), "which the window says: %s" % win._state.text)
+	_check(await _until(func() -> bool: return str(win._state.text).begins_with(game.online().reason) and str(win._state.text).contains("keeps trying by itself")), "which the window says: %s" % win._state.text)
 	_held("hosting, once it has begun")
-	var guests := [{"id": "a", "names": PackedStringArray(["Agnes"]), "route": "direct", "ping_ms": 23}, {"id": "b", "names": PackedStringArray(), "route": "relayed", "ping_ms": 140}]
-	win.ask = func() -> Dictionary: return {"status": "online", "code": "7K3M-QX9D", "reason": "", "open": true, "guests": guests}
+	var guests := [{"id": "a", "players": [{"name": "Agnes", "realm": "Oakhearth"}], "route": "direct", "ping_ms": 23}, {"id": "b", "players": [], "route": "relayed", "ping_ms": 140}]
+	win.ask = func() -> Dictionary: return {"status": "online", "code": "7K3M-QX9D", "reason": "", "open": true, "hidden": false, "guests": guests}
 	win._refresh()
 	await _all_reachable("hosting")
-	_check(win._rows.size() == 2 and win._rows["a"][1].text == "Agnes" and win._rows["a"][2].text == "Connected directly, 23 ms", "guests are listed")
+	_check(win._rows.size() == 2 and win._rows["a"][1].text == "Agnes, ruler of Oakhearth" and win._rows["a"][2].text == "Connected directly, 23 ms", "guests are listed")
 	_check(win._code.accessibility_name == "The code is 7, K, 3, M, Q, X, 9, D", "the code can be heard: %s" % win._code.accessibility_name)
+	await _walk_to(win._cover, "hosting")
+	await _press("south")
+	_check(not win._code.text.contains("7") and win._code.accessibility_name == "The code is covered", "the code can be covered")
+	await _press("south")
+	_check(win._code.text == "7K3M-QX9D", "and shown again")
 	await _walk_to(win._rows["b"][3], "hosting")
 	await _press("south")
 	_check(nav.current == win._rows["b"][3] and win._rows["b"][3].text == "Really remove?", "removing somebody takes two presses")
@@ -542,6 +567,8 @@ func _choose_button(window: Control, text: String) -> void:
 func _network() -> void:
 	# The window looks the way it was used the last time.
 	root.get_node("Settings").recent_servers.clear()
+	root.get_node("Settings").put("join_by", "")
+	await _before_hosting()
 	var join: Button = main._menu._column.get_children().filter(func(b: Button) -> bool: return b.text == "Join Game")[0]
 	await _walk_to(join, "title")
 	await _press("south")

@@ -2,3 +2,5 @@
 * text=auto eol=lf
 # Shipped with these line ends by its authors.
 game/assets/fonts/PixelifySans-OFL.txt -text
+# Saved worlds, which must stay as they are.
+*.hearth binary

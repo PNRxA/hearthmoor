@@ -380,6 +380,7 @@ func _world() -> void:
 	_check(not hud._windows.is_empty(), "the pause menu opens")
 	hud._close_all()
 	await _frames(2)
+	await _afresh()
 	main._leave()
 	await _frames(3)
 	_check(main._hud == null and main._menu != null, "leaving goes back to the title screen")
@@ -399,6 +400,7 @@ func _joining(at := "") -> void:
 	settings.put("reduced_motion", true)
 	# Not like the last time.
 	settings.recent_servers.clear()
+	settings.put("join_by", "")
 	for server: String in [NOWHERE, "off", "not an address"]:
 		OS.set_environment("LILYPAD_SERVER", server)
 		var ready := server == NOWHERE
@@ -412,18 +414,114 @@ func _joining(at := "") -> void:
 			win._tabs._pick("address")
 			await _frames(3)
 			_whole(win, "join game by address" + at)
-		main._menu._open(load("res://ui/menu/new_game.gd").new(main._menu))
-		await _frames(3)
-		_check(main._menu._win._online.disabled != ready, "hosting a new world" + at)
-		_whole(main._menu._win, "new game" + at)
-		main._menu._open(load("res://ui/menu/load_game.gd").new(main._menu))
-		await _frames(3)
-		_check(main._menu._win._online.disabled != ready, "hosting an old one" + at)
-		_whole(main._menu._win, "load game" + at)
+		for path: String in ["new_game", "load_game"]:
+			main._menu._open(load("res://ui/menu/%s.gd" % path).new(main._menu))
+			await _frames(3)
+			win = main._menu._win
+			var online: Control = win._online
+			_check(online._box.disabled != ready, "hosting from %s" % path + at)
+			_whole(win, path + at)
+			_check(_says(win, "IP address").is_empty(), "nothing about addresses before anybody wants to host" + at)
+			if ready:
+				online._box.button_pressed = true
+				await _frames(4)
+				_check(_says(win, "IP address").size() == 2 and _says(win, "UPnP").size() == 1, "%s tells what hosting gives away, with a way out" % path + at)
+				_whole(win, "%s, online" % path + at)
 	OS.set_environment("LILYPAD_SERVER", NOWHERE)
+	if at.is_empty():
+		await _codes()
 	main._menu.close_window()
 	settings.put("reduced_motion", false)
 	await _frames(2)
+
+
+## Labels and boxes in this window that can be seen and say something about this.
+func _says(win: Control, what: String) -> Array:
+	return win.find_children("*", "", true, false).filter(func(c: Node) -> bool:
+		return (c is Label or c is CheckBox) and c.is_visible_in_tree() and str(c.text).contains(what))
+
+
+## What ends up in the fields for joining, and how the window remembers what it was used for.
+func _codes() -> void:
+	var settings: Node = root.get_node("Settings")
+	settings.remember_server("7K3M-QX9D", "Rivers", true)
+	settings.remember_server("play.example.org", "Hills")
+	var asked: Array = []
+	var by_code := func(code: String, _p: String) -> void: asked.append("code " + code)
+	var by_address := func(address: String, _p: String) -> void: asked.append("address " + address)
+	main._menu.join_code.disconnect(main._join_code)
+	main._menu.join_server.disconnect(main._join_server)
+	main._menu.join_code.connect(by_code)
+	main._menu.join_server.connect(by_address)
+	settings.put("join_by", "code")
+	main._menu.open_join()
+	await _frames(3)
+	var win: Control = main._menu._win
+	_check(win._tabs.selected == "code", "the window is as it was left, whatever was joined last")
+	_check(win._code.text.is_empty() and _button(win, "Rivers  (7K3M-QX9D)") != null, "the field is empty, and the list has the old code")
+	DisplayServer.clipboard_set("Come and play! The code is 7K3M-QX9E, see you.")
+	win._code.insert_text_at_caret("Come and play! The code is 7K3M-QX9E, see you.")
+	win._code.text_changed.emit(win._code.text)
+	_check(win._code.text == "7K3M-QX9E", "a code is found in the message it came in: %s" % win._code.text)
+	win._join()
+	win._tabs._pick("address")
+	for text: String in ["7k3m-qx9d", "Code: 7K3M-QX9D", "play.example.org", "game-host", "play.example.org:7777"]:
+		win._address.text = text
+		win._join()
+	_check(asked == ["code 7K3M-QX9E", "code 7K3M-QX9D", "code 7K3M-QX9D", "address play.example.org", "address game-host", "address play.example.org:7777"],
+		"a code is a code in either field: %s" % [asked])
+	main._menu.open_join()
+	await _frames(2)
+	_check(main._menu._win._tabs.selected == "address", "and addresses come first after that")
+
+	settings.put("hide_codes", true)
+	settings.put("join_by", "code")
+	main._menu.open_join("7K3M-QX9D", "moss")
+	await _frames(3)
+	win = main._menu._win
+	_check(win._code.secret and win._code.text == "7K3M-QX9D" and win._password.text == "moss", "a code that is changed keeps its password")
+	_check(_button(win, "Rivers") != null and _button(win, "Rivers  (7K3M-QX9D)") == null, "codes are covered for those who stream")
+	settings.put("hide_codes", false)
+	settings.put("join_by", "")
+	settings.recent_servers.clear()
+	main._menu.join_code.disconnect(by_code)
+	main._menu.join_server.disconnect(by_address)
+	main._menu.join_code.connect(main._join_code)
+	main._menu.join_server.connect(main._join_server)
+
+	# Nobody can have this code, so trying again is not offered.
+	main._join_code("no code at all", "moss")
+	await _frames(3)
+	_check(main._notice != null and _button(main._notice, "Try again") == null and _button(main._notice, "Change the code") != null, "what cannot be a code can be changed")
+	if main._notice != null:
+		_button(main._notice, "Change the code").pressed.emit()
+		await _frames(3)
+		_check(main._menu._win._password.text == "moss", "and the password is still there")
+
+
+func _button(win: Control, text: String) -> Button:
+	for b: Button in win.find_children("*", "Button", true, false):
+		if b.text == text and not b.is_queued_for_deletion():
+			return b
+	return null
+
+
+## A fallen ruler who starts afresh finds the world as open or closed as they had made it since.
+func _afresh() -> void:
+	OS.set_environment("LILYPAD_SERVER", NOWHERE)
+	for online: bool in [true, false]:
+		if online:
+			_check(str(game.host_online(true)).is_empty(), "the world goes online from the menu")
+		else:
+			game.stop_online()
+		main._start_afresh()
+		var began := Time.get_ticks_msec()
+		while (main._hud == null or game.connect_state() != "playing") and Time.get_ticks_msec() - began < 60_000:
+			await process_frame
+		await create_timer(1.0).timeout
+		_check(main._hud != null and (game.online().status != "off") == online, "a new start keeps it %s: %s" % ["online" if online else "offline", game.online().status])
+	if main._hud != null:
+		main._hud._close_all()
 
 
 ## Everything that the window about hosting can say, at every size of the letters.
@@ -432,10 +530,11 @@ func _hosting() -> void:
 	var was := root.size
 	var mine: Array = [settings.num("ui_scale"), settings.num("text_size")]
 	var guest := func(id: String, names: Array, route: String, ping: int) -> Dictionary:
-		return {"id": id, "names": PackedStringArray(names), "route": route, "ping_ms": ping}
+		var players := names.map(func(n: String) -> Dictionary: return {"name": n, "realm": "" if n == "Cuthbert" else "Saint Bartholomew under the Hill"})
+		return {"id": id, "players": players, "route": route, "ping_ms": ping}
 	var guests: Array = [guest.call("a", ["Agnes"], "direct", 23), guest.call("b", ["Bartholomew the Third", "Cuthbert"], "relayed", 1234), guest.call("c", [], "direct", 0)]
 	var old := "The online server is too old to give out a new code."
-	var gone := "The online server can't be reached. Check your internet connection and try again."
+	var gone := "The online server can't be reached at the moment."
 	# Windows would still be on their way to their places.
 	settings.put("reduced_motion", true)
 	for screen: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 768)]:
@@ -454,12 +553,12 @@ func _hosting() -> void:
 				await _frames(2)
 			OS.set_environment("LILYPAD_SERVER", NOWHERE)
 			var win: Control = load("res://ui/hud/online_win.gd").new()
-			var state := {"status": "off", "code": "", "reason": "", "open": false, "guests": []}
+			var state := {"status": "off", "code": "", "reason": "", "open": false, "hidden": false, "guests": []}
 			win.ask = func() -> Dictionary: return state
 			main._hud.open_window(win)
 			for s: Array in [["off", "", "", []], ["starting", "", "", []], ["online", "7K3M-QX9D", "", []], ["online", "7K3M-QX9D", "", guests],
 					["retrying", "7K3M-QX9D", gone, guests], ["retrying", "", gone, []], ["failed", "", old, []]]:
-				state.merge({"status": s[0], "code": s[1], "reason": s[2], "open": s[0] != "off", "guests": s[3]}, true)
+				state.merge({"status": s[0], "code": s[1], "reason": s[2], "open": s[0] != "off", "hidden": s[3].is_empty(), "guests": s[3]}, true)
 				win._say(old if s[3].size() > 0 else "", s[3].size() > 0)
 				win._refresh()
 				await _frames(4)
@@ -468,11 +567,67 @@ func _hosting() -> void:
 					_check(not b.text.is_empty() or not b.accessibility_name.is_empty(), "every button has a name" + at)
 			win.close()
 			await _frames(2)
+	await _covered()
 	settings.put("reduced_motion", false)
 	settings.put("ui_scale", mine[0])
 	settings.put("text_size", mine[1])
 	root.size = was
 	await _frames(5)
+
+
+## A code that nobody else should see, and what the window says over time.
+func _covered() -> void:
+	var settings: Node = root.get_node("Settings")
+	var bob := {"id": "b", "players": [{"name": "Bob", "realm": "Thornwick"}], "route": "direct", "ping_ms": 9}
+	var eve := {"id": "e", "players": [{"name": "Bob 2", "realm": ""}], "route": "direct", "ping_ms": 9}
+	var state := {"status": "online", "code": "7K3M-QX9D", "reason": "", "open": true, "hidden": false, "guests": []}
+	var open := func() -> Control:
+		var w: Control = load("res://ui/hud/online_win.gd").new()
+		w.ask = func() -> Dictionary: return state
+		main._hud.open_window(w)
+		return w
+	var win: Control = open.call()
+	await _frames(3)
+	_check(win._code.text == "7K3M-QX9D" and win._privacy.text.contains("can find out your IP address"), "the code is there to be read, and so is what guests learn")
+	var row: Control = win._rows["nobody"][0]
+	win._refresh()
+	await _frames(2)
+	_check(is_instance_valid(row) and win._rows["nobody"][0] == row and row.text == "Nobody has come in yet.", "the row about nobody stays as it is")
+	state.guests = [bob, eve]
+	win._refresh()
+	await _frames(2)
+	_check(win._rows["b"][1].text == "Bob, ruler of Thornwick" and win._rows["e"][1].text == "Bob 2, at the door", "two of the same name can be told apart")
+	state.guests = []
+	win._refresh()
+	await _frames(2)
+	_check(win._rows["nobody"][0].text == "Nobody is here at the moment." and win._guests.get_child_count() == 1, "after they have gone it says so")
+	win._cover.pressed.emit()
+	var hidden := func(w: Control) -> bool:
+		return _says(w, "7K3M").is_empty() and not str(w._code.accessibility_name).contains("7") and w._code.text.length() == 9
+	_check(hidden.call(win), "the code can be covered: %s" % win._code.text)
+	state.code = "7K3M-QX9E"
+	win._refresh()
+	_check(hidden.call(win), "and a new one is covered as well")
+	win.close()
+	win = open.call()
+	await _frames(3)
+	_check(hidden.call(win), "it stays covered in the next window")
+	win._cover.pressed.emit()
+	_check(win._code.text == "7K3M-QX9E", "until it is shown")
+	win.close()
+	settings.put("hide_codes", true)
+	win = open.call()
+	await _frames(3)
+	_check(hidden.call(win), "with the setting it is covered from the start")
+	win._cover.pressed.emit()
+	win.close()
+	win = open.call()
+	await _frames(3)
+	_check(hidden.call(win), "every time")
+	settings.put("hide_codes", false)
+	win._cover.pressed.emit()
+	win.close()
+	await _frames(2)
 
 
 ## Things that players do by accident, or in an unusual order.

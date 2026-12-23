@@ -5,7 +5,7 @@ extends Win
 var _menu: MainMenu
 var _list: VBoxContainer
 var _confirm := ""
-var _online: CheckBox
+var _online: OnlineChoice
 
 
 func _init(menu: MainMenu) -> void:
@@ -16,7 +16,7 @@ func _init(menu: MainMenu) -> void:
 func build() -> void:
 	_list = Ui.vbox(6)
 	body.add_child(Ui.scroll(_list))
-	_online = NewGame.online_box()
+	_online = OnlineChoice.new()
 	body.add_child(_online)
 	_fill()
 
@@ -33,7 +33,7 @@ func _fill() -> void:
 		var name := Ui.label(id)
 		name.clip_text = true
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var play := Ui.button("Play", "", func() -> void: _menu.start_solo.emit(id, {"online": _online.button_pressed}), "SmallButton")
+		var play := Ui.button("Play", "", func() -> void: _menu.start_solo.emit(id, {"online": _online.is_on()}), "SmallButton")
 		var sure := _confirm == id
 		var bin := Ui.button("Really delete?" if sure else "", "" if sure else "trash", _delete.bind(id), "SmallButton")
 		Ui.tip(bin, "Delete this world\nThis cannot be undone.")

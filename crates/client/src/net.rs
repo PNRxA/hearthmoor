@@ -3,7 +3,7 @@
 
 use crate::{
     address::Address,
-    online::{Invitation, OPEN_GAME_PLAYERS},
+    online::{Doubt, Invitation, OPEN_GAME_PLAYERS, said},
     packs::{Cargo, Luggage, Next, Progress},
 };
 use futures_util::{SinkExt, StreamExt};
@@ -45,6 +45,12 @@ const MAX_REFUSALS: u32 = 4;
 const REASON_TIME: Duration = Duration::from_millis(1500);
 /// Between two attempts to find such a world again. The Lilypad server counts them.
 const REJOIN: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
+/// How long to look for a friend who is gone without a goodbye. Their code dies with their game, so if it is not a line that was down
+/// for a moment, nobody will ever come back under it.
+const FRIEND_GIVE_UP: Duration = Duration::from_secs(if cfg!(test) { 20 } else { 120 });
+/// By then even a friend whose router has started again has told the Lilypad server that they are there. If it does not know their
+/// code, it never will.
+const FRIEND_MISSED: Duration = Duration::from_secs(if cfg!(test) { 4 } else { 60 });
 const GONE: &str = "The connection was lost";
 const PART_TIMEOUT: Duration = Duration::from_millis(500);
 
@@ -230,6 +236,10 @@ enum End {
     Final(String),
     /// The server went away for a moment.
     Closed(String),
+    /// The server has said goodbye for good.
+    Dismissed(String),
+    /// Nobody is online with the code.
+    Missing(String),
     Refused(String),
     Lost(String),
 }
@@ -238,7 +248,8 @@ struct Connection {
     /// The server runs in our own game. When the computer sleeps, so does it.
     ours: bool,
     way: Way,
-    /// The host said that they will be back, so it is worth looking for them again. Only with a code: an address stays where it is.
+    /// The way to the host has ended, but they may be back, so it is worth looking for them again. Only with a code: an address stays
+    /// where it is.
     expected: bool,
     hello: Hello,
     outgoing: UnboundedReceiver<ClientMsg>,
@@ -259,11 +270,17 @@ impl Connection {
             let was_playing = std::mem::take(&mut self.playing);
             let end = self.attempt().await;
             let end = self.explained(end).await;
+            let passing = matches!(&self.way, Way::Code(i) if !i.is_lasting());
+            let patience = if passing { FRIEND_GIVE_UP } else { GIVE_UP };
             let (reason, refused) = match end {
+                End::Missing(_) if was_playing && passing && dropped.elapsed() > FRIEND_MISSED => {
+                    return Some(said(&Error::HostGone));
+                }
                 End::Left => return None,
                 End::Final(reason) => return Some(reason),
                 End::Refused(reason) => (reason, true),
-                End::Closed(reason) | End::Lost(reason) => (reason, false),
+                End::Dismissed(reason) => return Some(reason),
+                End::Closed(reason) | End::Lost(reason) | End::Missing(reason) => (reason, false),
             };
             if self.playing {
                 self.auto_join = true;
@@ -276,7 +293,7 @@ impl Connection {
                 } else {
                     (retry * 2).min(MAX_RETRY)
                 };
-                if refusals >= MAX_REFUSALS || dropped.elapsed() > GIVE_UP {
+                if refusals >= MAX_REFUSALS || dropped.elapsed() > patience {
                     return Some(reason);
                 }
                 self.playing = true;
@@ -302,20 +319,37 @@ impl Connection {
             // We were back in, so whatever was announced before is over.
             self.expected = false;
         }
-        match end {
-            End::Closed(_) => self.expected = true,
-            End::Lost(_) if !self.expected => {
-                let over = tokio::select! {
-                    r = timeout(REASON_TIME, invitation.ended()) => r,
-                    _ = hung_up(&mut self.outgoing) => return End::Left,
-                };
-                if let Ok(why) = over {
-                    return End::Final(why.to_string());
-                }
+        let ask = match &end {
+            End::Closed(_) => {
+                self.expected = true;
+                false
             }
-            _ => {}
+            End::Lost(_) => !self.expected,
+            // The host may have thrown us out, and then that is what counts.
+            End::Dismissed(_) => true,
+            _ => false,
+        };
+        if !ask {
+            return end;
         }
-        end
+        let over = tokio::select! {
+            r = timeout(REASON_TIME, invitation.ended()) => r,
+            _ = hung_up(&mut self.outgoing) => return End::Left,
+        };
+        match (over, &end) {
+            (Err(_), _) => end,
+            (Ok(Error::Kicked), _) => End::Final(said(&Error::Kicked)),
+            (Ok(_), End::Dismissed(_)) => end,
+            // A line that was down for longer than Lilypad waits, or a server that was killed.
+            (Ok(why), _) if self.auto_join || self.playing => {
+                if is_final(&why) {
+                    return End::Final(said(&why));
+                }
+                self.expected = true;
+                End::Lost(said(&why))
+            }
+            (Ok(why), _) => End::Final(said(&why)),
+        }
     }
 
     /// One connection from dialling to its end. Sets `playing` once we are in.
@@ -391,9 +425,11 @@ impl Connection {
                             return End::Final("The server sent something this game does not understand".into());
                         }
                         // Later refusals leave us in the lobby to choose something else.
-                        ServerMsg::Refused { reason } if self.auto_join || !in_lobby => return End::Refused(reason),
+                        ServerMsg::Refused { reason } if self.auto_join || !in_lobby => {
+                            return End::Refused(about_versions(&reason).unwrap_or(reason));
+                        }
                         ServerMsg::Goodbye { reason, back_soon: true } => return End::Closed(reason),
-                        ServerMsg::Goodbye { reason, .. } => return End::Final(reason),
+                        ServerMsg::Goodbye { reason, .. } => return End::Dismissed(reason),
                         // The server repeats the lobby until we are in. Asking again would have us enter twice.
                         ServerMsg::Lobby(_) if self.auto_join && asked => {}
                         ServerMsg::Lobby(_) if self.auto_join => {
@@ -451,6 +487,35 @@ async fn hung_up(outgoing: &mut UnboundedReceiver<ClientMsg>) {
     while outgoing.recv().await.is_some() {}
 }
 
+/// Nothing that waiting would change.
+fn is_final(why: &Error) -> bool {
+    matches!(
+        why,
+        Error::Kicked
+            | Error::BadCode
+            | Error::WrongGame
+            | Error::VersionMismatch { .. }
+            | Error::ServerNotTrusted
+            | Error::BadServerAddress
+    )
+}
+
+/// Who has to update, if that is why a server refuses us. Every version so far ends its own words with the two numbers.
+fn about_versions(reason: &str) -> Option<String> {
+    let (_, numbers) = reason.split_once("(Game protocol ")?;
+    let (game, server) = numbers.trim_end_matches(')').split_once(", server ")?;
+    let (game, server) = (game.parse::<u32>().ok()?, server.parse::<u32>().ok()?);
+    match server.cmp(&game) {
+        std::cmp::Ordering::Less => {
+            Some("This server is older than your game. Its owner has to update it before you can join.".into())
+        }
+        std::cmp::Ordering::Greater => {
+            Some("Your game is older than this server. Update your game, then you can join.".into())
+        }
+        std::cmp::Ordering::Equal => None,
+    }
+}
+
 /// Gets us to the server, and says what to greet it with.
 async fn reach(way: &Way, expected: bool, hello: &Hello) -> Result<(Socket, Hello), End> {
     let invitation = match way {
@@ -464,15 +529,12 @@ async fn reach(way: &Way, expected: bool, hello: &Hello) -> Result<(Socket, Hell
         Way::Code(invitation) => invitation,
     };
     if expected && matches!(invitation.status(), JoinStatus::Ended(_)) {
-        invitation.again().map_err(|e| End::Final(e.to_string()))?;
+        invitation.again().map_err(|e| End::Final(said(&e)))?;
     }
     let address = invitation.address().await.map_err(|e| match e {
-        // Nothing that waiting would change.
-        Error::Kicked | Error::WrongGame | Error::VersionMismatch { .. } | Error::ServerNotTrusted => {
-            End::Final(e.to_string())
-        }
-        _ if expected => End::Lost(e.to_string()),
-        _ => End::Final(e.to_string()),
+        _ if is_final(&e) || !expected => End::Final(said(&e)),
+        Error::CodeNotFound => End::Missing(said(&e)),
+        _ => End::Lost(said(&e)),
     })?;
     // Whatever goes wrong now happens at an address that means nothing to anybody, so it is not mentioned.
     let lost = || End::Lost(GONE.into());
@@ -484,15 +546,30 @@ async fn reach(way: &Way, expected: bool, hello: &Hello) -> Result<(Socket, Hell
     let Some(Ok(Message::Binary(first))) = first else {
         return Err(lost());
     };
-    let Ok(ServerMsg::Challenge { world, nonce, lasting }) = decode(&first) else {
+    let Ok(ServerMsg::Challenge {
+        world,
+        nonce,
+        deed,
+        lasting,
+    }) = decode(&first)
+    else {
         return Err(End::Final(
             "The server sent something this game does not understand".into(),
         ));
     };
-    let (token, signature) = invitation.answer(&world, &nonce, lasting).ok_or_else(lost)?;
+    let answer = invitation.answer(&world, &nonce, &deed, hello.password.as_deref(), lasting);
+    let answer = answer.map_err(|e| match e {
+        Doubt::NoHost => lost(),
+        Doubt::Impostor => End::Final(
+            "The world behind this code could not show which one it is, so your game told it nothing about you. Ask your friend for the code again.".into(),
+        ),
+    })?;
     let hello = Hello {
-        token,
-        signature: Some(signature),
+        token: answer.key,
+        signature: Some(answer.signature),
+        // They may be somebody who only wants to hear it.
+        password: None,
+        watchword: answer.watchword,
         ..hello.clone()
     };
     Ok((socket, hello))
@@ -567,6 +644,7 @@ pub mod tests {
                 culture: Culture::Aldermoor,
                 password: None,
                 signature: None,
+                watchword: None,
             },
             shelf: None,
         }
@@ -582,6 +660,17 @@ pub mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("nothing happened");
+    }
+
+    #[test]
+    fn refusals_say_who_has_to_update() {
+        // What version 0.1.0 of the server says to us, which speaks protocol 9.
+        let old = "Your server is older than the game. Please update it. (Game protocol 10, server 9)";
+        assert!(about_versions(old).unwrap().contains("Its owner has to update it"));
+        let new = "Something new. (Game protocol 10, server 11)";
+        assert!(about_versions(new).unwrap().contains("Update your game"));
+        assert_eq!(about_versions("Wrong password"), None);
+        assert_eq!(about_versions("(Game protocol ten, server 11)"), None);
     }
 
     struct Peer(WebSocketStream<TcpStream>);

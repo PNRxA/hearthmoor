@@ -37,6 +37,7 @@ services:
       HEARTHMOOR_CUSTOM_SCENARIO:
       LILYPAD_SERVER:
       LILYPAD_IDENTITY:
+      LILYPAD_SEATS:
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - saves:/saves

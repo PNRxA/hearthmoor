@@ -69,8 +69,8 @@ struct Hosted {
 impl Hosted {
     async fn new(at: &Server, config: ServerConfig, tuning: Tuning, max_guests: usize) -> (Self, Code) {
         let server = spawn_with(config, tuning).unwrap();
-        let door = GuestDoor::open(server.door(), lily(at), 16, false).unwrap();
-        let online = door.host(HostOptions {
+        let door = GuestDoor::open(server.door(), lily(at), 16, 15, false).unwrap();
+        let online = door.host_with(HostOptions {
             max_guests,
             ..HostOptions::default()
         });
@@ -253,7 +253,7 @@ async fn friends_find_their_realm_again_another_day() {
 
     // They keep their seat too when the host gets a new code while they play, and only the connection to the game is lost.
     until("Bob on the list", || {
-        world.online.guests().iter().any(|g| g.names == ["Bob"])
+        world.online.guests().iter().any(|g| g.names() == ["Bob"])
     })
     .await;
     world.online.ban(friend(&at, code).await.id(&world)).unwrap();
@@ -270,7 +270,7 @@ async fn friends_find_their_realm_again_another_day() {
     drop(online);
     assert_eq!(timeout(PATIENCE, home.joining.ended()).await.unwrap(), Error::HostGone);
     drop(bob);
-    let online = door.host(HostOptions::default());
+    let online = door.host_with(HostOptions::default());
     let new = timeout(PATIENCE, online.online()).await.unwrap().unwrap();
     let home = friend(&at, new).await;
     assert_ne!(home.host(), before);
@@ -312,7 +312,7 @@ impl Friend {
             .online
             .guests()
             .into_iter()
-            .find(|g| g.names.is_empty())
+            .find(|g| g.names().is_empty())
             .expect("here")
             .id
     }
@@ -365,13 +365,14 @@ async fn limits_count_every_guest_apart() {
     assert!(dan.refused().await.contains("asked only a moment ago"));
 
     until("the host to see who is there", || {
-        let mut names: Vec<_> = world.online.guests().into_iter().map(|g| g.names).collect();
+        let mut names: Vec<_> = world
+            .online
+            .guests()
+            .into_iter()
+            .map(|g| g.names().join(" and "))
+            .collect();
         names.sort();
-        names
-            == [
-                vec!["Bob".to_string(), "Bob's brother".into()],
-                vec!["Cleo".into(), "Dan".into()],
-            ]
+        names == ["Bob and Bob's brother", "Cleo and Dan"]
     })
     .await;
 }
@@ -385,7 +386,7 @@ async fn removing_a_guest() {
     let _cleo = cleo.enter(3, "Cleo").await;
     let id_of = |name: &str| {
         let guests = world.online.guests();
-        guests.into_iter().find(|g| g.names == [name]).map(|g| g.id)
+        guests.into_iter().find(|g| g.names() == [name]).map(|g| g.id)
     };
     until("both", || id_of("Bob").is_some() && id_of("Cleo").is_some()).await;
 
@@ -428,9 +429,9 @@ async fn a_full_game_refuses_one_guest_too_many() {
         ..solo()
     };
     let server = spawn_with(config, quick()).unwrap();
-    let door = GuestDoor::open(server.door(), lily(&at), 2, false).unwrap();
-    let online = door.host(HostOptions {
-        max_guests: online::max_guests(1),
+    let door = GuestDoor::open(server.door(), lily(&at), 2, 1, false).unwrap();
+    let online = door.host_with(HostOptions {
+        max_guests: 3,
         ..HostOptions::default()
     });
     let code = timeout(PATIENCE, online.online()).await.unwrap().unwrap();
@@ -445,7 +446,7 @@ async fn a_full_game_refuses_one_guest_too_many() {
         // One question a second.
         sleep(Duration::from_millis(1100)).await;
         cleo.send(ClientMsg::Join(mode)).await;
-        assert_eq!(cleo.refused().await, "The server is full");
+        assert!(cleo.refused().await.contains("full"));
     }
 
     // Nobody has noticed yet that Bob's first connection is dead, and Cleo is still at the door.
@@ -498,8 +499,8 @@ async fn without_the_lilypad_server() {
     let host = lily(&at);
     at.shut_down().await;
     let server = spawn_with(solo(), quick()).unwrap();
-    let door = GuestDoor::open(server.door(), host.clone(), 16, false).unwrap();
-    let online = door.host(HostOptions::default());
+    let door = GuestDoor::open(server.door(), host.clone(), 16, 15, false).unwrap();
+    let online = door.host_with(HostOptions::default());
     until("a reason", || {
         online.status() == HostStatus::Retrying(Error::ServerUnreachable)
     })
@@ -572,6 +573,310 @@ async fn mods_travel_to_guests() {
     assert_eq!(got.len(), pack.size as usize);
 }
 
+/// Asks to be let in, and says whether they were.
+async fn try_to_enter(c: &mut Client, mode: JoinMode) -> Result<CivId, String> {
+    c.send(ClientMsg::Join(mode)).await;
+    let mut refused = None;
+    c.until(|c, m| {
+        if let ServerMsg::Refused { reason } = m {
+            refused = Some(reason.clone());
+        }
+        refused.is_some() || c.own.is_some()
+    })
+    .await;
+    refused.map_or(Ok(c.civ), Err)
+}
+
+/// Whoever joins again is somebody new to Lilypad, and so to every limit that looks at one guest.
+#[tokio::test(flavor = "multi_thread")]
+async fn joining_again_does_not_get_around_the_limits() {
+    let at = lily_server().await;
+    let config = ServerConfig {
+        max_players: 12,
+        sim: SimConfig {
+            width: 256,
+            height: 256,
+            ai_civs: 14,
+            ..config().sim
+        },
+        ..config()
+    };
+    let tuning = Tuning {
+        claims_per_ip: 5,
+        connections_per_ip: 8,
+        co_rule_cooldown: Duration::from_secs(60),
+        ..quick()
+    };
+    let (world, code) = Hosted::new(&at, config, tuning, 60).await;
+    let (mut taken, mut limits, mut n) = (0, Vec::new(), 10);
+    // Takes over one realm after another and leaves it to a steward, where nobody else could have it for a week.
+    for _ in 0..4 {
+        let eve = friend(&at, code).await;
+        for _ in 0..6 {
+            n += 1;
+            let mut c = eve.enter(n, "Eve").await;
+            let civs = &c.lobby.as_ref().unwrap().civs;
+            let ai = civs.iter().find(|c| c.ruler == Ruler::Ai).expect("some are left").id;
+            match try_to_enter(&mut c, JoinMode::TakeOver(ai)).await {
+                Ok(_) => taken += 1,
+                Err(e) => {
+                    limits.push(e);
+                    break;
+                }
+            }
+            c.send(ClientMsg::Leave).await;
+            while c.next().await.is_some() {}
+        }
+    }
+    assert_eq!(taken, 8, "{limits:?}");
+    assert!(limits.last().unwrap().contains("Many new players"), "{limits:?}");
+
+    // Those who come by address do not suffer for it.
+    let mut ana = Client::play(world.server.addr, 1, "Ana", JoinMode::Auto).await;
+    // Nor does a guest get around it by letting themselves in.
+    let home = friend(&at, code).await;
+    let mut one = home.enter(99, "Eve").await;
+    ana.agreeable = true;
+    let civ = ana.civ;
+    let (refused, ()) = tokio::join!(
+        try_to_enter(&mut one, JoinMode::CoRule(civ)),
+        ana.watch(Duration::from_secs(2))
+    );
+    assert!(refused.unwrap_err().contains("Many new players"));
+}
+
+/// One guest who lets themselves in as co-ruler again and again.
+#[tokio::test(flavor = "multi_thread")]
+async fn some_seats_are_kept_for_those_who_come_by_address() {
+    let at = lily_server().await;
+    let config = ServerConfig {
+        max_players: 4,
+        ..config()
+    };
+    let server = spawn_with(config, quick()).unwrap();
+    let door = GuestDoor::open(server.door(), lily(&at), 4, 3, true).unwrap();
+    let online = door.host(false, None);
+    let code = timeout(PATIENCE, online.online()).await.unwrap().unwrap();
+    let mut eves = Vec::new();
+    let homes = [friend(&at, code).await, friend(&at, code).await];
+    let mut last = Ok(CivId(0));
+    for n in 0..4 {
+        let mut eve = homes[n / 2].enter(10 + n as u8, "Eve").await;
+        last = try_to_enter(&mut eve, JoinMode::Auto).await;
+        eves.push(eve);
+    }
+    assert_eq!(
+        last.unwrap_err(),
+        "All places for players who join with a code are taken"
+    );
+    Client::play(server.addr, 1, "Ana", JoinMode::Auto).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn silent_guests_do_not_keep_others_out() {
+    let at = lily_server().await;
+    let tuning = Tuning {
+        guest_patience: Duration::from_secs(4),
+        ..quick()
+    };
+    let (world, code) = Hosted::new(&at, solo(), tuning, 6).await;
+    let bob = friend(&at, code).await;
+    let mut playing = bob.enter(2, "Bob").await;
+    playing.join(JoinMode::Auto).await;
+    // They hold a place at Lilypad and never call at the game. This is one program on one computer.
+    let eve = lily(&at);
+    let joins: Vec<_> = (0..5)
+        .map(|_| eve.join(&code.to_string(), JoinOptions::default()).unwrap())
+        .collect();
+    for j in &joins {
+        timeout(PATIENCE, j.connected()).await.unwrap().unwrap();
+    }
+    assert_eq!(try_to_join(&at, code).await.err(), Some(Error::HostFull));
+    for j in &joins {
+        assert_eq!(timeout(PATIENCE, j.ended()).await.unwrap(), Error::Kicked);
+    }
+    // Those who say hello and stay at the door may do so, unless it gets crowded: then whoever has been there longest has to go.
+    let cleo = friend(&at, code).await;
+    let _first = cleo.enter(3, "Cleo").await;
+    sleep(Duration::from_secs(6)).await;
+    assert!(matches!(cleo.joining.status(), JoinStatus::Connected { .. }));
+    let dan = friend(&at, code).await;
+    let _second = dan.enter(4, "Dan").await;
+    assert_eq!(timeout(PATIENCE, cleo.joining.ended()).await.unwrap(), Error::Kicked);
+    assert_eq!(world.online.guests().len(), 2);
+    playing.watch(Duration::from_millis(500)).await;
+    assert!(matches!(bob.joining.status(), JoinStatus::Connected { .. }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removal_holds_for_every_window_they_have_open() {
+    let at = lily_server().await;
+    // Long enough that they could slip back into their seat unnoticed.
+    let tuning = Tuning {
+        grace: Duration::from_secs(30),
+        ..quick()
+    };
+    let (world, code) = Hosted::new(&at, solo(), tuning, 9).await;
+    let mut ana = Client::play(world.server.addr, 1, "Ana", JoinMode::Auto).await;
+    let (one, two, three) = (
+        friend(&at, code).await,
+        friend(&at, code).await,
+        friend(&at, code).await,
+    );
+    let mut eve = one.enter(2, "Eve").await;
+    eve.join(JoinMode::Auto).await;
+    let realm = eve.civ;
+    let _at_door = three.enter(2, "Eve").await;
+    until("Eve on the list", || {
+        world
+            .online
+            .guests()
+            .iter()
+            .any(|g| g.players.iter().any(|p| p.realm.is_some()))
+    })
+    .await;
+    let id = world
+        .online
+        .guests()
+        .into_iter()
+        .find(|g| g.players.iter().any(|p| p.realm.is_some()));
+    world.online.ban(id.unwrap().id).unwrap();
+    assert_eq!(timeout(PATIENCE, one.joining.ended()).await.unwrap(), Error::Kicked);
+    // One that is at the door goes at once, and one that has not said a word as soon as it does.
+    assert_eq!(timeout(PATIENCE, three.joining.ended()).await.unwrap(), Error::Kicked);
+    assert!(matches!(two.joining.status(), JoinStatus::Connected { .. }));
+    let mut again = Client::connect(two.addr).await;
+    again.sign_in(2, "Eve", &two.host()).await;
+    let bye = again.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+    assert!(matches!(bye, ServerMsg::Goodbye { reason, back_soon: false } if reason.contains("removed you")));
+    assert_eq!(timeout(PATIENCE, two.joining.ended()).await.unwrap(), Error::Kicked);
+
+    // Their seat is gone, and their realm is for somebody else to have.
+    ana.until(|c, _| c.players.len() == 1 && c.notices.iter().any(|n| n.contains("awaits a new ruler")))
+        .await;
+    let new = timeout(PATIENCE, world.online.online()).await.unwrap().unwrap();
+    let bob = friend(&at, new).await;
+    let mut bob = bob.enter(3, "Bob").await;
+    assert_eq!(try_to_enter(&mut bob, JoinMode::TakeOver(realm)).await, Ok(realm));
+    // Even with the new code.
+    let eve = friend(&at, new).await;
+    let mut again = Client::connect(eve.addr).await;
+    again.sign_in(2, "Eve", &eve.host()).await;
+    again.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_co_ruler_has_no_way_back_to_the_hosts_throne() {
+    let at = lily_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = || ServerConfig {
+        save_path: Some(dir.path().join("world.hearth")),
+        ..solo()
+    };
+    let (world, code) = Hosted::new(&at, config(), quick(), 9).await;
+    let mut ana = Client::play(world.server.addr, 1, "Ana", JoinMode::Auto).await;
+    ana.agreeable = true;
+    let civ = ana.civ;
+    let home = friend(&at, code).await;
+    let mut eve = home.enter(2, "Eve").await;
+    let (shared, ()) = tokio::join!(
+        try_to_enter(&mut eve, JoinMode::CoRule(civ)),
+        ana.watch(Duration::from_secs(1))
+    );
+    assert_eq!(shared, Ok(civ));
+    ana.agreeable = false;
+    world.online.ban(world.online.guests()[0].id).unwrap();
+    ana.until(|c, _| c.players.len() == 1).await;
+
+    // Another evening the world is hosted again, and the code finds its way to Eve. They are a stranger now.
+    drop(ana);
+    let Hosted { server, door, online } = world;
+    tokio::task::spawn_blocking(move || server.stop()).await.unwrap();
+    drop((online, door));
+    let (world, code) = Hosted::new(&at, config(), quick(), 9).await;
+    let _ana = Client::play(world.server.addr, 1, "Ana", JoinMode::Auto).await;
+    let home = friend(&at, code).await;
+    let mut eve = home.enter(2, "Eve").await;
+    assert_eq!(eve.lobby.as_ref().unwrap().yours, None);
+    eve.send(ClientMsg::Join(JoinMode::CoRule(civ))).await;
+    eve.until(|_, m| matches!(m, ServerMsg::CoRulePending { .. })).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_host_can_tell_guests_apart() {
+    let at = lily_server().await;
+    let (world, code) = Hosted::new(&at, solo(), quick(), 9).await;
+    let (b, e) = (friend(&at, code).await, friend(&at, code).await);
+    let mut bob = b.enter(2, "Bob").await;
+    bob.join(JoinMode::Auto).await;
+    let _eve = e.enter(3, "bob").await;
+    let seen = || {
+        let guests = world.online.guests();
+        let mut all: Vec<_> = guests
+            .into_iter()
+            .flat_map(|g| g.players)
+            .map(|p| (p.name, p.realm))
+            .collect();
+        all.sort();
+        all
+    };
+    until("both", || seen().len() == 2).await;
+    let seen = seen();
+    assert!(seen[0].0 == "Bob" && seen[0].1.is_some(), "{seen:?}");
+    assert_eq!(seen[1], ("bob 2".into(), None));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_password_is_shown_to_be_known_but_not_told() {
+    let at = lily_server().await;
+    let config = ServerConfig {
+        password: Some("moss".into()),
+        ..config()
+    };
+    let (_world, code) = Hosted::new(&at, config, quick(), 9).await;
+    let home = friend(&at, code).await;
+    let try_with = async |password| {
+        let mut c = Client::connect(home.addr).await;
+        c.sign_in_with(2, "Bob", &home.host(), password).await;
+        c.until(|c, m| c.lobby.is_some() || matches!(m, ServerMsg::Refused { .. }))
+            .await
+    };
+    let refused = |m: &ServerMsg, why: &str| matches!(m, ServerMsg::Refused { reason } if reason.contains(why));
+    assert!(refused(&try_with(None).await, "needs a password"));
+    assert!(refused(&try_with(Some("fern")).await, "Wrong password"));
+    assert!(matches!(try_with(Some("moss")).await, ServerMsg::Lobby(_)));
+
+    // What somebody in between hears is made for their key, and no good at the real door.
+    let mut eve = Client::connect(home.addr).await;
+    let Some(ServerMsg::Challenge { world, nonce, .. }) = eve.next().await else {
+        panic!("asked who they are");
+    };
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    let pair = Ed25519KeyPair::from_seed_unchecked(&token(3)).unwrap();
+    let overheard = proof::Watchword::new("moss", &world).say(&watchword(&world, &nonce, &[7; 32]));
+    eve.send(ClientMsg::Hello(Hello {
+        token: pair.public_key().as_ref().try_into().unwrap(),
+        signature: Some(pair.sign(&oath(&world, &nonce, &home.host())).as_ref().to_vec()),
+        watchword: Some(overheard),
+        ..hello(3, "Eve")
+    }))
+    .await;
+    assert!(eve.refused().await.contains("Wrong password"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn worlds_prove_which_one_they_are() {
+    let at = lily_server().await;
+    let (_world, code) = Hosted::new(&at, solo(), quick(), 9).await;
+    let home = friend(&at, code).await;
+    let mut bob = Client::connect(home.addr).await;
+    let Some(ServerMsg::Challenge { world, deed: shown, .. }) = bob.next().await else {
+        panic!("asked who they are");
+    };
+    assert!(proof::has_signed(&world, &deed(&world, &home.host()), &shown));
+    assert!(!proof::has_signed(&world, &deed(&world, &[7; 32]), &shown), "only here");
+}
+
 /// Does not outlive a test that fails.
 struct Running(std::process::Child);
 
@@ -583,64 +888,166 @@ impl Drop for Running {
 }
 
 /// The program itself, as somebody with a server of their own runs it.
+struct Program {
+    child: Running,
+    port: u16,
+    log: Box<dyn Iterator<Item = String> + Send>,
+}
+
+fn program(save: &std::path::Path, args: &[&str]) -> std::process::Command {
+    let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_hearthmoor-server"));
+    c.args(args).arg("--save").arg(save).env("NO_COLOR", "1");
+    c.env_remove("LILYPAD_SERVER");
+    c
+}
+
+impl Program {
+    fn start(save: &std::path::Path, lilypad: &str, env: &[(&str, &str)]) -> Self {
+        use std::io::{BufRead, BufReader};
+        let free = std::net::TcpListener::bind((LOCAL, 0)).unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let bind = format!("127.0.0.1:{port}");
+        let mut child = program(save, &["--size", "128", "--ai-civs", "0", "--bind", &bind])
+            .env("LILYPAD_SERVER", lilypad)
+            .envs(env.iter().copied())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let log = BufReader::new(child.stdout.take().unwrap())
+            .lines()
+            .map_while(Result::ok);
+        Self {
+            child: Running(child),
+            port,
+            log: Box::new(log),
+        }
+    }
+
+    /// Waits for a line in the log.
+    fn says(&mut self, what: &str) -> String {
+        tokio::task::block_in_place(|| self.log.find(|l| l.contains(what)))
+            .unwrap_or_else(|| panic!("never said: {what}"))
+    }
+
+    fn code(&mut self) -> String {
+        self.says("with the code").rsplit(' ').next().unwrap().to_string()
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dedicated_server_keeps_its_code() {
-    use std::{
-        io::{BufRead, BufReader},
-        process::{Command, Stdio},
-    };
     let at = lily_server().await;
     let address = at.address("127.0.0.1").to_string();
     let dir = tempfile::tempdir().unwrap();
-    let run = |lilypad: &str, port: u16| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_hearthmoor-server"))
-            .args([
-                "--size",
-                "128",
-                "--ai-civs",
-                "0",
-                "--bind",
-                &format!("127.0.0.1:{port}"),
-                "--save",
-            ])
-            .arg(dir.path().join("world.hearth"))
-            .env("LILYPAD_SERVER", lilypad)
-            .env("NO_COLOR", "1")
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        (Running(child), lines.map_while(Result::ok))
-    };
-    let free = || {
-        std::net::TcpListener::bind((LOCAL, 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
-    };
+    let save = dir.path().join("world.hearth");
+    // As docs/HOSTING.md has it for more detail in the log, and as a compose file passes on what is not set.
+    let env = [
+        ("RUST_LOG", "hm_server=debug"),
+        ("LILYPAD_IDENTITY", ""),
+        ("LILYPAD_SEATS", ""),
+    ];
     let mut codes = Vec::new();
     for _ in 0..2 {
-        let (child, mut log) = run(&address, free());
-        let line = tokio::task::block_in_place(|| log.find(|l| l.contains("with the code"))).expect("a code");
-        let code = line.rsplit(' ').next().unwrap().to_string();
+        let mut server = Program::start(&save, &address, &env);
+        let code = server.code();
         let home = friend(&at, &code).await;
         let mut bob = Client::connect(home.addr).await;
         let Some(ServerMsg::Challenge { lasting: true, .. }) = bob.next().await else {
             panic!("worth keeping");
         };
         codes.push(code);
-        drop(child);
     }
     assert_eq!(codes[0], codes[1]);
     assert!(dir.path().join("lilypad.key").exists());
 
     // Whatever is wrong with Lilypad, the ordinary port is open.
     for lilypad in ["", "not an address", "127.0.0.1:1"] {
-        let port = free();
-        let (child, mut log) = run(lilypad, port);
-        tokio::task::block_in_place(|| log.find(|l| l.contains("listening on"))).expect("starts");
-        Client::lobby((LOCAL, port).into(), hello(1, "Ana")).await;
-        drop(child);
+        let mut server = Program::start(&save, lilypad, &[]);
+        server.says("listening on");
+        Client::lobby((LOCAL, server.port).into(), hello(1, "Ana")).await;
     }
+}
+
+/// Two worlds in one folder would share a key, and so a code, and friends would end up in either.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_two_servers_share_a_code() {
+    let at = lily_server().await;
+    let address = at.address("127.0.0.1").to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let mut first = Program::start(&dir.path().join("world.hearth"), &address, &[]);
+    let code = first.code();
+    let rivers = dir.path().join("rivers.hearth");
+    let mut second = Program::start(&rivers, &address, &[("RUST_LOG", "hm_server=debug")]);
+    let why = second.says("cannot offer a code");
+    assert!(
+        why.contains("LILYPAD_IDENTITY") && why.contains("in use by another server"),
+        "{why}"
+    );
+    Client::lobby((LOCAL, second.port).into(), hello(1, "Ana")).await;
+    drop(second);
+    let own = dir.path().join("rivers.key");
+    let mut second = Program::start(&rivers, &address, &[("LILYPAD_IDENTITY", own.to_str().unwrap())]);
+    assert_ne!(second.code(), code);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owner_of_a_dedicated_server_can_remove_guests() {
+    let at = lily_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let save = dir.path().join("world.hearth");
+    let mut server = Program::start(&save, &at.address("127.0.0.1").to_string(), &[]);
+    let ask = |args: &[&str]| {
+        let out = tokio::task::block_in_place(|| program(&save, args).output().unwrap());
+        let text = String::from_utf8(if out.status.success() { out.stdout } else { out.stderr }).unwrap();
+        (out.status.success(), text)
+    };
+    let code = server.code();
+    let home = friend(&at, &code).await;
+    let mut bob = home.enter(2, "Bob").await;
+    bob.join(JoinMode::Auto).await;
+    bob.watch(Duration::from_millis(500)).await;
+    let (ok, list) = ask(&["--guests"]);
+    assert!(ok && list.contains(&code) && list.contains("Bob, ruler of "), "{list}");
+    let (ok, why) = ask(&["--remove-guest", "Cleo"]);
+    assert!(!ok && why.contains("nobody called"), "{why}");
+    let (ok, done) = ask(&["--remove-guest", "bob"]);
+    assert!(ok && done.contains("Removed Bob"), "{done}");
+    assert_eq!(timeout(PATIENCE, home.joining.ended()).await.unwrap(), Error::Kicked);
+
+    let (ok, new) = ask(&["--new-code"]);
+    assert!(ok && !new.contains(&code), "{new}");
+    let new = server.code();
+    assert_ne!(new, code);
+    // For a moment the old one is still known, while those who came with it hear the goodbye. It lets nobody in.
+    while let why = try_to_join(&at, &code).await.err()
+        && why != Some(Error::CodeNotFound)
+    {
+        assert_eq!(why, Some(Error::HostNotOpen));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let home = friend(&at, &new).await;
+    let (ok, list) = ask(&["--guests"]);
+    assert!(ok && list.contains("still arriving"), "{list}");
+    drop(home);
+
+    // Only those who can read the file next to the save may ask.
+    let control = dir.path().join("world.hearth.control");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(control.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let real = std::fs::read_to_string(&control).unwrap();
+    std::fs::write(&control, format!("{} wrong", real.split(' ').next().unwrap())).unwrap();
+    assert!(!ask(&["--new-code"]).0);
+    drop(server.child);
+    let (ok, why) = ask(&["--guests"]);
+    assert!(!ok && why.contains("does not answer"), "{why}");
+    let _ = std::fs::remove_file(control);
+    assert!(
+        ask(&["--guests"])
+            .1
+            .contains("no server that can be joined with a code")
+    );
 }

@@ -81,6 +81,7 @@ func _general() -> Control:
 	var play := grid()
 	toggle(play, "edge_scroll", "Scroll at screen edges", "")
 	toggle(play, "hints", "Show key hints", "Show key hints\nLetters on buttons, tips on what to do next, and what the buttons of a gamepad do.")
+	toggle(play, "hide_codes", "Hide codes on screen", "Hide codes on screen\nFor those who stream or share their screen. The code that lets friends into your world stays covered until you show it, and you can copy it all the same. The codes of servers you have joined are covered too.")
 	v.add_child(play)
 	return v
 

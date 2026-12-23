@@ -4,10 +4,13 @@
 //! ([`net`]) and talk to it through bounded queues. The game client embeds this crate for solo play.
 
 mod away;
+pub mod control;
+mod flow;
 mod game;
 mod kept;
 mod net;
 pub mod online;
+pub mod proof;
 mod save;
 mod text;
 mod view;
@@ -16,7 +19,6 @@ pub use hm_mods::{Library, Loadout};
 pub use hm_sim::{Rules, SimConfig};
 
 use anyhow::{Context, Result};
-use sha2::{Digest, Sha256};
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
@@ -95,6 +97,8 @@ pub struct Tuning {
     pub connections_per_ip: u32,
     /// Realms one address may found or take over per ten minutes. Does not apply to the machine that runs a solo game.
     pub claims_per_ip: usize,
+    /// How long somebody may hold a place among those who came with a code without coming on to the game.
+    pub guest_patience: Duration,
     /// Believe `X-Forwarded-For`. Only for servers reachable solely through a reverse proxy.
     pub trust_proxy: bool,
     /// Runs the world this many times faster. For ageing worlds and soak tests.
@@ -113,11 +117,15 @@ impl Default for Tuning {
             co_rule_cooldown: Duration::from_secs(20),
             connections_per_ip: 8,
             claims_per_ip: 5,
+            guest_patience: Duration::from_secs(30),
             trust_proxy: false,
             time_lapse: 1,
         }
     }
 }
+
+/// As many as one address has connections by default. With the wait before a refusal that makes about ten guesses a second.
+const GUESSES: usize = 8;
 
 /// Live numbers, also served at `/healthz`.
 #[derive(Default)]
@@ -154,7 +162,9 @@ impl Stats {
 
 /// What the connection tasks need to know.
 struct Shared {
-    password: Option<[u8; 32]>,
+    password: Option<proof::Password>,
+    /// How many guests may be told at the same time that their password is wrong.
+    guesses: tokio::sync::Semaphore,
     solo: bool,
     /// Can grow while the server runs, see [`Door`].
     max_players: AtomicU32,
@@ -165,9 +175,24 @@ struct Shared {
     last_conn: AtomicU64,
     stats: Arc<Stats>,
     /// See [`hm_protocol::ServerMsg::Challenge`]. Known once the world is.
-    world: OnceLock<[u8; 16]>,
-    /// Addresses and names of those who came in with a code and are here now.
-    guests: Mutex<Vec<(IpAddr, String)>>,
+    world: OnceLock<proof::WorldKey>,
+    /// Players who may be in the game at the same time having come with a code. The other seats are kept for everybody else.
+    guest_seats: AtomicU32,
+    /// Those who came in with a code and are here now.
+    guests: Mutex<Vec<Visitor>>,
+    /// Stand-in addresses of guests who are to be shown out by whoever let them in.
+    unwelcome: Mutex<Vec<IpAddr>>,
+}
+
+/// Somebody who came through [`Door::open_for`].
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Visitor {
+    /// What `who` made of their address.
+    pub ip: IpAddr,
+    /// Nobody else in the game or at the door has the same.
+    pub name: String,
+    /// The realm they rule. `None` while they are only at the door.
+    pub realm: Option<String>,
 }
 
 /// Turns the address that a connection seems to come from into the one for limits and trust.
@@ -181,6 +206,8 @@ pub struct Guests {
     pub host: Arc<dyn Fn() -> Option<[u8; 32]> + Send + Sync>,
     /// The code stays the same for ever.
     pub lasting: bool,
+    /// So many of them may play at the same time.
+    pub seats: u32,
 }
 
 /// Lets more people into a server that is already running. Harmless once the server is gone.
@@ -208,12 +235,31 @@ impl Door {
     /// limits hold for each of them apart, and what they say about their address is not believed. Never pass guests on to a
     /// door from [`Door::open`] or to [`ServerHandle::addr`]: there everybody from this computer is trusted.
     pub fn open_for(&self, bind: SocketAddr, max_players: u32, guests: Guests) -> Result<SocketAddr> {
+        self.shared.guest_seats.store(guests.seats, Relaxed);
         self.listen(bind, max_players, net::Entrance::Guests(guests))
     }
 
-    /// Who is here through [`Door::open_for`], by the address that `who` gave them.
-    pub fn guests(&self) -> Vec<(IpAddr, String)> {
+    /// Who is here through [`Door::open_for`].
+    pub fn guests(&self) -> Vec<Visitor> {
         self.shared.guests.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Ends the game of everybody who came from this stand-in address, takes back what others have shared with them, and lets none
+    /// of them in again for as long as this server runs, wherever they come from. See [`Door::unwelcome`].
+    pub fn banish(&self, ip: IpAddr) {
+        let (game, msg) = (self.game.clone(), net::ToGame::Banish(ip));
+        self.runtime.spawn(async move { game.send(msg).await });
+    }
+
+    /// Says goodbye to everybody who came through [`Door::open_for`].
+    pub fn dismiss_guests(&self, reason: &str) {
+        let (game, msg) = (self.game.clone(), net::ToGame::Dismiss(reason.into()));
+        self.runtime.spawn(async move { game.send(msg).await });
+    }
+
+    /// Stand-in addresses where somebody has shown up who is banished. Each is told once.
+    pub fn unwelcome(&self) -> Vec<IpAddr> {
+        std::mem::take(&mut *self.shared.unwelcome.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     fn listen(&self, bind: SocketAddr, max_players: u32, entrance: net::Entrance) -> Result<SocketAddr> {
@@ -297,7 +343,8 @@ pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
     stats.max_players.store(cfg.max_players, Relaxed);
     let stop = CancellationToken::new();
     let shared = Arc::new(Shared {
-        password: cfg.password.as_ref().map(|p| Sha256::digest(p).into()),
+        password: cfg.password.as_deref().map(proof::Password::new),
+        guesses: tokio::sync::Semaphore::new(GUESSES),
         solo: cfg.solo,
         max_players: cfg.max_players.into(),
         tuning,
@@ -305,7 +352,9 @@ pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
         last_conn: AtomicU64::new(0),
         stats: stats.clone(),
         world: OnceLock::new(),
+        guest_seats: AtomicU32::new(0),
         guests: Mutex::default(),
+        unwelcome: Mutex::default(),
     });
 
     let (ready_tx, ready_rx) = std_mpsc::channel();

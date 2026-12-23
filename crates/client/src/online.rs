@@ -2,10 +2,11 @@
 //! Nothing here waits for the network, so the game may ask every frame. See "Online play" in docs/ARCHITECTURE.md.
 
 use crate::{address::Address, files};
-use hm_protocol::oath;
+use hm_protocol::{PROTOCOL_VERSION, deed, oath, watchword};
 use hm_server::{
     Door,
-    online::{Error, GuestDoor, HostOptions, HostStatus, Lilypad, Online, Route, lilypad, max_guests, wanted},
+    online::{Error, GuestDoor, HostStatus, Lilypad, Online, Route, lilypad, wanted},
+    proof::{Watchword, has_signed},
 };
 use lilypad::{Code, JoinOptions, JoinStatus, Joining};
 use ring::signature::{Ed25519KeyPair, KeyPair};
@@ -37,6 +38,69 @@ pub fn trouble() -> String {
         Some(Err(e)) => e.to_string(),
         None => "Online play is not set up in this build of the game. Everything else works as usual.".into(),
     }
+}
+
+/// What went wrong, in words for players. Lilypad has them too, but does not know which of two versions is the older one.
+pub fn said(e: &Error) -> String {
+    let Error::VersionMismatch { host } = e else {
+        return e.to_string();
+    };
+    match host.parse::<u32>() {
+        Ok(host) if host < PROTOCOL_VERSION => {
+            "Your friend's game is older than yours. They have to update it, then you can play together.".into()
+        }
+        Ok(host) if host > PROTOCOL_VERSION => {
+            "Your game is older than your friend's. Update it, then you can play together.".into()
+        }
+        _ => "Your friend has another version of the game. Both of you need the newest one.".into(),
+    }
+}
+
+/// The same for a host whose game keeps trying by itself. Lilypad would ask them to try again, for which there is no button.
+pub fn said_while_trying(e: &Error) -> String {
+    match e {
+        Error::ServerUnreachable => "The online server can't be reached at the moment.".into(),
+        Error::ServerFull => "The online server is full at the moment.".into(),
+        Error::TooManyAttempts => "The online server is too busy at the moment.".into(),
+        e => said(e),
+    }
+}
+
+/// The code in what somebody has pasted, which may be the whole message it came in. `None` if there is no code, or more than one.
+pub fn find_code(text: &str) -> Option<String> {
+    if let Ok(code) = text.parse::<Code>() {
+        return Some(code.to_string());
+    }
+    // In a sentence only as we write it, or every long word would be one.
+    let is_dash = |c: char| matches!(c, '-' | '\u{2010}'..='\u{2015}');
+    let words = text.split(|c: char| !c.is_ascii_alphanumeric() && !is_dash(c));
+    let written = |w: &&str| {
+        let mut halves = w.split(is_dash);
+        let four = |h: Option<&str>| h.is_some_and(|h| h.len() == 4);
+        let shaped = four(halves.next()) && four(halves.next()) && halves.next().is_none();
+        shaped && !w.chars().any(|c| c.is_ascii_lowercase())
+    };
+    let mut codes: Vec<String> = words
+        .filter(written)
+        .filter_map(|w| Some(w.parse::<Code>().ok()?.to_string()))
+        .collect();
+    codes.dedup();
+    codes.pop().filter(|_| codes.is_empty())
+}
+
+/// What we tell a world that we join with a code.
+pub struct Answer {
+    pub key: [u8; 32],
+    pub signature: Vec<u8>,
+    pub watchword: Option<Vec<u8>>,
+}
+
+/// Why we tell it nothing.
+#[derive(Debug, PartialEq)]
+pub enum Doubt {
+    NoHost,
+    /// They claim to be a world, and are not.
+    Impostor,
 }
 
 /// The way to a world whose host gave us a code.
@@ -118,17 +182,42 @@ impl Invitation {
         Some(self.joining().host_id()?.to_string())
     }
 
-    /// Our key in this world and what we sign with it. Each world has a key of its own, so that hosts cannot tell from them that
-    /// we are the same player. A host can claim to be any world, which gets them nothing: see [`oath`]. `None` if we do not know
-    /// who the host is, and then nothing may be signed.
-    pub fn answer(&self, world: &[u8; 16], nonce: &[u8; 32], lasting: bool) -> Option<([u8; 32], Vec<u8>)> {
-        let host = self.joining().host_id()?;
+    /// Our key in this world, what we sign with it, and that we know the password. Each world has a key of its own, so that hosts cannot
+    /// tell from them that we are the same player. A world shows with its `shown` deed that it is the one it says, so nobody can find
+    /// out by claiming to be another. All of it is good for this host only: see [`oath`]. If we do not know who that is, nothing may
+    /// be signed.
+    pub fn answer(
+        &self,
+        world: &[u8; 32],
+        nonce: &[u8; 32],
+        shown: &[u8],
+        password: Option<&str>,
+        lasting: bool,
+    ) -> Result<Answer, Doubt> {
+        let host = self.joining().host_id().ok_or(Doubt::NoHost)?;
+        let host = host.as_bytes();
+        if !has_signed(world, &deed(world, host), shown) {
+            return Err(Doubt::Impostor);
+        }
         self.lasting.store(lasting, Relaxed);
         let seed = files::seed_for(&self.root, world);
         let pair = Ed25519KeyPair::from_seed_unchecked(&seed).expect("any 32 bytes are a seed");
-        let signature = pair.sign(&oath(world, nonce, host.as_bytes()));
-        let key = pair.public_key().as_ref().try_into().expect("keys have 32 bytes");
-        Some((key, signature.as_ref().to_vec()))
+        let signature = pair.sign(&oath(world, nonce, host));
+        Ok(Answer {
+            key: pair.public_key().as_ref().try_into().expect("keys have 32 bytes"),
+            signature: signature.as_ref().to_vec(),
+            watchword: password.map(|p| Watchword::new(p, world).say(&watchword(world, nonce, host))),
+        })
+    }
+
+    /// See `code_state` of the bridge. `been_in` says whether we have seen the world.
+    pub fn code_state(&self, been_in: bool) -> &'static str {
+        match self.status() {
+            JoinStatus::Ended(Error::Kicked) => "removed",
+            JoinStatus::Ended(Error::BadCode | Error::WrongGame) => "wrong",
+            _ if been_in && !self.is_lasting() => "spent",
+            _ => "",
+        }
     }
 }
 
@@ -137,6 +226,7 @@ struct Hosted {
     door: GuestDoor,
     /// `None` once stopped. The door stays, for the next time.
     online: Option<Online>,
+    hidden: bool,
     /// As last told to the player.
     was: HostStatus,
 }
@@ -176,10 +266,11 @@ impl Desk {
     pub fn host(&mut self, door: &Door, hide_ip: bool) -> Result<(), String> {
         let lily = self.lily()?;
         if self.hosted.is_none() {
-            let door = GuestDoor::open(door.clone(), lily, OPEN_GAME_PLAYERS, false);
+            let door = GuestDoor::open(door.clone(), lily, OPEN_GAME_PLAYERS, OPEN_GAME_PLAYERS - 1, false);
             self.hosted = Some(Hosted {
                 door: door.map_err(|e| format!("Could not open your world: {e:#}"))?,
                 online: None,
+                hidden: hide_ip,
                 was: HostStatus::Starting,
             });
         }
@@ -187,11 +278,8 @@ impl Desk {
             // The old one first, or the new one would count as one host more.
             h.online = None;
             h.was = HostStatus::Starting;
-            h.online = Some(h.door.host(HostOptions {
-                max_guests: max_guests(OPEN_GAME_PLAYERS - 1),
-                relay_only: hide_ip,
-                identity: None,
-            }));
+            h.online = Some(h.door.host(hide_ip, None));
+            h.hidden = hide_ip;
         }
         Ok(())
     }
@@ -200,10 +288,15 @@ impl Desk {
         self.hosted.as_ref()?.online.as_ref()
     }
 
-    /// Guests are cut off, and the game goes on.
+    /// Whether guests cannot learn our address.
+    pub fn is_hidden(&self) -> bool {
+        self.hosted.as_ref().is_some_and(|h| h.hidden)
+    }
+
+    /// Guests are told, and cut off. The game goes on.
     pub fn stop(&mut self) {
-        if let Some(h) = &mut self.hosted {
-            h.online = None;
+        if let Some(online) = self.hosted.as_mut().and_then(|h| h.online.take()) {
+            Arc::new(online).close("Your friend has stopped hosting online.");
         }
     }
 
@@ -255,7 +348,7 @@ mod tests {
     use futures_util::{SinkExt, StreamExt};
     use hm_content::*;
     use hm_protocol::*;
-    use hm_server::{ServerConfig, ServerHandle, SimConfig, spawn};
+    use hm_server::{ServerConfig, ServerHandle, SimConfig, online::HostOptions, proof::WorldKey, spawn};
     use iroh_base::SecretKey;
     use lilypad_server::Server;
     use std::time::Instant;
@@ -284,17 +377,22 @@ mod tests {
         Arc::new(lilypad(&at.address("127.0.0.1").to_string()).unwrap())
     }
 
+    fn hello() -> Hello {
+        Hello {
+            version: PROTOCOL_VERSION,
+            token: [0; 32],
+            name: "Bob".into(),
+            culture: Culture::Aldermoor,
+            password: None,
+            signature: None,
+            watchword: None,
+        }
+    }
+
     fn open(invitation: Arc<Invitation>) -> Link {
         Link::open(Session {
             target: Target::Code(invitation),
-            hello: Hello {
-                version: PROTOCOL_VERSION,
-                token: [0; 32],
-                name: "Bob".into(),
-                culture: Culture::Aldermoor,
-                password: None,
-                signature: None,
-            },
+            hello: hello(),
             shelf: None,
         })
     }
@@ -346,8 +444,8 @@ mod tests {
         let rt = Runtime::new().unwrap();
         let at = rt.block_on(lily_server());
         let server = world();
-        let door = GuestDoor::open(server.door(), lily(&at), OPEN_GAME_PLAYERS, false).unwrap();
-        let online = door.host(HostOptions::default());
+        let door = GuestDoor::open(server.door(), lily(&at), OPEN_GAME_PLAYERS, 15, false).unwrap();
+        let online = door.host(false, None);
         let code = rt.block_on(async { timeout(PATIENCE, online.online()).await.unwrap().unwrap() });
 
         let (guest, invitation) = link(&at, &code.to_string().to_lowercase());
@@ -369,8 +467,8 @@ mod tests {
 
         // And if there was no time to say it, Lilypad knows.
         let server = world();
-        let door = GuestDoor::open(server.door(), lily(&at), OPEN_GAME_PLAYERS, false).unwrap();
-        let online = door.host(HostOptions::default());
+        let door = GuestDoor::open(server.door(), lily(&at), OPEN_GAME_PLAYERS, 15, false).unwrap();
+        let online = door.host(false, None);
         let code = rt.block_on(async { timeout(PATIENCE, online.online()).await.unwrap().unwrap() });
         let (guest, _) = link(&at, &code.to_string());
         play(&guest);
@@ -411,9 +509,17 @@ mod tests {
             }
         }
 
-        async fn challenge(&mut self, world: u8, lasting: bool) -> Hello {
-            let (world, nonce) = ([world; 16], [7; 32]);
-            self.send(ServerMsg::Challenge { world, nonce, lasting }).await;
+        async fn challenge(&mut self, world: u8, host: &[u8; 32], lasting: bool) -> Hello {
+            let key = WorldKey::new(&[world; 32]);
+            let (world, nonce) = (key.number(), [7; 32]);
+            let deed = key.sign(&deed(&world, host));
+            self.send(ServerMsg::Challenge {
+                world,
+                nonce,
+                deed,
+                lasting,
+            })
+            .await;
             match self.recv().await {
                 Some(ClientMsg::Hello(h)) => h,
                 other => panic!("{other:?}"),
@@ -458,9 +564,10 @@ mod tests {
             let code = timeout(PATIENCE, hosting.online()).await.unwrap().unwrap().to_string();
             (listener, hosting, code)
         });
+        let host = *hosting.host_id().unwrap().as_bytes();
         let visit = |world| {
             let (link, invitation) = link(&at, &code);
-            let hello = rt.block_on(async { Stranger::accept(&listener).await.challenge(world, true).await });
+            let hello = rt.block_on(async { Stranger::accept(&listener).await.challenge(world, &host, true).await });
             assert!(invitation.is_lasting());
             drop(link);
             hello
@@ -487,6 +594,149 @@ mod tests {
         drop(hosting);
     }
 
+    /// Eve answers a code of her own, or whoever runs the Lilypad server answers somebody else's.
+    #[test]
+    fn nobody_in_between_learns_the_password_or_who_plays_where() {
+        let rt = Runtime::new().unwrap();
+        let at = rt.block_on(lily_server());
+        let (listener, hosting, code) = rt.block_on(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let hosting = lily(&at).host(listener.local_addr().unwrap(), HostOptions::default());
+            let code = timeout(PATIENCE, hosting.online()).await.unwrap().unwrap().to_string();
+            (listener, hosting, code)
+        });
+        let host = *hosting.host_id().unwrap().as_bytes();
+        let join = || {
+            let invitation = Invitation::new(lily(&at), &code, JoinOptions::default(), ROOT).unwrap();
+            let mut hello = hello();
+            hello.password = Some("moss".into());
+            Link::open(Session {
+                target: Target::Code(Arc::new(invitation)),
+                hello,
+                shelf: None,
+            })
+        };
+        let link = join();
+        let heard = rt.block_on(async { Stranger::accept(&listener).await.challenge(1, &host, true).await });
+        assert_eq!(heard.password, None);
+        let world = WorldKey::new(&[1; 32]).number();
+        let real = watchword(&world, &[7; 32], &[8; 32]);
+        let said = heard.watchword.expect("they show that they know it");
+        assert!(Watchword::new("moss", &world).is(&watchword(&world, &[7; 32], &host), &said));
+        assert!(
+            !Watchword::new("moss", &world).is(&real, &said),
+            "but only to this host"
+        );
+        drop(link);
+
+        // Eve has been in world 1 and knows its number, but not its key.
+        let link = join();
+        let heard = rt.block_on(async {
+            let mut eve = Stranger::accept(&listener).await;
+            let elsewhere = WorldKey::new(&[1; 32]).sign(&deed(&world, &[8; 32]));
+            eve.send(ServerMsg::Challenge {
+                world,
+                nonce: [7; 32],
+                deed: elsewhere,
+                lasting: true,
+            })
+            .await;
+            eve.recv().await
+        });
+        assert_eq!(heard, None);
+        assert!(ended(&link).contains("told it nothing about you"));
+    }
+
+    #[test]
+    fn who_has_to_update() {
+        let said = |host: &str| said(&Error::VersionMismatch { host: host.into() });
+        assert!(said("9").contains("They have to update"));
+        assert!(said("99").contains("Update it"));
+        assert!(said("x").contains("Both of you"));
+        for e in [Error::ServerUnreachable, Error::ServerFull, Error::TooManyAttempts] {
+            assert!(!said_while_trying(&e).to_lowercase().contains("again"));
+        }
+    }
+
+    #[test]
+    fn codes_are_found_in_messages() {
+        for text in [
+            "7K3M-QX9D",
+            " 7k3m qx9d ",
+            "7k3mqx9d\n",
+            "Join me! The code is 7K3M-QX9D.",
+            "Hearthmoor: \"7K3M\u{2013}QX9D\" (tonight, eight-ish)",
+            "7K3M-QX9D, I said 7K3M-QX9D",
+        ] {
+            assert_eq!(find_code(text).as_deref(), Some("7K3M-QX9D"), "{text:?}");
+        }
+        for text in [
+            "",
+            "hello there",
+            "7K3M",
+            "Well-made and half-time",
+            "Either 7K3M-QX9D or 7K3M-QX9E",
+            "On 2026-12-23 at eight",
+            "play.example.org:7777",
+        ] {
+            assert_eq!(find_code(text), None, "{text:?}");
+        }
+    }
+
+    /// Without a goodbye it may have been the line, or a program that was killed and starts again.
+    #[test]
+    fn looks_for_a_host_who_vanished() {
+        let rt = Runtime::new().unwrap();
+        let at = rt.block_on(lily_server());
+        let dir = tempfile::tempdir().unwrap();
+        let host = lily(&at);
+        let listener = rt.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+        let addr = listener.local_addr().unwrap();
+        for lasting in [true, false] {
+            let start = || {
+                host.host(
+                    addr,
+                    HostOptions {
+                        identity: Some(dir.path().join("lilypad.key")),
+                        ..HostOptions::default()
+                    },
+                )
+            };
+            let hosting = start();
+            let code = rt.block_on(async { timeout(PATIENCE, hosting.online()).await.unwrap().unwrap() });
+            let key = *hosting.host_id().unwrap().as_bytes();
+            let (link, _) = link(&at, &code.to_string());
+            let enter = || {
+                rt.block_on(async {
+                    let mut server = timeout(PATIENCE, Stranger::accept(&listener)).await.expect("they come");
+                    server.challenge(1, &key, lasting).await;
+                    server.let_in().await;
+                    server
+                })
+            };
+            let server = std::thread::scope(|s| {
+                let server = s.spawn(enter);
+                play(&link);
+                server.join().unwrap()
+            });
+            drop(hosting);
+            drop(server);
+            assert!(matches!(next(&link), Event::Reconnecting(_)));
+            std::thread::sleep(Duration::from_secs(2));
+            assert!(link.poll().is_none(), "patience");
+            let hosting = start();
+            let _server = enter();
+            assert!(matches!(next(&link), Event::Msg(ServerMsg::Welcome { .. })));
+            drop(hosting);
+            if !lasting {
+                // A friend who does not come back gets another code next time.
+                let since = Instant::now();
+                assert_eq!(ended(&link), Error::HostGone.to_string());
+                assert!(since.elapsed() < Duration::from_secs(12));
+            }
+        }
+    }
+
     #[test]
     fn waits_for_a_server_that_said_it_will_be_back() {
         let rt = Runtime::new().unwrap();
@@ -505,12 +755,13 @@ mod tests {
         };
         let hosting = start();
         let code = rt.block_on(async { timeout(PATIENCE, hosting.online()).await.unwrap().unwrap() });
+        let host = *hosting.host_id().unwrap().as_bytes();
         let (link, _) = link(&at, &code.to_string());
         std::thread::scope(|s| {
             s.spawn(|| {
                 rt.block_on(async {
                     let mut server = Stranger::accept(&listener).await;
-                    server.challenge(1, true).await;
+                    server.challenge(1, &host, true).await;
                     server.let_in().await;
                     server
                         .send(ServerMsg::Goodbye {
@@ -532,7 +783,7 @@ mod tests {
             let mut server = timeout(PATIENCE, Stranger::accept(&listener))
                 .await
                 .expect("they come back");
-            server.challenge(1, true).await;
+            server.challenge(1, &host, true).await;
             server.let_in().await;
             assert!(matches!(next(&link), Event::Msg(ServerMsg::Welcome { .. })));
         });

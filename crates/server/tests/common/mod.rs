@@ -4,7 +4,7 @@
 use futures_util::{SinkExt, StreamExt};
 use hm_content::Culture;
 use hm_protocol::*;
-use hm_server::*;
+use hm_server::{proof::Watchword, *};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -58,6 +58,7 @@ pub fn hello(n: u8, name: &str) -> Hello {
         culture: Culture::Aldermoor,
         password: None,
         signature: None,
+        watchword: None,
     }
 }
 
@@ -133,13 +134,19 @@ impl Client {
 
     /// Answers the question that guests are asked, as somebody who has found this host.
     pub async fn sign_in(&mut self, n: u8, name: &str, host: &[u8; 32]) {
+        self.sign_in_with(n, name, host, None).await;
+    }
+
+    pub async fn sign_in_with(&mut self, n: u8, name: &str, host: &[u8; 32], password: Option<&str>) {
         let Some(ServerMsg::Challenge { world, nonce, .. }) = self.next().await else {
             panic!("guests are asked who they are");
         };
+        let said = |p| Watchword::new(p, &world).say(&watchword(&world, &nonce, host));
         let pair = Ed25519KeyPair::from_seed_unchecked(&token(n)).unwrap();
         let hello = Hello {
             token: pair.public_key().as_ref().try_into().unwrap(),
             signature: Some(pair.sign(&oath(&world, &nonce, host)).as_ref().to_vec()),
+            watchword: password.map(said),
             ..hello(n, name)
         };
         self.send(ClientMsg::Hello(hello)).await;

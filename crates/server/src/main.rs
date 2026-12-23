@@ -1,12 +1,13 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Parser;
 use hm_content::{Age, MapKind, Pace, RaiderMight, Scenario, TICKS_PER_SECOND, Temperament, Wildness};
 use hm_server::{
-    Library, Loadout, Rules, ServerConfig, ServerHandle, SimConfig, Tuning, check_health,
-    online::{self, GuestDoor, HostOptions, HostStatus, Lilypad, Online},
+    Library, Loadout, Rules, ServerConfig, SimConfig, Tuning, check_health,
+    control::{self, Control, Question},
+    online::{self, Dedicated},
     spawn_with,
 };
-use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
+use std::{ffi::OsString, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use tracing_subscriber::EnvFilter;
 
 /// Dedicated server for Hearthmoor, a shared world of small realms.
@@ -48,8 +49,13 @@ struct Args {
     #[arg(long, env = "LILYPAD_SERVER")]
     lilypad_server: Option<String>,
     /// File with the key behind that code, created if missing [default: lilypad.key beside the save]
+    // Not a path, which could not be empty as it is in a compose file.
     #[arg(long, env = "LILYPAD_IDENTITY")]
-    lilypad_identity: Option<PathBuf>,
+    lilypad_identity: Option<OsString>,
+    /// Players with the code who may be in the game at once. The other seats stay free for those who join by address [default:
+    /// three quarters of the seats]
+    #[arg(long, env = "LILYPAD_SEATS")]
+    lilypad_seats: Option<String>,
 
     /// World seed, for new worlds [default: random]
     #[arg(long, env = "HEARTHMOOR_SEED")]
@@ -103,6 +109,15 @@ struct Args {
     /// Ask the server running on this machine for its status, then exit
     #[arg(long)]
     healthcheck: bool,
+    /// Ask the server running with the same save for its code and who has joined with it, then exit
+    #[arg(long)]
+    guests: bool,
+    /// Have that server remove somebody who joined with the code, by name or by the number that --guests shows, then exit
+    #[arg(long, value_name = "NAME")]
+    remove_guest: Option<String>,
+    /// Give that server another code, then exit. The old one leads nowhere from then on
+    #[arg(long)]
+    new_code: bool,
 }
 
 type Parsed<T> = std::result::Result<T, String>;
@@ -157,6 +172,16 @@ fn main() -> Result<()> {
         println!("{}", check_health(args.bind)?);
         return Ok(());
     }
+    let question = match (args.guests, &args.remove_guest, args.new_code) {
+        (true, ..) => Some(Question::Guests),
+        (_, Some(who), _) => Some(Question::Remove(who.clone())),
+        (.., true) => Some(Question::NewCode),
+        _ => None,
+    };
+    if let Some(q) = question {
+        println!("{}", control::ask(&args.save, &q)?);
+        return Ok(());
+    }
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt().with_env_filter(filter).init();
 
@@ -183,9 +208,18 @@ fn main() -> Result<()> {
         },
     };
     let (loadout, trouble) = made_by_players(&args)?;
-    let identity = args.lilypad_identity.filter(|p| !p.as_os_str().is_empty());
+    let identity = args.lilypad_identity.filter(|p| !p.is_empty()).map(PathBuf::from);
     let identity = identity.unwrap_or_else(|| args.save.with_file_name("lilypad.key"));
     let max_players = args.max_players;
+    let guest_seats = match args.lilypad_seats.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(n) => n
+            .parse()
+            .ok()
+            .filter(|n| (1..=max_players).contains(n))
+            .with_context(|| format!("LILYPAD_SEATS has to be a number from 1 to {max_players}, not \"{n}\""))?,
+        None => (max_players - max_players / 4).min(max_players - 1).max(1),
+    };
+    let save = args.save.clone();
     let cfg = ServerConfig {
         bind: args.bind,
         name: args.name,
@@ -217,16 +251,20 @@ fn main() -> Result<()> {
     let server = spawn_with(cfg, tuning)?;
     // Whatever becomes of this, the ordinary port is open.
     let lilypad = args.lilypad_server.as_deref().and_then(online::wanted);
-    let lilypad = lilypad.and_then(|address| match go_online(&server, address, identity, max_players) {
-        Ok((lily, online)) => {
-            rt.spawn(report(online.clone()));
-            Some((lily, online))
-        }
-        Err(e) => {
-            tracing::error!("cannot offer a code to join with: {e:#}");
-            None
-        }
+    let dedicated = lilypad.and_then(|address| {
+        Dedicated::start(&server, address, identity, max_players, guest_seats)
+            .inspect_err(|e| tracing::error!(target: "hm_server::online", "cannot offer a code to join with: {e:#}"))
+            .ok()
     });
+    if let Some(d) = dedicated.clone() {
+        rt.spawn(d.clone().report());
+        rt.spawn(async move {
+            match Control::open(&save).await {
+                Ok(control) => control.serve(d).await,
+                Err(e) => tracing::warn!(target: "hm_server::online", "guests cannot be listed or removed: {e:#}"),
+            }
+        });
+    }
     rt.block_on(async {
         let mut watch = tokio::time::interval(Duration::from_secs(1));
         tokio::pin!(signal);
@@ -241,48 +279,11 @@ fn main() -> Result<()> {
     tracing::info!("shutting down");
     // In this order, so that the goodbye still reaches those who came with the code.
     server.stop();
-    rt.shutdown_background();
-    if let Some((lily, online)) = lilypad {
-        drop(online);
-        lily.shut_down(Duration::from_secs(2));
+    rt.shutdown_timeout(Duration::from_millis(200));
+    if let Some(d) = dedicated {
+        d.stop();
     }
     Ok(())
-}
-
-fn go_online(
-    server: &ServerHandle,
-    address: &str,
-    identity: PathBuf,
-    max_players: u32,
-) -> Result<(Arc<Lilypad>, Arc<Online>)> {
-    let lily = Arc::new(online::lilypad(address)?);
-    let door = GuestDoor::open(server.door(), lily.clone(), max_players, true)?;
-    let online = door.host(HostOptions {
-        max_guests: online::max_guests(max_players),
-        identity: Some(identity),
-        ..HostOptions::default()
-    });
-    Ok((lily, Arc::new(online)))
-}
-
-/// Says in the log what the code is, and when it does not work.
-async fn report(online: Arc<Online>) {
-    let mut last = HostStatus::Starting;
-    loop {
-        let status = online.status();
-        if status != last {
-            match (&status, online.code()) {
-                (HostStatus::Online, Some(code)) => tracing::info!("friends can join with the code {code}"),
-                (HostStatus::Retrying(e), _) => {
-                    tracing::warn!("nobody new can join with the code right now, trying again: {e}")
-                }
-                (HostStatus::Failed(e), _) => tracing::error!("nobody can join with a code: {e}"),
-                _ => {}
-            }
-            last = status;
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
 }
 
 async fn shutdown_signal() {
