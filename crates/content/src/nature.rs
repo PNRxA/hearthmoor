@@ -215,7 +215,7 @@ impl Hazard {
                 after: "The locusts have left. The geese are too fat to walk, and the fields have been thoroughly manured",
                 advice: &[
                     "Woods beside a farm are full of birds, and birds eat locusts. Six trees within five tiles will do.",
-                    "What is in a storehouse within ten tiles is out of reach.",
+                    "With a storehouse in the swarm's path, what is on the shelves is out of reach.",
                     "Hunters, foragers and fisheries do not mind.",
                 ],
                 helps: &[BuildingKind::ForesterLodge, BuildingKind::Storehouse],

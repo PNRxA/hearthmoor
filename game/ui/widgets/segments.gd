@@ -1,6 +1,6 @@
 class_name Segments
-extends HBoxContainer
-## A row of buttons of which one is chosen.
+extends BoxContainer
+## A row of buttons of which one is chosen, or a column where `vertical` is set because a row would not fit.
 
 signal picked(id: String)
 

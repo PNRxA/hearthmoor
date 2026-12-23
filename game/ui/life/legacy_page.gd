@@ -16,14 +16,23 @@ func _init(hud: Hud) -> void:
 	_hud = hud
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 16)
-	_title = Ui.label("", "Head")
+	_title = Ui.para("", "Head")
 	_saga = Ui.vbox(4)
-	_era = Ui.label("", "Head")
+	_era = Ui.para("", "Head")
 	_deeds = Ui.vbox(4)
+	var narrow := Ui.screen().x < Ui.em(640.0)
+	var both := Ui.vbox(4)
 	for side: Array in [[_title, "Finish a chapter for prestige and gold. The next one opens at once.", _saga], [_era, "Only the first realm to do each of these is remembered for it.", _deeds]]:
+		if narrow:
+			# One below the other, or one of them would leave the window.
+			for c: Control in [side[0], Ui.para(str(side[1])), side[2]]:
+				both.add_child(c)
+			continue
 		var v := Ui.vbox(4, [side[0] as Control, Ui.para(str(side[1])), Ui.scroll(side[2] as Control)])
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		add_child(v)
+	if narrow:
+		add_child(Ui.scroll(both))
 	refresh()
 
 
@@ -78,8 +87,7 @@ static func ordinal(n: int) -> String:
 
 
 func _chapter(c: Dictionary, now: bool) -> Control:
-	var name := Ui.label(str(c["name"]), "" if now else "Muted")
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var name := Ui.para(str(c["name"]), "" if now else "Muted")
 	var top := Ui.hbox(6, [Ui.img(Ui.icon("age/" + str(c["age"])), 16), name, Ui.label("+%d" % int(c["prestige"]), "Good" if now else "Muted"), Ui.img(Ui.icon("prestige"), 16)])
 	if not now:
 		Ui.tip(top, "%s\n%s" % [c["name"], c["desc"]])
@@ -91,9 +99,7 @@ func _chapter(c: Dictionary, now: bool) -> Control:
 func _deed(d: Dictionary) -> Control:
 	var def := Db.entry("deeds", str(d["deed"]))
 	var taken: bool = d["holder"] != null
-	var name := Ui.label(str(def["name"]))
-	name.clip_text = true
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var name := Ui.para(str(def["name"]), "")
 	var v := Ui.vbox(2, [name])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := Ui.hbox(8, [Ui.img(Ui.icon("deed/" + str(d["deed"])), 32), v])

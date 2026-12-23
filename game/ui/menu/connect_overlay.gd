@@ -32,6 +32,7 @@ var _cancel: Button
 var _spin: TextureRect
 var _timer: Timer
 var _fade: Tween
+var _over_game := false
 
 
 func _ready() -> void:
@@ -76,6 +77,7 @@ func open(text: String, over_game: bool, reason := "") -> void:
 	_title.text = text
 	_dim.color.a = 0.35 if over_game else 0.55
 	_cancel.text = "Leave" if over_game else "Cancel"
+	_over_game = over_game
 	if visible:
 		return
 	visible = true
@@ -86,7 +88,11 @@ func open(text: String, over_game: bool, reason := "") -> void:
 	modulate.a = 0.0
 	# Most drops mend within a moment, and then nobody needs to see this.
 	_fade = create_tween()
-	_fade.tween_property(self, "modulate:a", 1.0, 0.2).set_delay(0.7 if over_game else 0.0)
+	_take_input(not over_game)
+	if over_game:
+		_fade.tween_interval(0.7)
+		_fade.tween_callback(_take_input.bind(true))
+	_fade.tween_property(self, "modulate:a", 1.0, 0.2)
 	if Settings.on("reduced_motion"):
 		return
 	var t := _spin.create_tween().set_loops()
@@ -94,6 +100,26 @@ func open(text: String, over_game: bool, reason := "") -> void:
 	t.tween_property(_spin, "rotation", TAU, 0.3).set_delay(0.6)
 	t.tween_callback(func() -> void: _spin.rotation = 0.0)
 	set_meta("tween", t)
+
+
+## Nobody can press what they cannot see. And what appears over a running game is never answered by a press meant for the map.
+func _take_input(yes: bool) -> void:
+	_cancel.mouse_filter = Control.MOUSE_FILTER_STOP if yes else Control.MOUSE_FILTER_IGNORE
+	if yes:
+		remove_meta("nav_off")
+		Navigator.unasked(self)
+	else:
+		set_meta("nav_off", true)
+	Pad.nav.look_again()
+
+
+## Back gives up on a server, but never walks out of a game: that takes the button.
+func pad_action(action: String, pressed: bool) -> bool:
+	if action != "back":
+		return false
+	if pressed and not _over_game:
+		cancelled.emit()
+	return true
 
 
 func close() -> void:

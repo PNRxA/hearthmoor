@@ -120,6 +120,8 @@ func _world() -> void:
 	await _folk(hud)
 	await _belief(hud)
 	await _wild(hud)
+	await _letters()
+	hud = main._hud
 	hud._players.open()
 	hud._overlays.visible = true
 	await _frames(3)
@@ -268,7 +270,7 @@ func _laws(hud: Node) -> void:
 	panel._open("laws")
 	await _frames(2)
 	var cards := panel.find_children("*", "Button", true, false).filter(
-		func(b: Button) -> bool: return b.toggle_mode and b.get_parent() is GridContainer)
+		func(b: Button) -> bool: return b.toggle_mode and b.get_parent().get_script() == load("res://ui/widgets/card_flow.gd"))
 	var passed := func(b: Button) -> bool: return b.button_pressed
 	_check(cards.filter(passed).size() == 1, "the passed law is marked")
 	var other: Button = cards.filter(func(b: Button) -> bool: return not b.button_pressed and not b.disabled)[0]
@@ -436,6 +438,13 @@ func _folk(hud: Node) -> void:
 	await _frames(4)
 	var page: Node = hud._windows[0]._page.get_child(0)
 	_check(page._pins.get_child_count() == 1 and page._pins.get_child(0) is Button, "and is on the page")
+	var six: String = "The six who became known first"
+	var known := {"fame": ["eldest", "peacemaker"], "helps": ["eldest"]}
+	var folk: GDScript = load("res://ui/folk/folk.gd")
+	_check(folk.fame_tips(known).count(six) == 1 and not folk.fame_tip("eldest").contains(six), "a title that does nothing says so")
+	_check(page._some(1, "1 child", "%d children") == "1 child" and page._some(0, "1 child", "%d children") == "0 children", "one child is a child")
+	var pin: Dictionary = game.folk().pins[0]
+	_check(pin.has("unit") and pin.has("helps"), "a page knows where to look for somebody")
 	hud._close_all()
 	await _frames(2)
 	hud.view.select_person(int(first.id))
@@ -511,6 +520,20 @@ func _wild(hud: Node) -> void:
 	_check(str(wild.pressing()[0].kind) == "blizzard", "what rages comes first")
 	for h: Dictionary in wild.pretend.hazards:
 		_check(not wild.tip(h).is_empty(), "every danger is explained")
+	# A danger that is over: ours, with a neighbour who has been helped and one who has not, and one without anybody.
+	var mean: Dictionary = {"wood": 60.0}
+	var late := [{"to": 9999, "cost": mean, "sent": true}, {"to": other, "cost": mean, "sent": false}]
+	wild.pretend.hazards = [danger.call(4, "drought", "aftermath", true, late), danger.call(5, "flood", "aftermath", true, [])]
+	page.refresh()
+	hud._wild.refresh()
+	await _frames(2)
+	var strip: Node = hud._wild._strip
+	_check(strip._parts.size() == 1 and strip._parts[0].note.text == "%s could use help" % hud.civ(other).name and not strip._parts[0].bar.visible,
+		"what is over stays on the strip for the neighbour's sake, and says so")
+	_check(page._parts[4].clock.text.contains("help") and page._parts[5].clock.text == "Over", "help is welcome only where somebody needs it")
+	_check(not page._parts[5].note.visible, "nobody has to be ready for what is over")
+	var gale: Dictionary = danger.call(6, "gale", "omen", true, [])
+	_check(wild.readiness(gale) == "1 of 4 ships safe in port", "a storm is about ships")
 	for l: Dictionary in wild.pretend.legends:
 		_check(wild.legend_tip(l).contains("[i") or str(l.fate) != "wild", "every beast is explained")
 	hud._close_all()
@@ -519,9 +542,109 @@ func _wild(hud: Node) -> void:
 	await _frames(2)
 
 
+## Large letters: nothing may be cut, or lie where nobody can see or press it.
+func _letters() -> void:
+	var settings: Node = root.get_node("Settings")
+	var db: Node = root.get_node("Db")
+	var was := root.size
+	var mine: Array = [settings.num("ui_scale"), settings.num("text_size")]
+	root.size = Vector2i(1280, 720)
+	for sizes: Array in [[1.0, 1.0], [1.0, 1.25], [1.0, 1.5], [1.5, 1.5]]:
+		# The interface is made anew once the settings are closed.
+		main._hud.open_window(load("res://ui/menu/settings_win.gd").new())
+		await _frames(2)
+		settings.put("ui_scale", sizes[0])
+		settings.put("text_size", sizes[1])
+		await _frames(2)
+		main._hud._windows[0]._open("controls")
+		await _frames(5)
+		var at := " at %d%%, letters %d%%" % [roundi(float(sizes[0]) * 100.0), roundi(float(sizes[1]) * 100.0)]
+		_whole(main._hud._windows[0], "controls" + at)
+		main._hud._close_all()
+		await _frames(10)
+		var hud: Node = main._hud
+		_whole(hud._goals, "goals" + at)
+		# The longest title there is.
+		var title: Label = hud._research._name
+		var before := title.text
+		var longest := ""
+		for t: Dictionary in db.list("techs"):
+			longest = t.name if str(t.name).length() > longest.length() else longest
+		title.text = longest
+		await _frames(3)
+		_whole(hud._research, "research" + at)
+		title.text = before
+		hud.open_realm("people")
+		await _frames(3)
+		var tabs: Node = load("res://ui/pad/navigator.gd").tabs_of(hud._windows[0])
+		for id: String in tabs._buttons:
+			tabs._pick(id)
+			await _frames(5)
+			_whole(hud._windows[0], "realm, " + id + at)
+		hud._close_all()
+		db.own().life["about"] = "Agnes Marsh of Oakhearth"
+		for d: Dictionary in db.list("dilemmas"):
+			var win: Control = load("res://ui/hud/dilemma_win.gd").new(d.id)
+			hud.open_window(win)
+			await _frames(5)
+			_whole(win, d.id + at)
+			win.close()
+			await _frames(1)
+	# A window that stays open while the letters change.
+	var stag: Control = load("res://ui/hud/dilemma_win.gd").new("meet_stag")
+	main._hud.open_window(stag)
+	for size: float in [1.0, 1.5]:
+		settings.put("ui_scale", size)
+		await _frames(5)
+		_whole(stag, "a decision that stays open, at %s" % size)
+	settings.put("ui_scale", mine[0])
+	settings.put("text_size", mine[1])
+	root.size = was
+	await _frames(3)
+	main._hud._close_all()
+	await _frames(10)
+
+
+## Every text within a window can be read to its end: it is on the screen, within its window and its card, and not cut.
+## Whatever is in a list may be scrolled to, so there only the width counts.
+func _whole(what: Control, where: String) -> void:
+	var screen: Rect2 = Rect2(Vector2.ZERO, root.get_node("Ui").screen()).grow(1.5)
+	# The ribbon stands out at the top.
+	var frame := what.get_global_rect().grow_individual(4.0, 60.0, 4.0, 4.0)
+	var bad: PackedStringArray = []
+	if not screen.encloses(what.get_global_rect()):
+		bad.append("the whole of it %s" % what.get_global_rect())
+	for c: Control in what.find_children("*", "Control", true, false):
+		if not c.is_visible_in_tree() or not (c is Label or c is Button or c is RichTextLabel or c is ScrollContainer):
+			continue
+		var r := c.get_global_rect()
+		var name := "%s '%s'" % [c.get_class(), str(c.get("text")).left(30)]
+		var list: Control = load("res://ui/pad/navigator.gd").scroller_of(c)
+		if list == null:
+			if not screen.encloses(r) or not frame.encloses(r):
+				bad.append(name + " outside")
+		elif not list.is_ancestor_of(what) and (r.position.x < list.global_position.x - 2.0 or r.end.x > list.get_global_rect().end.x + 2.0):
+			bad.append(name + " wider than its list")
+		var l := c as Label
+		if l == null or l.text.is_empty():
+			continue
+		if l.clip_text and l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x > l.size.x + 1.0:
+			bad.append(name + " cut")
+		if l.autowrap_mode != TextServer.AUTOWRAP_OFF and l.get_visible_line_count() < l.get_line_count():
+			bad.append(name + " has lines missing")
+		var card := l.get_parent()
+		while card != what and not card is Button:
+			card = card.get_parent()
+		if card is Button and not (card as Control).get_global_rect().grow(1.0).encloses(r):
+			bad.append(name + " sticks out of its card")
+	_check(bad.is_empty(), "%s: %s" % [where, ", ".join(bad.slice(0, 4))])
+
+
 func _belief(hud: Node) -> void:
 	var db: Node = root.get_node("Db")
 	var ui: Node = root.get_node("Ui")
+	# What the server still has to say about earlier orders would undo what is made up below.
+	await create_timer(0.6).timeout
 	hud.open_realm("faith")
 	await _frames(4)
 	var page: Node = hud._windows[0]._page.get_child(0)

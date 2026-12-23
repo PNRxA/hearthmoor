@@ -17,6 +17,18 @@ pub const fn color(f: Faith) -> [u8; 3] {
     }
 }
 
+/// The same for players who cannot tell some colours apart. They differ in brightness as well, whatever kind it is.
+pub const fn safe_color(f: Faith) -> [u8; 3] {
+    match f {
+        Faith::KeptFlame => [0xd5, 0x5e, 0x00],
+        Faith::LongRiver => [0x2e, 0x78, 0xc0],
+        Faith::QuietOrchard => [0x60, 0xdc, 0xb4],
+        Faith::ManyDoors => [0x34, 0x1a, 0x62],
+        Faith::PatientStone => [0x9a, 0x52, 0x7c],
+        Faith::WiderSky => [0xf0, 0xe4, 0x42],
+    }
+}
+
 fn why(e: &Option<CommandError>) -> String {
     e.as_ref().map(ToString::to_string).unwrap_or_default()
 }
@@ -111,9 +123,10 @@ pub fn agents(v: &AgentsView) -> VarDictionary {
 pub fn faiths() -> Array<VarDictionary> {
     dicts((Faith::ALL.iter()).map(|f| {
         let [r, g, b] = color(*f);
+        let [sr, sg, sb] = safe_color(*f);
         dict_of! {
             "id": f.id(), "name": f.name(), "desc": f.def().desc, "saying": f.def().saying,
-            "color": Color::from_rgba8(r, g, b, 255),
+            "color": Color::from_rgba8(r, g, b, 255), "safe_color": Color::from_rgba8(sr, sg, sb, 255),
         }
     }))
 }

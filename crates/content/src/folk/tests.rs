@@ -57,6 +57,8 @@ fn all() -> Vec<(String, &'static str)> {
         ("feuds", FEUD_CAUSES),
         ("friends", FRIEND_CAUSES),
         ("pins", PIN_DIED),
+        ("taken", TAKEN),
+        ("offices", &[NO_LONGER_WAITING, TOOK_OVER_ERRANDS]),
         ("book", BOOK_DIED),
         ("book", BOOK_STATUE),
         ("pins", PIN_FELL),

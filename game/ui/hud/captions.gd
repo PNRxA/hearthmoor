@@ -45,8 +45,10 @@ func _on_heard(id: String, at: Vector2) -> void:
 		return
 	var text := str(TEXTS.get(id, id.replace("_", " ").capitalize()))
 	var where := _where(at) if placed else ""
-	var row: Label = _rows.get(text)
-	if not is_instance_valid(row):
+	# May have faded and be gone by now, which only a value without a type may be.
+	var known: Variant = _rows.get(text)
+	var row: Label = known if is_instance_valid(known) and not (known as Label).is_queued_for_deletion() else null
+	if row == null:
 		row = Ui.label("", "Shadowed")
 		row.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_rows[text] = row

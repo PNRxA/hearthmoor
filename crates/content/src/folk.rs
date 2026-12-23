@@ -148,7 +148,7 @@ impl Fame {
                 news: "{name} has been wounded a second time and is asking who moved the front line.",
                 effects: &[E::UnitHp(0.02)],
                 epitaphs: &[
-                    "Third time was a bed, and a good age.",
+                    "The third time, it was only a bed.",
                     "At ease.",
                     "Held the line, then held a grudge.",
                 ],
@@ -291,7 +291,7 @@ impl Fame {
 }
 
 /// How much of a crop, a cure or a tune one person can be responsible for: no realm gets more from its famous than
-/// this many of them at a time.
+/// this many of them at a time. `folk.gd` and the help panel say the number in words.
 pub const FAMOUS_AT_WORK: usize = 6;
 /// Living people a realm keeps a fuller record of, and stones it keeps in order.
 pub const FAMOUS_MOST: usize = 14;

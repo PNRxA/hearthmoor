@@ -4,6 +4,8 @@ extends SceneTree
 ## Run: godot --headless --path game --script res://tests/pad.gd
 
 const SAVE := "Gamepad Test"
+## The world of somebody else, which we join.
+const HOST := "Gamepad Test Host"
 const TIMEOUT_MS := 60_000
 const WILD_CHOICES: Array[String] = ["mud_bill", "green_shoots", "cold_hearths", "dam_across_the_stream", "meet_stag", "meet_moss",
 	"meet_winter", "meet_alderman", "meet_fathom"]
@@ -28,6 +30,47 @@ class Errors extends Logger:
 		var all := _found.duplicate()
 		_lock.unlock()
 		return all
+
+
+## A line to a server that can be cut.
+class Relay extends Node:
+	var goal := 0
+	var cut := false
+	var _door := TCPServer.new()
+	var _lines: Array[Array] = []
+
+	func open(to: int) -> int:
+		goal = to
+		return _door.get_local_port() if _door.listen(0, "127.0.0.1") == OK else 0
+
+	func hang_up() -> void:
+		for l in _lines:
+			(l[0] as StreamPeerTCP).disconnect_from_host()
+			(l[1] as StreamPeerTCP).disconnect_from_host()
+		_lines.clear()
+
+	func _process(_delta: float) -> void:
+		while _door.is_connection_available():
+			var here := _door.take_connection()
+			if cut:
+				here.disconnect_from_host()
+				continue
+			var there := StreamPeerTCP.new()
+			there.connect_to_host("127.0.0.1", goal)
+			_lines.append([here, there])
+		for l in _lines:
+			var a: StreamPeerTCP = l[0]
+			var b: StreamPeerTCP = l[1]
+			a.poll()
+			b.poll()
+			if a.get_status() == StreamPeerTCP.STATUS_CONNECTED and b.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+				_pass(a, b)
+				_pass(b, a)
+
+	static func _pass(from: StreamPeerTCP, to: StreamPeerTCP) -> void:
+		var n := from.get_available_bytes()
+		if n > 0 and to.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+			to.put_data(from.get_data(n)[1])
 
 
 # Untyped, like in ui.gd: the interface uses autoloads, which do not exist yet when this script is compiled.
@@ -67,7 +110,10 @@ func _initialize() -> void:
 	await _frames(3)
 	_bindings()
 	await _title()
+	await _rebinding()
+	await _network()
 	await _opening()
+	await _errands()
 	await _windows()
 	await _wild()
 	await _refreshing()
@@ -188,6 +234,66 @@ func _all_reachable(where: String) -> void:
 		nav.focus(all[0], true)
 
 
+## Walks to a control with the D-pad alone, as a player would.
+func _walk_to(goal: Control, where: String) -> bool:
+	for i in 80:
+		if not is_instance_valid(goal):
+			break
+		if nav.current == goal:
+			return true
+		var way := _way_to(goal)
+		if way == Vector2.ZERO:
+			break
+		await _press("up" if way == Vector2.UP else ("down" if way == Vector2.DOWN else ("left" if way == Vector2.LEFT else "right")))
+	_fail("%s: the D-pad does not get there from %s" % [where, nav.current])
+	return false
+
+
+## The first push on the shortest way, or roughly in the right direction as long as the goal is out of sight.
+func _way_to(goal: Control) -> Vector2:
+	var from: Control = nav.current
+	if from == null:
+		return Vector2.ZERO
+	var all: Array[Control] = nav.stops()
+	var first: Dictionary = {from: Vector2.ZERO}
+	var todo: Array[Control] = [from]
+	while not todo.is_empty():
+		var c: Control = todo.pop_front()
+		for way in WAYS:
+			var to: Control = nav.next(c, way, all)
+			if to != null and not first.has(to):
+				first[to] = way if c == from else first[c]
+				if to == goal:
+					return first[to]
+				todo.append(to)
+	return Vector2.DOWN if goal.get_global_rect().position.y > from.get_global_rect().position.y else Vector2.UP
+
+
+## Writes with the on-screen keyboard, letter by letter.
+func _write(text: String) -> void:
+	var keys: Control = nav.scope()
+	if keys == null or keys.get_script() != load("res://ui/pad/on_screen_keyboard.gd"):
+		_fail("there are no letters to write '%s' with" % text)
+		return
+	for ch in text:
+		if ch == " ":
+			await _press("north")
+			continue
+		var to := Vector2i(-1, -1)
+		for y in keys._keys.size():
+			for x in keys._keys[y].size():
+				if keys._keys[y][x].text.to_lower() == ch.to_lower():
+					to = Vector2i(x, y)
+		if to.x < 0:
+			_fail("there is no key for '%s'" % ch)
+			return
+		while keys._at.y != to.y:
+			await _press("down")
+		while keys._at.x != to.x:
+			await _press("right")
+		await _press("south")
+
+
 # --- The run ----------------------------------------------------------------------
 
 func _bindings() -> void:
@@ -265,6 +371,147 @@ func _title() -> void:
 	_check(root.gui_get_focus_owner() == null, "nothing keeps the focus")
 
 
+## Changing what the buttons do, with the buttons themselves. Nobody may end up without a way to undo it.
+func _rebinding() -> void:
+	await _press("down")
+	var gear: Button = main._menu._column.get_children().filter(func(b: Button) -> bool: return b.text == "Settings")[0]
+	await _walk_to(gear, "title")
+	await _press("south")
+	var tabs: Control = nav.tabs_of(main._menu._win)
+	for i in tabs.get_child_count():
+		if tabs.selected == "controls":
+			break
+		await _press("r1")
+	_check(tabs.selected == "controls", "the shoulder buttons get to the controls")
+	await _frames(3)
+	var page: Control = main._menu._win.find_children("*", "", true, false).filter(func(n: Node) -> bool:
+		return n.get_script() == load("res://ui/menu/controls_page.gd"))[0]
+	var cell: Button = page._rows["nav_accept"].cells[2]
+	if not await _walk_to(cell, "controls"):
+		return
+	# A change of mind.
+	var ask := func() -> void:
+		await _press("south")
+		_check(await _until(pad.catching), "a row waits for its new button")
+	await ask.call()
+	await _press("east")
+	_check(not pad.catching() and bindings.button_of("nav_accept") == "south" and not bindings.is_own("nav_accept"), "back leaves the button as it was")
+	_check(main._menu._win != null and nav.current == cell, "and does nothing else")
+	await ask.call()
+	pad._catch_until = 0
+	await _frames(3)
+	_check(not pad.catching() and not bindings.is_own("nav_accept"), "so does waiting")
+	# What every window needs cannot be taken away.
+	await _press("west")
+	_check(bindings.button_of("nav_accept") == "south", "the button that presses cannot be cleared")
+	await ask.call()
+	await _press("west")
+	_check(bindings.button_of("nav_accept") == "west" and bindings.button_of("nav_second") == "south", "two actions change places")
+	_check(bindings.conflicts("nav_accept").is_empty(), "so that each keeps a button of its own")
+	if await _walk_to(page._rows["nav_accept"].undo, "undo"):
+		await _press("west")
+	_check(bindings.button_of("nav_accept") == "south" and bindings.button_of("nav_second") == "west", "the new button undoes it all")
+	_check(settings.value("bindings").is_empty(), "with nothing left over")
+	await _press("east")
+	_check(main._menu._win == null, "back still closes the settings")
+	# Settings from before all this was looked after.
+	settings._values["bindings"] = {"nav_accept": {"pad": ""}, "back": {"pad": "north"}, "nav_second": {"pad": "south"}}
+	bindings._repair()
+	bindings.apply()
+	_check(bindings.button_of("nav_accept") == "south" and bindings.button_of("back") == "east" and bindings.conflicts("nav_accept").is_empty(),
+		"a layout nobody could use is repaired")
+	bindings.reset()
+
+
+## Somebody else's world: a server that does not answer, the lobby, and a line that breaks for a moment.
+func _network() -> void:
+	var join: Button = main._menu._column.get_children().filter(func(b: Button) -> bool: return b.text == "Join Game")[0]
+	await _walk_to(join, "title")
+	await _press("south")
+	var win: Control = main._menu._win
+	# What was written comes back when writing is given up.
+	await _walk_to(win._ruler, "join")
+	await _press("south")
+	var name: String = win._ruler.text
+	await _write("ab")
+	_check(win._ruler.text != name, "letters arrive in the field")
+	await _press("east")
+	_check(win._ruler.text == name and nav.scope() == win, "back takes them out again")
+	await _walk_to(win._address, "join")
+	await _press("south")
+	while not win._address.text.is_empty():
+		await _press("west")
+	await _write("127.0.0.1:1")
+	await _press("start")
+	_check(await _until(func() -> bool: return main._notice != null), "nobody lives at that address, which is said")
+	await _frames(2)
+	await _press("south")
+	_check(main._notice != null and nav.scope() == main._notice, "a hasty press does not answer the message")
+	await create_timer(1.2).timeout
+	await _press("east")
+	_check(main._notice != null and main._menu._win == win, "back does not close the window behind the message")
+	await _all_reachable("no connection")
+	var out: Button = main._notice.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Main menu")[0]
+	await _walk_to(out, "no connection")
+	await _press("south")
+	await _frames(3)
+	_check(main._notice == null and nav.scope() != null, "the message can be left")
+	main._menu.close_window()
+
+	# A world with friends in it.
+	var host: Node = ClassDB.instantiate("GameClient")
+	root.add_child(host)
+	host.set_profile("Host", "aldermoor")
+	host.start_solo(HOST, {"new": true, "seed": 7, "size": 128, "ai_civs": 0, "raiders": false, "open": true})
+	var relay := Relay.new()
+	root.add_child(relay)
+	if not await _until(func() -> bool: return host.connect_state() == "playing" and not str(host.host_address()).is_empty()):
+		_fail("nobody could be found to visit")
+		return
+	var port: int = relay.open(int(str(host.host_address()).get_slice(":", 1)))
+	for visit in 2:
+		main._join_server("127.0.0.1:%d" % port, "")
+		if not await _until(func() -> bool: return main._lobby != null):
+			_fail("the lobby never appeared")
+			return
+		await _frames(3)
+		await _press("south")
+		_check(main._lobby != null and main._hud == null and game.connect_state() == "lobby", "a hasty press founds no realm")
+		await create_timer(1.2).timeout
+		await _all_reachable("lobby")
+		if visit == 0:
+			await _press("east")
+			_check(main._lobby == null and main._menu != null and game.connect_state() == "offline", "back leaves the lobby")
+	var found: Button = main._lobby._buttons[0]
+	await _walk_to(found, "lobby")
+	await _press("south")
+	if not await _until(func() -> bool: return main._hud != null and not game.my_buildings("town_center").is_empty()):
+		_fail("the realm next door never appeared")
+		return
+	await create_timer(0.8).timeout
+	var hud: Node = main._hud
+	# The line breaks while the player is busy.
+	relay.cut = true
+	await _press("south")
+	relay.hang_up()
+	_check(await _until(func() -> bool: return main._overlay.visible), "a break is noticed")
+	var began := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - began < 1500:
+		await _press("south")
+		await _press("east")
+	_check(main._hud == hud and game.connect_state() != "offline", "whoever goes on pressing does not leave the game")
+	relay.cut = false
+	_check(await _until(func() -> bool: return game.connect_state() == "playing"), "the line is mended")
+	await _frames(5)
+	_check(main._hud == hud and not main._overlay.visible and nav.scope() == null, "and the buttons belong to the map again")
+	main._leave()
+	await _frames(3)
+	host.leave()
+	host.queue_free()
+	relay.queue_free()
+	await _frames(3)
+
+
 func _opening() -> void:
 	main._start_solo(SAVE, {"seed": 7, "size": 128, "ai_civs": 2, "raiders": false, "open": false})
 	if not await _until(func() -> bool: return main._hud != null and not game.my_buildings("town_center").is_empty()):
@@ -273,10 +520,13 @@ func _opening() -> void:
 	await _frames(10)
 	var hud: Node = main._hud
 	var view: Node = hud.view
+	_check(pad.on, "the gamepad is still in use")
+	_check(view.is_home(), "a game begins at the capital, not in a corner of the map: %s" % view.pad_tile())
 	await _press("l3")
 	await _until(func() -> bool: return view.is_home())
 	await _frames(30)
 	_check(pad.on and nav.scope() == null, "on the map the buttons belong to the map")
+	_check(hud._research._bar.caption == "Pick one", "nobody is told to press keys: %s" % hud._research._bar.caption)
 	var town: Dictionary = game.building(game.my_buildings("town_center")[0])
 	var from: Vector2 = view.pad_tile()
 	_stick(1.0, 0.0)
@@ -420,6 +670,113 @@ func _opening() -> void:
 	_check(db.own().researching == "agriculture", "without giving up the first")
 	await _press("east")
 	_check(hud._windows.is_empty() and nav.scope() == null, "and back to the map")
+
+
+## What people do in windows, from the first press to the last.
+func _errands() -> void:
+	var hud: Node = main._hud
+	var db: Node = root.get_node("Db")
+	# Everybody can be talked to.
+	var heard: Array[String] = []
+	var listen := func(_from: String, _color: int, channel: String, text: String) -> void: heard.append("%s: %s" % [channel, text])
+	game.connect("chat_received", listen)
+	for i in 3:
+		await _wheel("back", "Chat")
+		_check(hud._chat.is_open, "the wheel opens the chat")
+		await create_timer(0.7).timeout
+		while hud._chat._channel != i:
+			await _press("r2")
+		await _write("hi")
+		_check(hud._chat._input.text == "Hi", "letters arrive in the chat: '%s'" % hud._chat._input.text)
+		await _press("start")
+		var channel: String = hud._chat.CHANNELS[i]
+		_check(await _until(func() -> bool: return heard.has(channel + ": Hi")), "%s can be talked to: %s" % [channel, heard])
+		_check(not hud._chat.is_open and nav.scope() == null, "sending closes the chat")
+	await _wheel("back", "Chat")
+	await _press("east")
+	_check(not hud._chat.is_open and nav.scope() == null and hud._windows.is_empty(), "back closes the chat, and nothing else")
+	game.disconnect("chat_received", listen)
+	await _wheel("back", "Players")
+	_check(hud._players.visible, "the wheel shows who is here")
+	await _press("east")
+	_check(not hud._players.visible and hud._windows.is_empty(), "back puts the list away")
+
+	game.set_speed(0)
+	await _until(func() -> bool: return int(game.world().speed) == 0)
+	await create_timer(0.6).timeout
+	# Nobody has been met yet, so the window has to be told whom to show. The server's refusals prove that orders arrive.
+	var refused: Array[String] = []
+	var note := func(_seq: int, name: String, _why: String) -> void: refused.append(name)
+	game.connect("command_failed", note)
+	var other: int = game.civs().filter(func(c: Dictionary) -> bool: return int(c.id) != game.my_civ())[0].id
+	await _wheel("back", "Diplomacy")
+	var dip: Control = hud._windows[0]
+	dip._selected = other
+	dip._show()
+	await _frames(4)
+	var good: Control = nav.stops().filter(func(c: Control) -> bool: return str(c.get_meta("nav_id", "")) == "You give wood")[0]
+	await _walk_to(good, "goods")
+	for i in 3:
+		await _press("south")
+	_check(int(dip._give.get("wood", 0)) == 30, "three presses are thirty logs: %s" % dip._give)
+	await _press("west")
+	_check(int(dip._give.get("wood", 0)) == 20, "and one less with the other button")
+	var send: Button = dip._detail.get_child(-1)
+	await _walk_to(send, "goods")
+	await _press("south")
+	_check(dip._give.is_empty() and await _until(func() -> bool: return refused.has("send_gift")), "the gift is sent: %s" % [refused])
+	while tabs_page(dip) != "agents":
+		await _press("r1")
+	var one := func(id: int, state: String) -> Dictionary: return {"id": id, "name": "Wren %d" % id, "face": 1, "quirk": "Hats.", "level": 1, "done": 0,
+		"lessons": 2, "state": state, "by": other, "ransom": 5, "ticks_left": 500, "mission": "borrow", "town": 900, "place": "Elsewhere"}
+	var agents: Dictionary = db.own().agents
+	agents.most = 3
+	agents.agents = [one.call(10, "working"), one.call(11, "captive"), one.call(12, "home")]
+	dip._agents.refresh()
+	await _frames(4)
+	for a: Array in [[10, "recall_agent"], [11, "ransom_agent"]]:
+		await _walk_to(dip._agents._cards[12].box, "agents")
+		await _walk_to(dip._agents._cards[a[0]].act, "agents")
+		_check(not nav.current.disabled, "%s can be pressed" % a[1])
+		await _press("south")
+		_check(await _until(func() -> bool: return refused.has(a[1])), "%s is asked for: %s" % [a[1], refused])
+	await _all_reachable("agents abroad")
+	game.disconnect("command_failed", note)
+	await _press("east")
+
+	# A decision that comes up in the middle of something else.
+	var id: String = db.list("dilemmas")[0].id
+	hud.view.select_building(game.my_buildings("town_center")[0])
+	await _frames(3)
+	await _press("down")
+	var lens: Button = hud._right.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.icon == root.get_node("Ui").icon("zoom_out"))[0]
+	await _walk_to(lens, "screen")
+	await create_timer(0.7).timeout
+	await _press("south")
+	db.own().dilemma = {"dilemma": id, "ticks_left": 900}
+	hud._on_dilemma(id)
+	await _frames(2)
+	var win: Control = hud._dilemma
+	_check(win != null, "a decision comes up")
+	for i in 4:
+		await _press("south")
+		await create_timer(0.15).timeout
+	_check(hud._dilemma == win and hud._windows.has(win), "going on pressing does not answer it")
+	await create_timer(1.0).timeout
+	await _press("south")
+	_check(hud._dilemma == null, "a calm press does")
+	db.own().dilemma = null
+	hud._close_all()
+	await _frames(3)
+	while nav.scope() != null:
+		await _press("east")
+	await _press("east")
+	game.set_speed(1)
+	await _until(func() -> bool: return int(game.world().speed) == 1)
+
+
+func tabs_page(win: Control) -> String:
+	return nav.tabs_of(win).selected
 
 
 ## Every window of the game, each of its pages, through focus alone.
@@ -619,6 +976,15 @@ func _comfort() -> void:
 	_check(await _until(func() -> bool: return int(game.world().speed) == 0), "the world can wait while a window is open")
 	hud.toggle_panel("realm")
 	_check(await _until(func() -> bool: return int(game.world().speed) == 1), "and goes on afterwards")
+	# From one window to the next, and with the menu among them.
+	await _press("start")
+	_check(await _until(func() -> bool: return int(game.world().speed) == 0), "the menu stops the world")
+	hud.open_window(load("res://ui/menu/settings_win.gd").new())
+	await create_timer(0.8).timeout
+	_check(int(game.world().speed) == 0, "which stays so in the settings")
+	while not hud._windows.is_empty():
+		await _press("east")
+	_check(await _until(func() -> bool: return int(game.world().speed) == 1), "until the last of them closes")
 	settings.put("rest_in_windows", false)
 	settings.put("half_speed", true)
 	hud.do_action("speed_down")
@@ -632,6 +998,13 @@ func _comfort() -> void:
 	hud._hear("sword_hit", Vector2(-50, 40))
 	await _frames(1)
 	_check(hud._captions.get_child_count() > 0 and hud._captions.get_child(-1).text.begins_with("[Blades clash, to the "), "sounds have captions")
+	# The same sound again, once its line has gone.
+	_check(await _until(func() -> bool: return hud._captions.get_child_count() == 0), "captions go away")
+	hud._hear("sword_hit", Vector2(-50, 40))
+	await _frames(1)
+	_check(hud._captions.get_child_count() > 0, "and come back")
+	hud._group_keys[3] = PackedInt32Array(game.my_units("scout"))
+	hud._chat._on_chat("Agnes", 1, "world", "Remember this")
 	for s: Array in [["text_size", 1.5], ["plain_font", true], ["high_contrast", true], ["palette", "red_green"], ["palette", "blue_yellow"], ["markers", true],
 			["reduced_motion", true], ["reduced_flashing", true], ["tap_drag", true], ["ui_scale", 1.5]]:
 		hud = main._hud
@@ -644,6 +1017,8 @@ func _comfort() -> void:
 		await _frames(4)
 	_check(ui.theme.default_font_size > 16 and ui.GOOD != Color("b4d468"), "letters and colours are different now")
 	hud = main._hud
+	_check(hud._group_keys.has(3) and hud._chat._log.any(func(l: Dictionary) -> bool: return l.text == "Remember this"),
+		"groups and what was said are still known in the new interface")
 	for id: String in hud.PANELS:
 		hud.toggle_panel(id)
 		await _all_reachable("%s in large letters" % id)
@@ -713,8 +1088,9 @@ func _click(at: Vector2) -> void:
 # --- Helpers -----------------------------------------------------------------------
 
 func _forget() -> void:
-	if game.list_saves().any(func(s: Dictionary) -> bool: return s.name == SAVE):
-		game.delete_save(SAVE)
+	for name: String in [SAVE, HOST]:
+		if game.list_saves().any(func(s: Dictionary) -> bool: return s.name == name):
+			game.delete_save(name)
 
 
 func _frames(n: int) -> void:

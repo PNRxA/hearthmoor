@@ -95,7 +95,7 @@ impl Feature {
             Feature::None | Feature::Stumps | Feature::Saplings | Feature::Charred | Feature::BeaverDam => None,
         }
     }
-    /// Clearing the tile for a building is allowed (deposits stay put).
+    /// Clearing the tile for a building or a road is allowed (deposits stay put).
     pub const fn clearable(self) -> bool {
         matches!(
             self,
@@ -108,6 +108,7 @@ impl Feature {
                 | Feature::Stumps
                 | Feature::Saplings
                 | Feature::Charred
+                | Feature::BeaverDam
         )
     }
     /// Woodland that will be woodland again if nobody builds on it.

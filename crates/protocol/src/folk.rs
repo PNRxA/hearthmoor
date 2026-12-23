@@ -91,6 +91,8 @@ pub struct PersonDetail {
     /// Oldest first.
     pub tale: Vec<PageView>,
     pub fame: Vec<Fame>,
+    /// The titles among them that help the realm. Only so many do at a time.
+    pub helps: Vec<Fame>,
     pub pinned: bool,
 }
 
@@ -112,8 +114,12 @@ pub struct NotableView {
     pub look: u8,
     pub age: u8,
     pub fame: Vec<Fame>,
-    /// Where they live, or stand guard.
+    /// The titles among them that help the realm.
+    pub helps: Vec<Fame>,
+    /// Where they live.
     pub at: Option<TilePos>,
+    /// The squad they are with, or the ship it is aboard.
+    pub unit: Option<UnitId>,
     /// The latest page of their story.
     pub latest: String,
     pub pinned: bool,
@@ -158,7 +164,7 @@ pub struct FolkView {
     pub notables: Vec<NotableView>,
     /// Those whose lives we follow, famous or not.
     pub pins: Vec<NotableView>,
-    /// Ours, and those of others that we have come across.
+    /// Those in sight, and the others as we last saw them.
     pub stones: Vec<StoneView>,
     pub bonds: Vec<BondView>,
     /// Latest last.

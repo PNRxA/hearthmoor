@@ -72,13 +72,15 @@ func _fill(p: Dictionary, h: Dictionary) -> void:
 	clock.theme_type_variation = "Bad" if raging and bool(h["ours"]) else "Muted"
 	var note: Label = p["note"]
 	var n := int(h["exposed"])
-	if bool(h["ours"]):
+	# Once it is over, only a neighbour's trouble keeps it here.
+	var mine := bool(h["ours"]) and str(h["stage"]) != "aftermath"
+	if mine:
 		note.text = Wild.readiness(h)
 	else:
-		var to := _hud.civ(int(((h["aid"] as Array)[0] as Dictionary)["to"]))
+		var to := _hud.civ(Wild.needy(h))
 		note.text = "%s could use help" % str(to.get("name", "A neighbour"))
 	var bar: Meter = p["bar"]
-	bar.visible = bool(h["ours"]) and n > 0
+	bar.visible = mine and n > 0
 	var share := float(h["ready"]) / maxf(1.0, n)
 	bar.set_value(share)
 	bar.fill = "green" if share >= 0.7 else ("gold" if share >= 0.35 else "red")

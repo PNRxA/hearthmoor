@@ -98,6 +98,11 @@ func leave_hud() -> void:
 	_for_card = false
 
 
+## Whether a window belongs to the game, and not to what lies over it, like a lost connection.
+func has_window(w: Control) -> bool:
+	return hud._windows.has(w)
+
+
 func turns_windows() -> bool:
 	return not hud._panel_id.is_empty()
 
@@ -208,7 +213,7 @@ func _order() -> void:
 func back() -> void:
 	if bool(hud.view.pad_cancel()):
 		return
-	if hud._windows.is_empty() and hud._mode.is_empty() and hud._build.open_category.is_empty() and not hud._overlays.visible and not hud._selection.has_selection():
+	if hud._windows.is_empty() and not hud._players.visible and hud._mode.is_empty() and hud._build.open_category.is_empty() and not hud._overlays.visible and not hud._selection.has_selection():
 		return
 	hud._back()
 

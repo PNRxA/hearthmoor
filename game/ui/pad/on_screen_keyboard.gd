@@ -12,7 +12,14 @@ var _shown: Label
 var _keys: Array[Array] = []
 var _at := Vector2i(0, 1)
 var _shift := false
-var _mark: FocusFrame
+## What the field said before, for those who change their mind.
+var _was := ""
+
+
+## Whether somebody is typing into this field already.
+static func serves(line: LineEdit) -> bool:
+	var k := Pad.nav.scope() as OnScreenKeyboard
+	return k != null and k._line == line
 
 
 static func open(line: LineEdit) -> void:
@@ -23,6 +30,7 @@ static func open(line: LineEdit) -> void:
 
 func _init(line: LineEdit) -> void:
 	_line = line
+	_was = line.text
 
 
 func _ready() -> void:
@@ -86,8 +94,16 @@ func _on_pad() -> void:
 
 
 func pad_hints() -> Array[Array]:
-	return [["nav_accept", "Type"], ["nav_second", "Delete"], ["nav_tips", "Space"], ["nav_prev_window", "Capitals"], ["nav_prev_tab+nav_next_tab", "Move"],
-		["pad_menu", "Done"], ["back", "Cancel"]]
+	var out: Array[Array] = [["nav_accept", "Type"], ["nav_second", "Delete"], ["nav_tips", "Space"], ["pad_menu", "Done"], ["back", "Cancel"],
+		["nav_prev_window", "Capitals"], ["nav_prev_tab+nav_next_tab", "Move"]]
+	if not _choice().is_empty():
+		out.push_front(["nav_next_window", str((_choice()[0] as Callable).call())])
+	return out
+
+
+## A field may offer something to choose while typing, as meta "type_choice": `[name of what is chosen, choose the next]`.
+func _choice() -> Array:
+	return _line.get_meta("type_choice") if is_instance_valid(_line) and _line.has_meta("type_choice") else []
 
 
 func pad_action(action: String, pressed: bool) -> bool:
@@ -111,6 +127,10 @@ func pad_action(action: String, pressed: bool) -> bool:
 			_press_key("Space")
 		"nav_prev_window":
 			_press_key("Shift")
+		"nav_next_window":
+			if not _choice().is_empty():
+				Sound.play("ui_tab")
+				(_choice()[1] as Callable).call()
 		"nav_prev_tab":
 			_line.caret_column -= 1
 		"nav_next_tab":
@@ -118,6 +138,9 @@ func pad_action(action: String, pressed: bool) -> bool:
 		"pad_menu":
 			_press_key("Done")
 		"back":
+			if is_instance_valid(_line) and _line.text != _was:
+				_line.text = _was
+				_line.text_changed.emit(_was)
 			_end(false)
 	_refresh()
 	return true
@@ -160,7 +183,12 @@ func _refresh() -> void:
 		for b: Button in row:
 			b.text = b.text.to_upper() if _shift else b.text.to_lower()
 	var t := _line.text
+	# What is secret on the field stays secret here.
+	if _line.secret:
+		t = "*".repeat(t.length())
 	_shown.text = t.insert(clampi(_line.caret_column, 0, t.length()), "|")
+	if not _choice().is_empty():
+		_shown.text = "%s: %s" % [(_choice()[0] as Callable).call(), _shown.text]
 	for y in _keys.size():
 		for x in _keys[y].size():
 			var b: Button = _keys[y][x]

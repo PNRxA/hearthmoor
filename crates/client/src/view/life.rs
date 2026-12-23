@@ -134,7 +134,7 @@ pub fn torch(c: &Ctx, l: &mut Layers, u: &UnitView, bearer: Vector2, middle: Vec
     // People take a while to find the matches.
     if dark > 0.1 + 0.4 * seed {
         let at = Vector2::new(c.cam.snap(bearer.x + 6.0), c.cam.snap(bearer.y - 5.0));
-        let q = Quad::new(torch.at(c.t + seed * 3.0), at.x, at.y);
+        let q = Quad::new(torch.at(c.t * comfort::flame_beat() + seed * 3.0), at.x, at.y);
         l.sorted.push_at(bearer.y + 0.6, q.flags(flag::UNLIT));
     }
 }

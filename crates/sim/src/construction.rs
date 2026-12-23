@@ -1,5 +1,6 @@
 //! Placing, finishing, repairing and losing buildings, and laying roads.
 
+use crate::folk::Fate;
 use crate::land::gap;
 use crate::mods::wonder_effects;
 use crate::*;
@@ -311,6 +312,9 @@ impl Sim {
                 continue;
             }
             if self.tile(p).feature != Feature::None {
+                if self.tile(p).feature == Feature::BeaverDam {
+                    self.dam_breaks(p);
+                }
                 self.land.set_feature(p, Feature::None);
                 self.refresh_sites(p.center());
             }
@@ -410,7 +414,9 @@ impl Sim {
         }
         let c = usize::from(civ.0);
         self.civs[c].pay(kind.def().cost)?;
-        self.units.remove(unit.0);
+        if let Some(u) = self.units.remove(unit.0) {
+            self.folk.end(&u, Fate::Settled, u.crew());
+        }
         self.civs[c].pop += UnitKind::Settler.def().pop;
         let id = self.place(civ, kind, at);
         let name = self.town_name(self.civs[c].culture_kind);

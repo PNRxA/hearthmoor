@@ -21,7 +21,7 @@ func _ready() -> void:
 	add_child(v)
 	_icon = Ui.img(null, 32)
 	_name = Ui.label("")
-	_name.clip_text = true
+	_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bar = Meter.new(16, "blue")
 	var right := Ui.vbox(0, [_name, _bar])

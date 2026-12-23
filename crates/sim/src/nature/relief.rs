@@ -1,6 +1,6 @@
 //! Neighbours in need, and the answers to what the wild asks.
 
-use super::hazards::{Event, article};
+use super::hazards::{Event, Toll, article};
 use super::*;
 use CommandError as Er;
 
@@ -21,10 +21,12 @@ impl Sim {
         let (me, them) = (CivId(c as u16), CivId(to as u16));
         c != to
             && self.tick >= e.begins()
-            && e.toll.get(&them.0).is_some_and(|t| t.exposed > t.ready)
+            && e.toll.get(&them.0).is_some_and(Toll::needs_help)
             && !self.civs[to].fallen
             && self.civs[c].met.contains(&them.0)
             && self.relation(me, them) != Relation::War
+            // The same carts going to and fro help nobody.
+            && !e.aid.contains(&(them.0, me.0))
     }
 
     pub(super) fn aid_views(&self, c: usize, e: &Event) -> Vec<AidView> {
@@ -101,9 +103,11 @@ impl Sim {
     // -- dilemmas --
 
     /// Whether what the wild wants to know still makes sense.
-    pub(crate) fn wild_story_fits(&self, d: Dilemma) -> bool {
+    pub(crate) fn wild_story_fits(&self, c: usize, d: Dilemma) -> bool {
         match d.legend() {
-            Some(l) => self.legend_free(l),
+            // Stewards leave such things to whoever comes home.
+            Some(l) => self.legend_free(l) && self.civs[c].controller != Controller::Steward,
+            None if d == Dilemma::DamAcrossTheStream => self.dam_in_question(CivId(c as u16)).is_some(),
             None => self.wildness().is_some(),
         }
     }
@@ -114,6 +118,10 @@ impl Sim {
         let day = TICKS_PER_DAY;
         if let Some(l) = d.legend() {
             return self.meeting(c, d, l, option);
+        }
+        if d == Dilemma::DamAcrossTheStream && !self.beavers_of(me, option < 2) {
+            self.civs[c].refund(crate::stories::price(d, option), 1.0);
+            return "By the time anybody gets there, the beavers have moved on and taken the best sticks.".into();
         }
         match (d, option) {
             (Dilemma::MudBill, 0) => {
@@ -155,16 +163,13 @@ impl Sim {
                 "People wear everything they own. From behind, nobody can tell who is who.".into()
             }
             (Dilemma::DamAcrossTheStream, 0) => {
-                self.beavers_of(me, true);
                 "The miller moves his wheel four yards. The beavers move it back.".into()
             }
             (Dilemma::DamAcrossTheStream, 1) => {
-                self.beavers_of(me, true);
                 self.add_culture(c, 40.0);
                 "The planks are inspected, gnawed to a better length, and accepted: +40 culture.".into()
             }
             (Dilemma::DamAcrossTheStream, _) => {
-                self.beavers_of(me, false);
                 self.civs[c].gain(Wood, 70.0);
                 "It takes ten people all day. The beavers watch, then leave, and one of them shakes her head: +70 wood."
                     .into()

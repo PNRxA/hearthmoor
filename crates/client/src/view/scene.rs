@@ -360,7 +360,13 @@ fn draw_building(c: &Ctx, l: &mut Layers, b: &BuildingView, at: Vector2) {
     );
     let see_through = sprite.oy > 40 && !hovered && !selected && c.focus.iter().any(|p| behind.contains_point(*p));
     let body = if see_through { 0.38 } else { 1.0 };
-    let (sx, sy) = c.effects.pop(b.at).map_or((1.0, 1.0), pop_scale);
+    let (sx, sy) = c.effects.pop(b.at).map_or((1.0, 1.0), |a| {
+        if comfort::reduced_motion() {
+            (1.0, 1.0)
+        } else {
+            pop_scale(a)
+        }
+    });
     // Re-anchor at the middle of the south edge, so scaling grows from the ground.
     let plant = |mut s: Sprite| {
         s.ox += (size * T / 2.0) as i16;
@@ -439,12 +445,13 @@ fn draw_building(c: &Ctx, l: &mut Layers, b: &BuildingView, at: Vector2) {
     let hurt = 1.0 - b.hp / b.max_hp.max(1.0);
     if burning || (hurt > 0.5 && !low) {
         let n = if burning { 2 + size as i32 } else { 1 };
+        let beat = comfort::flame_beat();
         for i in 0..n {
             let (fx, fy) = (hashf(b.id.0 as i32, i, 51), hashf(b.id.0 as i32, i, 52));
             let p = Vector2::new(at.x + 4.0 + fx * (size * T - 8.0), foot.y - 5.0 - fy * size * T * 0.8);
             l.sorted.push_at(
                 depth + 0.5,
-                Quad::new(c.art.fx.fire.at(c.t + fx * 3.0), p.x.round(), p.y.round()).flags(flag::UNLIT),
+                Quad::new(c.art.fx.fire.at(c.t * beat + fx * 3.0), p.x.round(), p.y.round()).flags(flag::UNLIT),
             );
             if i < 2 {
                 smoke(c, l, p - Vector2::new(0.0, 7.0), depth, 5, fx, Tint::Soot, 0.8);

@@ -61,6 +61,8 @@ func _card(d: Dictionary) -> Button:
 	var id := str(d["id"])
 	var b := Ui.button("", "", _choose.bind(id), "CardButton")
 	b.toggle_mode = true
+	b.accessibility_name = str(d["name"])
+	b.accessibility_description = "%s %s" % [d["desc"], d["goal"]]
 	b.custom_minimum_size = CARD
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var pic := TextureRect.new()
@@ -69,9 +71,7 @@ func _card(d: Dictionary) -> Button:
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var name := Ui.label(str(d["name"]), "Ink")
-	name.clip_text = true
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var name := Ui.para(str(d["name"]), "Ink")
 	var row := Ui.hbox(4, [name])
 	name.custom_minimum_size.x = 100
 	var best := Trials.best(id)
@@ -83,6 +83,7 @@ func _card(d: Dictionary) -> Button:
 	var v := Ui.vbox(2, [pic, row])
 	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 5)
 	b.add_child(v)
+	TownsPage._grow(b, v)
 	return b
 
 

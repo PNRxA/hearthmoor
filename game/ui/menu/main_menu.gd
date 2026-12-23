@@ -130,7 +130,8 @@ func close_window() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("back") and _win != null:
+	# Not while something else lies over it, like the news that a server does not answer.
+	if event.is_action_pressed("back") and _win != null and Pad.nav.scope() == _win:
 		_win.close()
 		get_viewport().set_input_as_handled()
 

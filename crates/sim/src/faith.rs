@@ -4,6 +4,7 @@
 //! speak for the faith their town keeps; neighbours, traders and pilgrims carry it further. A flock drifts slowly
 //! towards what it hears, and nobody loses anything by it.
 
+use crate::folk::Fate;
 use crate::mods::mult;
 use crate::*;
 use CommandError as Er;
@@ -647,7 +648,9 @@ impl Sim {
     /// Pilgrims who found no way anywhere become citizens again, and give back the sandwiches.
     fn go_home(&mut self, i: usize, civ: CivId) {
         let (id, at) = (self.units[i].id, self.units[i].pos.tile());
-        self.units.remove(id.0);
+        if let Some(u) = self.units.remove(id.0) {
+            self.folk.end(&u, Fate::Dismissed, u.crew());
+        }
         let text = "Your pilgrims have given up and gone home. The sandwiches are back in the pantry.";
         self.tell(civ, NoticeKind::Info, text, Some(at));
         let def = UnitKind::Pilgrim.def();
@@ -681,7 +684,9 @@ impl Sim {
         let times = if holy { 1.5 } else { 1.0 } * if crowded { 0.5 } else { 1.0 };
         let gold = ((14.0 + far * 0.4) * times * mult(self.civs[c].mods.trade)).round();
         let culture = ((10.0 + far * 0.25) * times).round();
-        self.units.remove(unit.0);
+        if let Some(u) = self.units.remove(unit.0) {
+            self.folk.end(&u, Fate::Dismissed, u.crew());
+        }
         self.civs[c].pop += UnitKind::Pilgrim.def().pop;
         self.civs[c].gain(Resource::Gold, gold);
         self.add_culture(c, culture);

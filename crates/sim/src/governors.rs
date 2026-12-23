@@ -238,6 +238,12 @@ impl Sim {
         if self.civs[c].life.governors.len() >= self.chairs(c) {
             return Err(Er::NoChair);
         }
+        let wanted = self.civs[c].life.candidates[choice].name().to_string();
+        self.vacate(c);
+        if self.civs[c].life.candidates[choice].name() != wanted {
+            // They have died in the meantime. Somebody else is sitting there.
+            return Err(Er::Gone);
+        }
         let fee = self.governor_fee(c);
         self.civs[c].pay(&[(Resource::Gold, fee)])?;
         let now = self.tick;

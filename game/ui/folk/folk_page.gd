@@ -34,12 +34,13 @@ func _init(hud: Hud) -> void:
 
 func refresh() -> void:
 	var f := Folk.own()
-	var key := str([f["notables"], f["pins"], f["bonds"], f["stones"], f["children"], f["elders"]])
+	var key := str([f["notables"], f["pins"], f["bonds"], f["stones"], f["children"], f["elders"], f["couples"], f["away"]])
 	if key == _key:
 		return
 	_key = key
-	_count.text = "%d children, %d elders, %d couples, and %d away with the squads. Everyone here has a birthday every season, which makes for a good deal of cake." % [
-		int(f["children"]), int(f["elders"]), int(f["couples"]), int(f["away"])]
+	_count.text = "%s, %s, %s, and %d away with the squads. Everyone here has a birthday every season, which makes for a good deal of cake." % [
+		_some(f["children"], "1 child", "%d children"), _some(f["elders"], "1 elder", "%d elders"), _some(f["couples"], "1 couple", "%d couples"),
+		int(f["away"])]
 	HudWin.clear(_famous)
 	for n: Dictionary in f["notables"]:
 		_famous.add_child(_card(n))
@@ -65,11 +66,14 @@ func refresh() -> void:
 		_stones.add_child(Ui.para("No graves and no statues. Everyone worth remembering is still here to be asked."))
 
 
+static func _some(n: int, one: String, many: String) -> String:
+	return one if n == 1 else many % n
+
+
 func _card(n: Dictionary) -> Control:
 	var b := Ui.button("", "", func() -> void:
 		Folk.show(_hud, int(n["id"]))
-		if (n["at"] as Vector2i).x >= 0:
-			_hud.view.focus_tile(n["at"] as Vector2i), "CardButton")
+		Folk.fly_to(_hud, n), "CardButton")
 	b.accessibility_name = str(n["name"])
 	b.set_meta("nav_id", "person %d" % int(n["id"]))
 	var titles := ", ".join((n["fame"] as Array).map(func(f: String) -> String: return Db.label("fame", f)))
@@ -88,7 +92,7 @@ func _card(n: Dictionary) -> Control:
 	var grow := func() -> void: b.custom_minimum_size.y = maxf(92.0, row.get_combined_minimum_size().y + 22.0)
 	row.minimum_size_changed.connect(grow)
 	grow.call_deferred()
-	var tip := "%s\n%s" % [n["name"], "\n---\n".join((n["fame"] as Array).map(func(f: String) -> String: return Folk.fame_tip(f)))]
+	var tip := "%s\n%s" % [n["name"], Folk.fame_tips(n)]
 	if not titles.is_empty():
 		Ui.tip(b, tip)
 	return b

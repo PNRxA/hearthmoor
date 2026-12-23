@@ -429,3 +429,303 @@ fn newcomers_are_spared_the_worst() {
     run(&mut sim, 190);
     assert_eq!(sim.buildings.get(hut.0).unwrap().hp, 1.0);
 }
+
+/// Puts one herd of a kind on a tile and sends the others away.
+fn only_herd(sim: &mut Sim, kind: Beast, at: TilePos) {
+    sim.nature.herds.retain(|h| h.kind == kind);
+    sim.nature.herds.truncate(1);
+    let i = sim.land.idx(at) as u32;
+    sim.nature.herds[0].place(at, i);
+}
+
+/// Lets a beast with a name stand where a realm sees it, long enough for some glimpses.
+fn show(sim: &mut Sim, l: Legend, at: TilePos, glimpses: u32) {
+    let i = sim.land.idx(at) as u32;
+    for _ in 0..glimpses {
+        let t = sim.nature.tales.iter_mut().find(|t| t.legend == l).unwrap();
+        (t.stirs, t.moves, t.home, t.leg) = (0, u64::MAX, i, Walk::resting(at));
+        run(sim, 102);
+    }
+}
+
+#[test]
+fn a_saga_goes_on_without_the_beasts() {
+    let mut sim = valley(11, Some(Wildness::Normal));
+    let k = SAGA.iter().position(|s| s.goal == SagaGoal::Sightings).unwrap() as u8;
+    sim.civs[0].life.saga = k;
+    run(&mut sim, 60);
+    assert_eq!(sim.civs[0].life.saga, k, "there is still something to see");
+    for l in Legend::ALL {
+        assert!(sim.settle_legend(1, *l, LegendFate::Hunted));
+    }
+    run(&mut sim, 60);
+    assert!(
+        sim.civs[0].life.saga > k,
+        "nothing is left to see, so the story moves on"
+    );
+}
+
+#[test]
+fn nobody_settles_with_a_beast_while_the_ruler_is_away() {
+    let mut sim = valley(11, Some(Wildness::Normal));
+    let home = sim.capital(A).unwrap();
+    let at = TilePos::new(home.x + 5, home.y);
+    let stag = |s: &Sim| {
+        s.nature
+            .tales
+            .iter()
+            .find(|t| t.legend == Legend::LanternStag)
+            .unwrap()
+            .clone()
+    };
+    sim.civs[0].controller = Controller::Steward;
+    show(&mut sim, Legend::LanternStag, at, 5);
+    assert_eq!((stag(&sim).fate, sim.sightings(0)), (LegendFate::Wild, 0));
+    // At home, but asleep.
+    sim.civs[0].controller = Controller::Human;
+    show(&mut sim, Legend::LanternStag, at, 3);
+    let open = |s: &Sim| s.civs[0].dilemma.map(|d| d.0) == Some(Dilemma::MeetStag);
+    let mut asked = 0;
+    for _ in 0..8 {
+        asked += u32::from(open(&sim));
+        show(&mut sim, Legend::LanternStag, at, 1);
+        assert_eq!(stag(&sim).fate, LegendFate::Wild, "silence settles nothing");
+    }
+    assert!(asked >= 2, "and it can be met again: {asked}");
+    // A steward finds the question on the table and leaves it there.
+    while !open(&sim) {
+        show(&mut sim, Legend::LanternStag, at, 1);
+    }
+    sim.civs[0].controller = Controller::Steward;
+    run(&mut sim, 120);
+    assert!(!open(&sim));
+    assert_eq!(stag(&sim).fate, LegendFate::Wild);
+}
+
+#[test]
+fn an_answer_about_a_dam_is_about_that_dam() {
+    let mut sim = valley(11, Some(Wildness::Normal));
+    let (a, z) = (sim.capital(A).unwrap(), sim.capital(Z).unwrap());
+    // As far from both as the map allows.
+    let away = |p: &TilePos| p.center().dist(a.center()).min(p.center().dist(z.center()));
+    let second = (0..sim.land.tiles.len())
+        .map(|i| sim.land.pos_of(i))
+        .filter(|p| p.x > 5 && p.y > 5 && p.x < 115 && p.y < 115)
+        .max_by(|p, q| away(p).total_cmp(&away(q)))
+        .unwrap();
+    put(&mut sim, A, B::TownCenter, second);
+    sim.nature.herds.retain(|h| h.kind == Beast::Beavers);
+    let one = sim.nature.herds[0].clone();
+    sim.nature.herds = vec![one.clone(), one];
+    // Theirs, by invitation, and ours, beside the second town.
+    let dams = [TilePos::new(z.x + 6, z.y), TilePos::new(second.x + 5, second.y)];
+    for (k, p) in dams.into_iter().enumerate() {
+        sim.land.set_feature(p, Feature::BeaverDam);
+        let i = sim.land.idx(p) as u32;
+        sim.nature.herds[k].dams(p, i, k == 0);
+    }
+    let dam = |s: &Sim, k: usize| s.tile(dams[k]).feature == Feature::BeaverDam;
+    assert!(sim.wild_story_fits(0, Dilemma::DamAcrossTheStream));
+    sim.civs[0].stock[Resource::Wood.index()] = 50.0;
+    let wood = sim.civs[0].has(Resource::Wood);
+    sim.wild_story(0, Dilemma::DamAcrossTheStream, 2);
+    assert!(dam(&sim, 0), "the neighbours keep theirs");
+    assert!(!dam(&sim, 1));
+    assert!(sim.civs[0].has(Resource::Wood) > wood);
+    // Asked too late, it costs and brings nothing.
+    let wood = sim.civs[0].has(Resource::Wood);
+    sim.wild_story(0, Dilemma::DamAcrossTheStream, 2);
+    assert!(dam(&sim, 0));
+    assert_eq!(sim.civs[0].has(Resource::Wood), wood);
+    assert!(!sim.wild_story_fits(0, Dilemma::DamAcrossTheStream));
+}
+
+#[test]
+fn a_bridge_may_replace_a_dam() {
+    let mut sim = valley(11, Some(Wildness::Normal));
+    let home = sim.capital(A).unwrap();
+    meadow(&mut sim, home.center(), 12.0);
+    let p = TilePos::new(home.x + 5, home.y);
+    let i = sim.land.idx(p);
+    sim.land.tiles[i].terrain = Terrain::Water;
+    sim.land.set_feature(p, Feature::BeaverDam);
+    only_herd(&mut sim, Beast::Beavers, p);
+    sim.nature.herds[0].dams(p, i as u32, true);
+    assert!(sim.dammed(p.center(), 3.0));
+    assert_eq!(sim.command(A, &Command::BuildRoad { tiles: vec![p] }), Ok(()));
+    run(&mut sim, 20);
+    assert!(sim.tile(p).road && sim.tile(p).feature == Feature::None);
+    assert!(!sim.dammed(p.center(), 3.0), "the beavers have noticed");
+}
+
+#[test]
+fn a_neighbours_house_does_not_blind_the_watch() {
+    let mut sim = valley(11, Some(Wildness::Normal));
+    let home = sim.capital(A).unwrap();
+    meadow(&mut sim, home.center(), 22.0);
+    let q = TilePos::new(home.x + 9, home.y);
+    // Theirs comes first in the books.
+    put(&mut sim, Z, B::House, TilePos::new(q.x + 5, q.y));
+    let sheep = put(&mut sim, A, B::Pasture, q);
+    put(&mut sim, A, B::Watchtower, TilePos::new(q.x, q.y + 5));
+    let at = TilePos::new(q.x + 4, q.y + 3);
+    only_herd(&mut sim, Beast::Wolves, at);
+    let until = sim.tick + 90 * SECOND;
+    sim.nature.herds[0].embolden(until);
+    for _ in 0..60 {
+        run(&mut sim, 1);
+        assert_ne!(sim.buildings.get(sheep.0).unwrap().trouble, Some(Trouble::Wolves));
+    }
+}
+
+/// Two realms with some farms side by side in a drought.
+fn dry_farms(sim: &mut Sim) -> (u32, Vec<BuildingId>) {
+    let home = sim.capital(A).unwrap();
+    meadow(sim, home.center(), 24.0);
+    let mut ours = Vec::new();
+    for j in 0..3u16 {
+        ours.push(put(sim, A, B::Farm, TilePos::new(home.x + 6, home.y + 4 * j)));
+        put(sim, Z, B::Farm, TilePos::new(home.x + 6, home.y - 4 - 4 * j));
+    }
+    (sim.foretell(Hazard::Drought, home, 1.0), ours)
+}
+
+#[test]
+fn the_same_cart_does_not_go_to_and_fro() {
+    let mut sim = valley(11, Some(Wildness::Normal));
+    let (id, _) = dry_farms(&mut sim);
+    run(&mut sim, 100);
+    let aid = |to| Command::SendAid { hazard: id, to };
+    assert_eq!(sim.command(A, &aid(Z)), Ok(()));
+    let before = sim.civs[1].life.prestige;
+    assert_eq!(sim.command(Z, &aid(A)), Err(Er::NotNow));
+    assert_eq!(sim.civs[1].life.prestige, before);
+    assert!(sim.nature_for(Z).hazards[0].aid.is_empty(), "and nobody offers it");
+}
+
+#[test]
+fn readiness_keeps_up_while_a_danger_lasts() {
+    let mut sim = valley(11, Some(Wildness::Normal));
+    let (_, farms) = dry_farms(&mut sim);
+    run(&mut sim, 100);
+    let count = |s: &Sim| (s.nature_for(A).hazards[0].exposed, s.nature_for(A).hazards[0].ready);
+    let state = |s: &Sim| {
+        let b = s.buildings.get(farms[0].0).unwrap();
+        (b.trouble, b.strain)
+    };
+    assert_eq!(count(&sim), (3, 0));
+    assert_eq!(state(&sim).0, Some(Trouble::Parched));
+    let home = sim.capital(A).unwrap();
+    put(&mut sim, A, B::Cistern, TilePos::new(home.x + 10, home.y + 4));
+    run(&mut sim, 8);
+    assert_eq!(count(&sim), (3, 3), "a cistern in the nick of time counts");
+    let (trouble, strain) = state(&sim);
+    assert_eq!(trouble, None, "a watered farm is not parched");
+    assert!(strain < 1.0 && strain > 0.85);
+}
+
+#[test]
+fn a_blizzard_asks_for_the_wood_that_is_still_needed() {
+    let mut sim = valley(11, Some(Wildness::Normal));
+    let home = sim.capital(A).unwrap();
+    meadow(&mut sim, home.center(), 12.0);
+    for j in 0..3u16 {
+        put(&mut sim, A, B::House, TilePos::new(home.x + 6, home.y + 3 * j));
+    }
+    sim.foretell(Hazard::Blizzard, home, 1.0);
+    run(&mut sim, 85);
+    let h = sim.nature_for(A).hazards[0].clone();
+    assert!(h.stage == HazardStage::Raging && h.exposed >= 3 && h.ready == h.exposed);
+    sim.civs[0].stock[Resource::Wood.index()] = 0.0;
+    run(&mut sim, 6);
+    assert_eq!(sim.nature_for(A).hazards[0].ready, 0, "the wood has run out");
+}
+
+#[test]
+fn a_storm_counts_ships_and_not_harbours() {
+    let mut sim = valley(11, Some(Wildness::Normal));
+    let home = sim.capital(A).unwrap();
+    meadow(&mut sim, home.center(), 14.0);
+    let x = home.x + 9;
+    for y in home.y - 12..=home.y + 12 {
+        for x in x..x + 5 {
+            let i = sim.land.idx(TilePos::new(x, y));
+            sim.land.tiles[i].terrain = Terrain::Water;
+        }
+    }
+    sim.land.refresh_regions();
+    let dock = put(&mut sim, A, B::Dock, TilePos::new(x - 3, home.y));
+    let id = sim.foretell(Hazard::Gale, TilePos::new(x, home.y), 1.0);
+    let of = |s: &Sim| {
+        let h = s.nature_for(A).hazards.iter().find(|h| h.id == id).cloned().unwrap();
+        (h.exposed, h.ready)
+    };
+    assert_eq!(of(&sim), (0, 0), "nothing can be done for a dock");
+    let near = TilePos::new(x + 1, home.y).center();
+    let far = TilePos::new(x + 2, home.y + 11).center();
+    sim.add_unit(UnitKind::Galley, Some(A), near);
+    sim.add_unit(UnitKind::Galley, Some(A), far);
+    sim.drain_events();
+    run(&mut sim, 62);
+    assert_eq!(of(&sim), (2, 1));
+    assert_eq!(sim.buildings.get(dock.0).unwrap().trouble, Some(Trouble::StormTossed));
+    // It still takes harm, so the neighbours can still be of use.
+    assert!(
+        sim.nature_for(Z)
+            .hazards
+            .iter()
+            .any(|h| h.aid.iter().any(|a| a.to == A))
+    );
+    sim.drain_events();
+    sim.foretell(Hazard::Gale, TilePos::new(x, home.y), 1.0);
+    let said = sim.drain_events();
+    let ships = |e: &SimEvent| matches!(e, SimEvent::Notice(Audience::Civ(A), n) if n.text.contains("2 ships in its path, 1 of them in port"));
+    assert!(said.iter().any(ships), "{said:?}");
+}
+
+#[test]
+fn a_drought_feeds_a_fire() {
+    let burnt = |dry: bool| -> usize {
+        (11..15)
+            .map(|seed| {
+                let mut sim = valley(seed, Some(Wildness::Normal));
+                sim.nature.herds.clear();
+                sim.nature.tales.clear();
+                let home = sim.capital(A).unwrap();
+                meadow(&mut sim, home.center(), 26.0);
+                let at = TilePos::new(if home.x > 64 { home.x - 14 } else { home.x + 14 }, home.y);
+                wood(&mut sim, at.center(), 9.0);
+                if dry {
+                    sim.foretell(Hazard::Drought, at, 1.0);
+                }
+                run(&mut sim, 45);
+                // The same fire and the same dice for both.
+                sim.nature.next_id = 500;
+                sim.weather = Weather::Clear;
+                sim.weather_until = u64::MAX;
+                sim.foretell(Hazard::Wildfire, at, 1.0);
+                run(&mut sim, 58);
+                sim.nature.rng = rng::Rng::new(9);
+                run(&mut sim, 16);
+                count(&sim, |t| matches!(t.cover, Cover::Fire | Cover::Ash))
+            })
+            .sum()
+    };
+    let (wet, dry) = (burnt(false), burnt(true));
+    assert!(dry * 10 > wet * 11, "{wet} tiles without a drought, {dry} in one");
+}
+
+#[test]
+fn the_sky_keeps_to_one_trouble_at_a_time() {
+    let mut sim = valley(11, Some(Wildness::Normal));
+    let (a, z) = (sim.capital(A).unwrap(), sim.capital(Z).unwrap());
+    sim.foretell(Hazard::Blizzard, a, 1.0);
+    run(&mut sim, 40);
+    sim.foretell(Hazard::Gale, z, 1.0);
+    run(&mut sim, 37);
+    assert_eq!(sim.weather, Weather::Snow);
+    // The gale breaks out at a hundred seconds.
+    sim.weather_until = u64::MAX;
+    run(&mut sim, 30);
+    assert_eq!(sim.weather, Weather::Snow, "it snows until the snow is done");
+}

@@ -45,6 +45,7 @@ const PLAIN := {
 	"card_locked": ["cfcfd6", "5a5866", 2], "card": ["ffffff", "1f1b2e", 2], "input": ["ffffff", "1f1b2e", 2], "slot_hover": ["3f3a66", "ffffff", 4],
 	"button_primary_disabled": ["4a4858", "8a8898", 2], "button_primary_hover": ["b01e38", "ffffff", 4], "button_primary": ["8c1228", "ffffff", 2],
 	"button_disabled": ["3a3846", "8a8898", 2], "button_hover": ["3f3a66", "ffffff", 4], "button_toggled": ["fff0b0", "ffffff", 4],
+	"button_pressed": ["fff0b0", "ffffff", 4],
 	"button": ["1f1b2e", "ffffff", 2], "tab_active": ["fffdf4", "1f1b2e", 2], "tab": ["1f1b2e", "c8c4d8", 2], "title_ribbon": ["8c1228", "ffffff", 2],
 	"wood": ["2a2438", "ffffff", 2], "bar_bg": ["0c0a14", "ffffff", 1],
 }
@@ -232,11 +233,14 @@ static func _buttons(t: Theme) -> void:
 		for v: String in ["Button", "SmallButton", "TightButton", "ToggleButton", "IconButton"]:
 			t.set_color("font_disabled_color", v, Color("dcdae6"))
 		# What is chosen is light, so its text turns dark.
-		for v: String in ["Button", "PickedButton"]:
-			t.set_color("font_hover_pressed_color", v, Ui.INK)
+		for v: String in ["Button", "SmallButton", "IconButton", "TightButton", "SpeedButton", "ToggleButton", "PickedButton"]:
+			for c: String in ["font_pressed_color", "font_hover_pressed_color"]:
+				t.set_color(c, v, Ui.INK)
+		for v: String in ["PrimaryButton", "SlotButton", "ToggledButton"]:
+			for c: String in ["font_pressed_color", "font_hover_pressed_color"]:
+				t.set_color(c, v, Color.WHITE)
 		t.set_color("font_color", "PickedButton", Ui.INK)
 		t.set_color("font_focus_color", "PickedButton", Ui.INK)
-		t.set_color("font_pressed_color", "ToggleButton", Ui.INK)
 	_button_set(t, "PrimaryButton", "button_primary", "button_primary_hover", "button_primary_pressed", "button_primary_pressed",
 		"button_primary_disabled")
 	t.set_font("font", "PrimaryButton", font(FONT_HEADING))
@@ -273,7 +277,7 @@ static func _fields(t: Theme) -> void:
 	t.set_stylebox("focus", "LineEdit", Ui.panel("input_focus"))
 	t.set_color("font_color", "LineEdit", Ui.INK)
 	t.set_color("font_selected_color", "LineEdit", Color.WHITE)
-	t.set_color("font_placeholder_color", "LineEdit", Ui.DIM)
+	t.set_color("font_placeholder_color", "LineEdit", Ui.INK_MUTED if Settings.on("high_contrast") else Color("7d5f55"))
 	t.set_color("caret_color", "LineEdit", Ui.INK)
 	t.set_color("selection_color", "LineEdit", Color("3f609c"))
 	t.set_stylebox("panel", "ScrollContainer", StyleBoxEmpty.new())

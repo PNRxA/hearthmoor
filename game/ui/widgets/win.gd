@@ -12,6 +12,7 @@ var closable := true
 var body: VBoxContainer
 var _ribbon: Label
 var _built := false
+var _glide: Tween
 
 
 func _init(window_title := "Window", window_size := Vector2(900, 560)) -> void:
@@ -73,7 +74,14 @@ func fit() -> void:
 	var a := area()
 	# Larger letters need more room, as long as there is some.
 	size = (preferred * Settings.num("text_size")).min(a.size).round()
-	position = (a.position + (a.size - size) * 0.5).round()
+	move_to((a.position + (a.size - size) * 0.5).round())
+
+
+## Goes to its place, also when that changes while it is still on its way there.
+func move_to(to: Vector2) -> void:
+	if _glide != null and _glide.is_running():
+		_glide.kill()
+	position = to
 
 
 func set_title(text: String) -> void:
@@ -90,9 +98,9 @@ func open_anim() -> void:
 	var to := position
 	modulate.a = 0.0
 	position = to + Vector2(0, 14)
-	var t := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	t.tween_property(self, "modulate:a", 1.0, 0.12)
-	t.tween_property(self, "position", to, 0.18)
+	create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).tween_property(self, "modulate:a", 1.0, 0.12)
+	_glide = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_glide.tween_property(self, "position", to, 0.18)
 
 
 func close() -> void:

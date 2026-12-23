@@ -17,8 +17,8 @@ pub(super) fn page_text(p: &Person, page: usize) -> String {
     let t = &p.tale[page];
     let lines = t.what.lines();
     let before = p.tale[..page].iter().filter(|o| o.what == t.what).count();
-    let first = p.tale.iter().find(|o| o.what == t.what).map_or(0, |o| u32::from(o.day));
-    let line = lines[(mix(p.id, first * 31 + t.what as u32) as usize + before) % lines.len()];
+    let first = p.tale.iter().find(|o| o.what == t.what).map_or(0, |o| o.day);
+    let line = lines[(mix(p.id, first.wrapping_mul(31).wrapping_add(t.what as u32)) as usize + before) % lines.len()];
     let at = t.with as usize;
     use Chapter::*;
     let (key, value) = match t.what {
@@ -202,6 +202,7 @@ impl Sim {
         let mut kin = kin;
         kin.sort_by_key(|k| (k.tie as u8, std::cmp::Reverse(k.age), k.id));
         kin.truncate(24);
+        let (fame, helps) = r.titles(p.id);
         PersonDetail {
             nature: p.nature(),
             job,
@@ -231,7 +232,8 @@ impl Sim {
                     text: page_text(p, i),
                 })
                 .collect(),
-            fame: r.famous.iter().filter(|f| f.0 == p.id).map(|f| f.1).collect(),
+            fame,
+            helps,
             pinned: r.pins.contains(&p.id),
         }
     }
@@ -256,19 +258,21 @@ impl Sim {
         };
         let day = self.day();
         let note = |p: &Person| {
-            let place = match p.duty {
-                Duty::March(u) => (self.units.iter())
-                    .find(|x| x.id.0 == u || x.cargo.iter().any(|y| y.id.0 == u))
-                    .map(|x| x.pos.tile()),
-                _ => self.buildings.get(p.home).map(|b| b.at),
+            // Passengers are where their ship is.
+            let unit = match p.duty {
+                Duty::March(u) => (self.units.iter()).find(|x| x.id.0 == u || x.cargo.iter().any(|y| y.id.0 == u)),
+                _ => None,
             };
+            let (fame, helps) = r.titles(p.id);
             NotableView {
                 id: PersonId(p.id),
                 name: p.name.text(),
                 look: p.look,
                 age: p.age(day).min(255) as u8,
-                fame: r.famous.iter().filter(|f| f.0 == p.id).map(|f| f.1).collect(),
-                at: place,
+                fame,
+                helps,
+                at: self.buildings.get(p.home).map(|b| b.at),
+                unit: unit.map(|u| u.id),
                 latest: (p.tale.len().checked_sub(1)).map_or_else(String::new, |t| page_text(p, t)),
                 pinned: r.pins.contains(&p.id),
             }
@@ -279,7 +283,7 @@ impl Sim {
         FolkView {
             notables: famous.iter().filter_map(|f| r.get(*f)).map(note).collect(),
             pins: r.pins.iter().filter_map(|f| r.get(*f)).map(note).collect(),
-            stones: self.stones_for(c),
+            stones: self.stones_for(c, r),
             bonds: r.bonds.iter().filter_map(|b| self.bond_view(r, b)).collect(),
             gazettes: r.gazettes.clone(),
             children: r.people.iter().filter(|p| !p.grown(day)).count() as u32,
@@ -289,18 +293,21 @@ impl Sim {
         }
     }
 
-    fn stones_for(&self, c: usize) -> Vec<StoneView> {
+    /// Those in view as they are, and the others as they were when we last saw them.
+    fn stones_for(&self, c: usize, r: &Register) -> Vec<StoneView> {
         let civ = CivId(c as u16);
-        (self.folk.realms.iter())
-            .flat_map(|r| &r.stones)
-            .filter_map(|s| {
-                let ours = self.tile(s.at).owner == Some(civ);
-                if !ours && !self.explored(c, s.at) {
-                    return None;
-                }
+        let mut all: Vec<&Stone> = (self.folk.realms.iter().flat_map(|r| &r.stones))
+            .filter(|s| self.in_view(c, s.at))
+            .collect();
+        let out_of_sight = |s: &&Stone| !self.in_view(c, s.at) && !all.iter().any(|o| o.is(s));
+        let known: Vec<&Stone> = r.met.iter().filter(out_of_sight).collect();
+        all.extend(known);
+        all.sort_by_key(|s| (s.id, s.statue));
+        (all.into_iter())
+            .map(|s| {
                 let table = words(s.fame, s.fell, s.statue);
                 let name = s.name.text();
-                Some(StoneView {
+                StoneView {
                     id: PersonId(s.id),
                     at: s.at,
                     statue: s.statue,
@@ -310,9 +317,17 @@ impl Sim {
                     name,
                     age: s.age,
                     tick: s.tick,
-                    ours,
-                })
+                    ours: self.tile(s.at).owner == Some(civ),
+                }
             })
             .collect()
+    }
+}
+
+impl Register {
+    /// What somebody is known for, and which of those titles do anything for the realm.
+    fn titles(&self, id: u32) -> (Vec<Fame>, Vec<Fame>) {
+        let of = |n: usize| self.famous.iter().take(n).filter(|f| f.0 == id).map(|f| f.1).collect();
+        (of(self.famous.len()), of(FAMOUS_AT_WORK))
     }
 }

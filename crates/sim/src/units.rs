@@ -1,5 +1,6 @@
 //! Training, moving and crowding of units. Fighting is in `combat`.
 
+use crate::folk::Fate;
 use crate::land::gap;
 use crate::mods::mult;
 use crate::naval::Mover;
@@ -913,9 +914,10 @@ impl Sim {
             }
             if let Some(u) = self.units.remove(id.0) {
                 // At home they rejoin the townsfolk; abroad they scatter.
-                if self.land.get(u.pos.tile()).and_then(|t| t.owner) == Some(civ) {
-                    self.civs[usize::from(civ.0)].pop += u.crew();
-                }
+                let home = self.land.get(u.pos.tile()).and_then(|t| t.owner) == Some(civ);
+                let back = if home { u.crew() } else { 0 };
+                self.civs[usize::from(civ.0)].pop += back;
+                self.folk.end(&u, Fate::Dismissed, back);
             }
         }
         Ok(())

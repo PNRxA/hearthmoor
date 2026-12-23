@@ -161,13 +161,6 @@ fn round_nature(n: &mut NatureView) {
     }
 }
 
-/// Where a soldier is right now is no news about them.
-fn round_folk(f: &mut FolkView) {
-    for n in f.notables.iter_mut().chain(&mut f.pins) {
-        n.at = None;
-    }
-}
-
 /// Persistent part of a [`CivView`]. Tiles are run-length encoded.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct SavedMemory {
@@ -286,7 +279,7 @@ impl CivView {
         self.nature.put((), sim.nature_for(self.civ), round_nature, rev);
         // People take their time, and so may word of them.
         if rev.is_multiple_of(5) || self.folk.0.is_empty() {
-            self.folk.put((), sim.folk_view(self.civ), round_folk, rev);
+            self.folk.put((), sim.folk_view(self.civ), |_| {}, rev);
         }
         let written = Some(sim.chronicle_revision(self.civ));
         if self.sim_chronicle != written {

@@ -92,21 +92,20 @@ impl Sim {
         }
 
         let mut register: Vec<String> = Vec::new();
-        let rows: [(u16, u8, &[&str]); 4] = [
-            (tally.born, 2, REGISTER_BORN),
-            (tally.wed, 3, REGISTER_WED),
-            (tally.died, 4, REGISTER_DIED),
-            (tally.came, 5, REGISTER_CAME),
+        let rows: [(u16, u8, &[&str], &[&str]); 4] = [
+            (tally.born, 2, REGISTER_ONE_BORN, REGISTER_BORN),
+            (tally.wed, 3, REGISTER_ONE_WED, REGISTER_WED),
+            (tally.died, 4, REGISTER_ONE_DIED, REGISTER_DIED),
+            (tally.came, 5, REGISTER_ONE_CAME, REGISTER_CAME),
         ];
-        for (n, table, lines) in rows {
-            if n == 0 {
-                continue;
-            }
-            let line = if table == 3 && n == 1 {
-                REGISTER_ONE_WED
-            } else {
-                lines[say(d, TURN_SMALL + table, lines.len())]
+        for (n, table, one, many) in rows {
+            // One is a different story from several.
+            let (lines, table) = match n {
+                0 => continue,
+                1 => (one, table + 40),
+                _ => (many, table),
             };
+            let line = lines[say(d, TURN_SMALL + table, lines.len())];
             register.push(fill(line, &[("n", &n.to_string())]));
         }
         if register.is_empty() {

@@ -208,6 +208,16 @@ pub const PIN_LEFT: &[&str] = &[
     "{name} has left to look for better luck elsewhere, and turned round twice to wave.",
 ];
 
+/// About those we followed or knew by name, when their town was taken with them in it.
+pub const TAKEN: &[&str] = &[
+    "{name} lives under the flag of {realm} now, along with the rest of {town}. The house is the same. The post is slower.",
+    "{town} has fallen to {realm}, with {name} in it. A neighbour saw them at the window, and they waved.",
+    "{name} was at home when {realm} took {town}. We will not hear from that street for a while.",
+];
+/// Somebody of our own had offered to govern, and is no longer here to do it.
+pub const NO_LONGER_WAITING: &str = "{name} is no longer waiting at the hall. {other} has moved up a chair.";
+pub const TOOK_OVER_ERRANDS: &str = "{name} is gone. {other} has taken over the errands, the hats and the good umbrella, and nobody has noticed a thing.";
+
 /// In the chronicle, about those who were known for something.
 pub const BOOK_DIED: &[&str] = &[
     "{name}, the {thing}, died aged {n}. The shutters were closed all along the street.",

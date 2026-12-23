@@ -116,7 +116,7 @@ impl Sim {
             D::HonestSpy => civ.age >= Age::Iron && self.neighbours(c).next().is_some(),
             D::LooseTalk => owns(&|b| b.kind == BuildingKind::Tavern) && self.neighbours(c).next().is_some(),
             D::TwoFences | D::AcrossTheFence | D::EmptyPlinth | D::LongestMemory => self.folk_dilemma_fits(c, d),
-            d if d.is_wild() => self.wild_story_fits(d),
+            d if d.is_wild() => self.wild_story_fits(c, d),
             _ => false,
         }
     }

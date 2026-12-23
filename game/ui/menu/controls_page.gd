@@ -7,6 +7,8 @@ const CELL := 104.0
 
 var _rows: Dictionary = {}
 var _waiting := ""
+## The action whose last change would have left the player without a way through windows.
+var _stuck := ""
 
 
 func _ready() -> void:
@@ -19,6 +21,7 @@ func _ready() -> void:
 	for b in kinds.get_children():
 		(b as Control).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		(b as Button).theme_type_variation = "SmallButton"
+	kinds.vertical = _narrow()
 	kinds.select(Settings.text("pad_glyphs"))
 	kinds.picked.connect(func(id: String) -> void: Settings.put("pad_glyphs", id))
 	add_child(Form.row("Buttons", kinds, SettingsWin.LABEL))
@@ -37,7 +40,9 @@ func _ready() -> void:
 	var head := Ui.hbox(4, [Ui.para("")])
 	for t: String in ["Key", "Another key", "Gamepad"]:
 		var l := Ui.label(t, "Muted")
-		l.custom_minimum_size.x = Ui.em(CELL)
+		l.custom_minimum_size.x = _cell()
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		head.add_child(l)
 	var gap := Control.new()
@@ -57,9 +62,18 @@ func _ready() -> void:
 	refresh()
 
 
+## Large letters on a small screen: things go below one another, and the cells for keys get by with less.
+static func _narrow() -> bool:
+	return Ui.screen().x < Ui.em(640.0)
+
+
+static func _cell() -> float:
+	return Ui.em(80.0 if _narrow() else CELL)
+
+
 func _add(id: String) -> void:
 	var name := Ui.label(Bindings.title(id), "")
-	name.custom_minimum_size.x = Ui.em(NAME)
+	name.custom_minimum_size.x = Ui.em(110.0 if _narrow() else NAME)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -68,7 +82,7 @@ func _add(id: String) -> void:
 		var b := Ui.button("", "", _ask.bind(id, i), "SmallButton")
 		b.set_meta("nav_id", "%s key %d" % [id, i])
 		b.disabled = not Bindings.on_keys(id)
-		Ui.tip(b, "%s\n<<Click|Press>> it, and then the new key." % Bindings.title(id) if Bindings.on_keys(id) else "%s\nOnly for gamepads." % Bindings.title(id))
+		Ui.tip(b, "%s\n<<Click|Press>> it, and then the new key. {back} leaves it as it was." % Bindings.title(id) if Bindings.on_keys(id) else "%s\nOnly for gamepads." % Bindings.title(id))
 		if Bindings.on_keys(id):
 			Pad.second(b, "Clear", _clear.bind(id))
 		cells.append(b)
@@ -76,14 +90,15 @@ func _add(id: String) -> void:
 	pad.set_meta("nav_id", id + " pad")
 	pad.disabled = not Bindings.on_pad(id)
 	pad.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	Ui.tip(pad, "%s\n<<Click|Press>> it, and then the new button." % Bindings.title(id) if Bindings.on_pad(id) else "%s\nThe sticks do this, or a wheel." % Bindings.title(id))
+	Ui.tip(pad, "%s\n<<Click|Press>> it, and then the new button. {back} leaves it as it was." % Bindings.title(id) if Bindings.on_pad(id) else "%s\nThe sticks do this, or a wheel." % Bindings.title(id))
 	if Bindings.on_pad(id):
-		Pad.second(pad, "Clear", func() -> void:
-			Bindings.set_button(id, "")
-			refresh())
+		if Bindings.can_clear(id):
+			Pad.second(pad, "Clear", func() -> void:
+				_set_button(id, "")
+				refresh())
 	cells.append(pad)
 	for b in cells:
-		b.custom_minimum_size = Vector2(Ui.em(CELL), Ui.em(30.0))
+		b.custom_minimum_size = Vector2(_cell(), Ui.em(30.0))
 		b.clip_text = true
 	var undo := Ui.button("", "repair", func() -> void:
 		Bindings.reset(id)
@@ -120,11 +135,18 @@ func _ask(id: String, place: int) -> void:
 		if kind == "key" and Bindings.on_keys(id):
 			Bindings.set_key(id, maxi(0, place), what)
 		elif kind == "pad" and Bindings.on_pad(id):
-			Bindings.set_button(id, what)
+			_set_button(id, what)
 		elif not kind.is_empty():
 			Sound.play("ui_error")
 		if is_inside_tree():
 			refresh())
+
+
+## Some buttons are not to be given away. The row says so until something else is tried.
+func _set_button(id: String, button: String) -> void:
+	_stuck = "" if Bindings.set_button(id, button) else id
+	if not _stuck.is_empty():
+		Sound.play("ui_error")
 
 
 func _exit_tree() -> void:
@@ -148,6 +170,8 @@ func refresh() -> void:
 		(r["undo"] as Control).visible = Bindings.is_own(id)
 		var others := Bindings.conflicts(id)
 		var clash: Label = r["clash"]
-		clash.visible = not others.is_empty()
-		if clash.visible:
+		clash.visible = not others.is_empty() or _stuck == id
+		if _stuck == id:
+			clash.text = "That button is needed to get through windows."
+		elif clash.visible:
 			clash.text = "Also does: %s" % ", ".join(others.map(func(o: String) -> String: return Bindings.title(o).to_lower()))

@@ -102,7 +102,11 @@ are missing, `next_to_go` finds out which three and why.
   a player or a steward.
 - Dice come from a generator of their own. Apart from the effects of the famous, their offices and the dilemmas about people, nothing here reaches
   the rest of the world.
-- Hooks elsewhere are single calls: `lose` (a building came down), `made` (tools), `folk_hears` (a dilemma was answered), `folk_feast`, `folk_office`.
+- Hooks elsewhere are single calls: `lose` (a building came down), `end` (a squad is no more: how, and how many are citizens again), `made` (tools),
+  `folk_captured` (a town changes hands with everybody in it), `folk_hears` (a dilemma was answered), `folk_feast`, `folk_office`. Whatever has a
+  cause is noted down when it happens. The register would only see the numbers change, and which realm looks first is chance.
+- `vacate` clears up after candidates and agents who have died. Somebody else takes the chair or the errands.
+- Each realm remembers foreign stones as it last saw them (`Register::met`). What it has not seen is not sent.
 - What players see: `folk_places` (who lives or works somewhere, on request), `person` (one of them, on request) and `folk_view` (notables, stones, feuds
   and gazettes, sent when it changes). Foreigners get faces and names, and only of homes in sight.
 
@@ -293,14 +297,15 @@ Methods
 - `chronicle() -> Dictionary` `{era, past:[{era, winner, winner_name, ended}], every, lines:[{civ, skip, score, population}],
   events:[{tick, civ, kind, text}]}`: measurements every `every` ticks, the first `skip` of them from before the realm existed
 - `folk() -> Dictionary` `{notables, pins, stones, bonds, gazettes, children, elders, couples, away}`. A notable or pin is `{id, name, face, age, fame:[id],
-  at, latest, pinned}`, where `face` is the number of a `portrait/folk_<n>`; a stone `{id, at, statue, name, face, title, words, age, tick, ours}`; a bond
+  helps:[id], at, unit, latest, pinned}`, where `face` is the number of a `portrait/folk_<n>`, `helps` holds the titles that do something for the realm at
+  the moment, `at` is where they live, or (-1, -1), and `unit` the squad they march with or null; a stone `{id, at, statue, name, face, title, words, age, tick, ours}`; a bond
   `{feud, families:[2], cause, heads:[2], since}`; a gazette `{issue, tick, name, motto, stories:[{head, body}], small, register, letter, ads, weather}`
 - `nature() -> Dictionary` `{wildness, wind, hazards:[{id, kind, at, radius, stage, ticks_left, force, exposed, ready, ours, aid:[{to, cost, sent}]}],
   herds:{beast: heads in sight}, legends:[{legend, fate, by, seen, last, here}], weathered, helped}`: `wildness` is null where nature keeps quiet; `stage` is
   "omen|raging|aftermath"; `force` 1 to 3; `exposed` counts our buildings in its path and `ready` those that are prepared; `aid` lists neighbours whom
   `send_aid {hazard, to}` would help
 - `ask_person(id)`, then `person(id) -> Dictionary` once `person_updated(id)` comes: `{id, gone}` or with `civ, name, face, age, detail`; `detail` is null for
-  foreigners, else `{nature, job, work, address, home, unit, faith, thought, kin:[{id, name, face, age, tie}], bonds, tale:[{tick, text}], fame, pinned}`
+  foreigners, else `{nature, job, work, address, home, unit, faith, thought, kin:[{id, name, face, age, tie}], bonds, tale:[{tick, text}], fame, helps, pinned}`
 - `ask_people(building)`, then `people_at(building) -> Array[Dictionary]` `{id, name, face, age, work, home}`: who lives in a home or works anywhere else.
   The `WorldView` asks by itself about whatever is in view. Command `follow {person, on}` has the realm told about somebody, five at most
 - `civs() -> Array[Dictionary]` the `CivPublic` list (relation "war|neutral|non_aggression|allied", ruler "human|steward|ai|fallen", `wonders` building ids of finished wonders, known even for unmet civs; `laurels` eras named after them; `feast` the season whose festival decorates their streets, or null; `faith` what most of their people believe, and `stance`); `my_civ() -> int`
@@ -344,7 +349,8 @@ Methods
 - `set_overlay(name: String)` "" | "fertility" | "service:<id>" | "borders" | "workers" | "faith"
 - `set_option(name: String, value: Variant)` "edge_scroll", "screen_shake", "weather", "grid", "show_health", "tap_drag" (roads, walls
   and boxes take two clicks instead of a drag), "text_size" (of names on the map, 1.0 as usual), those under **Comfort**, and
-  "quality" with "low" (no clouds, lamplight, weather, people or animals), "medium" (no clouds, fewer people, less rain) or "high"
+  "quality" with "low" (no clouds, lamplight, weather, people or animals
+  except hungry wolves and locusts, which matter), "medium" (no clouds, fewer people, less rain) or "high"
 - **Comfort.** Anything that shakes, sways, bobs, flashes or blinks must ask first, and so must anything that means something by
   colour alone. In GDScript: `Settings.on("reduced_motion")`, `Settings.on("reduced_flashing")`, `Settings.on("markers")`. In the
   view: `comfort::reduced_motion()`, `comfort::reduced_flashing()`, `comfort::marks()`, `comfort::palette()` from
@@ -405,12 +411,13 @@ use (`Pad.on`, signal `changed`), what its buttons are called (`Pad.glyph`, `Pad
 
 `Bindings` has the table of all actions, their keys and buttons and where they count. Default keys are in `project.godot`, what the
 player changed is in the setting "bindings", and `apply` puts both into the `InputMap`. `OnScreenKeyboard` types into any `LineEdit`.
+The actions in `Bindings.VITAL` always keep a button of their own, or nobody could get back to the settings: others change places with them.
 Texts are written once for both devices, see `Ui.keyed`. Button pictures are drawn by `tools/art/ui_glyphs.py`.
 
 `Settings` has the comfort options. `Ui.font_px(16)` and `Ui.em(50.0)` give sizes that follow the player's text size, for whatever draws
 or measures text by itself. Colours with a meaning (`Ui.GOOD`, `Ui.BAD`, `Ui.MUTED`, ...) are variables that depend on the settings, so they
 must not be copied into constants. When letters or colours change, the theme follows at once and the HUD is made anew as soon as its
-last window closes. Banners have a second set, `banners_safe` in `palette.json`. `Captions` writes down what `Sound.heard` reports.
+last window closes; `Hud.keepsake` and `recall` hand over what the world does not know, like groups and the chat. Banners have a second set, `banners_safe` in `palette.json`. `Captions` writes down what `Sound.heard` reports.
 
 `WorldInfo.speed` may be `HALF_SPEED` (4), which is slower than 1: use `WorldInfo::pace()` for arithmetic. A computer that was asleep,
 like a suspended Steam Deck, keeps its solo world: both ends of the connection count silence in naps and beats, not by the clock.

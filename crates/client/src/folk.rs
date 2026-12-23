@@ -50,7 +50,7 @@ fn detail(d: &PersonDetail) -> VarDictionary {
         "nature": d.nature.id(), "job": d.job, "work": or_null(d.work.map(|b| b.0)), "address": d.address,
         "home": or_null(d.home.map(|b| b.0)), "unit": or_null(d.unit.map(|u| u.0)), "faith": or_null(d.faith.map(Faith::id)),
         "thought": d.thought, "kin": dicts(kin), "bonds": dicts(d.bonds.iter().map(bond)), "tale": dicts(tale),
-        "fame": fames(&d.fame), "pinned": d.pinned,
+        "fame": fames(&d.fame), "helps": fames(&d.helps), "pinned": d.pinned,
     }
 }
 
@@ -67,6 +67,7 @@ pub fn person(id: PersonId, p: Option<&PersonView>) -> VarDictionary {
 fn notable(n: &NotableView) -> VarDictionary {
     dict_of! {
         "id": n.id.0, "name": n.name, "face": face(n.look, n.age), "age": n.age, "fame": fames(&n.fame),
+        "helps": fames(&n.helps), "unit": or_null(n.unit.map(|u| u.0)),
         "at": n.at.map_or(Vector2i::new(-1, -1), crate::dict::tile), "latest": n.latest, "pinned": n.pinned,
     }
 }

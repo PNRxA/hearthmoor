@@ -133,6 +133,12 @@ static func _grow(card: Button, content: Control) -> void:
 	fit.call()
 
 
+## What a screen reader calls a card: its heading, and then the rest of it. The tooltip only says so once it is shown.
+static func _name(card: Button, title: String, about: String) -> void:
+	card.accessibility_name = title
+	card.accessibility_description = Ui.spoken(about)
+
+
 func _known_for(box: VBoxContainer, t: Dictionary) -> void:
 	var none: bool = t["focus"] == null
 	box.add_child(Ui.label("What shall it be known for?" if none else "Known for", "Head"))
@@ -140,10 +146,7 @@ func _known_for(box: VBoxContainer, t: Dictionary) -> void:
 	var page := Ui.vbox(6, [_standing])
 	if none:
 		page.add_child(Ui.para("A town that puts its heart into one thing becomes good at it. The more buildings fit, the faster its name spreads and the higher it can rise. The first choice is free."))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
+	var grid := CardFlow.new(Ui.em(170.0), 2)
 	for f: Dictionary in Db.list("focuses"):
 		var id := str(f["id"])
 		var on: bool = not none and str(t["focus"]) == id
@@ -155,13 +158,14 @@ func _known_for(box: VBoxContainer, t: Dictionary) -> void:
 		# One line says enough here; the tooltip has the rest.
 		var does := Rich.new().wrap()
 		does.set_rich(Life.effects((first["local"] as Array) + (first["realm"] as Array)).get_slice("\n", 0))
-		var name := Ui.label(str(f["name"]))
+		var name := Ui.para(str(f["name"]), "")
 		var v := Ui.vbox(0, [name, does])
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var h := Ui.hbox(8, [Ui.img(Ui.icon("focus/" + id), 32), v])
 		h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
 		b.add_child(h)
 		_grow(b, h)
+		_name(b, str(f["name"]), Life.effects((first["local"] as Array) + (first["realm"] as Array)))
 		Ui.tip(b, _focus_tip.bind(f))
 		grid.add_child(b)
 		_focuses.append({"button": b, "name": name, "id": id, "title": f["name"]})
@@ -270,10 +274,7 @@ func _hall(box: VBoxContainer, t: Dictionary) -> void:
 
 func _works(box: VBoxContainer, t: Dictionary) -> void:
 	box.add_child(Ui.label("Works of the town", "Head"))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
+	var grid := CardFlow.new(Ui.em(170.0), 2)
 	var level := int(t["hall"])
 	var done: Array = t["done"]
 	var open: Array[Dictionary] = []
@@ -304,8 +305,7 @@ func _project(p: Dictionary, t: Dictionary) -> Control:
 	var b := Ui.button("", "", func() -> void: Game.command("start_project", {"town": town, "project": id}), "CardButton")
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.size_flags_vertical = Control.SIZE_FILL
-	var name := Ui.label(str(p["name"]))
-	name.clip_text = true
+	var name := Ui.para(str(p["name"]), "")
 	var does := Rich.new().wrap()
 	does.set_rich(Ui.colored("+%d culture, +%d prestige" % [int(p["culture"]), int(p["prestige"])], Ui.INK_GOOD) if bool(p["again"]) else Life.reach(p))
 	var price := Tokens.new(true).compact()
@@ -318,6 +318,7 @@ func _project(p: Dictionary, t: Dictionary) -> Control:
 	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
 	b.add_child(h)
 	_grow(b, h)
+	_name(b, str(p["name"]), str(p["desc"]))
 	Ui.tip(b, _project_tip.bind(p, locked))
 	_projects.append({"button": b, "tokens": price, "cost": p["cost"], "locked": locked, "id": id})
 	return b

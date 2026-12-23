@@ -26,11 +26,18 @@ static func def(id: String) -> Dictionary:
 static func pressing() -> Array[Dictionary]:
 	var all: Array[Dictionary] = []
 	for h: Dictionary in own().get("hazards", []):
-		var helpful := (h["aid"] as Array).any(func(a: Dictionary) -> bool: return not bool(a["sent"]))
-		if bool(h["ours"]) and str(h["stage"]) != "aftermath" or helpful:
+		if bool(h["ours"]) and str(h["stage"]) != "aftermath" or needy(h) != -1:
 			all.append(h)
 	all.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return _rank(a) < _rank(b))
 	return all
+
+
+## The first realm that could still use our help with it, or -1.
+static func needy(h: Dictionary) -> int:
+	for a: Dictionary in h["aid"]:
+		if not bool(a["sent"]):
+			return int(a["to"])
+	return -1
 
 
 static func _rank(h: Dictionary) -> int:
@@ -44,6 +51,12 @@ static func readiness(h: Dictionary) -> String:
 	var ready := int(h["ready"])
 	if str(h["kind"]) == "blizzard" and n > 0:
 		return "There is firewood for all of it" if ready >= n else "There is not enough firewood"
+	if str(h["kind"]) == "gale":
+		if n == 0:
+			return "None of our ships are in its path"
+		if ready >= n:
+			return "Our one ship is safe in port" if n == 1 else "All %d of our ships are safe in port" % n
+		return "%d of %d ships safe in port" % [ready, n]
 	if n == 0:
 		return "Nothing of ours is in its path"
 	if ready >= n:

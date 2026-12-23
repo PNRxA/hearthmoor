@@ -56,13 +56,32 @@ static func fame_line(list: Array) -> String:
 	return "\n".join(parts)
 
 
-## What one title is about, and what it does for the realm.
-static func fame_tip(id: String) -> String:
+## What the titles of somebody are about, and what they do for the realm. Only the first few in a realm do anything.
+static func fame_tips(who: Dictionary) -> String:
+	var helps: Array = who.get("helps", who["fame"])
+	return "\n---\n".join((who["fame"] as Array).map(func(f: String) -> String: return fame_tip(f, f in helps)))
+
+
+static func fame_tip(id: String, helps := true) -> String:
 	var f := Db.entry("fame", id)
 	var t := "%s\n%s" % [f["name"], Ui.colored(str(f["desc"]), Ui.MUTED)]
 	for e: String in f["effects"]:
-		t += "\n" + Ui.colored(e, Ui.GOOD)
+		t += "\n" + Ui.colored(e, Ui.GOOD if helps else Ui.MUTED)
+	if not helps:
+		t += "\n" + Ui.colored("Not at the moment. The six who became known first help the realm, and the others wait their turn.", Ui.MUTED)
 	return t
+
+
+## Flies to somebody from the list of a realm: where they walk, march or live right now.
+static func fly_to(hud: Hud, n: Dictionary) -> void:
+	var at: Vector2 = hud.view.person_spot(int(n["id"]))
+	var unit: Dictionary = {} if n.get("unit") == null else Game.unit(int(n["unit"]))
+	if at.x >= 0.0:
+		hud.view.focus_tile(Vector2i(at))
+	elif not unit.is_empty():
+		hud.view.focus_tile(Vector2i(unit["pos"] as Vector2))
+	elif (n["at"] as Vector2i).x >= 0:
+		hud.view.focus_tile(n["at"] as Vector2i)
 
 
 static func bond_line(b: Dictionary) -> String:

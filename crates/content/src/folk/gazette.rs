@@ -372,7 +372,24 @@ pub const REGISTER_WED: &[&str] = &[
     "Married: {n} couples. There is a shortage of borrowed shoes.",
     "Married: {n} couples, and most of the cake survived.",
 ];
-pub const REGISTER_ONE_WED: &str = "Married: one couple. They did not see anybody else in the room.";
+/// For seasons with only one of them.
+pub const REGISTER_ONE_BORN: &[&str] = &[
+    "Born this season: one, and loud enough for several.",
+    "Born this season: one. Everybody has been to look.",
+    "Born this season: one. The whole street is walking on tiptoe.",
+];
+pub const REGISTER_ONE_DIED: &[&str] = &[
+    "Gone from us: one. The bench by the pump has a gap in it.",
+    "Gone from us: one. Please look in on the house with the single lamp.",
+];
+pub const REGISTER_ONE_CAME: &[&str] = &[
+    "Arrived by road: one, with a bag and a good many questions.",
+    "Arrived by road: one. Do say hello.",
+];
+pub const REGISTER_ONE_WED: &[&str] = &[
+    "Married: one couple. They did not see anybody else in the room.",
+    "Married: one couple. The fiddler was free that day.",
+];
 pub const REGISTER_DIED: &[&str] = &[
     "Gone from us: {n}. We are fewer, and we have their recipes.",
     "Gone from us: {n}. Please look in on the houses with one lamp.",

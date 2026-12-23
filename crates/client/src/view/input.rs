@@ -7,6 +7,7 @@ use super::{
     scene::{T, building_sprite, depth_of, tile_px},
     ships,
     stage::Stage,
+    street,
 };
 use crate::mirror::Mirror;
 use godot::{
@@ -340,17 +341,19 @@ impl Stage {
             let unit = self.squads.pick(p);
             // A thumb is less exact than a mouse, and people do not stand still.
             let reach = if self.controls.pad.on { 5.0 } else { 0.0 };
-            let person = (unit.is_none() && self.controls.mode == Mode::Select)
-                .then(|| self.street.pick(p, reach))
+            let building = unit.is_none().then(|| self.pick_building(m, p)).flatten();
+            let over = building
+                .and_then(|b| m.buildings.get(&b))
+                .map(|b| (b.id, depth_of(b.kind, b.at)));
+            let looking = unit.is_none() && self.controls.mode == Mode::Select;
+            let person = looking.then(|| self.street.pick(p, reach, over)).flatten();
+            let stone = (looking && person.is_none())
+                .then(|| street::stone_under(m, &self.art.fx.stones, p, over.map(|o| o.1)))
                 .flatten();
             Hover {
-                tile: Some(TilePos::new((p.x / T) as u16, (p.y / T) as u16)),
+                tile: Some(stone.unwrap_or(TilePos::new((p.x / T) as u16, (p.y / T) as u16))),
                 unit,
-                building: if unit.is_none() && person.is_none() {
-                    self.pick_building(m, p)
-                } else {
-                    None
-                },
+                building: building.filter(|_| person.is_none() && stone.is_none()),
                 person,
             }
         } else {

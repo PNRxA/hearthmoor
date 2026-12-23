@@ -26,7 +26,8 @@ impl Sim {
         out
     }
 
-    pub fn load(bytes: &[u8]) -> Result<Self, LoadError> {
+    /// Whether these bytes are a save that this version reads, by its first few bytes. What follows them.
+    pub fn readable(bytes: &[u8]) -> Result<&[u8], LoadError> {
         let rest = bytes.strip_prefix(MAGIC).ok_or(LoadError::NotASave)?;
         let (version, body) = rest.split_first_chunk::<4>().ok_or(LoadError::NotASave)?;
         let found = u32::from_le_bytes(*version);
@@ -36,6 +37,11 @@ impl Sim {
                 expected: VERSION,
             });
         }
+        Ok(body)
+    }
+
+    pub fn load(bytes: &[u8]) -> Result<Self, LoadError> {
+        let body = Self::readable(bytes)?;
         let mut sim: Sim = postcard::from_bytes(body).map_err(|e| LoadError::Damaged(e.to_string()))?;
         sim.check().map_err(|e| LoadError::Damaged(e.into()))?;
         sim.land.rebuild_occupancy(&sim.buildings);

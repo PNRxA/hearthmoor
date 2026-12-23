@@ -106,6 +106,7 @@ func _on_lobby(info: Dictionary) -> void:
 		_lobby = LobbyWin.new(info)
 		_lobby.chosen.connect(func(mode: String, civ: int) -> void: Game.join(mode, civ))
 		_lobby.closed.connect(_leave)
+		Navigator.unasked(_lobby)
 		_menu_root.add_child(_lobby)
 	else:
 		_lobby.refresh(info)
@@ -134,6 +135,7 @@ func _on_failed(reason: String) -> void:
 	if not _address.is_empty():
 		actions.push_front(["Try again", retry, true])
 	_notice = NoticeWin.new("Connection lost" if _hud != null else "Could not connect", reason, actions)
+	Navigator.unasked(_notice)
 	var dim := ColorRect.new()
 	dim.color = Color(Ui.INK, 0.5)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -168,11 +170,14 @@ func _add_hud() -> void:
 
 ## Makes the interface anew over the same world, in other letters or colours.
 func _renew_hud() -> void:
-	if _hud == null or not _hud._windows.is_empty():
+	if _hud == null or not _hud._stale or not _hud._windows.is_empty():
 		return
+	var kept := _hud.keepsake()
+	_hud.view.cancel_mode()
 	remove_child(_hud)
 	_hud.queue_free()
 	_add_hud()
+	_hud.recall(kept)
 
 
 func _leave() -> void:

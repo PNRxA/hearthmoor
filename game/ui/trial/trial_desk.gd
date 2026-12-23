@@ -74,4 +74,6 @@ func _finish(t: Dictionary) -> void:
 	_hud._build.open("")
 	_hud.view.cancel_mode()
 	_pending = false
-	_hud.open_window(ResultWin.new(_hud, t, record, before))
+	var w := ResultWin.new(_hud, t, record, before)
+	Navigator.unasked(w)
+	_hud.open_window(w)

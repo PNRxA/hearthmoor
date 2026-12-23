@@ -181,6 +181,10 @@ impl Mind<'_> {
         let Some(d) = self.own.dilemma.map(|d| d.dilemma) else {
             return;
         };
+        // What becomes of a beast with a name is not for a steward to say. Unanswered, it goes its way.
+        if self.steward && d.legend().is_some() {
+            return;
+        }
         let pop = self.own.population as f32;
         let (gold, food) = (self.stock(R::Gold), self.stock(R::Food));
         let mood = self.own.happiness;

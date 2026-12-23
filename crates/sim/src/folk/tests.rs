@@ -67,6 +67,29 @@ fn put(sim: &mut Sim, civ: CivId, kind: B) -> BuildingId {
     id
 }
 
+/// A squad of two, taken from the people.
+fn militia(sim: &mut Sim) -> UnitId {
+    let home = sim.capital(A).unwrap().center();
+    let spot = sim.open_spot(Some(A), Pos::new(home.x, home.y + 3.0)).unwrap();
+    sim.civs[0].pop -= 2;
+    sim.add_unit(UnitKind::Militia, Some(A), spot)
+}
+
+/// Kills a squad in one blow. Near home, half of it limps back.
+fn strike_down(sim: &mut Sim, squad: UnitId, near_home: bool) {
+    if !near_home {
+        let far = (sim.land.tiles.iter().position(|t| t.owner.is_none())).unwrap();
+        let w = usize::from(sim.land.w);
+        sim.units.get_mut(squad.0).unwrap().pos = TilePos::new((far % w) as u16, (far / w) as u16).center();
+    }
+    sim.kill_unit(squad, None);
+}
+
+fn marching(sim: &Sim, squad: UnitId) -> Vec<u32> {
+    let all = sim.folk.realms[0].people.iter();
+    all.filter(|p| p.duty == Duty::March(squad.0)).map(|p| p.id).collect()
+}
+
 /// Settles the numbers and looks at them, without a second passing in between.
 fn look(sim: &mut Sim, c: usize) {
     sim.tend(c);
@@ -203,10 +226,9 @@ fn the_fallen_are_mourned_and_buried() {
     r.people[child].parents = [hero, 0];
     let child = r.people[child].id;
     assert!(sim.follow(0, PersonId(hero), true).is_ok());
-    sim.units.get_mut(squad.0).unwrap().hp = 0.2;
-    look(&mut sim, 0);
     sim.drain_events();
-    sim.units.remove(squad.0);
+    // Cut down from full strength, far from home and between two looks at the register.
+    strike_down(&mut sim, squad, false);
     look(&mut sim, 0);
     sound(&sim);
     let r = &sim.folk.realms[0];
@@ -610,5 +632,367 @@ fn looking_after_sixteen_realms_costs_little() {
             most.people.len(),
             postcard::to_stdvec(most).unwrap().len(),
         );
+    }
+}
+
+#[test]
+fn everybody_gets_old_wherever_they_are() {
+    let mut sim = village(60);
+    let squad = militia(&mut sim);
+    look(&mut sim, 0);
+    let soldier = marching(&sim, squad)[0];
+    let agent = hire_own_agent(&mut sim);
+    assert_eq!(sim.folk.realms[0].get(agent).unwrap().duty, Duty::Errands);
+    let day = sim.day();
+    for id in [soldier, agent] {
+        let p = sim.folk.realms[0].get_mut(id).unwrap();
+        p.born = day - (p.span() as i32 + 1) * DAYS_PER_BIRTHDAY;
+    }
+    sim.drain_events();
+    for _ in 0..3 {
+        look(&mut sim, 0);
+    }
+    sound(&sim);
+    let r = &sim.folk.realms[0];
+    assert!(r.get(soldier).is_none() && r.get(agent).is_none());
+    assert!(r.famous.iter().all(|f| f.0 != agent));
+    let agents = &sim.civs[0].life.cloak.agents;
+    assert!(
+        agents.len() == 1 && agents[0].own.is_none(),
+        "somebody takes over the work"
+    );
+    let name = agents[0].name();
+    assert!(
+        notices(&mut sim, A).iter().any(|t| t.1.contains(&name)),
+        "and the ruler hears who"
+    );
+}
+
+/// Somebody famous who has taken up errands.
+fn hire_own_agent(sim: &mut Sim) -> u32 {
+    put(sim, A, B::Tavern);
+    run(sim, 3);
+    let who = known(sim, 0);
+    sim.civs[0].age = Age::Crown;
+    for _ in 0..80 {
+        sim.civs[0].stock = [4000.0; Resource::COUNT];
+        sim.civs[0].life.cloak.agents.clear();
+        sim.hire_agent(0).expect("hired");
+        if sim.civs[0].life.cloak.agents[0].own.is_some() {
+            return who;
+        }
+    }
+    panic!("nobody we know wants to be an agent");
+}
+
+/// A grown-up who lives in a house and whose life the ruler follows, and nobody else to choose from.
+fn known(sim: &mut Sim, c: usize) -> u32 {
+    let day = sim.day();
+    let r = &mut sim.folk.realms[c];
+    r.famous.clear();
+    let fit = |p: &&Person| (20..50).contains(&p.age(day)) && p.home > 0 && !p.away();
+    let who = r.people.iter().find(fit).unwrap().id;
+    r.pins = vec![who];
+    who
+}
+
+fn notices(sim: &mut Sim, civ: CivId) -> Vec<(NoticeKind, String)> {
+    let all = sim.drain_events().into_iter();
+    all.filter_map(|e| match e {
+        SimEvent::Notice(Audience::Civ(c), n) if c == civ => Some((n.kind, n.text)),
+        _ => None,
+    })
+    .collect()
+}
+
+#[test]
+fn a_capture_is_the_same_whoever_looks_first() {
+    for (from, to) in [(Z, A), (A, Z)] {
+        for loser_first in [false, true] {
+            let mut sim = village(50);
+            let z = realm(&mut sim, "Zinc");
+            grow(&mut sim, z, 40);
+            let (f, t) = (usize::from(from.0), usize::from(to.0));
+            look(&mut sim, f);
+            look(&mut sim, t);
+            let r = &sim.folk.realms[f];
+            let there: Vec<u32> = r.people.iter().filter(|p| p.home > 0).map(|p| p.id).collect();
+            let hall = sim.buildings.iter().find(|b| b.owner == from && b.is_town()).unwrap();
+            let (hall, town) = (hall.id, hall.name.clone().unwrap());
+            sim.folk.realms[t].news.clear();
+            sim.take_town(hall, Some(to));
+            for c in if loser_first { [f, t] } else { [t, f] } {
+                look(&mut sim, c);
+            }
+            sound(&sim);
+            assert!(sim.civs[f].fallen);
+            let r = &sim.folk.realms[t];
+            let came = there.iter().filter(|p| r.get(**p).is_some()).count();
+            assert!(came * 10 >= there.len() * 6, "{came} of {} came along", there.len());
+            let news = |w: News| r.news.iter().find(|i| i.what == w);
+            assert_eq!(news(News::TookTown).map(|i| &i.town), Some(&town));
+            assert!(news(News::NewTown).is_none(), "nobody has founded it");
+        }
+    }
+}
+
+#[test]
+fn a_ruler_hears_who_was_captured_and_keeps_the_governor() {
+    let mut sim = village(50);
+    let z = realm(&mut sim, "Zinc");
+    grow(&mut sim, z, 40);
+    look(&mut sim, 1);
+    look(&mut sim, 0);
+    // A second hall, so that the realm lives on.
+    let home = sim.capital(Z).unwrap().center();
+    let spot = (sim.land.disc(home, 60.0))
+        .find(|p| {
+            let free = |q: TilePos| sim.tile(q).owner.is_none() && sim.tile(q).terrain.move_cost().is_some();
+            p.center().dist(home) > 26.0
+                && sim
+                    .land
+                    .square(*p, 4)
+                    .all(|q| free(q) && sim.land.building_at(q).is_none())
+        })
+        .unwrap();
+    let new = sim.place(Z, B::TownCenter, spot);
+    sim.finish(new, true);
+    look(&mut sim, 1);
+
+    let governor = known(&mut sim, 1);
+    let own = (0..200).find_map(|_| sim.folk_volunteer(1, 0.4)).unwrap();
+    sim.civs[1].life.next_candidates = 0;
+    run(&mut sim, 2);
+    sim.civs[1].life.candidates[2].own = Some(own);
+    assert_eq!(sim.hire_governor(1, 2), Ok(()));
+    let hall = (sim.buildings.iter())
+        .find(|b| b.owner == Z && b.is_town() && b.id != new)
+        .unwrap()
+        .id;
+    let r = &mut sim.folk.realms[1];
+    // They live in the town that falls.
+    r.get_mut(governor).unwrap().home = hall.0;
+    let friend = r
+        .people
+        .iter()
+        .find(|p| p.id != governor && p.home > 0 && p.duty != Duty::Govern);
+    let friend = friend.unwrap().id;
+    r.get_mut(friend).unwrap().home = hall.0;
+    r.pins.push(friend);
+    let name = r.get(friend).unwrap().name.text();
+    sim.drain_events();
+    sim.take_town(hall, Some(A));
+    assert!(!sim.civs[1].fallen);
+    assert!(sim.folk.realms[0].get(friend).is_some() && sim.folk.realms[1].pins == [governor]);
+    let told = notices(&mut sim, Z);
+    assert!(
+        told.iter().any(|t| t.0 == NoticeKind::Warning && t.1.contains(&name)),
+        "{told:?}"
+    );
+    // The other town has people of its own, or the governor would be the whole realm.
+    sim.civs[1].pop += 8;
+    look(&mut sim, 1);
+    look(&mut sim, 0);
+    sound(&sim);
+    assert_eq!(
+        sim.folk.realms[1].get(governor).unwrap().duty,
+        Duty::Govern,
+        "still ours"
+    );
+}
+
+#[test]
+fn the_dead_do_not_take_office() {
+    let mut sim = village(60);
+    look(&mut sim, 0);
+    let who = known(&mut sim, 0);
+    let own = (0..200).find_map(|_| sim.folk_volunteer(0, 0.4)).unwrap();
+    let name = own.name.clone();
+    sim.civs[0].life.next_candidates = 0;
+    run(&mut sim, 2);
+    sim.civs[0].life.candidates[2].own = Some(own);
+    sim.at_desk(0, |sim, d| sim.bury(0, who, super::years::End::Age, d));
+    let gold = sim.civs[0].has(Resource::Gold);
+    assert_eq!(sim.hire_governor(0, 2), Err(CommandError::Gone));
+    assert_eq!(sim.civs[0].has(Resource::Gold), gold, "and nobody pays for it");
+    let all = &sim.civs[0].life.candidates;
+    assert!(
+        all.len() == 3 && all.iter().all(|g| g.name() != name),
+        "somebody else is waiting"
+    );
+    assert_eq!(sim.hire_governor(0, 2), Ok(()));
+}
+
+#[test]
+fn each_squad_has_a_fate_of_its_own() {
+    let mut sim = village(60);
+    let (lost, home) = (militia(&mut sim), militia(&mut sim));
+    let settlers = {
+        let at = sim.capital(A).unwrap().center();
+        let spot = sim.open_spot(Some(A), Pos::new(at.x, at.y + 3.0)).unwrap();
+        sim.civs[0].pop -= UnitKind::Settler.def().pop;
+        sim.add_unit(UnitKind::Settler, Some(A), spot)
+    };
+    look(&mut sim, 0);
+    let crews = [lost, home, settlers].map(|u| marching(&sim, u));
+    // All within the same four seconds.
+    strike_down(&mut sim, lost, false);
+    assert!(sim.disband(A, &[home]).is_ok());
+    let u = sim.units.remove(settlers.0).unwrap();
+    sim.folk.end(&u, Fate::Settled, u.crew());
+    sim.civs[0].pop += u.crew();
+    look(&mut sim, 0);
+    sound(&sim);
+    let r = &sim.folk.realms[0];
+    assert!(crews[0].iter().all(|p| r.get(*p).is_none()), "the dead stay dead");
+    for (crew, page) in [(&crews[1], Chapter::CameHome), (&crews[2], Chapter::Settled)] {
+        for id in crew {
+            assert!(r.get(*id).expect("alive").page(page).is_some(), "{page:?}");
+        }
+    }
+    assert!(r.ended.is_empty());
+
+    // Close to home, half of them limp back.
+    let squad = militia(&mut sim);
+    look(&mut sim, 0);
+    let crew = marching(&sim, squad);
+    strike_down(&mut sim, squad, true);
+    look(&mut sim, 0);
+    sound(&sim);
+    let r = &sim.folk.realms[0];
+    let back: Vec<&Person> = crew.iter().filter_map(|p| r.get(*p)).collect();
+    assert!(back.len() == 1 && back[0].page(Chapter::LimpedHome).is_some());
+}
+
+#[test]
+fn a_ship_takes_its_passengers_along() {
+    let mut sim = village(60);
+    let squad = militia(&mut sim);
+    look(&mut sim, 0);
+    let mut ship = sim.units.get(squad.0).unwrap().clone();
+    ship.id = UnitId(900_000);
+    ship.cargo = vec![sim.units.get(squad.0).unwrap().clone()];
+    // Four aboard in two squads, and three of them ashore again.
+    sim.folk.end(&ship, Fate::Fell, 3);
+    let ended = &sim.folk.realms[0].ended;
+    assert_eq!(
+        ended.iter().map(|e| (e.unit, e.back)).collect::<Vec<_>>(),
+        [(900_000, 2), (squad.0, 1)]
+    );
+}
+
+#[test]
+fn dates_hold_for_as_long_as_a_server_runs() {
+    let mut sim = village(40);
+    look(&mut sim, 0);
+    let days = 70_000;
+    sim.tick += days * TICKS_PER_DAY;
+    for p in &mut sim.folk.realms[0].people {
+        p.born += days as i32;
+    }
+    let day = sim.day();
+    let who = known(&mut sim, 0);
+    sim.at_desk(0, |sim, d| {
+        d.write(who, Chapter::Moved, 0);
+        d.r.next_fame = 0;
+        assert!(sim.honour(0, who, Fame::Peacemaker, "", d));
+    });
+    let r = &sim.folk.realms[0];
+    let p = r.get(who).unwrap();
+    assert!(p.wrote_since(Chapter::Moved, day) && !p.wrote_since(Chapter::Moved, day + 1));
+    assert_eq!(r.famous[0].2 as i32, day);
+    let tale = sim.person(A, PersonId(who)).unwrap().detail.unwrap().tale;
+    assert_eq!(tale.last().unwrap().tick, day as u64 * TICKS_PER_DAY);
+}
+
+#[test]
+fn stones_abroad_are_known_as_we_last_saw_them() {
+    let mut sim = village(40);
+    let z = realm(&mut sim, "Zinc");
+    grow(&mut sim, z, 30);
+    look(&mut sim, 1);
+    let lay = |sim: &mut Sim| {
+        let who = known(sim, 1);
+        sim.at_desk(1, |sim, d| sim.bury(1, who, super::years::End::Age, d));
+        sim.folk.realms[1].stones.last().unwrap().at
+    };
+    let theirs = |sim: &Sim| -> Vec<TilePos> { sim.folk_view(A).stones.iter().map(|s| s.at).collect() };
+    // We have been there once.
+    sim.civs[0].sight.fill(Sight::Explored);
+    let at = lay(&mut sim);
+    look(&mut sim, 0);
+    assert!(theirs(&sim).is_empty(), "nobody of ours has seen it");
+    assert_eq!(sim.folk_view(Z).stones.len(), 1);
+    let i = sim.land.idx(at);
+    sim.civs[0].sight[i] = Sight::Visible;
+    assert_eq!(theirs(&sim), [at], "at once");
+    look(&mut sim, 0);
+    sim.civs[0].sight[i] = Sight::Explored;
+    assert_eq!(theirs(&sim), [at], "and remembered");
+    let copy = Sim::load(&sim.save()).unwrap();
+    assert_eq!(theirs(&copy), [at], "in the save as well");
+    // It makes way for a road while we are not looking.
+    sim.land.set_road(at, true);
+    look(&mut sim, 1);
+    look(&mut sim, 0);
+    assert_ne!(sim.folk.realms[1].stones[0].at, at);
+    assert_eq!(theirs(&sim), [at], "as far as we know");
+    sim.civs[0].sight[i] = Sight::Visible;
+    look(&mut sim, 0);
+    assert!(theirs(&sim).is_empty(), "until we look again");
+}
+
+#[test]
+fn the_fallen_have_no_peaceful_words() {
+    for f in Fame::ALL {
+        assert_eq!(super::fame::words(Some(*f), true, false), EPITAPHS_FALLEN);
+        assert_eq!(super::fame::words(Some(*f), false, false), f.def().epitaphs);
+    }
+}
+
+#[test]
+fn only_six_titles_are_shown_to_help() {
+    let mut sim = village(60);
+    look(&mut sim, 0);
+    let r = &mut sim.folk.realms[0];
+    r.famous = (r.people.iter().zip(Fame::ALL).take(8))
+        .map(|(p, f)| (p.id, *f, 0))
+        .collect();
+    let v = sim.folk_view(A);
+    let helping = v.notables.iter().filter(|n| n.helps == n.fame).count();
+    assert_eq!((v.notables.len(), helping), (8, FAMOUS_AT_WORK));
+    assert!(v.notables[7].helps.is_empty());
+    let last = sim.person(A, v.notables[7].id).unwrap().detail.unwrap();
+    assert!(last.fame.len() == 1 && last.helps.is_empty());
+}
+
+#[test]
+fn notables_are_found_with_their_squad() {
+    let mut sim = village(50);
+    let squad = militia(&mut sim);
+    look(&mut sim, 0);
+    let who = marching(&sim, squad)[0];
+    sim.follow(0, PersonId(who), true).unwrap();
+    let pin = sim.folk_view(A).pins[0].clone();
+    assert_eq!((pin.unit, pin.at), (Some(squad), None));
+}
+
+#[test]
+fn one_is_not_several() {
+    let mut sim = village(60);
+    look(&mut sim, 0);
+    for _ in 0..12 {
+        sim.folk.realms[0].tally = Tally {
+            born: 1,
+            wed: 1,
+            died: 1,
+            came: 1,
+        };
+        sim.at_desk(0, |sim, d| sim.press(0, d));
+        let page = sim.folk.realms[0].gazettes.last().unwrap();
+        assert_eq!(page.register.len(), 4);
+        for l in &page.register {
+            assert!(l.contains("one") && !l.contains('1'), "{l}");
+        }
     }
 }

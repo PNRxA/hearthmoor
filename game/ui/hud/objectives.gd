@@ -8,6 +8,13 @@ var crowded := false:
 		if v != crowded:
 			crowded = v
 			refresh()
+## How high the list may get. Whatever does not fit has to be scrolled to.
+var room := 1000.0:
+	set(v):
+		if v != room:
+			room = v
+			_resize.call_deferred()
+var _scroll: ScrollContainer
 var _rows: Array[Button] = []
 var _list: VBoxContainer
 var _open := ""
@@ -17,7 +24,9 @@ var _first := true
 
 func _ready() -> void:
 	_list = Ui.vbox(2)
-	add_child(_list)
+	_scroll = Ui.scroll(_list)
+	add_child(_scroll)
+	_list.minimum_size_changed.connect(func() -> void: _resize.call_deferred())
 	Game.own_updated.connect(refresh)
 	Settings.changed.connect(func(k: String) -> void:
 		if k == "hints":
@@ -52,6 +61,8 @@ func refresh() -> void:
 		var reward: Label = b.get_meta("reward")
 		reward.text = str(g["reward"])
 		(b.get_meta("more") as Control).visible = open
+		b.accessibility_name = "%s %s" % [title.text, (b.get_meta("count") as Label).text]
+		b.accessibility_description = "%s %s" % [hint.text, reward.text]
 		(b.get_meta("icon") as TextureRect).texture = Ui.icon("check" if done else ("laurel" if g.has("saga") else "objectives"))
 	if not _first:
 		for id: String in _known:
@@ -77,6 +88,7 @@ func _add_saga(goals: Array) -> void:
 func _resize() -> void:
 	for b in _rows:
 		b.custom_minimum_size.y = (b.get_meta("box") as Control).get_combined_minimum_size().y + 4.0
+	_scroll.custom_minimum_size.y = minf(_list.get_combined_minimum_size().y, maxf(room, Ui.em(40.0)))
 	reset_size()
 
 
@@ -84,12 +96,12 @@ func _make_row() -> Button:
 	var b := Ui.button("", "", Callable(), "GhostButton")
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var icon := Ui.img(null, 16)
-	var title := Ui.label("")
-	title.clip_text = true
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var title := Ui.para("", "")
 	var count := Ui.label("", "Gold")
 	var hint := Ui.para("", "Muted")
-	var reward := Ui.label("", "Good")
+	count.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var reward := Ui.para("", "Good")
 	var more := Ui.vbox(0, [hint, reward])
 	var box := Ui.vbox(0, [Ui.hbox(6, [icon, title, count]), more])
 	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -102,5 +114,6 @@ func _make_row() -> Button:
 		_open = "-" if (more.visible) else id
 		refresh())
 	_list.add_child(b)
-	hint.resized.connect(_resize)
+	# Titles and hints wrap once they know how wide they are.
+	box.minimum_size_changed.connect(func() -> void: _resize.call_deferred())
 	return b

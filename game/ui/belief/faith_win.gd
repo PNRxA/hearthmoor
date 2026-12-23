@@ -19,16 +19,13 @@ func build() -> void:
 	var names := Ui.vbox(4)
 	for f: Dictionary in Db.list("faiths"):
 		names.add_child(_faith_card(f, low))
-	var left := Ui.vbox(6, [Ui.label("What is it called?", "Head"), Ui.scroll(names)])
+	var left := Ui.vbox(6, [Ui.para("What is it called?", "Head"), Ui.scroll(names)])
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_stretch_ratio = 0.72
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
+	var grid := CardFlow.new(Ui.em(190.0), 2)
 	for t: Dictionary in Db.list("tenets"):
 		grid.add_child(_tenet_card(t))
-	var right := Ui.vbox(6, [Ui.label("What does it ask? Pick two", "Head"), Ui.scroll(grid)])
+	var right := Ui.vbox(6, [Ui.para("What does it ask? Pick two", "Head"), Ui.scroll(grid)])
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var cols := Ui.hbox(14, [left, right])
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -49,7 +46,7 @@ func _faith_card(f: Dictionary, low: bool) -> Button:
 	b.toggle_mode = true
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var note := Ui.para("\"%s\"" % f["saying"])
-	var v := Ui.vbox(0, [Ui.label(str(f["name"])), note])
+	var v := Ui.vbox(0, [Ui.para(str(f["name"]), ""), note])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var h := Ui.hbox(8, [Ui.img(Ui.icon("faith/" + id), 32), v])
@@ -69,7 +66,7 @@ func _tenet_card(t: Dictionary) -> Button:
 	b.size_flags_vertical = Control.SIZE_FILL
 	var does := Rich.new().wrap()
 	does.set_rich(Creed.does(t))
-	var v := Ui.vbox(0, [Ui.label(str(t["name"])), does])
+	var v := Ui.vbox(0, [Ui.para(str(t["name"]), ""), does])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var icon := Ui.img(Ui.icon("tenet/" + id), 32)
 	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN

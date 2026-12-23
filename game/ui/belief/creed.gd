@@ -8,7 +8,7 @@ static func own() -> Dictionary:
 
 
 static func color(faith: String) -> Color:
-	return Db.entry("faiths", faith).get("color", Ui.DIM)
+	return Db.entry("faiths", faith).get("color" if Settings.text("palette") == "usual" else "safe_color", Ui.DIM)
 
 
 ## What is known about a faith that has been founded, or nothing.

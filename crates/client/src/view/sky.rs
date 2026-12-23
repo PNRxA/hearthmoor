@@ -221,7 +221,7 @@ impl Sky {
         self.ambient = Vector3::new(c[0], c[1], c[2]);
         self.saturation = 1.08 - m.gloom * 0.16 - self.night * 0.04;
         self.cloud_cover = m.clouds * (1.0 - 0.8 * self.night);
-        self.cloud_shift += dt * speed.min(1.0) * (7.0 + 10.0 * m.wind);
+        self.cloud_shift += comfort::sway(dt * speed.min(1.0) * (7.0 + 10.0 * m.wind));
         self.mist = m.mist;
         self.rain = m.rain;
         self.snowfall = m.snowfall;

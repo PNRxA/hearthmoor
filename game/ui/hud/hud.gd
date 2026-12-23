@@ -75,6 +75,9 @@ var _wild: WildDesk
 var _pad: MapPad
 ## The speed to go back to once the last window is closed, for rulers who want peace and quiet to read. -1 without.
 var _rest := -1
+## The speed that was asked for and has not been confirmed yet, or -1.
+var _asked_speed := -1
+var _asked_at := 0
 var _prompt_source := ""
 var _stale := false
 var _units_known := -1
@@ -123,6 +126,7 @@ func _ready() -> void:
 	Game.notice.connect(_on_notice)
 	Game.players_updated.connect(_on_players)
 	Game.world_updated.connect(_update_mood)
+	Game.world_updated.connect(_hear_speed)
 	Game.civs_updated.connect(_update_mood)
 	Game.civs_updated.connect(_check_fallen)
 	Settings.changed.connect(_apply_option)
@@ -268,6 +272,7 @@ func layout() -> void:
 	if Settings.num("text_size") > 1.0 and not _goals.crowded and _selection.visible:
 		_goals.crowded = need + _research.get_combined_minimum_size().y + _goals.get_combined_minimum_size().y + 20.0 > s.y - TOP - EDGE - low
 	_research.visible = s.y - TOP - need > Ui.em(90.0) + low
+	_goals.room = s.y - TOP - EDGE - low - need - (_research.get_combined_minimum_size().y + 6.0 if _research.visible else 0.0) - 40.0
 	_settle.call_deferred(Vector2(w, s.y - TOP - EDGE - low))
 
 
@@ -319,10 +324,10 @@ func open_window(w: Win) -> void:
 		w.queue_free()
 		if _windows.is_empty():
 			_panel_id = ""
-			_end_rest()
 			if _stale:
-				_stale = false
 				restyle_requested.emit.call_deferred()
+		# The next window may open in this very moment.
+		_end_rest.call_deferred()
 		_make_room())
 	_win_root.add_child(w)
 	_make_room()
@@ -346,19 +351,42 @@ func _close_all() -> void:
 	_panel_id = ""
 
 
-## Solo worlds can stand still while there is something to read. The menu has always done so by itself.
+## Solo worlds can stand still while there is something to read. For the menu they always do.
 func _take_rest(w: Win) -> void:
-	var speed := int(Game.world().get("speed", 0))
-	if Settings.on("rest_in_windows") and _rest < 0 and speed > 0 and may_set_speed() and not w is PauseMenu:
-		_rest = speed
-		Game.set_speed(0)
+	if _rest < 0 and _speed() > 0 and may_set_speed() and _rests(w):
+		_rest = _speed()
+		_ask_speed(0)
 
 
+static func _rests(w: Win) -> bool:
+	return w is PauseMenu or Settings.on("rest_in_windows")
+
+
+## Once nothing is open any more for which the world stands still.
 func _end_rest() -> void:
-	if _rest > 0:
-		# Unless the ruler has set the time going again meanwhile.
-		if int(Game.world().get("speed", 0)) == 0:
-			Game.set_speed(_rest)
+	if _rest > 0 and not _windows.any(_rests):
+		_ask_speed(_rest)
+		_rest = -1
+
+
+## How fast the world goes, or is about to: the server takes a moment to say so.
+func _speed() -> int:
+	return _asked_speed if _asked_speed >= 0 else int(Game.world().get("speed", 0))
+
+
+func _ask_speed(speed: int) -> void:
+	Game.set_speed(speed)
+	_asked_speed = speed
+	_asked_at = Time.get_ticks_msec()
+
+
+func _hear_speed() -> void:
+	var now := int(Game.world().get("speed", 0))
+	if _asked_speed >= 0:
+		if now == _asked_speed or Time.get_ticks_msec() - _asked_at > 2000:
+			_asked_speed = -1
+	elif _rest > 0 and now > 0:
+		# The ruler has set the time going again meanwhile.
 		_rest = -1
 
 
@@ -391,7 +419,9 @@ func _on_era(_era: int) -> void:
 	_close_all()
 	_build.open("")
 	view.cancel_mode()
-	open_window(EndingWin.new(self))
+	var w := EndingWin.new(self)
+	Navigator.unasked(w)
+	open_window(w)
 
 
 func open_menu() -> void:
@@ -702,6 +732,8 @@ func _back() -> void:
 		return
 	if not _windows.is_empty():
 		_windows[_windows.size() - 1].close()
+	elif _players.visible:
+		_players.visible = false
 	elif not _mode.is_empty():
 		view.cancel_mode()
 	elif not _build.open_category.is_empty():
@@ -712,6 +744,26 @@ func _back() -> void:
 		view.clear_selection()
 	else:
 		open_menu()
+
+
+## What this interface knows and the world does not, for the next one over the same world.
+func keepsake() -> Dictionary:
+	return {"groups": _group_keys, "chat": _chat.keepsake(), "requests": _popups.keepsake(), "speed_before": _speed_before, "overlay": _overlays.current,
+		"fallen": _fallen, "asked_speed": _asked_speed, "asked_at": _asked_at, "news": notices.keepsake(), "selected": _selection._sel}
+
+
+func recall(kept: Dictionary) -> void:
+	_group_keys = kept["groups"]
+	_chat.recall(kept["chat"] as Dictionary)
+	_popups.recall(kept["requests"] as Array[Array])
+	notices.recall(kept["news"] as Array[Array])
+	_speed_before = kept["speed_before"]
+	_overlays.choose(str(kept["overlay"]))
+	_fallen = kept["fallen"]
+	_asked_speed = kept["asked_speed"]
+	_asked_at = kept["asked_at"]
+	if not (kept["selected"] as Dictionary).is_empty():
+		_selection._on_selection(kept["selected"] as Dictionary)
 
 
 func _toggle_pause() -> void:
@@ -843,6 +895,7 @@ func _check_fallen() -> void:
 		return
 	var end := NoticeWin.new("The hearth goes cold", "Your last town is gone and your people have taken to the roads. The world remembers, and there is still room in it for a new beginning.",
 		[["Start afresh", func() -> void: afresh_requested.emit(), true], ["Leave", func() -> void: leave_requested.emit(), false]])
+	Navigator.unasked(end)
 	open_window(end)
 
 

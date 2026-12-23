@@ -16,6 +16,11 @@ const SCOPE := "nav_scope"
 const EXTRA := "nav_extra"
 ## Milliseconds between a press and what it opens, at most, and how long a window that nobody asked for ignores presses.
 const SURPRISE := 600
+## Whoever keeps pressing has not looked up yet: each press that is ignored adds this much, up to a limit.
+const HASTE := 400
+const PATIENCE := 2500
+## Meta of a window that opened by itself, however busy the player was. `Navigator.unasked(window)` sets it.
+const UNASKED := "nav_unasked"
 
 ## What has the focus, or null.
 var current: Control
@@ -37,6 +42,7 @@ var _began := false
 ## The tabs that were just turned, and when.
 var _turned: Segments
 var _deaf_until := 0
+var _deaf_most := 0
 var _turned_at := 0
 
 
@@ -71,6 +77,11 @@ func scope() -> Control:
 ## Something opened or closed in this very frame.
 func look_again() -> void:
 	_asked = -1
+
+
+## Marks a window that opens without anybody having asked for it. Whatever is pressed just then was meant for something else.
+static func unasked(window: Control) -> void:
+	window.set_meta(UNASKED, true)
 
 
 static func _layer(c: Control) -> int:
@@ -149,8 +160,14 @@ func keep() -> void:
 		_scope = s
 		# A window that opens by itself must not be answered by a press that was meant for the map.
 		var at := Time.get_ticks_msec()
-		_deaf_until = at + SURPRISE if s != null and at - Pad.pressed_at > SURPRISE else 0
+		var by_itself := s != null and (s.has_meta(UNASKED) or at - Pad.pressed_at > SURPRISE)
+		_deaf_until = at + SURPRISE if by_itself else 0
+		_deaf_most = at + PATIENCE
+		if s != null and s.has_meta(UNASKED):
+			s.remove_meta(UNASKED)
 		_leave()
+		# What it was about is behind something else now.
+		Ui.hide_tip()
 		_began = false
 		frame.jump()
 	if s == null or s.has_meta("nav_own"):
@@ -377,6 +394,21 @@ func _nudge_list(way: Vector2) -> void:
 
 ## The best neighbour of `from`: near, and in line with it. Whatever another list has scrolled out of sight does not count.
 static func next(from: Control, way: Vector2, all: Array[Control]) -> Control:
+	# A card may hold buttons of its own. Down and right go into it, up and left come out again.
+	var inward := way.x > 0.0 or way.y > 0.0
+	var card: Control = null
+	for c in all:
+		if inward and c != from and from.is_ancestor_of(c):
+			return c
+		if not inward and c.is_ancestor_of(from):
+			card = c
+	if card != null:
+		var beside := _nearest(from, way, all.filter(func(c: Control) -> bool: return card.is_ancestor_of(c)))
+		return beside if beside != null else card
+	return _nearest(from, way, all)
+
+
+static func _nearest(from: Control, way: Vector2, all: Array[Control]) -> Control:
 	var a := rect_of(from)
 	var home := scroller_of(from)
 	if home != null:
@@ -390,7 +422,7 @@ static func next(from: Control, way: Vector2, all: Array[Control]) -> Control:
 	var best: Control = null
 	var least := INF
 	for c in all:
-		if c == from or from.is_ancestor_of(c):
+		if c == from or from.is_ancestor_of(c) or c.is_ancestor_of(from):
 			continue
 		var b := rect_of(c)
 		var list := scroller_of(c)
@@ -448,7 +480,9 @@ func act(action: String, pressed: bool) -> void:
 		return
 	match action:
 		"nav_accept":
-			if pressed and Time.get_ticks_msec() < _deaf_until:
+			var at := Time.get_ticks_msec()
+			if pressed and at < _deaf_until:
+				_deaf_until = mini(maxi(_deaf_until, at + HASTE), _deaf_most)
 				return
 			if pressed:
 				_press()
@@ -481,21 +515,21 @@ func act(action: String, pressed: bool) -> void:
 func _press() -> void:
 	if not is_instance_valid(current):
 		return
-	if current is OptionButton:
+	if current is BaseButton and (current as BaseButton).disabled:
+		Sound.play("ui_error")
+		Pad.rumble(0.3)
+	elif current.has_meta("press"):
+		# Before anything else: some buttons only listen to the mouse themselves.
+		Sound.play("ui_click")
+		(current.get_meta("press") as Callable).call()
+	elif current is OptionButton:
 		PickList.open(current as OptionButton)
 		look_again()
 	elif current is BaseButton:
-		if (current as BaseButton).disabled:
-			Sound.play("ui_error")
-			Pad.rumble(0.3)
-			return
 		_down = current
 		_accept(true)
 	elif current is LineEdit:
 		_type(current as LineEdit)
-	elif current.has_meta("press"):
-		Sound.play("ui_click")
-		(current.get_meta("press") as Callable).call()
 
 
 ## The release belongs to the button that was pressed, even if the focus has moved on.
@@ -529,9 +563,14 @@ func _back(s: Control) -> void:
 		in_hud = false
 		look_again()
 		Sound.play("ui_close")
-	elif Pad.map != null and s is Win:
+	elif Pad.map != null and Pad.map.has_window(s):
 		Pad.map.back()
 		look_again()
+	elif s is Win:
+		# This very window, whatever else is open behind it. Some want an answer and cannot be closed.
+		if (s as Win).closable:
+			(s as Win).close()
+			look_again()
 	else:
 		var e := InputEventAction.new()
 		e.action = "back"

@@ -79,11 +79,18 @@ func _refresh_dangers(list: Array) -> void:
 		_fill_calm(list.is_empty(), season)
 	for h: Dictionary in list:
 		var p: Dictionary = _parts[int(h["id"])]
-		(p["clock"] as Label).text = "%s, %s" % [Wild.STAGES[str(h["stage"])], Wild.when(h)] if str(h["stage"]) != "aftermath" else "Over, and help is still welcome"
-		(p["note"] as Label).text = Wild.readiness(h) + "." if bool(h["ours"]) else "Not our trouble, strictly speaking."
+		var over := str(h["stage"]) == "aftermath"
+		var clock: Label = p["clock"]
+		if over:
+			clock.text = "Over, and help is still welcome" if Wild.needy(h) != -1 else "Over"
+		else:
+			clock.text = "%s, %s" % [Wild.STAGES[str(h["stage"])], Wild.when(h)]
+		var note: Label = p["note"]
+		note.visible = not (over and bool(h["ours"]))
+		note.text = Wild.readiness(h) + "." if bool(h["ours"]) else "Not our trouble, strictly speaking."
 		var bar: Meter = p["bar"]
 		var share := float(h["ready"]) / maxf(1.0, float(h["exposed"]))
-		bar.visible = bool(h["ours"]) and int(h["exposed"]) > 0 and str(h["stage"]) != "aftermath"
+		bar.visible = bool(h["ours"]) and int(h["exposed"]) > 0 and not over
 		bar.set_value(share)
 		bar.fill = "green" if share >= 0.7 else ("gold" if share >= 0.35 else "red")
 		for b: Array in p["buttons"]:

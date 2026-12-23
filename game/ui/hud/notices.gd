@@ -50,6 +50,24 @@ func push(kind: String, text: String, tile: Vector2i) -> void:
 		get_child(i).queue_free()
 
 
+## The news on screen, the latest first, for a new interface over the same world.
+func keepsake() -> Array[Array]:
+	var out: Array[Array] = []
+	for c: Control in get_children():
+		if not c.is_queued_for_deletion() and not c.has_meta("leaving"):
+			out.append([c.get_meta("kind"), c.get_meta("text"), c.get_meta("tile"), c.get_meta("count")])
+	return out
+
+
+func recall(news: Array[Array]) -> void:
+	for n in news.slice(0, limit):
+		var row := _make(str(n[0]), str(n[1]), n[2] as Vector2i)
+		row.set_meta("count", n[3])
+		(row.get_meta("times") as Label).text = "x%d" % int(n[3]) if int(n[3]) > 1 else ""
+		add_child(row)
+		_age(row, str(n[0]))
+
+
 ## Where the news on screen happened, the latest first: `[[tile, row], ...]`.
 func places() -> Array[Array]:
 	var out: Array[Array] = []

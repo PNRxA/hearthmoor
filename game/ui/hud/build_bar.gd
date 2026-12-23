@@ -253,6 +253,8 @@ func _card(d: Dictionary, key: String) -> Button:
 	b.set_meta("why", why)
 	b.set_meta("locked", locked)
 	b.set_meta("pic", pic)
+	b.accessibility_name = str(d["name"])
+	b.accessibility_description = Ui.spoken(str(d.get("desc", "")))
 	Ui.tip(b, Tips.building.bind(id))
 	return b
 

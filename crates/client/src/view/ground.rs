@@ -564,8 +564,9 @@ impl Ground {
                     Cover::None => c,
                     Cover::Flood => [0x2f, 0x70, 0x9b],
                     Cover::Silt => mix(c, [0x7a, 0x5a, 0x48], 0.5),
-                    Cover::Fire => [0xf5, 0x8f, 0x3a],
-                    Cover::Ash => mix(c, [0x34, 0x35, 0x4a], 0.6),
+                    Cover::Fire if sight == Sight::Visible => [0xf5, 0x8f, 0x3a],
+                    // What burnt when somebody last looked will have burnt down since.
+                    Cover::Fire | Cover::Ash => mix(c, [0x34, 0x35, 0x4a], 0.6),
                 };
                 if t.road {
                     c = mix(c, [0xdc, 0xc3, 0x94], 0.8);

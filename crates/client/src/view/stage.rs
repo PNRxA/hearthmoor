@@ -217,7 +217,10 @@ impl Stage {
         self.street = Street::default();
         self.sky = Sky::default();
         self.camera.set_map(m.map_w, m.map_h);
-        self.camera.jump(tile_px(m.start) + Vector2::ONE * T / 2.0);
+        let start = tile_px(m.start) + Vector2::ONE * T / 2.0;
+        self.camera.jump(start);
+        // Or the cursor of a gamepad would drag the view back to where it was.
+        self.send_pad(start);
         self.controls.set_mode(Mode::Select);
         self.controls.select(Selection::None);
         self.colors.clear();

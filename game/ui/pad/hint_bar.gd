@@ -56,6 +56,8 @@ static func _marks(actions: String) -> String:
 
 
 func _now() -> Array[Array]:
+	if Pad.catching():
+		return [["back", "Leave it as it was"]]
 	var s: Control = Pad.nav.scope()
 	if s == null:
 		return Pad.map.hints() if Pad.map != null else ([] as Array[Array])
@@ -76,7 +78,8 @@ func _now() -> Array[Array]:
 			out.append(["nav_accept", "Choose"])
 		if c.has_meta("second"):
 			out.append(["nav_second", str((c.get_meta("second") as Array)[0])])
-	out.append(["back", "To the map" if Pad.nav.in_hud and Pad.map != null and s == Pad.map.hud_scope() else "Back"])
+	if not (s is Win and not (s as Win).closable):
+		out.append(["back", "To the map" if Pad.nav.in_hud and Pad.map != null and s == Pad.map.hud_scope() else "Back"])
 	if Navigator.tabs_of(s) != null:
 		out.append(["nav_prev_tab+nav_next_tab", "Pages"])
 	if Pad.map != null and Pad.map.turns_windows():

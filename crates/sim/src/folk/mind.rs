@@ -127,14 +127,14 @@ impl Sim {
             }
         }
         if let Some(t) = p.page(Chapter::LostPartner).filter(|_| p.single()) {
-            let fresh = if day - i32::from(t.day) < 12 { 14.0 } else { 3.0 };
+            let fresh = if day - (t.day as i32) < 12 { 14.0 } else { 3.0 };
             h.about(Cue::Widowed, fresh, name(Name(t.with).text()));
         }
         let mourned = [Chapter::LostChild, Chapter::LostParent];
         if let Some(t) = mourned
             .iter()
             .find_map(|m| p.page(*m))
-            .filter(|t| day - i32::from(t.day) < 10)
+            .filter(|t| day - (t.day as i32) < 10)
         {
             h.about(Cue::LostSomeone, 9.0, name(Name(t.with).text()));
         }

@@ -14,6 +14,8 @@ var _court: Button
 var _plea_first := false
 ## Open requests: the panel of each player who wants to rule with us.
 var _requests: Dictionary = {}
+## Who that is, and when they asked.
+var _asked: Dictionary = {}
 
 
 func _init(hud: Hud) -> void:
@@ -78,12 +80,30 @@ func _open_court() -> void:
 		_hud.open_window(GovernorWin.new())
 
 
+## Open requests as `[player, name, when]`, for a new interface over the same world.
+func keepsake() -> Array[Array]:
+	var out: Array[Array] = []
+	for player: int in _requests:
+		out.append([player] + (_asked[player] as Array))
+	return out
+
+
+func recall(requests: Array[Array]) -> void:
+	for r in requests:
+		_ask(int(r[0]), str(r[1]), int(r[2]))
+
+
 func _on_request(player: int, name: String) -> void:
+	if _ask(player, name, Time.get_ticks_msec()):
+		Sound.play("notice_info")
+
+
+## Puts up a request that came in at `at`. False if there are too many already.
+func _ask(player: int, name: String, at: int) -> bool:
 	if _requests.has(player):
 		_close_request(player, _requests[player])
 	elif _requests.size() >= MAX_REQUESTS:
-		return
-	Sound.play("notice_info")
+		return false
 	var text := Ui.para("%s would like to rule alongside you." % name, "")
 	text.custom_minimum_size.x = 300
 	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -96,11 +116,13 @@ func _on_request(player: int, name: String) -> void:
 	p.add_child(Ui.vbox(8, [text, row]))
 	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_requests[player] = p
+	_asked[player] = [name, at]
 	add_child(p)
 	Ui.pop_in(p)
 	var t := p.create_tween()
-	t.tween_interval(REQUEST_SECS)
+	t.tween_interval(maxf(0.1, REQUEST_SECS - (Time.get_ticks_msec() - at) / 1000.0))
 	t.tween_callback(_close_request.bind(player, p))
+	return true
 
 
 func _close_request(player: int, panel: Control) -> void:

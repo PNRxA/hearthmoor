@@ -1,5 +1,6 @@
 //! Targets, blows and their consequences: deaths, fires, captured towns and fallen realms.
 
+use crate::folk::Fate;
 use crate::land::gap;
 use crate::mods::{TempKind, mult};
 use crate::naval::can_strike;
@@ -436,8 +437,9 @@ impl Sim {
         ordered || self.tile(u.pos.tile()).owner != Some(civ)
     }
 
-    fn kill_unit(&mut self, id: UnitId, by: Option<CivId>) {
+    pub(crate) fn kill_unit(&mut self, id: UnitId, by: Option<CivId>) {
         let Some(u) = self.units.remove(id.0) else { return };
+        let mut back = 0;
         self.fx(
             u.pos,
             Fx::UnitDied {
@@ -473,7 +475,8 @@ impl Sim {
         } else if let Some(o) = u.owner {
             // Close to home, half of a beaten squad limps back to its families.
             if self.tile(u.pos.tile()).owner == Some(o) {
-                self.civs[usize::from(o.0)].pop += u.crew() / 2;
+                back = u.crew() / 2;
+                self.civs[usize::from(o.0)].pop += back;
             }
             if u.cargo.is_empty() {
                 let fate = if u.kind.is_ship() { "gone down" } else { "fallen" };
@@ -488,6 +491,7 @@ impl Sim {
                 self.tell(o, NoticeKind::Danger, text, at);
             }
         }
+        self.folk.end(&u, Fate::Fell, back);
         if u.kind == UnitKind::PirateShip
             && let Some(b) = by
         {
@@ -629,6 +633,7 @@ impl Sim {
             .map(|b| b.id)
             .collect();
         let mut moved = 0;
+        let mut taken: Vec<BuildingId> = Vec::new();
         for s in spoils {
             let Some(b) = self.buildings.get_mut(s.0) else { continue };
             if !b.done && s != id {
@@ -646,6 +651,7 @@ impl Sim {
             b.wanted = None;
             b.workers = 0;
             b.stall = None;
+            taken.push(s);
         }
         let moved = moved.min(self.civs[l].pop);
         self.civs[l].pop -= moved;
@@ -670,6 +676,7 @@ impl Sim {
             ChronicleKind::Conquest,
             format!("{victor} captured {town} from {victim}."),
         );
+        self.folk_captured(l, w, id, &taken);
         self.shift_opinion(loser, winner, -30.0);
         self.fall_if_homeless(loser);
     }

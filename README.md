@@ -20,16 +20,16 @@ a dedicated server that never sleeps.
 - **Drop in, drop out.** Join a running world at any time. Newcomers get a fair site, supplies to match the world's age
   and a truce to settle in. When you leave, a steward keeps people fed and defends the realm, and never starts a war.
 - **Rule together.** Several players can share one realm, or each found their own.
-- **A town that works.** 48 kinds of building, 14 resources and production chains from clay pit to brickworks. Houses
+- **A town that works.** 53 kinds of building, 14 resources and production chains from clay pit to brickworks. Houses
   grow by themselves when the services and goods they want are in reach.
-- **Five ages, 42 technologies,** 12 policies and six wonders that can each stand only once in the world.
+- **Five ages, 42 technologies,** 13 policies and six wonders that can each stand only once in the world.
 - **Governors and towns.** People with a good side and another side offer to run your towns, and each town picks what it wants to be known for.
 - **Faiths.** Found one of six gentle, invented faiths, choose what it asks of people, and hear how far it travels with traders and pilgrims.
 - **Agents.** A few discreet people for errands abroad: watch a town, borrow an idea, lift a purse. The odds are on the card, and so are the consequences.
 - **Everybody is somebody.** The people in the streets have names, homes, jobs, families and opinions. They grow up, marry, fall out over ladders and
   grow old. Some become known for something, a few get a statue, and at the end of every season there is a gazette about it all.
 - **More than fifty dilemmas and festivals,** some of which come back years later to see how it went.
-- **A saga and a chronicle.** Ten great deeds that only one realm can do first, and eras named after whoever brings the Hearth Tree to bloom. Then the world plays on.
+- **A saga and a chronicle.** Twelve great deeds that only one realm can do first, and eras named after whoever brings the Hearth Tree to bloom. Then the world plays on.
 - **Six peoples** with their own strengths, leaders and town names.
 - **Living seasons.** Day and night, weather, and winters in which farms rest.
 - **A land with moods.** Rivers flood and leave good mud, woods burn and grow back, winters bite. There is always a warning, something to

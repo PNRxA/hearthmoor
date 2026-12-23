@@ -22,7 +22,10 @@ func _init(menu: MainMenu) -> void:
 
 
 func build() -> void:
-	var cols := Ui.hbox(16)
+	# Side by side, or one below the other where large letters leave no room for that.
+	var cols := BoxContainer.new()
+	cols.vertical = Ui.screen().x < Ui.em(640.0)
+	cols.add_theme_constant_override("separation", 16)
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var left := Ui.vbox(6)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -51,6 +54,7 @@ func build() -> void:
 	_world = Form.line(_world_name(), "World name", 32)
 	world.add_child(Form.row("World", _world))
 	_seed = Form.line("", "Random", 18)
+	_seed.accessibility_name = "Seed"
 	var dice := Ui.button("", "rotate", func() -> void: _seed.text = str(randi() % 1000000), "IconButton")
 	Ui.tip(dice, "Roll a seed\nThe same seed always grows the same land.")
 	world.add_child(Form.row("Seed", Ui.hbox(4, [_seed, dice])))

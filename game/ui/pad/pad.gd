@@ -13,6 +13,8 @@ const FIRST_REPEAT := 0.34
 const NEXT_REPEAT := 0.085
 ## Mouse travel within a second that counts as reaching for the mouse, rather than for the coffee.
 const NUDGE := 24.0
+## How long the settings wait for a new key or button before they leave everything as it was.
+const CATCH_MS := 8000
 const WAYS := {"nav_up": Vector2.UP, "nav_down": Vector2.DOWN, "nav_left": Vector2.LEFT, "nav_right": Vector2.RIGHT}
 
 const BRANDS := {"xbox": "Xbox", "playstation": "PlayStation", "nintendo": "Nintendo", "deck": "Steam Deck"}
@@ -33,6 +35,7 @@ var hints: HintBar
 var map: MapPad
 ## Gets the next button or key instead of anyone else, for the settings.
 var _catch := Callable()
+var _catch_until := 0
 var _brand := "xbox"
 var _dir := Vector2.ZERO
 var _repeat := 0.0
@@ -105,7 +108,10 @@ func _use_keys(yes: bool) -> void:
 func _on_joy(id: int, there: bool) -> void:
 	if there:
 		_learn(id)
-	elif on and id == device:
+		return
+	# Nothing is held on a controller that is not there.
+	_pulled.clear()
+	if on and id == device:
 		# Nobody should have to fight a battle while looking for a battery.
 		if map != null:
 			map.lost_pad()
@@ -181,9 +187,10 @@ func second(c: Control, what: String, action: Callable) -> void:
 
 
 ## The next key or button goes to `done`, as `(kind, name)`: "key" and a key of `Bindings`, "pad" and a button, or "" twice when
-## the player thought better of it.
+## the player thought better of it: with the back key or button, or by doing nothing.
 func catch_next(done: Callable) -> void:
 	_catch = done
+	_catch_until = Time.get_ticks_msec() + CATCH_MS
 
 
 func catching() -> bool:
@@ -244,7 +251,10 @@ func _button(button: String, pressed: bool, id: int) -> void:
 	if catching():
 		if pressed:
 			_wake(id)
-			_caught("pad", button)
+			if button == Bindings.button_of("back"):
+				_caught("", "")
+			else:
+				_caught("pad", button)
 			_held[button] = ""
 		return
 	if pressed:
@@ -348,6 +358,8 @@ func stick(which: String) -> Vector2:
 func _process(delta: float) -> void:
 	_deaf = maxf(0.0, _deaf - delta)
 	_nudged = maxf(0.0, _nudged - NUDGE * delta)
+	if catching() and Time.get_ticks_msec() > _catch_until:
+		_caught("", "")
 	if not on:
 		return
 	if nav.scope() == null:

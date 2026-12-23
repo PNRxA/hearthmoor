@@ -20,6 +20,15 @@ const ROOM: usize = 16_000;
 /// Seconds a tile of wood burns.
 const BURN: u8 = 9;
 
+/// What rages elsewhere, as those that rage have to know.
+struct Other {
+    id: u32,
+    kind: Hazard,
+    at: TilePos,
+    radius: f32,
+    begins: u64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Event {
     pub id: u32,
@@ -53,6 +62,13 @@ pub(super) struct Toll {
     pub ready: u16,
     /// Buildings harmed.
     harmed: u16,
+}
+
+impl Toll {
+    /// Whether a realm could use a few carts from the neighbours.
+    pub fn needs_help(&self) -> bool {
+        self.exposed > self.ready || self.harmed > 0
+    }
 }
 
 impl Event {
@@ -103,6 +119,29 @@ fn field(k: BuildingKind) -> bool {
     matches!(k, BuildingKind::Farm | BuildingKind::Pasture)
 }
 
+fn harbour(k: BuildingKind) -> bool {
+    matches!(k, BuildingKind::Fishery | BuildingKind::Dock | BuildingKind::Shipyard)
+}
+
+/// Dry woods burn: a drought is no reason for a fire to stay away.
+fn kindred(a: Hazard, b: Hazard) -> bool {
+    matches!(
+        (a, b),
+        (Hazard::Drought, Hazard::Wildfire) | (Hazard::Wildfire, Hazard::Drought)
+    )
+}
+
+/// The weather that belongs to a danger.
+fn sky_of(h: Hazard) -> Option<Weather> {
+    match h {
+        Hazard::Flood => Some(Weather::Rain),
+        Hazard::Drought => Some(Weather::Clear),
+        Hazard::Blizzard => Some(Weather::Snow),
+        Hazard::Gale => Some(Weather::Storm),
+        _ => None,
+    }
+}
+
 const TREES: [Feature; 3] = [Feature::Forest, Feature::Pine, Feature::Palm];
 
 impl Sim {
@@ -122,6 +161,15 @@ impl Sim {
         }
         let now = self.tick;
         let mut all = std::mem::take(&mut self.nature.hazards);
+        let others: Vec<Other> = (all.iter().filter(|e| e.raging(now)))
+            .map(|e| Other {
+                id: e.id,
+                kind: e.kind,
+                at: e.at,
+                radius: e.radius,
+                begins: e.begins,
+            })
+            .collect();
         for e in &mut all {
             match e.stage(now) {
                 HazardStage::Omen => {
@@ -131,9 +179,11 @@ impl Sim {
                 }
                 HazardStage::Raging => {
                     if now < e.begins + SECOND {
-                        self.break_out(e);
+                        self.break_out(e, &others);
+                    } else if (now / SECOND).is_multiple_of(5) {
+                        self.recount(e);
                     }
-                    self.rage(e);
+                    self.rage(e, &others);
                 }
                 HazardStage::Aftermath => {
                     // Water leaves in its own time, and so does fire.
@@ -196,7 +246,8 @@ impl Sim {
             };
             let weight = weight * if last == Some(*h) { 0.25 } else { 1.0 };
             let taken = (self.nature.hazards.iter())
-                .any(|e| !e.over && e.at.center().dist(at.center()) < e.radius + h.def().radius);
+                .filter(|e| !e.over && !kindred(e.kind, *h))
+                .any(|e| e.at.center().dist(at.center()) < e.radius + h.def().radius);
             if !taken {
                 open.push((weight, *h, at));
             }
@@ -270,11 +321,8 @@ impl Sim {
                 let sea = (self.land.disc(town, 14.0))
                     .filter(|p| self.land.open_water(*p) && !self.near_stream(*p))
                     .min_by(|a, b| a.center().dist(town).total_cmp(&b.center().dist(town)))?;
-                let harbour = |b: &Building| {
-                    use BuildingKind::*;
-                    b.owner == me && matches!(b.kind, Fishery | Dock | Shipyard) && b.center().dist(town) < 24.0
-                };
-                Some((if self.buildings.iter().any(harbour) { 1.2 } else { 0.25 }, sea))
+                let ours = |b: &Building| b.owner == me && harbour(b.kind) && b.center().dist(town) < 24.0;
+                Some((if self.buildings.iter().any(ours) { 1.2 } else { 0.25 }, sea))
             }
             Hazard::Locusts => {
                 let farms = self.fields_near(me, town, 14.0);
@@ -339,6 +387,8 @@ impl Sim {
             let state = match (t.exposed, t.ready) {
                 (0, _) => String::new(),
                 (n, r) if r >= n => " You are ready for it.".into(),
+                (n, 0) if kind == Hazard::Gale => format!(" {} out in it.", ships(n)),
+                (n, r) if kind == Hazard::Gale => format!(" {} in its path, {r} of them in port.", ships(n)),
                 (n, 0) => format!(" {} in its path.", buildings(n)),
                 (n, r) => format!(" {} in its path, {r} of them protected.", buildings(n)),
             };
@@ -421,10 +471,13 @@ impl Sim {
             }
             Hazard::Blizzard => {
                 let c = &self.civs[usize::from(b.owner.0)];
-                let need = c.pop as f32 * HEARTH_WOOD * e.kind.def().lasts as f32 / 60.0;
+                // What is still to come, and never quite nothing.
+                let left = (e.ends.saturating_sub(self.tick.max(e.begins)) / SECOND).max(15);
+                let need = c.pop as f32 * HEARTH_WOOD * left as f32 / 60.0;
                 (b.kind == House).then(|| c.has(Resource::Wood) >= need)
             }
-            Hazard::Gale => matches!(b.kind, Fishery | Dock | Shipyard).then_some(false),
+            // Harbours shut, and there is nothing to be done about it. Ships are what can be brought to safety.
+            Hazard::Gale => None,
             Hazard::Locusts => {
                 let birds = || self.land.count(p, 5.0, &TREES) >= 6;
                 field(b.kind).then(birds)
@@ -440,8 +493,9 @@ impl Sim {
             (t.exposed, t.ready) = (0, 0);
         }
         for b in self.buildings.iter() {
-            // Everybody with a town in reach takes notice, whether or not they have anything to lose.
-            if b.is_town() && b.done && e.kind != Hazard::Flood && e.reaches(b.center()) {
+            // Everybody with a town or a harbour in reach takes notice, whether or not they have anything to lose.
+            let concerned = b.is_town() || e.kind == Hazard::Gale && harbour(b.kind);
+            if concerned && b.done && e.kind != Hazard::Flood && e.reaches(b.center()) {
                 e.toll.entry(b.owner.0).or_default();
             }
             if let Some(ready) = self.stake(e, &wet, &levees, b) {
@@ -456,6 +510,25 @@ impl Sim {
                 t.exposed += 1;
                 t.ready += u16::from(self.in_port(u));
             }
+        }
+    }
+
+    /// What has been built, sailed home or used up since it began counts as well.
+    fn recount(&mut self, e: &mut Event) {
+        match e.kind {
+            // Over in a moment, and it cracks what it is measured by.
+            Hazard::Quake => {}
+            // Where the woods have burnt there is nothing left to be ready for, but there was.
+            Hazard::Wildfire => {
+                let before = e.toll.clone();
+                self.count_toll(e);
+                for (c, was) in before {
+                    if let Some(t) = e.toll.get_mut(&c).filter(|t| t.exposed < was.exposed) {
+                        (t.exposed, t.ready) = (was.exposed, was.ready.max(t.ready));
+                    }
+                }
+            }
+            _ => self.count_toll(e),
         }
     }
 
@@ -481,11 +554,15 @@ impl Sim {
 
     // -- while it lasts --
 
-    fn break_out(&mut self, e: &mut Event) {
+    fn break_out(&mut self, e: &mut Event, others: &[Other]) {
         self.count_toll(e);
         let d = e.kind.def();
         for (c, t) in e.toll.clone() {
+            let shut = e.kind == Hazard::Gale
+                && (self.buildings.iter())
+                    .any(|b| b.owner.0 == c && b.done && harbour(b.kind) && e.reaches(b.center()));
             let text = match (e.kind, t.exposed, t.ready) {
+                (_, 0, _) if shut => format!("{}.", d.news),
                 (_, n, r) if n > 0 && r >= n => format!("{}. You saw it coming, and it shows.", d.news),
                 (_, 0, _) => format!("{}. You have little to lose here.", d.news),
                 _ => format!("{}!", d.news),
@@ -498,16 +575,9 @@ impl Sim {
             self.tell(CivId(c), kind, text, Some(e.at));
         }
         self.neighbours_hear(e);
-        // The sky plays along, unless something else is on.
-        let sky = match e.kind {
-            Hazard::Flood => Some(Weather::Rain),
-            Hazard::Drought => Some(Weather::Clear),
-            Hazard::Blizzard => Some(Weather::Snow),
-            Hazard::Gale => Some(Weather::Storm),
-            _ => None,
-        };
-        let busy = (self.nature.hazards.iter()).any(|o| o.id != e.id && o.raging(self.tick));
-        if let Some(w) = sky.filter(|_| !busy && !self.endless_winter()) {
+        // The sky plays along, unless it is already busy with something else.
+        let busy = (others.iter()).any(|o| sky_of(o.kind).is_some() && (o.begins, o.id) < (e.begins, e.id));
+        if let Some(w) = sky_of(e.kind).filter(|_| !busy && !self.endless_winter()) {
             self.weather = w;
             self.weather_until = self.weather_until.max(self.tick + 45 * SECOND);
         }
@@ -536,7 +606,7 @@ impl Sim {
         }
     }
 
-    fn rage(&mut self, e: &mut Event) {
+    fn rage(&mut self, e: &mut Event, others: &[Other]) {
         match e.kind {
             Hazard::Flood => {
                 let age = (self.tick - e.begins) as f32 / (e.ends - e.begins) as f32;
@@ -553,7 +623,7 @@ impl Sim {
                     }
                 }
             }
-            Hazard::Wildfire => self.spread(e),
+            Hazard::Wildfire => self.spread(e, others),
             Hazard::Blizzard => self.freeze(e),
             Hazard::Gale => self.blow(e),
             Hazard::Locusts => self.wither(e, Trouble::Swarmed, 0.55, 0.85),
@@ -573,6 +643,12 @@ impl Sim {
         }
     }
 
+    /// The little that a protected building loses. Nothing is wrong with it.
+    fn brush(&mut self, i: usize, left: f32) {
+        let b = &mut self.buildings[i];
+        b.strain = b.strain.min(left);
+    }
+
     /// Farms and pastures that get little done. `loss` is what an unprotected one gives up, `safe` what a protected one
     /// still makes.
     fn wither(&mut self, e: &mut Event, why: Trouble, loss: f32, safe: f32) {
@@ -581,14 +657,12 @@ impl Sim {
             let Some(ready) = self.stake(e, &BTreeSet::new(), &[], b).filter(|_| field(b.kind)) else {
                 continue;
             };
-            let left = if ready {
-                safe
-            } else {
-                (1.0 - loss * e.bite * self.softened(b.owner)).max(0.3)
-            };
-            if !ready {
-                self.harm(e, i, 0.0);
+            if ready {
+                self.brush(i, safe);
+                continue;
             }
+            let left = (1.0 - loss * e.bite * self.softened(b.owner)).max(0.3);
+            self.harm(e, i, 0.0);
             self.strain(i, why, left);
         }
         // What a swarm can reach on the shelf it eats as well, once.
@@ -673,10 +747,9 @@ impl Sim {
         e.ground.push(i);
     }
 
-    fn spread(&mut self, e: &mut Event) {
+    fn spread(&mut self, e: &mut Event, others: &[Other]) {
         let wet = matches!(self.weather, Weather::Rain | Weather::Storm | Weather::Snow);
-        let dry = (self.nature.hazards.iter())
-            .any(|o| o.kind == Hazard::Drought && o.raging(self.tick) && o.reaches(e.at.center()));
+        let dry = (others.iter()).any(|o| o.kind == Hazard::Drought && hazard_reaches(o.at, o.radius, e.at.center()));
         let most = (45.0 + 60.0 * e.bite) as usize;
         let watches: Vec<Pos> = self.standing(BuildingKind::FireWatch).map(Building::center).collect();
         let watched = |p: Pos| watches.iter().any(|w| w.dist(p) <= WATCH_REACH);
@@ -799,8 +872,7 @@ impl Sim {
     fn blow(&mut self, e: &mut Event) {
         for i in 0..self.buildings.len() {
             let b = &self.buildings[i];
-            use BuildingKind::*;
-            if b.done && matches!(b.kind, Fishery | Dock | Shipyard) && e.reaches(b.center()) {
+            if b.done && harbour(b.kind) && e.reaches(b.center()) {
                 self.harm(e, i, 0.08);
                 self.strain(i, Trouble::StormTossed, 0.25);
             }
@@ -1048,6 +1120,13 @@ fn buildings(n: u16) -> String {
     match n {
         1 => "One building".into(),
         n => format!("{n} buildings"),
+    }
+}
+
+fn ships(n: u16) -> String {
+    match n {
+        1 => "One ship".into(),
+        n => format!("{n} ships"),
     }
 }
 

@@ -1,11 +1,10 @@
 class_name PauseMenu
 extends Win
-## Esc menu. Pauses solo games while it is open.
+## Esc menu. The HUD lets solo games stand still while it is open.
 
 signal leave
 
 var _hud: Hud
-var _was := -1
 
 
 func _init(hud: Hud) -> void:
@@ -35,16 +34,6 @@ func build() -> void:
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(note)
 	body.add_child(Ui.scroll(v))
-	if solo and int(Game.world().get("speed", 0)) > 0:
-		_was = int(Game.world()["speed"])
-		Game.set_speed(0)
-	closed.connect(_resume)
-
-
-func _resume() -> void:
-	if _was > 0:
-		Game.set_speed(_was)
-		_was = -1
 
 
 ## Opens the running game to friends. Once it is open, copies the address they need.

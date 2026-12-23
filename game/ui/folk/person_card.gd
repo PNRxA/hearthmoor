@@ -134,7 +134,7 @@ func _fill(p: Dictionary) -> void:
 	_fame.visible = not (d["fame"] as Array).is_empty()
 	_fame.set_rich(Folk.fame_line(d["fame"] as Array))
 	if _fame.visible:
-		Ui.tip(_fame, "\n---\n".join((d["fame"] as Array).map(func(f: String) -> String: return Folk.fame_tip(f))))
+		Ui.tip(_fame, Folk.fame_tips(d))
 	_thought_box.visible = true
 	_thought.set_rich(Ui.colored("\u201c%s\u201d" % Ui.plain(str(d["thought"])), Ui.CREAM))
 	_fill_facts(d)

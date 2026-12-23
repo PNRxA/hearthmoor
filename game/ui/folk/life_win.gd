@@ -23,7 +23,7 @@ func build() -> void:
 	side.size_flags_horizontal = Control.SIZE_FILL
 	for f: String in d["fame"]:
 		var row := Ui.hbox(6, [Ui.img(Ui.icon("fame/" + f), 32), Ui.para(Db.label("fame", f), "")])
-		Ui.tip(row, Folk.fame_tip(f))
+		Ui.tip(row, Folk.fame_tip(f, f in d.get("helps", d["fame"])))
 		side.add_child(row)
 	var tale := Ui.vbox(6)
 	for t: Dictionary in d["tale"]:

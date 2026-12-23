@@ -64,7 +64,7 @@ pub(crate) struct Seen {
     /// Tools made since the beginning.
     pub tools: f32,
     /// The latest kinds of building to open, and on which day.
-    pub fresh: Vec<(BuildingKind, u16)>,
+    pub fresh: Vec<(BuildingKind, u32)>,
     /// The effects of the famous have changed.
     pub stirred: bool,
 }
@@ -82,6 +82,13 @@ pub(crate) struct Stone {
     pub words: u8,
     pub fell: bool,
     pub tick: u64,
+}
+
+impl Stone {
+    /// Whether it is the same one, wherever it stands. Somebody can have a statue and a grave.
+    pub fn is(&self, o: &Stone) -> bool {
+        (self.id, self.statue) == (o.id, o.statue)
+    }
 }
 
 /// A friendship or a feud between the households of two people.
@@ -126,7 +133,7 @@ impl Sim {
         let day = d.day;
         let Some(p) = d.r.get(id) else { return false };
         let (name, age, home) = (p.name.text(), p.age(day), p.home);
-        d.r.famous.push((id, fame, day.max(0) as u16));
+        d.r.famous.push((id, fame, day.max(0) as u32));
         d.r.next_fame = d.now + FAME_REST;
         d.r.seen.stirred = true;
         let keep = PAGES_KNOWN;
@@ -284,23 +291,9 @@ impl Sim {
             d.news(News::Founded, "", "", "", &town, 0);
             s.crowd = civ.pop / 50;
         } else {
+            // Towns that change hands are reported by `folk_captured`.
             for t in towns.iter().filter(|t| !s.towns.iter().any(|o| o.0 == t.0)) {
-                let hall = self.buildings.get(t.0);
-                // Taken towns are older than our knowledge of them.
-                let from = (self.folk.realms.iter().enumerate())
-                    .find(|(o, r)| *o != c && r.seen.towns.iter().any(|x| x.0 == t.0))
-                    .map(|(o, _)| name_of(o as u16));
-                match from {
-                    Some(from) => d.r.report(Item::new(News::TookTown, "", &from, "", &t.1, 0)),
-                    None if hall.is_some() => d.news(News::NewTown, "", "", "", &t.1, 0),
-                    None => {}
-                }
-            }
-            for t in s.towns.iter().filter(|t| !towns.iter().any(|o| o.0 == t.0)) {
-                if let Some(b) = self.buildings.get(t.0) {
-                    let to = name_of(b.owner.0);
-                    d.r.report(Item::new(News::LostTown, "", &to, "", &t.1, 0));
-                }
+                d.news(News::NewTown, "", "", "", &t.1, 0);
             }
             for o in wars.iter().filter(|o| !s.wars.contains(o)) {
                 d.r.report(Item::new(News::War, "", &name_of(*o), "", "", 0));
@@ -312,7 +305,7 @@ impl Sim {
             }
             for w in wonders.iter().filter(|w| !s.wonders.contains(w)) {
                 d.news(News::Wonder, "", "", w.name(), &town, 0);
-                s.fresh.push((*w, day.max(0) as u16));
+                s.fresh.push((*w, day.max(0) as u32));
                 let hands = self.pick(d, |p, sim| p.duty == Duty::Free && sim.is_adult(p, day));
                 if let Some(who) = hands {
                     self.honour(c, who, Fame::LastStone, w.name(), d);
@@ -342,7 +335,7 @@ impl Sim {
                     let there = (self.buildings.iter()).rfind(|b| b.owner == id && b.kind == *k && b.done);
                     let town = there.map_or_else(|| town.clone(), |b| self.hall_name(b.town));
                     d.news(News::NewBuilding, "", "", k.name(), &town, 0);
-                    s.fresh.push((*k, day.max(0) as u16));
+                    s.fresh.push((*k, day.max(0) as u32));
                 }
             }
             for g in governors.iter().filter(|g| !s.governors.iter().any(|o| o.0 == g.0)) {
@@ -460,7 +453,7 @@ impl Sim {
                 }
             }
         }
-        s.fresh.retain(|f| i32::from(f.1) >= day - 4);
+        s.fresh.retain(|f| f.1 as i32 >= day - 4);
         s.fresh.truncate(8);
         (s.age, s.sites, s.camps, s.trades) =
             (civ.age.index() as u8, civ.explored_sites, civ.camps_cleared, civ.trades);
@@ -602,6 +595,21 @@ impl Sim {
                 self.honour(c, id, Fame::LifeOfTheFeast, "", d);
             }
         }
+    }
+
+    /// Whether a realm knows what stands on a tile right now.
+    pub(super) fn in_view(&self, c: usize, p: TilePos) -> bool {
+        let civ = CivId(c as u16);
+        self.can_see(civ, p) || self.tile(p).owner == Some(civ)
+    }
+
+    /// Remembers every stone in view, ours or not, as it stands now.
+    pub(super) fn note_stones(&self, c: usize, d: &mut Desk) {
+        let all = self.folk.realms.iter().flat_map(|r| &r.stones).chain(&d.r.stones);
+        let now: Vec<Stone> = all.filter(|s| self.in_view(c, s.at)).cloned().collect();
+        // Where one stood and stands no longer, it is forgotten.
+        (d.r.met).retain(|s| !self.in_view(c, s.at) && !now.iter().any(|n| n.is(s)));
+        d.r.met.extend(now);
     }
 
     /// Stones make way for roads and houses, and find another place nearby.
@@ -989,6 +997,28 @@ impl Sim {
         .flatten()
     }
 
+    /// Clears up after those who are no longer in the register but were down for an office.
+    pub(crate) fn vacate(&mut self, c: usize) {
+        let Some(r) = self.folk.realms.get(c) else { return };
+        let gone = |o: &Option<Volunteer>| o.as_ref().is_some_and(|o| r.get(o.id).is_none());
+        let life = &mut self.civs[c].life;
+        let mut told: Vec<String> = Vec::new();
+        // Somebody else has been waiting in the corridor, and under another name the agent's work goes on.
+        for g in life.candidates.iter_mut().filter(|g| gone(&g.own)) {
+            let old = g.name().to_string();
+            g.own = None;
+            told.push(fill(NO_LONGER_WAITING, &[("name", &old), ("other", g.name())]));
+        }
+        for a in life.cloak.agents.iter_mut().filter(|a| gone(&a.own)) {
+            let old = a.name();
+            a.own = None;
+            told.push(fill(TOOK_OVER_ERRANDS, &[("name", &old), ("other", &a.name())]));
+        }
+        for text in told {
+            self.tell(CivId(c as u16), NoticeKind::Info, text, None);
+        }
+    }
+
     /// Somebody of ours takes up an office, or gives it up again.
     pub(crate) fn folk_office(&mut self, c: usize, id: u32, office: Office) {
         self.at_desk(c, |sim, d| {
@@ -1030,8 +1060,9 @@ pub(crate) enum Office {
 pub(super) fn words(fame: Option<Fame>, fell: bool, statue: bool) -> &'static [&'static str] {
     match fame {
         _ if statue => PLINTHS,
+        // Whatever they were known for, this is how it ended.
+        _ if fell => EPITAPHS_FALLEN,
         Some(f) => f.def().epitaphs,
-        None if fell => EPITAPHS_FALLEN,
         None => EPITAPHS,
     }
 }

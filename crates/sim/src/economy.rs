@@ -1,5 +1,6 @@
 //! One second in the life of a realm: staffing, building work, production, households, mood and growth.
 
+use crate::folk::Fate;
 use crate::mods::{Mods, TempKind, mult, wonder_effects};
 use crate::*;
 
@@ -591,12 +592,17 @@ impl Sim {
                 .max_by(|a, b| a.0.def().upkeep.total_cmp(&b.0.def().upkeep))
                 .map(|(u, at)| (u.id, u.kind, at.id, at.pos));
             if let Some((unit, kind, ship, pos)) = costliest {
-                if ship == unit {
-                    self.units.remove(unit.0);
-                } else if let Some(s) = self.units.get_mut(ship.0) {
-                    s.cargo.retain(|c| c.id != unit);
+                let gone = if ship == unit {
+                    self.units.remove(unit.0)
+                } else {
+                    let s = self.units.get_mut(ship.0);
+                    s.and_then(|s| Some(s.cargo.remove(s.cargo.iter().position(|c| c.id == unit)?)))
+                };
+                let back = kind.def().pop / 2;
+                self.civs[c].pop += back;
+                if let Some(u) = gone {
+                    self.folk.end(&u, Fate::Dismissed, back);
                 }
-                self.civs[c].pop += kind.def().pop / 2;
                 let text = format!("Unpaid, your {} went home.", kind.name());
                 self.tell(id, NoticeKind::Danger, text, Some(pos.tile()));
             }

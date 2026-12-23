@@ -103,52 +103,64 @@ impl Sim {
         map
     }
 
-    /// People go with their houses when a town changes hands. Whichever realm looks first moves them.
-    pub(super) fn exchange(&mut self, c: usize, map: &Map) {
-        let day = self.day();
-        let me = &mut self.folk.realms[c];
-        let mut leaving: Vec<(usize, Person)> = Vec::new();
-        let buildings = &self.buildings;
-        let theirs = |p: &Person| {
-            let to = (p.home > 0 && map.home(p.home).is_none() && !p.away()).then(|| buildings.get(p.home))??;
-            (usize::from(to.owner.0) != c).then_some(usize::from(to.owner.0))
-        };
-        if me.people.iter().any(|p| theirs(p).is_some()) {
-            me.people.retain(|p| match theirs(p) {
-                Some(o) => {
-                    leaving.push((o, p.clone()));
-                    false
-                }
-                None => true,
-            });
+    /// People go with their houses when a town changes hands. Those in office get out in time and serve on.
+    pub(crate) fn folk_captured(&mut self, from: usize, to: usize, hall: BuildingId, taken: &[BuildingId]) {
+        if self.folk.realms.len() <= from.max(to) {
+            return;
         }
-        let new: Vec<u32> = (map.homes.iter().map(|h| h.id))
-            .filter(|h| !me.houses.contains_key(h))
-            .collect();
-        if !new.is_empty() {
-            for (o, r) in self.folk.realms.iter_mut().enumerate().filter(|(o, _)| *o != c) {
-                if r.people.iter().any(|p| !p.away() && new.contains(&p.home)) {
-                    r.people.retain(|p| {
-                        let goes = !p.away() && new.contains(&p.home);
-                        if goes {
-                            leaving.push((c, p.clone()));
-                        }
-                        !goes
-                    });
-                    r.forget_gone();
+        let day = self.day();
+        let town = self.hall_name(hall);
+        let (victim, victor) = (self.civs[from].name.clone(), self.civs[to].name.clone());
+        let r = &mut self.folk.realms[from];
+        let mut leaving: Vec<Person> = Vec::new();
+        for p in &mut r.people {
+            if p.home > 0 && taken.contains(&BuildingId(p.home)) {
+                if matches!(p.duty, Duty::Govern | Duty::Errands) {
+                    p.home = 0;
+                } else {
+                    leaving.push(p.clone());
                 }
-                debug_assert_ne!(o, c);
             }
         }
-        for (to, mut p) in leaving {
-            let Some(r) = self.folk.realms.get_mut(to) else {
-                continue;
+        r.people.retain(|p| p.home == 0 || !taken.contains(&BuildingId(p.home)));
+        let mut told: Vec<String> = Vec::new();
+        let mut book: Vec<String> = Vec::new();
+        for p in &leaving {
+            let line = |k: u32| {
+                let k = mix(p.id, k) as usize % TAKEN.len();
+                fill(
+                    TAKEN[k],
+                    &[("name", &p.name.text()), ("town", &town), ("realm", &victor)],
+                )
             };
+            if r.pins.contains(&p.id) {
+                told.push(line(78));
+            } else if r.is_famous(p.id) {
+                book.push(line(78));
+            }
+        }
+        r.forget_gone();
+        r.seen.towns.retain(|t| t.0 != hall.0);
+        r.report(Item::new(News::LostTown, "", &victor, "", &town, 0));
+
+        let r = &mut self.folk.realms[to];
+        for mut p in leaving {
             p.duty = Duty::Free;
             p.write(Chapter::Captured, day, 0, PAGES_KNOWN);
             r.admit(p);
         }
-        self.folk.realms[c].forget_gone();
+        r.forget_gone();
+        // Known from now on, so that nobody takes it for a town of our own making.
+        r.seen.towns.push((hall.0, town.clone()));
+        r.report(Item::new(News::TookTown, "", &victim, "", &town, 0));
+
+        let loser = CivId(from as u16);
+        let at = self.buildings.get(hall.0).map(|b| b.at);
+        for text in told {
+            self.tell(loser, NoticeKind::Warning, text, at);
+        }
+        self.enter(from, book);
+        self.vacate(from);
     }
 
     /// Settles who lives where.
@@ -382,11 +394,11 @@ impl Sim {
         let old = p.tale.iter_mut().rev().find(|t| t.what == what);
         match old {
             Some(t) if t.with == with => return,
-            Some(t) if day - i32::from(t.day) < 6 => {
+            Some(t) if day - (t.day as i32) < 6 => {
                 // Nothing worth remembering about the last one.
                 *t = Page {
                     what,
-                    day: day.max(0) as u16,
+                    day: day.max(0) as u32,
                     with,
                 };
                 return;

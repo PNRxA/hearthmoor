@@ -10,7 +10,7 @@ use super::{
     util::{hash, hashf, ramp, smooth},
 };
 use crate::mirror::Mirror;
-use godot::builtin::Vector2;
+use godot::builtin::{Rect2, Vector2};
 use hm_content::*;
 use hm_protocol::*;
 use std::{
@@ -51,6 +51,8 @@ struct Walker {
 struct Spot {
     id: PersonId,
     at: Vector2,
+    /// The building they are putting up. Whoever points at that means the building.
+    site: Option<BuildingId>,
 }
 
 #[derive(Default)]
@@ -388,7 +390,7 @@ impl Street {
             let looks = &c.art.villager[figure(c, &w.who)][0];
             draw_person(c, l, looks, w.pos, (w.dir, w.left), c.t + w.phase, alpha);
             if alpha > 0.5 {
-                note(c, l, &mut self.spots, &w.who, w.pos);
+                note(c, l, &mut self.spots, &w.who, w.pos, None);
             }
         }
         if c.quality > Quality::Low {
@@ -397,11 +399,15 @@ impl Street {
         }
     }
 
-    /// Whoever stands under the pointer. `reach` makes everybody a little larger.
-    pub fn pick(&self, p: Vector2, reach: f32) -> Option<PersonId> {
+    /// Whoever stands under the pointer. `reach` makes everybody a little larger. `over` is the building at that point
+    /// with its ground line: nobody is found behind it.
+    pub fn pick(&self, p: Vector2, reach: f32, over: Option<(BuildingId, f32)>) -> Option<PersonId> {
         let near = |s: &&Spot| {
             let d = p - s.at;
-            d.x.abs() <= 5.0 + reach && d.y <= 2.0 + reach && d.y >= -16.0 - reach
+            over.is_none_or(|(b, depth)| s.site != Some(b) && s.at.y >= depth)
+                && d.x.abs() <= 5.0 + reach
+                && d.y <= 2.0 + reach
+                && d.y >= -16.0 - reach
         };
         (self.spots.iter().filter(near))
             .min_by(|a, b| (p - a.at).length().total_cmp(&(p - b.at).length()))
@@ -415,7 +421,7 @@ impl Street {
 }
 
 /// Remembers where somebody was drawn, and rings those the player is looking at.
-fn note(c: &Ctx, l: &mut Layers, spots: &mut Vec<Spot>, who: &PasserBy, at: Vector2) {
+fn note(c: &Ctx, l: &mut Layers, spots: &mut Vec<Spot>, who: &PasserBy, at: Vector2, site: Option<BuildingId>) {
     let chosen = c.person == Some(who.id);
     if chosen || c.hovered_person == Some(who.id) {
         let ring = c.art.fx.ring[0].at(c.wall);
@@ -423,7 +429,7 @@ fn note(c: &Ctx, l: &mut Layers, spots: &mut Vec<Spot>, who: &PasserBy, at: Vect
         let q = q.tint(if chosen { Tint::Select } else { Tint::White });
         l.flat.push(q.flags(flag::UNLIT));
     }
-    spots.push(Spot { id: who.id, at });
+    spots.push(Spot { id: who.id, at, site });
 }
 
 /// People at work around their buildings: those who really work there, as long as they are not on the road. Foreign
@@ -476,7 +482,7 @@ fn toil(c: &Ctx, l: &mut Layers, out: &HashSet<PersonId>, spots: &mut Vec<Spot>)
             let mut stand = |p: Vector2, face: (Dir, bool), work: bool, t: f32| {
                 draw_person(c, l, &looks[usize::from(work)], p, face, t, 1.0);
                 if who.id.0 > 0 {
-                    note(c, l, spots, who, p);
+                    note(c, l, spots, who, p, building.then_some(b.id));
                 }
             };
             let beat = c.t + i as f32 * 0.37;
@@ -539,23 +545,49 @@ fn stones(c: &Ctx, l: &mut Layers) {
     let art = &c.art.fx.stones;
     let near = c.view.grow(2.0 * T);
     for s in &c.m.folk.stones {
-        let at = tile_px(s.at) + Vector2::new(8.0, 13.0);
+        let at = foot(s);
         if !near.contains_point(at)
             || c.m.sight_at(s.at) == Sight::Unknown
             || c.ground.building_on(s.at.x.into(), s.at.y.into()).is_some()
         {
             continue;
         }
-        let list = if s.statue { &art.statue } else { &art.grave };
+        if let Some(sprite) = art.of(s) {
+            l.sorted.push_at(at.y, Quad::new(sprite, at.x, at.y));
+        }
+    }
+}
+
+/// Where a stone touches the ground.
+fn foot(s: &StoneView) -> Vector2 {
+    tile_px(s.at) + Vector2::new(8.0, 13.0)
+}
+
+impl StoneArt {
+    fn of(&self, s: &StoneView) -> Option<Sprite> {
+        let list = if s.statue { &self.statue } else { &self.grave };
         let n = if s.statue {
             usize::from(!LOOKS[usize::from(s.look) % LOOKS.len()].woman)
         } else {
             s.id.0 as usize % 3
         };
-        if let Some(Some(sprite)) = list.get(n) {
-            l.sorted.push_at(at.y, Quad::new(*sprite, at.x, at.y));
-        }
+        list.get(n).copied().flatten()
     }
+}
+
+/// The tile of the stone whose picture is under the pointer. Statues reach far over the tiles behind them. `depth` is
+/// the ground line of a building at the same point.
+pub fn stone_under(m: &Mirror, art: &StoneArt, p: Vector2, depth: Option<f32>) -> Option<TilePos> {
+    let hit = |s: &&StoneView| {
+        let at = foot(s);
+        let shown = art.of(s).is_some_and(|a| {
+            let corner = at - Vector2::new(a.ox.into(), a.oy.into());
+            Rect2::new(corner, Vector2::new(a.w.into(), a.h.into())).contains_point(p)
+        });
+        shown && depth.is_none_or(|d| at.y >= d) && m.sight_at(s.at) != Sight::Unknown
+    };
+    let front = |a: &&StoneView, b: &&StoneView| foot(a).y.total_cmp(&foot(b).y);
+    m.folk.stones.iter().filter(hit).max_by(front).map(|s| s.at)
 }
 
 /// What somebody is called, if we have been told who lives or works here.
@@ -578,20 +610,88 @@ mod tests {
         let spot = |id, x, y| Spot {
             id: PersonId(id),
             at: Vector2::new(x, y),
+            site: None,
         };
         let s = Street {
             spots: vec![spot(1, 100.0, 100.0), spot(2, 107.0, 101.0)],
             ..Street::default()
         };
         // Feet are at the spot, the head is above it.
-        assert_eq!(s.pick(Vector2::new(100.0, 90.0), 0.0), Some(PersonId(1)));
-        assert_eq!(s.pick(Vector2::new(106.0, 95.0), 0.0), Some(PersonId(2)));
-        assert_eq!(s.pick(Vector2::new(100.0, 110.0), 0.0), None);
-        assert_eq!(s.pick(Vector2::new(100.0, 78.0), 0.0), None);
+        assert_eq!(s.pick(Vector2::new(100.0, 90.0), 0.0, None), Some(PersonId(1)));
+        assert_eq!(s.pick(Vector2::new(106.0, 95.0), 0.0, None), Some(PersonId(2)));
+        assert_eq!(s.pick(Vector2::new(100.0, 110.0), 0.0, None), None);
+        assert_eq!(s.pick(Vector2::new(100.0, 78.0), 0.0, None), None);
         // A gamepad reaches further.
-        assert_eq!(s.pick(Vector2::new(93.0, 100.0), 5.0), Some(PersonId(1)));
+        assert_eq!(s.pick(Vector2::new(93.0, 100.0), 5.0, None), Some(PersonId(1)));
         assert_eq!(s.find(PersonId(2)), Some(Vector2::new(107.0, 101.0)));
         assert_eq!(s.find(PersonId(3)), None);
+    }
+
+    #[test]
+    fn a_site_is_not_its_builders_and_walls_hide_people() {
+        let spot = |id, y, site| Spot {
+            id: PersonId(id),
+            at: Vector2::new(100.0, y),
+            site,
+        };
+        let s = Street {
+            spots: vec![spot(1, 119.0, Some(BuildingId(5)))],
+            ..Street::default()
+        };
+        // A tower of one tile, from 100 to 116, with its builder in front.
+        let p = Vector2::new(100.0, 108.0);
+        for reach in [0.0, 5.0] {
+            assert_eq!(s.pick(p, reach, Some((BuildingId(5), 115.0))), None);
+            assert_eq!(s.pick(p, reach, None), Some(PersonId(1)));
+            assert_eq!(
+                s.pick(p, reach, Some((BuildingId(6), 115.0))),
+                Some(PersonId(1)),
+                "walks past another"
+            );
+            assert_eq!(s.pick(p, reach, Some((BuildingId(6), 131.0))), None, "behind a roof");
+        }
+        assert_eq!(s.pick(Vector2::new(100.0, 118.0), 0.0, None), Some(PersonId(1)));
+    }
+
+    #[test]
+    fn all_of_a_statue_answers() {
+        let mut m = Mirror {
+            map_w: 20,
+            map_h: 20,
+            ..Mirror::default()
+        };
+        m.sight = vec![Sight::Visible; 400];
+        let at = TilePos::new(5, 5);
+        m.folk.stones.push(StoneView {
+            id: PersonId(3),
+            at,
+            statue: true,
+            name: "Agnes Marsh".into(),
+            look: 1,
+            title: String::new(),
+            words: String::new(),
+            age: 50,
+            tick: 0,
+            ours: true,
+        });
+        let tall = Sprite {
+            w: 18,
+            h: 38,
+            ox: 9,
+            oy: 36,
+            ..Sprite::default()
+        };
+        let art = StoneArt {
+            statue: vec![Some(tall); 2],
+            ..StoneArt::default()
+        };
+        let foot = tile_px(at) + Vector2::new(8.0, 13.0);
+        for up in [0.0, 12.0, 24.0, 35.0] {
+            let p = foot - Vector2::new(0.0, up);
+            assert_eq!(stone_under(&m, &art, p, None), Some(at), "{up} up");
+            assert_eq!(stone_under(&m, &art, p, Some(foot.y + 4.0)), None, "behind a house");
+        }
+        assert_eq!(stone_under(&m, &art, foot - Vector2::new(0.0, 40.0), None), None);
     }
 
     #[test]

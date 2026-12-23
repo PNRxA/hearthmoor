@@ -115,12 +115,28 @@ fn paint_faith(m: &Mirror, ground: &mut Ground) {
         let near = (towns.iter().filter(|t| t.0 == owner)).min_by(|a, b| a.1.dist(at).total_cmp(&b.1.dist(at)))?;
         Some(match near.2 {
             Some(f) => {
-                let [r, g, b] = crate::belief::color(f);
-                [r, g, b, 215]
+                let [r, g, b] = match comfort::palette() {
+                    comfort::Palette::Usual => crate::belief::color(f),
+                    _ => crate::belief::safe_color(f),
+                };
+                let woven = !comfort::marks() || weave(f, p.x, p.y);
+                [r, g, b, if woven { 215 } else { 90 }]
             }
             None => UNDECIDED,
         })
     });
+}
+
+/// Whether a tile is one of the strong ones in the pattern of a faith, for players who ask for more than colour.
+fn weave(f: Faith, x: u16, y: u16) -> bool {
+    match f {
+        Faith::KeptFlame => true,
+        Faith::LongRiver => !y.is_multiple_of(3),
+        Faith::QuietOrchard => !(x.is_multiple_of(3) && y.is_multiple_of(3)),
+        Faith::ManyDoors => !x.is_multiple_of(3),
+        Faith::PatientStone => (x + y).is_multiple_of(2),
+        Faith::WiderSky => !(x + y).is_multiple_of(4),
+    }
 }
 
 /// Tiles whose middle is at most `r` tiles from `c`.
@@ -155,6 +171,15 @@ fn fertility(t: Terrain) -> Option<[u8; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_two_faiths_have_the_same_pattern() {
+        let look = |f: &Faith| -> Vec<bool> { (0..144u16).map(|i| weave(*f, i % 12, i / 12)).collect() };
+        for (i, f) in Faith::ALL.iter().enumerate() {
+            assert!(look(f).contains(&true));
+            assert!(Faith::ALL[..i].iter().all(|g| look(g) != look(f)));
+        }
+    }
 
     #[test]
     fn within_finds_every_tile_in_reach() {

@@ -90,7 +90,7 @@ pub(crate) enum Duty {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Page {
     pub what: Chapter,
-    pub day: u16,
+    pub day: u32,
     pub with: u32,
 }
 
@@ -153,7 +153,7 @@ impl Person {
     fn write(&mut self, what: Chapter, day: i32, with: u32, keep: usize) {
         self.tale.push(Page {
             what,
-            day: day.clamp(0, i32::from(u16::MAX)) as u16,
+            day: day.max(0) as u32,
             with,
         });
         if self.tale.len() > keep {
@@ -166,7 +166,7 @@ impl Person {
         self.tale.iter().rev().find(|p| p.what == what)
     }
     fn wrote_since(&self, what: Chapter, day: i32) -> bool {
-        self.page(what).is_some_and(|p| i32::from(p.day) >= day)
+        self.page(what).is_some_and(|p| p.day as i32 >= day)
     }
 }
 
@@ -200,6 +200,25 @@ pub(crate) struct Squad {
     pub hp: f32,
 }
 
+/// How a squad came to its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum Fate {
+    Fell,
+    /// Sent home, or gone without asking.
+    Dismissed,
+    /// Its people live in a town of their own now.
+    Settled,
+}
+
+/// A squad that is no more, noted down as it happens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Ended {
+    pub unit: u32,
+    pub fate: Fate,
+    /// How many of its people the economy counts as citizens again.
+    pub back: u32,
+}
+
 /// Everybody in one realm, and what is said about them.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Register {
@@ -208,10 +227,14 @@ pub(crate) struct Register {
     /// Homes as of the last look, with their tier.
     pub houses: BTreeMap<u32, u8>,
     pub squads: BTreeMap<u32, Squad>,
+    /// Squads that have come to an end since the last look.
+    pub ended: Vec<Ended>,
     /// Living notables: who, what for, and since which day.
-    pub famous: Vec<(u32, Fame, u16)>,
+    pub famous: Vec<(u32, Fame, u32)>,
     pub next_fame: u64,
     pub stones: Vec<Stone>,
+    /// Stones anywhere, as this realm last saw them.
+    pub met: Vec<Stone>,
     /// Those whose lives the ruler follows.
     pub pins: Vec<u32>,
     pub bonds: Vec<Bond>,
@@ -273,6 +296,26 @@ impl Folk {
     pub fn lose(&mut self, owner: CivId, id: BuildingId) {
         if let Some(r) = self.realms.get_mut(usize::from(owner.0)) {
             r.ruined.push(id.0);
+        }
+    }
+    /// A squad is no more, nor is anybody aboard. `back` of them are citizens again.
+    pub fn end(&mut self, u: &Unit, fate: Fate, mut back: u32) {
+        let Some(r) = u.owner.and_then(|o| self.realms.get_mut(usize::from(o.0))) else {
+            return;
+        };
+        let mut all = u.crew();
+        for s in std::iter::once(u).chain(&u.cargo) {
+            let crew = s.def().pop;
+            if crew > 0 {
+                // To each squad its share.
+                let n = (back * crew).div_ceil(all).min(back);
+                r.ended.push(Ended {
+                    unit: s.id.0,
+                    fate,
+                    back: n,
+                });
+                (back, all) = (back - n, all - crew);
+            }
         }
     }
     /// Something has been made. Only tools are counted.
@@ -383,7 +426,6 @@ impl Sim {
             return;
         }
         let map = self.survey(c);
-        self.exchange(c, &map);
         let mut next = self.folk.next;
         let mut d = Desk {
             r: std::mem::take(&mut self.folk.realms[c]),
@@ -398,6 +440,7 @@ impl Sim {
         self.house(&map, &mut d);
         self.employ(c, &map, &mut d);
         self.watch(c, &map, &mut d);
+        self.note_stones(c, &mut d);
         self.mingle(c, &map, &mut d);
         if self.tick / TICKS_PER_SEASON != (self.tick - self.tick.min(BEAT)) / TICKS_PER_SEASON {
             self.press(c, &mut d);
@@ -411,6 +454,7 @@ impl Sim {
             self.tell(CivId(c as u16), kind, text, at);
         }
         self.enter(c, book);
+        self.vacate(c);
     }
 
     /// Writes about people into the chronicle, if somebody is there to read it. Nobody else ever sees these lines.

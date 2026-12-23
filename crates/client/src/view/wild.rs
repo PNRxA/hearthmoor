@@ -381,8 +381,9 @@ impl Wild {
         let _span = super::perf::span("view.wild");
         self.draw_fires(c, l);
         self.draw_water_lines(c, l);
+        self.draw_herds(c, l);
+        self.draw_locusts(c, l);
         if c.quality > Quality::Low {
-            self.draw_herds(c, l);
             self.draw_air(c, l);
         }
         self.draw_legends(c, l);
@@ -390,16 +391,8 @@ impl Wild {
     }
 
     fn draw_fires(&self, c: &Ctx, l: &mut Layers) {
-        let burning = |h: &HazardView| h.kind == Hazard::Wildfire && h.stage != HazardStage::Omen;
+        // Woods far away may burn without us having been told why, so it is the tiles that count.
         let (x0, y0, x1, y1) = c.tiles();
-        // Those far away may burn without us having been told why.
-        let any = c.m.nature.hazards.iter().any(burning)
-            || (y0..y1).step_by(3).any(|y| {
-                (x0..x1).any(|x| (c.m.tile(TilePos::new(x as u16, y as u16))).is_some_and(|t| t.cover == Cover::Fire))
-            });
-        if !any {
-            return;
-        }
         let calm = comfort::reduced_flashing();
         let wind = c.m.nature.wind;
         let lean = Vector2::new(wind.cos(), wind.sin());
@@ -409,6 +402,10 @@ impl Wild {
                 let Some(t) = c.m.tile(p).filter(|t| t.cover == Cover::Fire) else {
                     continue;
                 };
+                // Out of sight it is only a memory, and lies there as ash.
+                if c.m.sight_at(p) != Sight::Visible {
+                    continue;
+                }
                 let seed = hashf(x, y, 133);
                 let foot = tile_px(p) + Vector2::new(8.0, 14.0);
                 let tall = t.feature.is_tree();
@@ -494,6 +491,10 @@ impl Wild {
 
     fn draw_herds(&self, c: &Ctx, l: &mut Layers) {
         for h in &c.m.nature.herds {
+            // Wolves that are after the sheep are more than decoration.
+            if c.quality == Quality::Low && !h.bold {
+                continue;
+            }
             let Some(a) = &self.art.beasts[h.kind.index()] else {
                 continue;
             };
@@ -608,9 +609,9 @@ impl Wild {
     }
 
     /// Locusts, and dust over dry land.
-    fn draw_air(&self, c: &Ctx, l: &mut Layers) {
-        let share = if c.quality == Quality::High { 1.0 } else { 0.45 };
-        let share = share * if comfort::reduced_motion() { 0.4 } else { 1.0 };
+    /// A swarm has no ground of its own, so it shows at every quality, if thinner.
+    fn draw_locusts(&self, c: &Ctx, l: &mut Layers) {
+        let share = air_share(c.quality);
         for (h, v) in self.regions(c, Hazard::Locusts) {
             let mid = tile_px(h.at) + Vector2::ONE * 8.0;
             let r = h.radius * T * 0.8;
@@ -650,6 +651,11 @@ impl Wild {
                 }
             }
         }
+    }
+
+    /// Dust and spray.
+    fn draw_air(&self, c: &Ctx, l: &mut Layers) {
+        let share = air_share(c.quality);
         for (h, v) in self.regions(c, Hazard::Drought) {
             let n = (c.view.size.x * c.view.size.y / 9000.0 * share * v) as i32;
             let wind = Vector2::new(c.m.nature.wind.cos(), c.m.nature.wind.sin()) * 17.0;
@@ -719,6 +725,16 @@ impl Wild {
 
 /// Smoke that goes where the wind goes: black at first, then paler as it climbs, so that it shows against dark woods
 /// and light fields alike.
+/// How much of what is in the air is drawn.
+fn air_share(q: Quality) -> f32 {
+    let share = match q {
+        Quality::High => 1.0,
+        Quality::Medium => 0.45,
+        Quality::Low => 0.2,
+    };
+    share * if comfort::reduced_motion() { 0.4 } else { 1.0 }
+}
+
 fn plume(c: &Ctx, l: &mut Layers, from: Vector2, lean: Vector2, seed: f32) {
     for i in 0..4 {
         let age = c.t * 0.26 + seed * 9.0 + i as f32 / 4.0;

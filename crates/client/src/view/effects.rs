@@ -3,6 +3,7 @@
 use super::{
     art::{Art, Sprite},
     batch::{Batch, Quad, Tint, flag},
+    comfort,
     util::{hashf, lerp, ramp},
 };
 use godot::builtin::{Color, Rect2, Vector2};
@@ -454,7 +455,7 @@ impl Effects {
                     .flags(flag::UNLIT)
                     .alpha(a * (1.0 - ramp(0.8, 1.0, beat) * 0.6)),
             );
-            let hop = (1.0 - (beat * 2.0 - 1.0).powi(2)) * 5.0;
+            let hop = comfort::sway((1.0 - (beat * 2.0 - 1.0).powi(2)) * 5.0);
             top.push(
                 Quad::new(art.fx.flag.at(p.age), p.at.x, (p.at.y - hop).round())
                     .team(p.team)

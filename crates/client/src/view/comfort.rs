@@ -81,6 +81,11 @@ pub fn sway(by: f32) -> f32 {
     if reduced_motion() { 0.0 } else { by }
 }
 
+/// How fast flames burn. The usual ten pictures a second would flicker, so they are slowed to about one.
+pub fn flame_beat() -> f32 {
+    if reduced_flashing() { 0.12 } else { 1.0 }
+}
+
 /// Bad, so-so and good, as they should look.
 pub fn verdicts() -> [[u8; 3]; 3] {
     match palette() {
@@ -135,6 +140,15 @@ mod tests {
             assert!(bad[2].abs_diff(good[2]) > 60, "{p:?}");
         }
         set_palette(Palette::Usual);
+    }
+
+    #[test]
+    fn flames_burn_slowly_without_flashing() {
+        assert_eq!(flame_beat(), 1.0);
+        set_flashing(true);
+        // Ten pictures a second, and nothing may blink faster than about once.
+        assert!(flame_beat() * 10.0 <= 1.3);
+        set_flashing(false);
     }
 
     #[test]

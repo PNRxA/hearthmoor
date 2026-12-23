@@ -91,7 +91,9 @@ func _people() -> void:
 	Ui.tip(party, "Hold a festival\nCosts gold and ale, or food if the cellars are dry. Lifts happiness for a day.")
 	var party_note := Ui.para("")
 	var effects := Rich.new().wrap()
-	var side := Ui.vbox(6, [Ui.label("People", "Head"), folk, Ui.spacer(), effects, party, party_note])
+	# The facts scroll where there is no room for all of them, so that the festival stays within reach.
+	var facts := Ui.scroll(Ui.vbox(6, [folk, effects]))
+	var side := Ui.vbox(6, [Ui.label("People", "Head"), facts, party, party_note])
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var side_box := Ui.box("PageInsetPanel", side)
 	side_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -249,13 +251,12 @@ func _tax_row() -> Control:
 # --- Laws -----------------------------------------------------------------------
 
 func _laws() -> void:
-	var slots := Ui.hbox(8)
+	var slots := HFlowContainer.new()
+	slots.add_theme_constant_override("h_separation", 8)
+	slots.add_theme_constant_override("v_separation", 4)
 	_page.add_child(slots)
 	_page.add_child(Ui.para("One law for every age your people have reached. Choose one below to pass it, or choose a passed law again to repeal it. A law for a free slot costs nothing, but repealing one costs gold."))
-	var grid := GridContainer.new()
-	grid.columns = 3 if Ui.screen().x >= 1000.0 else 2
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
+	var grid := CardFlow.new(Ui.em(230.0), 3)
 	var cards: Dictionary = {}
 	for p: Dictionary in Db.list("policies"):
 		var c := _law_card(p)
@@ -306,15 +307,13 @@ func _law_card(p: Dictionary) -> Button:
 		refresh.call_deferred(), "CardButton")
 	b.toggle_mode = true
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.custom_minimum_size = Vector2(Ui.em(230.0), Ui.em(104.0))
 	var fx := Rich.new().wrap()
 	var parts: Array[String] = []
 	for e: Variant in p["effects"]:
 		var s := str(e)
 		parts.append(Ui.colored(s, Ui.INK_GOOD if s.begins_with("+") != s.ends_with("upkeep") else Ui.INK_BAD))
 	fx.set_rich("\n".join(parts))
-	var name := Ui.label(str(p["name"]))
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var name := Ui.para(str(p["name"]), "")
 	var age := Ui.img(Ui.icon("age/" + str(p["age"])), 16)
 	var v := Ui.vbox(0, [Ui.hbox(4, [name, age]), fx])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -323,6 +322,8 @@ func _law_card(p: Dictionary) -> Button:
 	var h := Ui.hbox(8, [icon, v])
 	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10)
 	b.add_child(h)
+	TownsPage._grow(b, h)
+	b.accessibility_name = str(p["name"])
 	Ui.tip(b, "%s\n%s\n%s" % [p["name"], Ui.colored(str(p["desc"]), Ui.MUTED), "From the " + Db.label("ages", str(p["age"]))])
 	return b
 

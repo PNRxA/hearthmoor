@@ -135,29 +135,12 @@ impl Sim {
     pub(super) fn headcount(&self, c: usize, map: &Map, d: &mut Desk) {
         let civ = &self.civs[c];
         let day = d.day;
-        // Squads that are no more. Their people are in between: either the economy has them back, or nobody has.
-        let mut limbo: Vec<u32> = Vec::new();
-        for p in &mut d.r.people {
-            if let Duty::March(u) = p.duty
-                && map.squad(u).is_none()
-            {
-                p.duty = Duty::Free;
-                limbo.push(p.id);
-            }
-        }
-        let lost: Vec<(u32, Squad)> = (d.r.squads.iter())
-            .filter(|(u, _)| map.squad(**u).is_none())
-            .map(|(u, s)| (*u, *s))
-            .collect();
-        let beaten = lost.iter().any(|l| l.1.worst < 0.7 && l.1.kind != UnitKind::Settler);
-        let settled = lost.iter().any(|l| l.1.kind == UnitKind::Settler);
-        for (u, _) in &lost {
-            d.r.squads.remove(u);
-        }
+        self.homecoming(c, map, d);
 
-        // The oldest go first, and somebody takes their place in the numbers.
+        // The oldest go first, wherever they are, and somebody takes their place in the numbers and in the squad. How
+        // long a governor stays is settled at court.
         let old: Vec<u32> = (d.r.people.iter())
-            .filter(|p| !p.away() && p.duty != Duty::Govern && p.duty != Duty::Errands && p.age(day) >= p.span())
+            .filter(|p| p.duty != Duty::Govern && p.age(day) >= p.span())
             .take(1 + d.r.people.len() / 150)
             .map(|p| p.id)
             .collect();
@@ -178,30 +161,11 @@ impl Sim {
         let fresh = d.r.people.is_empty() && want > 0;
 
         while have > want {
-            // Those of a lost squad whom nobody has counted are not coming back.
-            let (id, end) = match limbo.pop() {
-                Some(id) => (id, if beaten { End::Fell } else { End::Left }),
-                None => match self.next_to_go(c, map, d) {
-                    Some(x) => x,
-                    None => break,
-                },
+            let Some((id, end)) = self.next_to_go(c, map, d) else {
+                break;
             };
             self.bury(c, id, end, d);
             have -= 1;
-        }
-        let survivors = limbo.len();
-        for id in limbo {
-            let what = if beaten {
-                Chapter::LimpedHome
-            } else if settled {
-                Chapter::Settled
-            } else {
-                Chapter::CameHome
-            };
-            d.write(id, what, 0);
-            if beaten && survivors == 1 && d.rng.chance(0.4) {
-                self.honour(c, id, Fame::LoneSurvivor, "", d);
-            }
         }
         while have < want {
             let n = self.newcomers(c, want - have, fresh, d);
@@ -210,6 +174,44 @@ impl Sim {
         for (unit, kind, n) in posts {
             for _ in 0..n {
                 self.enlist(unit, kind, d);
+            }
+        }
+    }
+
+    /// What became of those whose squads are no more: some are home again, and for each of the others there is a reason.
+    fn homecoming(&self, c: usize, map: &Map, d: &mut Desk) {
+        let ended = std::mem::take(&mut d.r.ended);
+        let mut crews: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for p in &mut d.r.people {
+            if let Duty::March(u) = p.duty
+                && map.squad(u).is_none()
+            {
+                p.duty = Duty::Free;
+                crews.entry(u).or_default().push(p.id);
+            }
+        }
+        d.r.squads.retain(|u, _| map.squad(*u).is_some());
+        for (u, mut crew) in crews {
+            let end = ended.iter().find(|e| e.unit == u);
+            let fate = end.map_or(Fate::Dismissed, |e| e.fate);
+            let back = end.map_or(crew.len(), |e| crew.len().min(e.back as usize));
+            let how = if fate == Fate::Fell { End::Fell } else { End::Left };
+            for id in crew.split_off(back) {
+                self.bury(c, id, how, d);
+            }
+            let what = match fate {
+                Fate::Fell => Chapter::LimpedHome,
+                Fate::Settled => Chapter::Settled,
+                Fate::Dismissed => Chapter::CameHome,
+            };
+            for id in &crew {
+                d.write(*id, what, 0);
+            }
+            if let [id] = crew[..]
+                && fate == Fate::Fell
+                && d.rng.chance(0.4)
+            {
+                self.honour(c, id, Fame::LoneSurvivor, "", d);
             }
         }
     }

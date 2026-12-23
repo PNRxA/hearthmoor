@@ -18,7 +18,11 @@ impl Sim {
                 // Silence is an answer: whatever costs nothing.
                 let last = d.def().options.len() as u8 - 1;
                 self.civs[c].dilemma = None;
-                self.resolve(c, d, last);
+                match d.legend() {
+                    // There is only one of it, so nobody settles that by falling asleep.
+                    Some(l) => self.legend_slips(c, l),
+                    None => self.resolve(c, d, last),
+                }
             }
             return;
         }

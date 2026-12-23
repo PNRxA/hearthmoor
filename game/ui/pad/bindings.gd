@@ -54,6 +54,10 @@ const ACTIONS: Array[Array] = [
 	]],
 ]
 
+## Without these nobody gets anywhere in a window, not even to the settings to put things right. They always have a button of
+## their own.
+const VITAL: Array[String] = ["nav_accept", "back", "nav_up", "nav_down", "nav_left", "nav_right"]
+
 const KEYS := {
 	"box_select": ["p66"], "focus_hud": ["k4194337"], "slot_1": ["p49"], "slot_2": ["p50"], "slot_3": ["p51"], "slot_4": ["p52"], "slot_5": ["p53"],
 	"slot_6": ["p54"], "slot_7": ["p55"], "slot_8": ["p56"], "slot_9": ["p57"], "slot_10": ["p48"],
@@ -78,6 +82,7 @@ static func setup() -> void:
 					InputMap.add_action(id)
 					keys.assign(KEYS.get(id, []) as Array)
 				_defaults[id] = {"keys": keys, "pad": str(a[3])}
+	_repair()
 	apply()
 
 
@@ -166,8 +171,69 @@ static func set_key(id: String, place: int, key: String) -> void:
 	_put(id, "keys", keys.slice(0, LIMIT))
 
 
-static func set_button(id: String, button: String) -> void:
+## Puts an action on a button, or on none. Where that would cost a vital action its own, the two change places. False if even
+## that would leave somebody stuck, and then nothing changes.
+static func set_button(id: String, button: String) -> bool:
+	var before := _mine()
+	var old := button_of(id)
 	_put(id, "pad", button)
+	for other in _sharing(id):
+		if VITAL.has(id) or VITAL.has(other):
+			_put(other, "pad", old)
+	if _usable():
+		return true
+	Settings.put("bindings", before)
+	apply()
+	return false
+
+
+## Whether an action may go without a button.
+static func can_clear(id: String) -> bool:
+	return on_pad(id) and not VITAL.has(id)
+
+
+## Actions that count in the same place and are on the same button.
+static func _sharing(id: String) -> Array[String]:
+	var out: Array[String] = []
+	var button := button_of(id)
+	if not _exists(button):
+		return out
+	var where := int(spec(id)[2])
+	for group in ACTIONS:
+		for a: Array in group[1]:
+			if str(a[0]) != id and int(a[2]) & where != 0 and button_of(str(a[0])) == button:
+				out.append(str(a[0]))
+	return out
+
+
+static func _exists(button: String) -> bool:
+	return BUTTONS.has(button) or AXES.has(button)
+
+
+## Every vital action has a button that means nothing else where it counts.
+static func _usable() -> bool:
+	return VITAL.all(func(id: String) -> bool: return _exists(button_of(id)) and _sharing(id).is_empty())
+
+
+## Settings from before that was looked after, or changed by hand: whatever is in the way goes back to its usual button.
+static func _repair() -> void:
+	if _usable():
+		return
+	var all := _mine().duplicate(true)
+	for id in VITAL:
+		_forget_button(all, id)
+	Settings.put("bindings", all)
+	for id in VITAL:
+		for other in _sharing(id):
+			_forget_button(all, other)
+	Settings.put("bindings", all)
+
+
+static func _forget_button(all: Dictionary, id: String) -> void:
+	if all.has(id):
+		(all[id] as Dictionary).erase("pad")
+		if (all[id] as Dictionary).is_empty():
+			all.erase(id)
 
 
 static func clear_keys(id: String) -> void:
@@ -178,8 +244,13 @@ static func reset(id := "") -> void:
 	if id.is_empty():
 		Settings.put("bindings", {})
 	else:
+		# Whoever sits on its usual button by now may have to move.
+		set_button(id, str((_defaults[id] as Dictionary)["pad"]))
 		var all := _mine().duplicate(true)
-		all.erase(id)
+		if all.has(id):
+			(all[id] as Dictionary).erase("keys")
+			if button_of(id) == str((_defaults[id] as Dictionary)["pad"]):
+				all.erase(id)
 		Settings.put("bindings", all)
 	apply()
 

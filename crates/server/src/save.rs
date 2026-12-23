@@ -18,7 +18,7 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"HEARTHSV";
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 const HEADER: usize = 20;
 const BACKUPS: u32 = 3;
 
@@ -219,7 +219,12 @@ fn unpack(bytes: &[u8]) -> Result<(Sessions, Vec<u8>)> {
     ensure!(Sha256::digest(body)[..] == *sum, "the file is damaged");
     let len = u64::from_le_bytes(bytes[12..20].try_into()?) as usize;
     let (sessions, sim) = body[HEADER..].split_at_checked(len).context("the file is damaged")?;
-    Ok((Sessions::unpack(sessions).context("reading sessions")?, sim.to_vec()))
+    let sessions = Sessions::unpack(sessions).map_err(|e| match hm_sim::Sim::readable(sim) {
+        // Say what is really wrong, should a change of the sessions ever go without a new format again.
+        Err(v @ hm_sim::LoadError::Version { .. }) => v.into(),
+        _ => e.context("reading sessions"),
+    })?;
+    Ok((sessions, sim.to_vec()))
 }
 
 #[cfg(test)]
@@ -258,6 +263,33 @@ mod tests {
         drop(store);
         assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 4, "no litter");
         Store::open(path).unwrap();
+    }
+
+    #[test]
+    fn older_saves_are_told_apart_from_damaged_ones() {
+        let reseal = |mut b: Vec<u8>| {
+            b.truncate(b.len() - 32);
+            let sum = Sha256::digest(&b);
+            b.extend(sum);
+            b
+        };
+        let why = |b: &[u8]| unpack(b).err().map(|e| format!("{e:#}")).unwrap_or_default();
+        let sim = hm_sim::Sim::new(hm_sim::SimConfig {
+            width: 128,
+            height: 128,
+            ..Default::default()
+        })
+        .save();
+        // The format before what players remember of the land had floods and fires in it.
+        let mut old = pack(&sessions(), &sim);
+        old[8..12].copy_from_slice(&3u32.to_le_bytes());
+        assert!(why(&reseal(old)).contains("different version of Hearthmoor (file format 3"));
+        // Sessions nobody can read, next to a world of another version: the version is to blame.
+        let mut other = sim.clone();
+        let at = other.len() - hm_sim::Sim::readable(&sim).unwrap().len() - 4;
+        other[at..at + 4].copy_from_slice(&8u32.to_le_bytes());
+        assert!(why(&pack(&[0xff; 9], &other)).contains("different version of Hearthmoor (save format 8"));
+        assert!(why(&pack(&[0xff; 9], &sim)).contains("reading sessions"));
     }
 
     #[test]

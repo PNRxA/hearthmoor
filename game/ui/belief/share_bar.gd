@@ -32,4 +32,26 @@ func _draw() -> void:
 		draw_rect(Rect2(x, 2, w, room.y), c)
 		draw_rect(Rect2(x, 2, w, 2), c.lightened(0.3))
 		draw_rect(Rect2(x + w - 2.0, 2, 2, room.y), c.darkened(0.35))
+		if Settings.on("markers"):
+			_weave(Rect2(x, 2, w, room.y), str(s["faith"]), c)
 		x += w
+
+
+## Each faith in a pattern of its own, for players who ask for more than colour.
+func _weave(box: Rect2, faith: String, c: Color) -> void:
+	var kind := Db.list("faiths").find_custom(func(f: Dictionary) -> bool: return str(f["id"]) == faith)
+	var ink := Color(Ui.INK, 0.65) if c.get_luminance() > 0.2 else Color(Ui.CREAM, 0.65)
+	var at := 4.0
+	while kind > 0 and at < box.size.x - 3.0:
+		match kind:
+			1:
+				draw_rect(Rect2(box.position.x + at, box.position.y + 4.0, 4, 2), ink)
+			2:
+				draw_rect(Rect2(box.position.x + at, box.position.y + 3.0, 2, 2), ink)
+			3:
+				draw_rect(Rect2(box.position.x + at, box.position.y, 2, box.size.y), ink)
+			4:
+				draw_rect(Rect2(box.position.x + at, box.position.y + (2.0 if int(at) % 16 < 8 else 6.0), 3, 2), ink)
+			_:
+				draw_rect(Rect2(box.position.x + at, box.position.y + 5.0, 2, box.size.y - 5.0), ink)
+		at += 8.0

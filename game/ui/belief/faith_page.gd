@@ -42,13 +42,19 @@ func _init(hud: Hud) -> void:
 	_towns = Ui.vbox(4)
 	var hint := Ui.para("People drift towards what they hear most: from their own shrines and temples, from neighbours, traders and pilgrims.")
 	hint.visible = Ui.screen().y >= 560.0
+	var here := Ui.vbox(8, [Ui.box("PageInsetPanel", _head), Ui.hbox(10, [_found, _why]), Ui.hbox(10, [_stance, _stance_note]), _letters,
+		Ui.para("What each town believes", "Head"), hint, _towns])
+	_world = Ui.vbox(6)
+	var abroad := Ui.para("Faiths of the world", "Head")
+	if Ui.screen().x < Ui.em(640.0):
+		# One below the other, or one of them would leave the window.
+		add_child(Ui.scroll(Ui.vbox(10, [here, abroad, _world])))
+		return
 	# Scrolls as a whole, since on a low screen the towns would have no room left.
-	var left := Ui.scroll(Ui.vbox(8, [Ui.box("PageInsetPanel", _head), Ui.hbox(10, [_found, _why]), Ui.hbox(10, [_stance, _stance_note]), _letters,
-		Ui.label("What each town believes", "Head"), hint, _towns]))
+	var left := Ui.scroll(here)
 	left.size_flags_stretch_ratio = 1.2
 	add_child(left)
-	_world = Ui.vbox(6)
-	var right := Ui.vbox(6, [Ui.label("Faiths of the world", "Head"), Ui.scroll(_world)])
+	var right := Ui.vbox(6, [abroad, Ui.scroll(_world)])
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(right)
 

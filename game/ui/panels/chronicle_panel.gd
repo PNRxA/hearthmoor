@@ -165,9 +165,9 @@ func _wonder(b: Dictionary) -> Control:
 			look = "Bad"
 		elif not why.is_empty():
 			state = why
-	var name := Ui.label(str(b["name"]))
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name.clip_text = true
-	var row := Ui.hbox(8, [Ui.img(Ui.icon("building/" + id), 32), name, Ui.label(state, look)])
+	# The name above its state, so that neither has to be cut.
+	var words := Ui.vbox(-2, [Ui.para(str(b["name"]), ""), Ui.para(state, look)])
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := Ui.hbox(8, [Ui.img(Ui.icon("building/" + id), 32), words])
 	Ui.tip(row, Tips.building.bind(id))
 	return row

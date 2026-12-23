@@ -55,6 +55,8 @@ The whole game is played with a gamepad too, so every new window and card must w
 - Texts name actions, never keys: `Ui.keyed("Realm ({panel_realm})")` gives a key or a button. Where words differ, write
   `<<Click|Point at>> the hall`: mouse first, gamepad second. Tips (`Ui.tip`) and map prompts are keyed
   by themselves; other texts follow a change of device through `Pad.changed`. Only `Rich` can show button pictures.
+- A window that opens by itself needs `Navigator.unasked(window)`, so that a press meant for the map does not answer it.
+- Cards side by side go into a `CardFlow`, never a `GridContainer` of fixed columns: large letters would push it off the screen.
 - New actions go into `Bindings.ACTIONS`, never into `Input.is_key_pressed`. Then they can be rebound and appear in the settings.
 - Give rebuilt lists `set_meta("nav_id", something_stable)` if several rows look alike, so that focus finds its row again.
 - Shaking, swaying, blinking, flashing: ask `Settings.on("reduced_motion")` and `Settings.on("reduced_flashing")`, in the view

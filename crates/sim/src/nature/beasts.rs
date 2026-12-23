@@ -4,6 +4,7 @@
 //! and the client can work out by itself where a herd is.
 
 use super::*;
+use std::collections::BTreeSet;
 
 /// Tiles of map for each herd.
 const RANGE: usize = 1050;
@@ -18,7 +19,7 @@ const STROLL: f32 = 0.5;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Herd {
     id: u32,
-    kind: Beast,
+    pub kind: Beast,
     heads: f32,
     leg: Walk,
     /// The middle of where they roam.
@@ -30,6 +31,20 @@ pub(super) struct Herd {
     dam: Option<u32>,
     /// Invited to stay.
     settled: bool,
+}
+
+#[cfg(test)]
+impl Herd {
+    pub fn place(&mut self, at: TilePos, i: u32) {
+        (self.leg, self.home, self.heads) = (Walk::resting(at), i, 4.0);
+    }
+    pub fn dams(&mut self, at: TilePos, i: u32, settled: bool) {
+        self.place(at, i);
+        (self.dam, self.settled) = (Some(i), settled);
+    }
+    pub fn embolden(&mut self, until: u64) {
+        (self.bold, self.settled) = (until, true);
+    }
 }
 
 impl Herd {
@@ -286,11 +301,8 @@ impl Sim {
             self.clear_trees(q, Feature::Stumps);
             self.refresh_sites(q.center());
         }
-        let owner = (self.buildings.iter())
-            .filter(|b| b.is_town() && b.done && b.center().dist(p.center()) < 24.0)
-            .min_by(|a, b| a.center().dist(p.center()).total_cmp(&b.center().dist(p.center())))
-            .map(|b| b.owner);
-        if let Some(o) = owner {
+        // Those who were asked to stay may mend what is theirs.
+        if let Some(o) = self.dam_owner(p.center()).filter(|_| !h.settled) {
             self.ask(usize::from(o.0), Dilemma::DamAcrossTheStream);
         }
     }
@@ -302,19 +314,36 @@ impl Sim {
             .any(|d| self.land.pos_of(d as usize).center().dist(p) < r)
     }
 
-    /// What becomes of the beavers nearest to a realm.
-    pub(super) fn beavers_of(&mut self, civ: CivId, stay: bool) {
-        let Some(home) = self.capital(civ).map(TilePos::center) else {
-            return;
+    /// The realm whose town a dam is nearest to.
+    fn dam_owner(&self, dam: Pos) -> Option<CivId> {
+        (self.buildings.iter())
+            .filter(|b| b.is_town() && b.done && b.center().dist(dam) < 24.0)
+            .min_by(|a, b| a.center().dist(dam).total_cmp(&b.center().dist(dam)))
+            .map(|b| b.owner)
+    }
+
+    /// The herd with a dam near a realm's towns that nobody has decided about.
+    pub(super) fn dam_in_question(&self, civ: CivId) -> Option<usize> {
+        let open = |h: &Herd| {
+            let dam = h.dam.filter(|_| !h.settled);
+            dam.is_some_and(|d| self.dam_owner(self.land.pos_of(d as usize).center()) == Some(civ))
         };
-        let near = |h: &Herd| h.dam.map(|d| self.land.pos_of(d as usize).center().dist(home));
-        let k = (0..self.nature.herds.len())
-            .filter(|k| near(&self.nature.herds[*k]).is_some())
-            .min_by(|a, b| {
-                let d = |k: usize| near(&self.nature.herds[k]).unwrap_or(f32::MAX);
-                d(*a).total_cmp(&d(*b))
-            });
-        let Some(k) = k else { return };
+        self.nature.herds.iter().position(open)
+    }
+
+    /// The beavers whose dam was on this tile have to begin again.
+    pub(crate) fn dam_breaks(&mut self, at: TilePos) {
+        let i = self.land.idx(at) as u32;
+        for h in self.nature.herds.iter_mut().filter(|h| h.dam == Some(i)) {
+            h.dam = None;
+        }
+    }
+
+    /// What becomes of the beavers a realm was asked about. False if they are gone.
+    pub(super) fn beavers_of(&mut self, civ: CivId, stay: bool) -> bool {
+        let Some(k) = self.dam_in_question(civ) else {
+            return false;
+        };
         let h = &mut self.nature.herds[k];
         if stay {
             h.settled = true;
@@ -326,6 +355,11 @@ impl Sim {
                 self.land.set_feature(self.land.pos_of(d as usize), Feature::None);
             }
         }
+        // One question at a time. The next family's dam is the next one.
+        if self.dam_in_question(civ).is_some() {
+            self.ask(usize::from(civ.0), Dilemma::DamAcrossTheStream);
+        }
+        true
     }
 
     /// Whether anyone near `p` would see wolves off on behalf of a realm.
@@ -361,14 +395,25 @@ impl Sim {
             civ.protected_until <= now && !civ.fallen && !s.wolf_friend(c)
         };
         // Somebody with a spear has noticed.
-        let near: Vec<CivId> = (self.buildings.iter())
+        let near: BTreeSet<CivId> = (self.buildings.iter())
             .filter(|b| b.done && b.center().dist(here) < 10.0)
             .map(|b| b.owner)
-            .take(1)
             .collect();
-        if let Some(c) = near.first().copied()
-            && self.guarded(c, here)
-        {
+        // Sheep, and whoever looks after them.
+        let flock = (0..self.buildings.len())
+            .filter(|&i| {
+                let b = &self.buildings[i];
+                b.kind == BuildingKind::Pasture && b.done && b.center().dist(here) < 5.5 && fair(self, b.owner)
+            })
+            .min_by(|&a, &b| {
+                let d = |i: usize| self.buildings[i].center().dist(here);
+                d(a).total_cmp(&d(b))
+            });
+        let shepherd = flock
+            .map(|i| &self.buildings[i])
+            .filter(|b| self.guarded(b.owner, b.center()))
+            .map(|b| b.owner);
+        if let Some(c) = near.into_iter().find(|c| self.guarded(*c, here)).or(shepherd) {
             h.bold = 0;
             h.calm = now + 4 * MINUTE;
             h.heads = (h.heads - 0.5).max(2.0);
@@ -380,16 +425,6 @@ impl Sim {
             self.nag(c, Nag::Wolves, 240, NoticeKind::Good, text.into(), Some(here.tile()));
             return;
         }
-        // Sheep.
-        let flock = (0..self.buildings.len())
-            .filter(|&i| {
-                let b = &self.buildings[i];
-                b.kind == BuildingKind::Pasture && b.done && b.center().dist(here) < 5.5 && fair(self, b.owner)
-            })
-            .min_by(|&a, &b| {
-                let d = |i: usize| self.buildings[i].center().dist(here);
-                d(a).total_cmp(&d(b))
-            });
         if let Some(i) = flock {
             let b = &mut self.buildings[i];
             b.trouble = Some(Trouble::Wolves);
@@ -675,7 +710,11 @@ impl Sim {
         let at = t.leg.pos(now as f64).tile();
         let i = self.land.idx(at) as u32;
         for c in 0..self.civs.len() {
-            if self.civs[c].fallen || !self.can_see(CivId(c as u16), at) {
+            // Nobody makes up their mind about such things while the ruler is away.
+            if self.civs[c].fallen || self.civs[c].controller == Controller::Steward {
+                continue;
+            }
+            if !self.can_see(CivId(c as u16), at) {
                 continue;
             }
             // One story of this kind is enough for a realm without a player.
@@ -684,13 +723,14 @@ impl Sim {
             }
             let s = t.seen.entry(c as u16).or_insert((0, 0, i));
             s.2 = i;
-            if s.1 > now || s.0 >= SIGHTINGS {
+            if s.1 > now {
                 continue;
             }
-            s.0 += 1;
+            let new = s.0 < SIGHTINGS;
+            s.0 += u8::from(new);
             s.1 = now + GLIMPSE;
             let n = s.0;
-            self.fate(c).sightings += 1;
+            self.fate(c).sightings += u32::from(new);
             let me = CivId(c as u16);
             if n < SIGHTINGS {
                 let left = SIGHTINGS - n;
@@ -711,6 +751,32 @@ impl Sim {
                 }
             }
         }
+    }
+
+    /// Whether any beast with a name is still out there to be seen.
+    pub(crate) fn beasts_at_large(&self) -> bool {
+        self.nature.tales.iter().any(|t| t.fate == LegendFate::Wild)
+    }
+
+    /// Nobody went to meet a beast in time. It can be tracked down again.
+    pub(crate) fn legend_slips(&mut self, c: usize, l: Legend) {
+        let now = self.tick;
+        let life = &mut self.civs[c].life;
+        life.about = Default::default();
+        life.last_story = now;
+        if !self.legend_free(l) {
+            return;
+        }
+        for t in self.nature.tales.iter_mut().filter(|t| t.legend == l) {
+            if let Some(s) = t.seen.get_mut(&(c as u16)) {
+                (s.0, s.1) = (1, now + GLIMPSE);
+            }
+        }
+        let text = format!(
+            "Nobody went to meet {} in time. The tracks are cold, but they can be found again.",
+            inner(l.name())
+        );
+        self.tell(CivId(c as u16), NoticeKind::Info, text, None);
     }
 
     pub(super) fn legend_free(&self, l: Legend) -> bool {

@@ -38,6 +38,7 @@ func _ready() -> void:
 	Ui.tip(_chip, "Who hears you\n<<Tab to change|Choose who>>")
 	_input = Form.line("", "Say something", 240)
 	_input.set_meta("type_now", true)
+	_input.set_meta("type_choice", [func() -> String: return "To " + str(NAMES[CHANNELS[_channel]]).to_lower(), _cycle])
 	_input.keep_editing_on_text_submit = false
 	_input.text_submitted.connect(_send)
 	_input.gui_input.connect(_keys)
@@ -51,8 +52,16 @@ func _ready() -> void:
 	_timer.timeout.connect(_render)
 	add_child(_timer)
 	Game.chat_received.connect(_on_chat)
+	Pad.changed.connect(_offer_letters)
 	_set_channel(0)
 	_render()
+
+
+## Without a keyboard, letters appear at once: closing them ends the chat, so there is nothing else to reach first.
+func _offer_letters() -> void:
+	if is_open and Pad.on and not OnScreenKeyboard.serves(_input):
+		OnScreenKeyboard.open(_input)
+		Pad.nav.look_again()
 
 
 func open() -> void:
@@ -61,6 +70,18 @@ func open() -> void:
 	_input.grab_focus()
 	_render()
 	Sound.play("ui_click")
+	_offer_letters()
+
+
+## What a new interface over the same world has to know.
+func keepsake() -> Dictionary:
+	return {"log": _log, "channel": _channel}
+
+
+func recall(kept: Dictionary) -> void:
+	_log = kept["log"]
+	_set_channel(int(kept["channel"]))
+	_render()
 
 
 func close() -> void:

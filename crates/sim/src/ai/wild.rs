@@ -84,8 +84,6 @@ impl Mind<'_> {
             Dilemma::ColdHearths => &[1, 0],
             Dilemma::DamAcrossTheStream if p.build > 1.35 => &[2],
             Dilemma::DamAcrossTheStream => &[1, 0],
-            // Stewards leave such things to whoever comes home.
-            _ if self.steward => &[2],
             _ if p.war > 1.15 => &[0],
             _ if p.spread > 1.0 || p.trade > 1.2 => &[1, 2],
             _ => &[2],

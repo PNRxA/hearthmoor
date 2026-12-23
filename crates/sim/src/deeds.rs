@@ -79,7 +79,9 @@ impl Sim {
             }
             SagaGoal::Wonders => (BuildingKind::ALL.iter().filter(|k| k.is_wonder()))
                 .any(|k| !self.buildings.iter().any(|b| b.kind == *k && b.done)),
-            SagaGoal::Weathered | SagaGoal::Sightings => self.wildness().is_some(),
+            SagaGoal::Weathered => self.wildness().is_some(),
+            // Once every beast has been dealt with there is nothing left to see.
+            SagaGoal::Sightings => self.sightings(c) >= step.amount || self.beasts_at_large(),
             _ => true,
         }
     }
