@@ -122,10 +122,13 @@ func _initialize() -> void:
 	await _network()
 	await _opening()
 	await _errands()
+	# Much of what these show is made up.
+	await _hold(true)
 	await _windows()
 	await _wild()
 	await _heroes()
 	await _refreshing()
+	await _hold(false)
 	await _comfort()
 	main._leave()
 	await _frames(3)
@@ -219,6 +222,8 @@ func _held(where: String) -> void:
 func _all_reachable(where: String) -> void:
 	await _frames(3)
 	nav.look_again()
+	# A page may have been made anew in this very frame.
+	nav.keep()
 	var scope: Control = nav.scope()
 	_check(scope != null, "%s is a window" % where)
 	if scope == null:
@@ -457,9 +462,10 @@ func _network() -> void:
 	await _press("start")
 	_check(await _until(func() -> bool: return main._notice != null), "nobody lives at that address, which is said")
 	await _frames(2)
+	_fresh()
 	await _press("south")
 	_check(main._notice != null and nav.scope() == main._notice, "a hasty press does not answer the message")
-	await create_timer(1.2).timeout
+	await _pause(1.2)
 	await _press("east")
 	_check(main._notice != null and main._menu._win == win, "back does not close the window behind the message")
 	await _all_reachable("no connection")
@@ -487,9 +493,10 @@ func _network() -> void:
 			_fail("the lobby never appeared")
 			return
 		await _frames(3)
+		_fresh()
 		await _press("south")
 		_check(main._lobby != null and main._hud == null and game.connect_state() == "lobby", "a hasty press founds no realm")
-		await create_timer(1.2).timeout
+		await _pause(1.2)
 		await _all_reachable("lobby")
 		if visit == 0:
 			await _press("east")
@@ -500,7 +507,7 @@ func _network() -> void:
 	if not await _until(func() -> bool: return main._hud != null and not game.my_buildings("town_center").is_empty()):
 		_fail("the realm next door never appeared")
 		return
-	await create_timer(0.8).timeout
+	await _pause(0.8)
 	var hud: Node = main._hud
 	# The line breaks while the player is busy.
 	relay.cut = true
@@ -509,6 +516,7 @@ func _network() -> void:
 	_check(await _until(func() -> bool: return main._overlay.visible), "a break is noticed")
 	var began := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - began < 1500:
+		_fresh(200)
 		await _press("south")
 		await _press("east")
 	_check(main._hud == hud and game.connect_state() != "offline", "whoever goes on pressing does not leave the game")
@@ -695,7 +703,7 @@ func _errands() -> void:
 	for i in 3:
 		await _wheel("back", "Chat")
 		_check(hud._chat.is_open, "the wheel opens the chat")
-		await create_timer(0.7).timeout
+		await _pause(0.7)
 		while hud._chat._channel != i:
 			await _press("r2")
 		await _write("hi")
@@ -713,9 +721,7 @@ func _errands() -> void:
 	await _press("east")
 	_check(not hud._players.visible and hud._windows.is_empty(), "back puts the list away")
 
-	game.set_speed(0)
-	await _until(func() -> bool: return int(game.world().speed) == 0)
-	await create_timer(0.6).timeout
+	await _hold(true)
 	# Nobody has been met yet, so the window has to be told whom to show. The server's refusals prove that orders arrive.
 	var refused: Array[String] = []
 	var note := func(_seq: int, name: String, _why: String) -> void: refused.append(name)
@@ -736,7 +742,7 @@ func _errands() -> void:
 	var send: Button = dip._detail.get_child(-1)
 	await _walk_to(send, "goods")
 	await _press("south")
-	_check(dip._give.is_empty() and await _until(func() -> bool: return refused.has("send_gift")), "the gift is sent: %s" % [refused])
+	_check(dip._give.is_empty(), "the gift is on its way")
 	while tabs_page(dip) != "agents":
 		await _press("r1")
 	var one := func(id: int, state: String) -> Dictionary: return {"id": id, "name": "Wren %d" % id, "face": 1, "quirk": "Hats.", "level": 1, "done": 0,
@@ -751,19 +757,22 @@ func _errands() -> void:
 		await _walk_to(dip._agents._cards[a[0]].act, "agents")
 		_check(not nav.current.disabled, "%s can be pressed" % a[1])
 		await _press("south")
-		_check(await _until(func() -> bool: return refused.has(a[1])), "%s is asked for: %s" % [a[1], refused])
 	await _all_reachable("agents abroad")
-	game.disconnect("command_failed", note)
 	await _press("east")
+	await _hold(false)
+	for order: String in ["send_gift", "recall_agent", "ransom_agent"]:
+		_check(await _until(func() -> bool: return refused.has(order)), "%s is asked for: %s" % [order, refused])
+	game.disconnect("command_failed", note)
 
 	# A decision that comes up in the middle of something else.
+	await _hold(true)
 	var id: String = db.list("dilemmas")[0].id
 	hud.view.select_building(game.my_buildings("town_center")[0])
 	await _frames(3)
 	await _press("down")
 	var lens: Button = hud._right.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.icon == root.get_node("Ui").icon("zoom_out"))[0]
 	await _walk_to(lens, "screen")
-	await create_timer(0.7).timeout
+	await _pause(0.7)
 	await _press("south")
 	db.own().dilemma = {"dilemma": id, "ticks_left": 900}
 	hud._on_dilemma(id)
@@ -771,10 +780,13 @@ func _errands() -> void:
 	var win: Control = hud._dilemma
 	_check(win != null, "a decision comes up")
 	for i in 4:
+		# Each press comes just before the window would listen.
+		_fresh(200)
+		var at := Time.get_ticks_msec()
 		await _press("south")
-		await create_timer(0.15).timeout
+		_check(nav._deaf_until >= at + nav.HASTE, "and makes it wait a little longer")
 	_check(hud._dilemma == win and hud._windows.has(win), "going on pressing does not answer it")
-	await create_timer(1.0).timeout
+	await _pause(1.0)
 	await _press("south")
 	_check(hud._dilemma == null, "a calm press does")
 	db.own().dilemma = null
@@ -783,8 +795,7 @@ func _errands() -> void:
 	while nav.scope() != null:
 		await _press("east")
 	await _press("east")
-	game.set_speed(1)
-	await _until(func() -> bool: return int(game.world().speed) == 1)
+	await _hold(false)
 
 
 func tabs_page(win: Control) -> String:
@@ -816,10 +827,6 @@ func _windows() -> void:
 	var life: Dictionary = db.own().life
 	var face := {"id": 0, "name": "Nan Copperpot", "face": 3, "trait": "dandy", "quirk": "Bows to cats.", "level": 2, "progress": 0.5, "town": life.towns[0].town,
 		"loyalty": 60, "plea": null, "days_served": 4, "local": ["+8% culture"], "realm": ["+4 happiness"]}
-	game.set_speed(0)
-	await _until(func() -> bool: return int(game.world().speed) == 0)
-	await create_timer(0.5).timeout
-	life = db.own().life
 	life.candidates = [face, face, face]
 	life.candidates_ticks = 1200
 	var trial := {"scenario": "ploughless", "elapsed": 12345, "value": 3, "medal": "silver", "world": "test", "over": true, "waves": 0, "next_wave": 0,
@@ -840,10 +847,11 @@ func _windows() -> void:
 		others[name].close()
 		await _frames(2)
 	# Decisions come up by themselves, when a finger may be on its way to something else.
-	await create_timer(0.7).timeout
+	await _pause(0.7)
 	var surprise: Control = load("res://ui/hud/dilemma_win.gd").new(db.list("dilemmas")[0].id)
 	hud.open_window(surprise)
 	await _frames(2)
+	_fresh()
 	await _press("south")
 	_check(hud._windows.has(surprise), "a decision is not taken by accident")
 	surprise.close()
@@ -851,7 +859,7 @@ func _windows() -> void:
 	# Governors choose from a drop-down list, which gamepads cannot open.
 	life.governors = [face]
 	hud.open_realm("court")
-	await create_timer(0.7).timeout
+	await _pause(0.7)
 	var post: OptionButton = hud._windows[0]._page.get_child(0)._cards[0].post
 	nav.focus(post)
 	await _press("south")
@@ -866,7 +874,6 @@ func _windows() -> void:
 	await _all_reachable("market, looking closer")
 	nav.inspecting = false
 	hud._close_all()
-	game.set_speed(1)
 	await _frames(3)
 
 
@@ -932,8 +939,6 @@ func _heroes() -> void:
 	var heroes: GDScript = load("res://ui/heroes/heroes.gd")
 	var made_up: GDScript = load("res://tests/made_up.gd")
 	var other: int = game.civs().filter(func(c: Dictionary) -> bool: return int(c.id) != game.my_civ())[0].id
-	game.set_speed(0)
-	await _until(func() -> bool: return int(game.world().speed) == 0)
 	for scale: float in [1.0, 1.5]:
 		await _letters(scale)
 		var hud: Node = main._hud
@@ -959,17 +964,16 @@ func _heroes() -> void:
 		hud._road.refresh()
 		hud._close_all()
 	await _letters(1.0)
-	game.set_speed(1)
 
 
 ## From how it went to the next question, with somebody who presses too fast, and along with friends to the first fire.
 func _on_the_road(hud: Node, heroes: GDScript, other: int, at: String) -> void:
 	var trip: Dictionary = heroes.pretend.trips[0]
 	hud._road.open_scene(int(trip.id))
-	await create_timer(0.7).timeout
+	await _pause(0.7)
 	trip.merge({"step": 2, "pages": [trip.pages[0], trip.pages[0]]}, true)
 	hud._road._scene.refresh()
-	await create_timer(0.5).timeout
+	await _pause(0.5)
 	var told: Control = hud._road._scene
 	_check(told.told(), "it tells how it went while the next question waits" + at)
 	await _all_reachable("how it went" + at)
@@ -980,11 +984,12 @@ func _on_the_road(hud: Node, heroes: GDScript, other: int, at: String) -> void:
 		return
 	# Advice closes the window at once, so a press that slips through shows.
 	trip.civ = other
-	await _press("south")
-	await _press("south")
+	for i in 2:
+		_fresh()
+		await _press("south")
 	_check(hud._road._scene == next, "which nobody answers by accident" + at)
 	trip.civ = game.my_civ()
-	await create_timer(0.7).timeout
+	await _pause(0.7)
 	_held("the next question" + at)
 	next.close()
 	await _frames(2)
@@ -993,7 +998,7 @@ func _on_the_road(hud: Node, heroes: GDScript, other: int, at: String) -> void:
 	hud.open_window(plan)
 	await _all_reachable("joining friends" + at)
 	# It opened without a press, and what is pressed at once is not meant for it.
-	await create_timer(0.7).timeout
+	await _pause(0.7)
 	await _choose("goes 1", "joining friends" + at)
 	_check(plan._party == [1] and plan._why.text in ["", "You cannot pay for that yet."], "one friend may join those who look for the first fire%s: %s %s" % [at, plan._party, plan._why.text])
 	plan.close()
@@ -1065,8 +1070,8 @@ func _road() -> void:
 		if o.call().trips.is_empty():
 			break
 		await _still(true)
-		if hud._road._scene == null:
-			# Something else was open. The button at the top leads there.
+		if hud._road._scene == null or nav.scope() != hud._road._scene:
+			# Something else was open, or has come up since. The button at the top leads there.
 			await _clear_screen()
 			await _press("down")
 			await _walk_to(hud._road._button, "screen")
@@ -1075,15 +1080,16 @@ func _road() -> void:
 		_check(scene != null, "a scene comes up")
 		if scene == null:
 			return
+		_fresh()
 		await _press("south")
 		_check(scene._left != null, "and is not answered by accident")
-		await create_timer(0.8).timeout
+		await _pause(0.8)
 		await _all_reachable("a scene")
 		await _choose("choice 0", "a scene")
 		answered += 1
 		_check(await _until(func() -> bool: return not is_instance_valid(scene) or scene._left == null), "and it tells how it went")
 		if is_instance_valid(scene) and hud._windows.has(scene):
-			await create_timer(0.45).timeout
+			await _pause(0.45)
 			_held("how it went")
 			await _press("south")
 			_check(not is_instance_valid(scene) or not hud._windows.has(scene), "one press goes on")
@@ -1113,7 +1119,7 @@ func _clear_screen() -> void:
 	for i in 10:
 		if nav.scope() == null:
 			break
-		await create_timer(0.8).timeout
+		await _pause(0.8)
 		await _press("east" if main._hud._dilemma == null else "south")
 	await _frames(3)
 	_check(nav.scope() == null, "the screen is clear")
@@ -1122,7 +1128,7 @@ func _clear_screen() -> void:
 ## Walks to what has this name and presses it.
 func _choose(id: String, where: String) -> void:
 	var there: Array = nav.stops().filter(func(c: Control) -> bool: return str(c.get_meta("nav_id", "")) == id)
-	_check(not there.is_empty(), "%s: there is '%s'" % [where, id])
+	_check(not there.is_empty(), "%s: there is '%s' in %s" % [where, id, nav.scope().get_script().get_global_name() if nav.scope() != null else &"nothing"])
 	if not there.is_empty() and await _walk_to(there[0], where):
 		await _press("south")
 
@@ -1139,6 +1145,7 @@ func _letters(scale: float) -> void:
 
 ## Nothing sticks out of the screen, and no line of text out of its window.
 func _fits(what: Control, where: String) -> void:
+	load("res://tests/made_up.gd").arrive(what)
 	var screen := root.get_visible_rect().grow(1.0)
 	_check(screen.encloses(what.get_global_rect()), "%s fits on the screen: %s in %s" % [where, what.get_global_rect(), screen])
 
@@ -1160,7 +1167,7 @@ func _refreshing() -> void:
 	_check(is_instance_valid(row) and not row.is_queued_for_deletion(), "other news does not push it out")
 	_check(news.get_child(0).get_meta("text") == "More news, 7.", "and still comes through")
 	pad.map.enter_hud(news)
-	await create_timer(0.8).timeout
+	await _pause(0.8)
 	if await _walk_to(row, "a long story"):
 		await _press("south")
 	var page: Control = nav.scope()
@@ -1215,7 +1222,7 @@ func _comfort() -> void:
 	await _press("start")
 	_check(await _until(func() -> bool: return int(game.world().speed) == 0), "the menu stops the world")
 	hud.open_window(load("res://ui/menu/settings_win.gd").new())
-	await create_timer(0.8).timeout
+	await _pause(0.8)
 	_check(int(game.world().speed) == 0, "which stays so in the settings")
 	while not hud._windows.is_empty():
 		await _press("east")
@@ -1531,7 +1538,7 @@ func _unsaved() -> void:
 	# Lines stay lines in the window with the letters.
 	await _wheel("back", "Name and description")
 	# A window that opens by itself is deaf for a moment.
-	await create_timer(0.8).timeout
+	await _pause(0.8)
 	var about: Control = nav.scope()._about
 	nav.focus(about)
 	await _press("south")
@@ -1556,7 +1563,7 @@ func _unsaved() -> void:
 	settings.put("tap_drag", true)
 	shop.call("take_tool", [{"tool": "start"}])
 	ed.view.focus_tile(Vector2i(32, 32))
-	await create_timer(1.0).timeout
+	await _pause(1.0)
 	for i in 4:
 		var tile := Vector2(26 + (i % 2) * 12, 26 + (i / 2) * 12)
 		var cam: Rect2 = ed.view.camera_rect()
@@ -1573,7 +1580,7 @@ func _unsaved() -> void:
 	await _press("north")
 	await _press("east")
 	close.call()
-	await create_timer(0.8).timeout
+	await _pause(0.8)
 	_check(asked.call() and quits.is_empty(), "closing the window asks about a map that is not saved")
 	await _all_reachable("close the window")
 	close.call()
@@ -1584,7 +1591,7 @@ func _unsaved() -> void:
 	if await _until(func() -> bool: return main._hud != null and not game.my_buildings("town_center").is_empty()):
 		await _until(func() -> bool: return nav.scope() == null)
 		close.call()
-		await create_timer(0.8).timeout
+		await _pause(0.8)
 		_check(asked.call() and quits.is_empty(), "it asks while the map is tried out too")
 		await _do("Stay")
 		await _press("start")
@@ -1600,14 +1607,14 @@ func _unsaved() -> void:
 	main._editor.leave_requested.emit()
 	await _frames(10)
 	_check(not shop.call("has_map"), "the desk is empty")
-	await create_timer(0.8).timeout
+	await _pause(0.8)
 	await _all_reachable("unsaved work")
 	await _do("Go on with it")
 	_check(await _until(func() -> bool: return main._editor != null), "the copy opens")
 	await _frames(10)
 	_check(state.call().starts == 1 and state.call().name == "ef" and not state.call().saved, "with all that was in it: %s" % state.call())
 	close.call()
-	await create_timer(0.8).timeout
+	await _pause(0.8)
 	await _do("Leave it")
 	_check(quits.size() == 1 and copies.found().is_empty() and not FileAccess.file_exists(copies.PATH), "who leaves it is not asked again")
 	main._editor.leave_requested.emit()
@@ -1623,11 +1630,11 @@ func _unsaved() -> void:
 	copies._ours = {}
 	table.saved = true
 	main._menu.open_workshop("scenario")
-	await create_timer(0.8).timeout
+	await _pause(0.8)
 	await _do("Go on with it")
 	_check(nav.scope().get_script() == table and table.form.name == "gh" and not table.saved, "a scenario comes back as well")
 	close.call()
-	await create_timer(0.8).timeout
+	await _pause(0.8)
 	_check(asked.call(), "and is asked about")
 	await _do("Save and leave")
 	_check(quits.size() == 2 and table.saved and table.id == "gh", "it is saved before the window closes: %s" % table.id)
@@ -1674,6 +1681,9 @@ func _long_words() -> void:
 	main._menu._win.write("")
 	await _frames(5)
 	var win: Control = nav.scope()
+	# No button opened it, so it might not listen yet.
+	nav.keep()
+	nav._deaf_until = 0
 	await _key(KEY_DOWN)
 	_check(not pad.on and pad.keys_on, "the keyboard moves the focus")
 	var long: Control = win._sheet.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n.get_script() == load("res://ui/workshop/long_text.gd"))[0]
@@ -1801,6 +1811,31 @@ func _forget() -> void:
 	for name: String in [SAVE, HOST, ROAD]:
 		if game.list_saves().any(func(s: Dictionary) -> bool: return s.name == name):
 			game.delete_save(name)
+
+
+## See `made_up.gd`.
+func _hold(on: bool) -> void:
+	_check(await load("res://tests/made_up.gd").hold(game, on), "the world %s" % ("waits for what is made up" if on else "goes on"))
+
+
+## As if the window on top had come up just now, or as if it went on listening in `left` milliseconds, however long the frames since
+## then were. A window that listened from the start still does.
+func _fresh(left: int = nav.SURPRISE) -> void:
+	nav.keep()
+	var now := Time.get_ticks_msec()
+	if nav._deaf_until > 0:
+		nav._deaf_until = now + left
+		nav._deaf_most = now + nav.PATIENCE
+	var top: Control = nav.scope()
+	if top != null and top.get_script() == load("res://ui/heroes/scene_win.gd"):
+		top._since = now
+
+
+## Waits by the clock that the interface reads. A timer of the scene tree also counts the frame before it, which may have been a long one.
+func _pause(seconds: float) -> void:
+	var end := Time.get_ticks_msec() + ceili(seconds * 1000.0)
+	while Time.get_ticks_msec() < end:
+		await process_frame
 
 
 func _frames(n: int) -> void:

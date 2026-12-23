@@ -1,5 +1,29 @@
 extends RefCounted
 ## Made-up heroes for the tests of the interface: something of everything that `Game.heroes()` can say, with the longest names.
+## `hold` is for everything that is made up.
+
+const TIMEOUT_MS := 60_000
+
+
+## While this is on, the world stands still and nothing the server says is heard, so that no answer to an earlier question takes the
+## place of what a test has made up. Orders are kept and go out afterwards: nothing in between may wait for the server.
+static func hold(game: Node, on: bool) -> bool:
+	game.set_process(true)
+	game.set_speed(0 if on else 1)
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	while (int(game.world().speed) == 0) != on:
+		if Time.get_ticks_msec() > deadline:
+			return false
+		await game.get_tree().process_frame
+	game.set_process(not on)
+	return true
+
+
+## Windows glide into their place. This puts one there at once, so that it does not matter how long the frames are.
+static func arrive(win: Control) -> void:
+	var glide: Tween = win.get("_glide")
+	if glide != null and glide.is_running():
+		glide.custom_step(1.0)
 
 
 static func hero(id: int, name: String, calling: String, level: int, more := {}) -> Dictionary:

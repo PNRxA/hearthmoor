@@ -11,6 +11,8 @@ signal changed
 const DEAD := 0.35
 const FIRST_REPEAT := 0.34
 const NEXT_REPEAT := 0.085
+## No frame counts for more than this. After a long one a short press would otherwise look like a button held down.
+const LONGEST := 0.1
 ## Mouse travel within a second that counts as reaching for the mouse, rather than for the coffee.
 const NUDGE := 24.0
 ## How long the settings wait for a new key or button before they leave everything as it was.
@@ -389,7 +391,7 @@ func _process(delta: float) -> void:
 		if want != Vector2.ZERO:
 			nav.move(want)
 	elif want != Vector2.ZERO:
-		_repeat -= delta
+		_repeat -= minf(delta, LONGEST)
 		if _repeat <= 0.0:
 			_repeat = NEXT_REPEAT
 			nav.move(want, true)

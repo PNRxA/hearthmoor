@@ -110,9 +110,8 @@ func _refresh_head(f: Dictionary) -> void:
 	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	Ui.tip(icon, func() -> String: return Creed.tip(_hud, str(ours)))
 	var from := "Our own" if f["founded"] == ours else "Founded by %s" % Creed.who(_hud, c["founder"])
-	var name := Ui.label(str(faith["name"]), "Head")
+	var name := Ui.para(str(faith["name"]), "Head")
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name.clip_text = true
 	var asks := HFlowContainer.new()
 	asks.add_theme_constant_override("h_separation", 12)
 	for id: String in c["tenets"]:
@@ -207,8 +206,7 @@ func _creed(c: Dictionary) -> Control:
 	var mine: bool = int(c["founder"]) == Game.my_civ()
 	var count := Rich.new()
 	_counts[id] = count
-	var name := Ui.label(Db.label("faiths", id))
-	name.clip_text = true
+	var name := Ui.para(Db.label("faiths", id), "")
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var by := Ui.label("Ours" if mine else Creed.who(_hud, c["founder"]), "Good" if mine else "Muted")
 	by.clip_text = true

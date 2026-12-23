@@ -357,10 +357,13 @@ func _world() -> void:
 	await _laws(hud)
 	await _late(hud)
 	await _folk(hud)
+	# Most of what these show is made up. It stays until the end, so the large letters are tried on a faith and agents as well.
+	await _hold(true)
 	await _belief(hud)
 	await _wild(hud)
 	await _heroes(hud)
 	await _letters()
+	await _hold(false)
 	hud = main._hud
 	hud._players.open()
 	hud._overlays.visible = true
@@ -590,10 +593,8 @@ func _late(hud: Node) -> void:
 	_check(await _until(func() -> bool: return own.call().towns[0].focus == "arts"), "a town gets a focus")
 	game.command("start_project", {"town": town, "project": "village_green"})
 	_check(await _until(func() -> bool: return own.call().towns[0].work != null), "the hall gets to work")
-	# From here on some of the news is made up. While the world stands still, none from the server replaces it.
-	game.set_speed(0)
-	await _until(func() -> bool: return int(game.world().speed) == 0)
-	await create_timer(0.5).timeout
+	# From here on some of the news is made up.
+	await _hold(true)
 	hud.open_realm("towns")
 	await _frames(4)
 	await _steady_towns(hud, town)
@@ -644,6 +645,7 @@ func _late(hud: Node) -> void:
 	_check(ending._graph != null and ending.body.get_child_count() == 3, "the end of an era is told")
 	ending.close()
 	await _frames(2)
+	await _hold(false)
 
 
 ## The people of a town: real ones from the server, and one with a longer story than the first minute can give.
@@ -656,7 +658,6 @@ func _folk(hud: Node) -> void:
 		_check(ui.has_icon("fame/" + f.id) and (f.effects as Array).size() == 1, "%s has an icon" % f.name)
 	for i in 60:
 		_check(ui.sprite("ui", "portrait/folk_%d" % i) != null, "face %d is there" % i)
-	game.set_speed(1)
 	var town: int = db.own().life.towns[0].town
 	game.ask_people(town)
 	_check(await _until(func() -> bool:
@@ -695,6 +696,7 @@ func _folk(hud: Node) -> void:
 	_check(await _until(func() -> bool: return card._job.text.contains("Nobody here")), "strangers cannot be found")
 
 	# What it looks like after a few years.
+	await _hold(true)
 	var someone := {"id": 5, "name": "Agnes Marsh", "face": 4, "age": 44, "tie": "partner"}
 	var p := {"id": 5, "gone": false, "civ": game.my_civ(), "name": "Agnes Marsh", "face": 4, "age": 44, "detail": {
 		"nature": "curious", "job": "Smith", "work": town, "address": "Manor in Oakhearth", "home": town, "unit": null, "faith": "long_river",
@@ -729,8 +731,8 @@ func _folk(hud: Node) -> void:
 	await _frames(3)
 	_check(sheet._sheet.get_child_count() > 5, "a page is laid out")
 	hud._close_all()
-	game.set_speed(0)
 	await _frames(2)
+	await _hold(false)
 
 
 ## Faiths and agents. Neither comes about in the first minute of a realm, so the pages are shown made-up news.
@@ -839,8 +841,9 @@ func _outcomes(hud: Node, heroes: GDScript, win: Control, other: int) -> void:
 	await _frames(2)
 	_check(win.told() and hud._windows.has(win), "it stays when the next question comes up")
 	_check(says.call(win, "next decision"), "and says that there is one")
+	_fresh(win)
 	win._go_on()
-	await create_timer(0.45).timeout
+	await _pause(0.45)
 	win._go_on()
 	await _frames(3)
 	var next: Control = hud._road._scene
@@ -849,10 +852,11 @@ func _outcomes(hud: Node, heroes: GDScript, win: Control, other: int) -> void:
 		return
 	# Advice closes the window at once, so an answer that slips through shows.
 	trip.civ = other
+	_fresh(next)
 	next._say(0)
 	await _frames(3)
 	_check(hud._road._scene == next, "which does not take the second half of a double click for an answer")
-	await create_timer(0.65).timeout
+	await _pause(0.65)
 	next._say(0)
 	await _frames(3)
 	_check(hud._road._scene == null, "but a press after that")
@@ -902,8 +906,9 @@ func _news(hud: Node, at: String) -> void:
 		c.free()
 	hud.banner._busy = false
 	hud.banner.show_event("Bartholomew Featherstonehaugh of The Free Cities of Somewhere has stood at the first fire, and brought home an ember of it.", "")
-	await _frames(20)
+	# It unrolls, and goes away again after some seconds.
 	var strip: Control = hud.banner.get_child(0)
+	await _until(func() -> bool: return strip.modulate.a >= 1.0 and strip.scale.y >= 1.0)
 	_check(hud.banner.get_canvas_layer_node().layer > hud._windows[0].get_canvas_layer_node().layer, "big news is in front of the windows" + at)
 	_check(not strip.get_global_rect().intersects(hud.notices.get_global_rect()), "and not over the notices" + at)
 	_whole(strip, "big news" + at)
@@ -1015,6 +1020,7 @@ func _letters() -> void:
 ## Every text within a window can be read to its end: it is on the screen, within its window and its card, and not cut.
 ## Whatever is in a list may be scrolled to, so there only the width counts.
 func _whole(what: Control, where: String) -> void:
+	load("res://tests/made_up.gd").arrive(what)
 	var screen: Rect2 = Rect2(Vector2.ZERO, root.get_node("Ui").screen()).grow(1.5)
 	# The ribbon stands out at the top.
 	var frame := what.get_global_rect().grow_individual(4.0, 60.0, 4.0, 4.0)
@@ -1054,8 +1060,6 @@ func _whole(what: Control, where: String) -> void:
 func _belief(hud: Node) -> void:
 	var db: Node = root.get_node("Db")
 	var ui: Node = root.get_node("Ui")
-	# What the server still has to say about earlier orders would undo what is made up below.
-	await create_timer(0.6).timeout
 	hud.open_realm("faith")
 	await _frames(4)
 	var page: Node = hud._windows[0]._page.get_child(0)
@@ -1129,7 +1133,6 @@ func _belief(hud: Node) -> void:
 	hud._close_all()
 	for i in 8:
 		_check(ui.sprite("ui", "portrait/agent_%d" % i) != null, "agent %d has a face, more or less" % i)
-	game.set_speed(1)
 	await _frames(2)
 
 
@@ -1229,6 +1232,7 @@ func _scenario() -> void:
 	await _frames(3)
 	hud._close_all()
 	# Every scenario, with every way it can end, and how it looks on the way there.
+	await _hold(true)
 	for d: Dictionary in trials.all():
 		for medal: Variant in [null, "bronze", "silver", "gold"]:
 			var t := {"scenario": d.id, "elapsed": 12345, "value": 3, "medal": medal, "world": "test", "over": true, "waves": 5, "next_wave": 90,
@@ -1286,6 +1290,7 @@ func _scenario() -> void:
 			await _frames(1)
 			_check(door._buttons.size() == (1 if stage == "waiting" else 2), "%s, %s: nobody takes a throne before it starts" % [d.id, stage])
 			door.close()
+	await _hold(false)
 	main._leave()
 	await _frames(3)
 
@@ -1296,6 +1301,24 @@ func _forget() -> void:
 			game.delete_save(name)
 	if game.list_saves().any(func(s: Dictionary) -> bool: return s.name == SAVE):
 		game.delete_save(SAVE)
+
+
+## See `made_up.gd`.
+func _hold(on: bool) -> void:
+	_check(await load("res://tests/made_up.gd").hold(game, on), "the world %s" % ("waits for what is made up" if on else "goes on"))
+
+
+## As if this page had come up just now, however long the frames since then were.
+func _fresh(page: Control) -> void:
+	_check(page._since > 0, "a page knows since when it is there")
+	page._since = Time.get_ticks_msec()
+
+
+## Waits by the clock that the interface reads. A timer of the scene tree also counts the frame before it, which may have been a long one.
+func _pause(seconds: float) -> void:
+	var end := Time.get_ticks_msec() + ceili(seconds * 1000.0)
+	while Time.get_ticks_msec() < end:
+		await process_frame
 
 
 func _frames(n: int) -> void:
