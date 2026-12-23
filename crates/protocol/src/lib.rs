@@ -6,9 +6,11 @@ mod belief;
 mod codec;
 mod command;
 mod folk;
+mod heroes;
 mod life;
 mod message;
 mod nature;
+mod packs;
 mod trial;
 mod view;
 
@@ -16,14 +18,16 @@ pub use belief::*;
 pub use codec::*;
 pub use command::*;
 pub use folk::*;
+pub use heroes::*;
 pub use life::*;
 pub use message::*;
 pub use nature::*;
+pub use packs::*;
 pub use trial::*;
 pub use view::*;
 
 /// Bump on any change to the types in this crate or the enums in `hm-content`.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Frames bigger than this from a client are a protocol violation.
 pub const MAX_CLIENT_FRAME: usize = 64 * 1024;

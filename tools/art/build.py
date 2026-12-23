@@ -8,7 +8,7 @@ from concurrent.futures import ProcessPoolExecutor
 import lib
 import palette as P
 
-ATLASES = ["terrain", "features", "buildings", "units", "fx", "nature", "ui", "title"]
+ATLASES = ["terrain", "features", "buildings", "units", "fx", "nature", "ui", "title", "scenes"]
 
 
 def run(name):

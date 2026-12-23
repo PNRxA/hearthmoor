@@ -35,6 +35,9 @@ func build() -> void:
 	var d := Db.entry("dilemmas", id)
 	var pic := TextureRect.new()
 	pic.texture = Ui.sprite("ui", "dilemma/" + id)
+	if pic.texture == null:
+		# A story from a mod.
+		pic.texture = Ui.sprite("ui", "dilemma/" + str(Game.look_alike(id)))
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_SCALE
 	pic.custom_minimum_size = Vector2(192, 128)

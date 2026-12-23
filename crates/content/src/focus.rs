@@ -78,7 +78,7 @@ impl Focus {
     }
 
     /// How much a building of this kind adds to a town's name for this.
-    pub const fn weight(self, k: BuildingKind) -> u32 {
+    pub fn weight(self, k: BuildingKind) -> u32 {
         use BuildingKind as B;
         match (self, k) {
             (Focus::Farming, B::Windmill) => 2,

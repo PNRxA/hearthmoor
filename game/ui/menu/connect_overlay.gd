@@ -18,6 +18,7 @@ const TIPS := [
 	"Trade ships sail from dock to dock. The longer the voyage, the better it pays.",
 	"Damaged ships are mended beside a Dock or Shipyard.",
 	"Islands are rich in ore and gold. Take settlers there in a Transport Cog.",
+	"The Workshop on the title screen is where you draw maps of your own and share them.",
 	"Roads let everyone move faster, and bridges cross the shallows.",
 	"Harsh taxes fill the treasury and empty the houses.",
 	"<<Click a message on the right|Press up on the D-pad>> to fly to where it happened.",
@@ -100,6 +101,16 @@ func open(text: String, over_game: bool, reason := "") -> void:
 	t.tween_property(_spin, "rotation", TAU, 0.3).set_delay(0.6)
 	t.tween_callback(func() -> void: _spin.rotation = 0.0)
 	set_meta("tween", t)
+
+
+## What the world is made of may have to come from the server first.
+func _process(_delta: float) -> void:
+	if not visible:
+		return
+	var f: Dictionary = Game.fetching()
+	if not f.is_empty():
+		_title.text = "Fetching what this world needs"
+		_tip.text = "%s: %s of %s" % [f["name"], LobbyWin.size_text(int(f["got"])), LobbyWin.size_text(int(f["of"]))]
 
 
 ## Nobody can press what they cannot see. And what appears over a running game is never answered by a press meant for the map.

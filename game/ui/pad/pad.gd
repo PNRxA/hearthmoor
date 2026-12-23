@@ -31,8 +31,8 @@ var pressed_at := 0
 var tips := true
 var nav: Navigator
 var hints: HintBar
-## Set by the HUD while a world is on screen.
-var map: MapPad
+## Set by the HUD or the map editor while a world is on screen.
+var map: ViewPad
 ## Gets the next button or key instead of anyone else, for the settings.
 var _catch := Callable()
 var _catch_until := 0

@@ -291,6 +291,11 @@ impl Squads {
                 let pips = c.art.fx.rank[(u.rank.min(3) - 1) as usize];
                 l.over.push(Quad::new(pips, x, head - 3.0).flags(flag::UNLIT));
             }
+            if super::road::led(c, *id) {
+                let up = if u.rank > 0 { 8.0 } else { 2.0 };
+                l.over
+                    .push(Quad::new(c.art.fx.captain, x, head - up).flags(flag::UNLIT));
+            }
             if n > 1 && u.kind.is_military() || u.kind == UnitKind::Settler {
                 // The standard rides just behind the squad.
                 let at = s.figures[0].pos + Vector2::new(-3.0, -3.0);

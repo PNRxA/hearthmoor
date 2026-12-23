@@ -1,13 +1,17 @@
 //! The connection, on its own thread. Dials (after starting the server itself for solo games), says hello, passes
 //! messages both ways and, once we are playing, comes back by itself after a drop.
 
-use crate::address::Address;
+use crate::{
+    address::Address,
+    packs::{Cargo, Luggage, Next, Progress},
+};
 use futures_util::{SinkExt, StreamExt};
 use hm_protocol::*;
-use hm_server::{Door, ServerConfig, ServerHandle};
+use hm_server::{Door, ServerConfig, ServerHandle, Tuning};
 use std::{
     io,
     net::{Ipv4Addr, SocketAddr},
+    path::PathBuf,
     sync::{Arc, mpsc},
     thread::JoinHandle,
     time::Duration,
@@ -44,18 +48,26 @@ pub enum Target {
     Solo {
         config: Box<ServerConfig>,
         open: bool,
+        /// How many times faster than usual the world runs. For tests.
+        lapse: u32,
     },
 }
 
 pub struct Session {
     pub target: Target,
     pub hello: Hello,
+    /// Where mods from other servers are kept.
+    pub shelf: Option<PathBuf>,
 }
 
 #[derive(Debug)]
 pub enum Event {
     /// Our own server is up, and friends can reach it at this address.
     Hosting(Door, Option<SocketAddr>),
+    /// Mods are on their way. The lobby follows once they are here.
+    Fetching(Progress),
+    /// The book to open before anything else is read. Always comes before the first lobby.
+    Cargo(Box<Cargo>),
     Msg(ServerMsg),
     /// Dropped while playing, for this reason; trying to get back in.
     Reconnecting(String),
@@ -130,7 +142,7 @@ fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::S
     };
     let (address, server) = match session.target {
         Target::Remote(address) => (address, None),
-        Target::Solo { config, open } => match host(*config, open) {
+        Target::Solo { config, open, lapse } => match host(*config, open, lapse) {
             Ok((server, open_at)) => {
                 let _ = events.send(Event::Hosting(server.door(), open_at));
                 (loopback(server.addr), Some(server))
@@ -149,6 +161,8 @@ fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::S
         outgoing,
         events,
         playing: false,
+        luggage: Luggage::new(session.shelf.filter(|_| server.is_none())),
+        lobby: None,
     };
     let ended = runtime.block_on(connection.run());
     // Do not wait for a name lookup that is still going.
@@ -161,8 +175,12 @@ fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::S
     }
 }
 
-fn host(config: ServerConfig, open: bool) -> Result<(ServerHandle, Option<SocketAddr>), String> {
-    let server = hm_server::spawn(config).map_err(|e| format!("Could not start the world: {e:#}"))?;
+fn host(config: ServerConfig, open: bool, time_lapse: u32) -> Result<(ServerHandle, Option<SocketAddr>), String> {
+    let tuning = Tuning {
+        time_lapse,
+        ..Tuning::default()
+    };
+    let server = hm_server::spawn_with(config, tuning).map_err(|e| format!("Could not start the world: {e:#}"))?;
     let open_at = open.then(|| open_to_friends(&server.door())).transpose()?;
     Ok((server, open_at))
 }
@@ -207,6 +225,9 @@ struct Connection {
     /// Enter with `JoinMode::Auto` instead of showing the lobby. True for solo games and when coming back.
     auto_join: bool,
     playing: bool,
+    luggage: Luggage,
+    /// The last one, while its packs are being fetched.
+    lobby: Option<ServerMsg>,
 }
 
 impl Connection {
@@ -269,6 +290,7 @@ impl Connection {
     async fn talk(&mut self, socket: &mut Socket) -> End {
         let mut heard = Instant::now();
         let (mut in_lobby, mut asked) = (false, false);
+        self.luggage.start_over();
         let mut heartbeat = tokio::time::interval(HEARTBEAT);
         // After a sleep there is one beat, not all those that were slept through.
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -284,9 +306,36 @@ impl Connection {
                         Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return lost(),
                         Some(Ok(_)) => continue,
                     };
-                    let Ok(msg) = decode::<ServerMsg>(&bytes) else {
+                    let Ok(mut msg) = decode::<ServerMsg>(&bytes) else {
                         return End::Final("This server speaks a different version of Hearthmoor".into());
                     };
+                    let next = match &msg {
+                        ServerMsg::Lobby(lobby) => self.luggage.lobby(&lobby.packs),
+                        ServerMsg::PackPart { pack, part, bytes } => self.luggage.part(*pack, *part, bytes),
+                        _ => Ok(Next::Ready(None)),
+                    };
+                    // The lobby waits until everything in it can be read.
+                    if let ServerMsg::Lobby(_) = msg {
+                        self.lobby = Some(msg.clone());
+                    }
+                    match next {
+                        Err(reason) => return End::Final(reason),
+                        Ok(Next::Ask(parts)) => {
+                            self.emit(Event::Fetching(self.luggage.progress()));
+                            for p in parts {
+                                if socket.send(Message::binary(encode(&p))).await.is_err() {
+                                    return lost();
+                                }
+                            }
+                            continue;
+                        }
+                        Ok(Next::Ready(Some(cargo))) => {
+                            self.emit(Event::Cargo(cargo));
+                            let Some(lobby) = self.lobby.take() else { continue };
+                            msg = lobby;
+                        }
+                        Ok(Next::Ready(None)) => {}
+                    }
                     match msg {
                         // We make room for the whole map at once, so do not take a stranger's word for its size.
                         ServerMsg::Welcome { map_w, map_h, start, .. } if !is_map(map_w, map_h, start) => {
@@ -330,6 +379,9 @@ impl Connection {
                 },
                 _ = heartbeat.tick() => {
                     beats += 1;
+                    if self.luggage.is_stuck() {
+                        return End::Final("The server did not send the mods that its world needs".into());
+                    }
                     let silent = if self.ours { beats > SILENT_BEATS } else { heard.elapsed() > SILENCE };
                     if silent || socket.send(Message::Ping(Default::default())).await.is_err() {
                         return lost();
@@ -419,13 +471,16 @@ mod tests {
                 culture: Culture::Aldermoor,
                 password: None,
             },
+            shelf: None,
         }
     }
 
     fn next(link: &Link) -> Event {
         for _ in 0..1000 {
-            if let Some(e) = link.poll() {
-                return e;
+            match link.poll() {
+                // Every world comes with one, usually of nothing.
+                None | Some(Event::Cargo(_)) => {}
+                Some(e) => return e,
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -448,6 +503,8 @@ mod tests {
                 civs: vec![],
                 yours: None,
                 scenario: None,
+                map: None,
+                packs: vec![],
             }))
             .await;
             peer
@@ -676,6 +733,8 @@ mod tests {
                 civs: vec![],
                 yours: None,
                 scenario: None,
+                map: None,
+                packs: vec![],
             })
         };
         let server = rt.spawn(async move {

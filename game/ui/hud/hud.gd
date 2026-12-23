@@ -13,6 +13,7 @@ const PANELS := {
 	"realm": ["crown", "panel_realm", "Realm ({panel_realm})\nEconomy, laws, towns, governors and faith."],
 	"market": ["market", "panel_market", "Market ({panel_market})\nBuy, sell and run trade routes."],
 	"diplomacy": ["diplomacy", "panel_diplomacy", "Diplomacy ({panel_diplomacy})\nNeighbours, deals, wars and agents."],
+	"heroes": ["heroes", "panel_heroes", "Heroes ({panel_heroes})\nHeroes, their relics, and expeditions."],
 	"chronicle": ["score", "panel_chronicle", "Chronicle ({panel_chronicle})\nWho leads, our saga, and the story of the world."],
 	"help": ["help", "panel_help", "Help ({panel_help})\nHow everything works."],
 }
@@ -32,6 +33,8 @@ const TOP := 62.0
 
 ## The `WorldView` in world.tscn.
 var view: Node2D
+## This world comes from the workshop and is only being tried out. Leaving goes back there.
+var trial_run := false
 var notices: Notices
 var banner: EventBanner
 
@@ -72,6 +75,7 @@ var _dancing := true
 var _fallen := false
 var _desk: TrialDesk
 var _wild: WildDesk
+var _road: HeroesDesk
 var _pad: MapPad
 ## The speed to go back to once the last window is closed, for rulers who want peace and quiet to read. -1 without.
 var _rest := -1
@@ -108,7 +112,7 @@ func _ready() -> void:
 	_root.add_child(TopBar.new(self))
 	_players = PlayerList.new(self)
 	_root.add_child(_players)
-	_root.add_child(PlacementTip.new(self))
+	_root.add_child(PlacementTip.new(view))
 	_root.add_child(banner)
 	view.mode_changed.connect(_on_mode)
 	view.target_picked.connect(_on_target)
@@ -146,6 +150,8 @@ func _ready() -> void:
 	add_child(_desk)
 	_wild = WildDesk.new(self)
 	add_child(_wild)
+	_road = HeroesDesk.new(self)
+	add_child(_road)
 	_pad = MapPad.new(self)
 	add_child(_pad)
 	Pad.changed.connect(_on_device)
@@ -176,7 +182,7 @@ func _build_right() -> void:
 	var row := Ui.hbox(2)
 	for id: String in PANELS:
 		var spec: Array = PANELS[id]
-		var b := Ui.button("", str(spec[0]), toggle_panel.bind(id), "IconButton")
+		var b := Ui.button("", str(spec[0]), toggle_panel.bind(id), "TightButton")
 		Ui.tip(b, Ui.keyed.bind(str(spec[2])))
 		row.add_child(b)
 		_shortcuts[id] = b
@@ -308,6 +314,8 @@ func toggle_panel(id: String) -> void:
 			w = DiplomacyPanel.new(self)
 		"chronicle":
 			w = ChroniclePanel.new(self)
+		"heroes":
+			w = HeroesPanel.new(self)
 		_:
 			w = HelpPanel.new()
 	_panel_id = id
@@ -410,6 +418,15 @@ func open_realm(tab: String) -> void:
 		(_windows[0] as RealmPanel).show_tab(tab)
 
 
+## The window of the heroes, at one of its tabs.
+func open_heroes(tab: String) -> void:
+	HeroesPanel.tab = tab
+	if _panel_id != "heroes":
+		toggle_panel("heroes")
+	elif _windows[0] is HeroesPanel:
+		(_windows[0] as HeroesPanel).show_tab(tab)
+
+
 ## An era has closed. Everyone stops for a moment to read how it went.
 func _on_era(_era: int) -> void:
 	# After the banner of the last wonder, and never on top of a question.
@@ -437,9 +454,14 @@ func dilemma_open() -> bool:
 	return _dilemma != null
 
 
+## Whether the ruler is only looking around, and something may ask for attention.
+func idle() -> bool:
+	return _mode.is_empty() and _windows.is_empty() and _build.open_category.is_empty() and not _selection.has_units()
+
+
 ## Never pushes in front of a ruler in the middle of something; a reminder waits at the top instead.
 func _on_dilemma(_id: String) -> void:
-	if _mode.is_empty() and _windows.is_empty() and _build.open_category.is_empty() and not _selection.has_units():
+	if idle():
 		open_dilemma.call_deferred()
 	else:
 		Sound.play("dilemma")
@@ -478,9 +500,14 @@ func _set_badge(id: String, on: bool) -> void:
 
 ## A short refusal or hint above the build bar.
 func toast(text: String, error := true) -> void:
+	show_toast(_toasts, text, error)
+
+
+## The same for any other box of messages.
+static func show_toast(box: VBoxContainer, text: String, error := true) -> void:
 	if error:
 		Sound.play("ui_error")
-	for c: Control in _toasts.get_children():
+	for c: Control in box.get_children():
 		if str(c.get_meta("text")) == text:
 			Ui.flash(c)
 			return
@@ -490,9 +517,9 @@ func toast(text: String, error := true) -> void:
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	p.set_meta("text", text)
-	_toasts.add_child(p)
-	if _toasts.get_child_count() > 3:
-		_toasts.get_child(0).queue_free()
+	box.add_child(p)
+	if box.get_child_count() > 3:
+		box.get_child(0).queue_free()
 	Ui.pop_in(p)
 	var t := p.create_tween()
 	t.tween_interval(2.6)

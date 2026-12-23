@@ -17,6 +17,7 @@ kinds! {
         NobodySawAThing = "nobody_saw_a_thing", "Nobody Saw a Thing";
         ComeHighWater = "come_high_water", "Come High Water";
         FriendsWithTeeth = "friends_with_teeth", "Friends With Teeth";
+        TheFirstHearth = "the_first_hearth", "The First Hearth";
     }
 }
 
@@ -110,6 +111,12 @@ impl Deed {
                 goal: 3,
                 again: 0,
             },
+            DeedDef {
+                desc: "Send heroes to the first fire of all, and bring its light home.",
+                news: "has sat at the first fire of all, and brought its light home in a lamp.",
+                goal: 1,
+                again: 0,
+            },
         ];
         &T[self as usize]
     }
@@ -139,6 +146,9 @@ pub enum SagaGoal {
     Weathered,
     /// Times a legendary beast was seen.
     Sightings,
+    Heroes,
+    /// Expeditions that came home.
+    Expeditions,
 }
 
 pub struct SagaStep {
@@ -228,6 +238,14 @@ pub const SAGA: &[SagaStep] = &[
     ),
     step(
         Age::Bronze,
+        "Good Boots and a Bad Map",
+        "Take a hero into your service.",
+        SagaGoal::Heroes,
+        1,
+        10,
+    ),
+    step(
+        Age::Bronze,
         "Two Fires on the Horizon",
         "Rule two towns.",
         SagaGoal::Towns,
@@ -280,6 +298,14 @@ pub const SAGA: &[SagaStep] = &[
         "Take an agent into your service. Ask at a tavern.",
         SagaGoal::Agents,
         1,
+        20,
+    ),
+    step(
+        Age::Iron,
+        "The Donkey Knows the Way",
+        "Bring four expeditions home.",
+        SagaGoal::Expeditions,
+        4,
         20,
     ),
     step(

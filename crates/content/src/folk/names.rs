@@ -2,6 +2,7 @@
 
 use crate::Culture;
 
+#[derive(Clone, Copy, Debug)]
 pub struct NameDef {
     pub women: &'static [&'static str],
     pub men: &'static [&'static str],
@@ -9,8 +10,8 @@ pub struct NameDef {
 }
 
 impl Culture {
-    /// Given names and family names. Each list has at most 256 entries.
-    pub const fn names(self) -> &'static NameDef {
+    /// Given names and family names in the game as it comes. Each list has at most 256 entries.
+    pub const fn usual_names(self) -> &'static NameDef {
         const T: &[NameDef; Culture::COUNT] = &[
             NameDef {
                 women: &[

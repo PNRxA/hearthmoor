@@ -115,7 +115,7 @@ impl Sim {
         let mut leaving: Vec<Person> = Vec::new();
         for p in &mut r.people {
             if p.home > 0 && taken.contains(&BuildingId(p.home)) {
-                if matches!(p.duty, Duty::Govern | Duty::Errands) {
+                if p.in_office() {
                     p.home = 0;
                 } else {
                     leaving.push(p.clone());

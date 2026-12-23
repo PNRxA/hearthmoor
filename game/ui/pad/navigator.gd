@@ -411,11 +411,17 @@ static func next(from: Control, way: Vector2, all: Array[Control]) -> Control:
 static func _nearest(from: Control, way: Vector2, all: Array[Control]) -> Control:
 	var a := rect_of(from)
 	var home := scroller_of(from)
+	# Where it is for things outside its list: at the edge, until the list has scrolled to it.
+	var edge := a
 	if home != null:
 		# A thing larger than its list is left from the part one can see.
 		var seen := a.intersection(rect_of(home))
 		if seen.has_area():
 			a = seen
+			edge = seen
+		else:
+			var box := rect_of(home)
+			edge = Rect2(a.get_center().clamp(box.position, box.end), Vector2.ONE)
 	var axis := 0 if way.x != 0.0 else 1
 	var side := 1 - axis
 	var sgn := way[axis]
@@ -437,18 +443,20 @@ static func _nearest(from: Control, way: Vector2, all: Array[Control]) -> Contro
 				b = Rect2(at, Vector2.ONE)
 			else:
 				b = seen
-		var ahead := (b.get_center()[axis] - a.get_center()[axis]) * sgn
-		var near := (b.position[axis] - a.end[axis]) if sgn > 0.0 else (a.position[axis] - b.end[axis])
-		if ahead <= 1.0 or near < -minf(a.size[axis], b.size[axis]) * 0.6:
+		var here := a if list == home else edge
+		var ahead := (b.get_center()[axis] - here.get_center()[axis]) * sgn
+		var near := (b.position[axis] - here.end[axis]) if sgn > 0.0 else (here.position[axis] - b.end[axis])
+		if ahead <= 1.0 or near < -minf(here.size[axis], b.size[axis]) * 0.6:
 			continue
-		var gap := maxf(0.0, maxf(b.position[side] - a.end[side], a.position[side] - b.end[side]))
-		var off := absf(b.get_center()[side] - a.get_center()[side])
+		var gap := maxf(0.0, maxf(b.position[side] - here.end[side], here.position[side] - b.end[side]))
+		var off := absf(b.get_center()[side] - here.get_center()[side])
 		# Sideways one stays in the row. Up and down, a step to the side matters less.
 		var cost := maxf(0.0, near) + gap * (6.0 if axis == 0 else 2.2) + off * 0.12
 		if gap > 0.0:
 			cost += 40.0 if axis == 0 else 12.0
 		if list != home:
-			cost += 14.0
+			# Buttons with "nav_after" wait until the list above them has been walked to its end.
+			cost += 200.0 if home != null and c.has_meta("nav_after") and way.y > 0.0 else 14.0
 		if cost < least:
 			least = cost
 			best = c

@@ -68,12 +68,16 @@ fn score(s: &ScoreCard) -> VarDictionary {
 }
 
 fn deal(deal: &Deal) -> VarDictionary {
+    if let Deal::Relic { relic, gold } = deal {
+        return dict_of! { "type": "relic", "relic": relic.id(), "gold": *gold };
+    }
     let (kind, give, take): (_, &[_], &[_]) = match deal {
         Deal::Peace => ("peace", &[], &[]),
         Deal::NonAggression => ("non_aggression", &[], &[]),
         Deal::TradePact => ("trade_pact", &[], &[]),
         Deal::Alliance => ("alliance", &[], &[]),
         Deal::Exchange { give, take } => ("exchange", give, take),
+        Deal::Relic { .. } => ("relic", &[], &[]),
     };
     dict_of! { "type": kind, "give": amounts(give), "take": amounts(take) }
 }
@@ -208,6 +212,9 @@ pub fn lobby(l: &Lobby) -> VarDictionary {
             "population": c.population,
         }
     });
+    let packs = l.packs.iter().map(|p| {
+        dict_of! { "name": p.name, "version": p.version, "scenario": p.scenario, "size": p.size }
+    });
     dict_of! {
         "server_name": l.server_name,
         "players": l.players,
@@ -217,6 +224,7 @@ pub fn lobby(l: &Lobby) -> VarDictionary {
         "civs": dicts(civs),
         "yours": or_null(l.yours.map(|c| c.0)),
         "scenario": or_null(l.scenario.map(|s| s.0.id())), "stage": or_null(l.scenario.map(|s| crate::trial::stage(s.1))),
+        "map": or_null(l.map.as_deref()), "packs": dicts(packs),
     }
 }
 

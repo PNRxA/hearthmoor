@@ -106,7 +106,7 @@ jobs:
 
       - name: Pack the server
         run: |
-          cp LICENSE docs/HOSTING.md server/
+          cp LICENSE docs/HOSTING.md docs/MODDING.md server/
           cp tools/licences/server.txt server/LICENSE-THIRD-PARTY.txt
           name="hearthmoor-server-$VERSION-${{ matrix.name }}"
           mkdir packages

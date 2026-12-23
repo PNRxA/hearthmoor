@@ -318,6 +318,15 @@ func _offer(o: Dictionary) -> Control:
 		row.add_child(get_goods)
 		row.add_child(Ui.label("for", "Muted"))
 		row.add_child(give_goods)
+	elif type == "relic":
+		var thing := Ui.para(Db.label("relics", str(deal["relic"])), "")
+		Ui.tip(thing, Heroes.relic_tip(str(deal["relic"])))
+		var price := Tokens.new(true)
+		price.set_cost({"gold": float(deal["gold"])}, incoming)
+		row.add_child(Ui.img(Ui.icon("relic/" + str(deal["relic"])), 32))
+		row.add_child(thing)
+		row.add_child(Ui.label("for", "Muted"))
+		row.add_child(price)
 	else:
 		row.add_child(Ui.img(Ui.icon(str((DEALS[type] as Array)[1])), 16))
 		row.add_child(Ui.label(str((DEALS[type] as Array)[0])))

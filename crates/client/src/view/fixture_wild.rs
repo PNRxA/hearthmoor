@@ -70,7 +70,7 @@ impl GameClient {
 
     /// Runs the world for some ticks and shows everything there is to see.
     #[func]
-    fn wild_show(&mut self, ticks: i64) {
+    pub(crate) fn wild_show(&mut self, ticks: i64) {
         let Some((mut sim, civ)) = WORLD.take() else { return };
         for _ in 0..ticks {
             sim.step();
@@ -114,6 +114,9 @@ impl GameClient {
             ServerMsg::Nature(Box::new(sim.nature_for(civ))),
             ServerMsg::Own(Box::new(sim.own(civ))),
             ServerMsg::Chronicle(Box::new(sim.chronicle_for(civ))),
+            ServerMsg::Folk(Box::new(sim.folk_view(civ))),
+            ServerMsg::Heroes(Box::new(sim.heroes_for(civ))),
+            ServerMsg::Parties(sim.parties_for(civ)),
         ] {
             self.handle(msg);
         }
@@ -169,4 +172,9 @@ impl GameClient {
             Vector2i::new(p.x as i32, p.y as i32)
         })
     }
+}
+
+/// Gives an order to our realm in the world of the fixture, if there is one, as a server would.
+pub fn rule(command: &Command) -> Option<Result<(), String>> {
+    WORLD.with_borrow_mut(|w| (w.as_mut()).map(|(sim, civ)| sim.command(*civ, command).map_err(|why| why.to_string())))
 }

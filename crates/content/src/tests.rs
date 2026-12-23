@@ -71,7 +71,7 @@ fn trainers_and_units_agree() {
 
 #[test]
 fn ids_are_unique() {
-    let mut ids: Vec<_> = BuildingKind::ALL.iter().map(|b| b.id()).collect();
+    let mut ids: Vec<_> = BuildingKind::every().map(|b| b.id()).collect();
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), BuildingKind::COUNT);

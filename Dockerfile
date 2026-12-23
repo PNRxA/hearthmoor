@@ -14,7 +14,7 @@ COPY --from=build /hearthmoor-server /usr/local/bin/hearthmoor-server
 COPY LICENSE /usr/share/doc/hearthmoor/LICENSE
 COPY tools/licences/server.txt /usr/share/doc/hearthmoor/LICENSE-THIRD-PARTY.txt
 COPY --from=build --chown=nonroot:nonroot /saves /saves
-ENV HEARTHMOOR_BIND=0.0.0.0:7777 HEARTHMOOR_SAVE=/saves/world.hearth
+ENV HEARTHMOOR_BIND=0.0.0.0:7777 HEARTHMOOR_SAVE=/saves/world.hearth HEARTHMOOR_LIBRARY=/library
 VOLUME /saves
 EXPOSE 7777
 STOPSIGNAL SIGTERM

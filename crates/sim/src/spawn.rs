@@ -35,6 +35,31 @@ impl Sim {
         }
     }
 
+    /// The next rival of a new world: one the scenario names, or whoever fits.
+    pub(crate) fn settle_rival(&mut self, k: usize) -> bool {
+        let named = self.scenario().and_then(|s| s.def().realms.get(k));
+        let Some(r) = named else {
+            let spec = self.random_ai();
+            return self.spawn_civ(spec).is_some();
+        };
+        let spec = CivSpec {
+            name: r.name.into(),
+            culture: r.culture,
+            controller: Controller::Ai,
+        };
+        let Some(id) = self.spawn_at(spec, r.start) else {
+            return false;
+        };
+        let c = usize::from(id.0);
+        for t in r.lore {
+            if !self.civs[c].knows(*t) {
+                self.learn(c, *t, true);
+            }
+        }
+        self.civs[c].refund(r.gifts, 1.0);
+        true
+    }
+
     fn unique_name(&self, wanted: &str) -> String {
         let clean: String = (wanted.chars())
             .filter(|c| !c.is_control())
@@ -76,6 +101,15 @@ impl Sim {
             && !(self.pois.iter()).any(|p| p.camp.is_none() && p.at.center().dist(at.center()) < 2.5)
     }
 
+    /// Whether a scenario keeps this start for somebody who is not there yet.
+    fn kept(&self, start: usize) -> bool {
+        let Some(d) = self.scenario().map(Scenario::def).filter(|_| self.waiting()) else {
+            return false;
+        };
+        let rivals = (d.realms.iter().skip(self.civs.len())).filter_map(|r| r.start);
+        rivals.chain(d.start).any(|s| usize::from(s) == start)
+    }
+
     /// The best remaining site: good land, away from strong neighbours.
     fn pick_start(&mut self) -> Option<TilePos> {
         let score = |sim: &Self, at: TilePos, rank: usize| {
@@ -89,6 +123,7 @@ impl Sim {
         };
         for spacing in [34.0, 27.0, 22.0] {
             let best = (self.starts.iter().enumerate())
+                .filter(|(i, _)| !self.kept(*i))
                 .filter(|(_, at)| self.start_ok(**at, spacing))
                 .map(|(i, at)| (score(self, *at, i), *at))
                 .max_by(|a, b| a.0.total_cmp(&b.0));
@@ -126,6 +161,13 @@ impl Sim {
 
     /// Settles a new realm. `None` if the world is full.
     pub fn spawn_civ(&mut self, spec: CivSpec) -> Option<CivId> {
+        let first = spec.controller == Controller::Human && self.waiting();
+        let kept = self.scenario().and_then(|s| s.def().start).filter(|_| first);
+        self.spawn_at(spec, kept)
+    }
+
+    /// `start` is one of the prepared places, by number. If it cannot be had, another one is found.
+    fn spawn_at(&mut self, spec: CivSpec, start: Option<u16>) -> Option<CivId> {
         let living: Vec<usize> = (0..self.civs.len()).filter(|c| !self.civs[*c].fallen).collect();
         if living.len() >= MAX_CIVS || self.civs.len() >= usize::from(u16::MAX) {
             return None;
@@ -136,7 +178,11 @@ impl Sim {
             .map(|k| (k + spec.culture.index() as u8 * 3) % MAX_CIVS as u8)
             .filter(|k| !used.contains(k))
             .min_by_key(|k| DULL_BANNERS.contains(k))?;
-        let at = self.pick_start()?;
+        let wanted = start.and_then(|s| self.starts.get(usize::from(s)).copied());
+        let at = match wanted.filter(|at| self.start_ok(*at, 16.0)) {
+            Some(at) => at,
+            None => self.pick_start()?,
+        };
         let c = self.civs.len();
         let id = CivId(c as u16);
         let name = self.unique_name(&spec.name);

@@ -189,6 +189,8 @@ pub struct CivView {
     own: Table<(), OwnCiv>,
     nature: Table<(), NatureView>,
     folk: Table<(), FolkView>,
+    heroes: Table<(), HeroesView>,
+    parties: Table<(), Vec<PartyView>>,
     pub civs: Vec<CivPublic>,
     civs_rev: u32,
     chronicle: ChronicleView,
@@ -216,6 +218,8 @@ impl CivView {
             own: Table::default(),
             nature: Table::default(),
             folk: Table::default(),
+            heroes: Table::default(),
+            parties: Table::default(),
             civs: Vec::new(),
             civs_rev: 0,
             chronicle: ChronicleView::default(),
@@ -276,6 +280,8 @@ impl CivView {
             self.pois.put(p.id, p, |_| {}, rev);
         }
         self.own.put((), sim.own(self.civ), round_own, rev);
+        self.heroes.put((), sim.heroes_for(self.civ), |_| {}, rev);
+        self.parties.put((), sim.parties_for(self.civ), |_| {}, rev);
         self.nature.put((), sim.nature_for(self.civ), round_nature, rev);
         // People take their time, and so may word of them.
         if rev.is_multiple_of(5) || self.folk.0.is_empty() {
@@ -357,6 +363,8 @@ pub struct PlayerSync {
     own_rev: u32,
     nature_rev: u32,
     folk_rev: u32,
+    heroes_rev: u32,
+    parties_rev: u32,
     civs_rev: u32,
     chronicle_rev: u32,
 }
@@ -386,6 +394,14 @@ impl PlayerSync {
         if let Some(n) = view.nature.0.get(&()).filter(|n| n.rev != self.nature_rev) {
             self.nature_rev = n.rev;
             out(ServerMsg::Nature(Box::new(n.view.clone())));
+        }
+        if let Some(h) = view.heroes.0.get(&()).filter(|h| h.rev != self.heroes_rev) {
+            self.heroes_rev = h.rev;
+            out(ServerMsg::Heroes(Box::new(h.view.clone())));
+        }
+        if let Some(p) = view.parties.0.get(&()).filter(|p| p.rev != self.parties_rev) {
+            self.parties_rev = p.rev;
+            out(ServerMsg::Parties(p.view.clone()));
         }
         if let Some(f) = view.folk.0.get(&()).filter(|f| f.rev != self.folk_rev) {
             self.folk_rev = f.rev;
@@ -705,7 +721,9 @@ mod tests {
                 println!(
                     "{kind:?}, seed {seed}, {secs} s: {tiles} bytes of tiles, at most {worst} at once, {news} of news; otherwise {quiet:?}"
                 );
-                assert!(tiles < quiet[0] + 30_000 && worst < 8_000, "{kind:?}: {tiles}, {worst}");
+                // Towns that grow can send more at once than any flood.
+                let most = quiet[1].max(8_000);
+                assert!(tiles < quiet[0] + 30_000 && worst <= most, "{kind:?}: {tiles}, {worst}");
                 assert!(
                     news / (secs as usize) < 400,
                     "{kind:?}: {news} bytes of news in {secs} s"
@@ -714,6 +732,69 @@ mod tests {
             }
         }
         assert!(struck.contains(&Hazard::Flood) && struck.contains(&Hazard::Wildfire));
+    }
+
+    /// Three quarters of an hour of realms with heroes: nobody is told about the band, the relics or the roads of others, and
+    /// clocks that run are not news.
+    #[test]
+    fn heroes_are_private_and_cheap_to_send() {
+        let mut sim = Sim::new(SimConfig {
+            seed: 4,
+            ai_civs: 3,
+            ..Default::default()
+        });
+        let realms: Vec<CivId> = sim.lobby().iter().map(|c| c.id).collect();
+        let mut views: Vec<(CivView, PlayerSync)> = (realms.iter())
+            .map(|c| (CivView::new(*c, sim.size(), None), PlayerSync::default()))
+            .collect();
+        let minutes = 45;
+        let (mut bytes, mut met) = (vec![0; realms.len()], 0);
+        for t in 0..minutes * 60 * TICKS_PER_SECOND {
+            sim.step();
+            if t % 5 > 0 {
+                continue;
+            }
+            let all: Vec<HeroesView> = realms.iter().map(|c| sim.heroes_for(*c)).collect();
+            for (i, me) in realms.iter().enumerate() {
+                for trip in &all[i].trips {
+                    assert!(
+                        trip.party.iter().any(|m| m.civ == *me),
+                        "a stranger's expedition is told"
+                    );
+                }
+                for r in &all[i].relics {
+                    let others = all.iter().enumerate().filter(|(j, _)| *j != i);
+                    assert!(
+                        others.flat_map(|(_, v)| &v.relics).all(|o| o.relic != r.relic),
+                        "one relic in two places"
+                    );
+                }
+                let mine: Vec<u32> = all[i].trips.iter().map(|t| t.id).collect();
+                for p in sim.parties_for(*me).iter().filter(|p| !mine.contains(&p.id)) {
+                    let at = p.walk.pos(sim.tick() as f64).tile();
+                    assert!(sim.can_see(*me, at), "a party out of sight is shown");
+                    met += 1;
+                }
+                let (view, sync) = &mut views[i];
+                view.refresh(&sim);
+                sync.diff(view, sim.tick(), |m| {
+                    if matches!(m, ServerMsg::Heroes(_) | ServerMsg::Parties(_)) {
+                        bytes[i] += encode(&m).len();
+                    }
+                });
+            }
+        }
+        println!("{bytes:?} bytes in {minutes} minutes, strangers seen on {met} occasions");
+        assert!(
+            bytes.iter().all(|b| *b > 0 && b / (minutes as usize * 60) < 250),
+            "{bytes:?}"
+        );
+        // Whoever comes back after the world was saved finds everything as it was.
+        let again = Sim::load(&sim.save()).unwrap();
+        for c in &realms {
+            assert_eq!(again.heroes_for(*c), sim.heroes_for(*c));
+            assert_eq!(again.parties_for(*c), sim.parties_for(*c));
+        }
     }
 
     #[test]

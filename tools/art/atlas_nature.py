@@ -5,6 +5,7 @@ import random
 
 import lib
 import nature_beasts
+import nature_sites
 import palette as P
 from buildings_kit import nz
 from features_kit import Brush, art, outline
@@ -333,4 +334,5 @@ def build():
         for anim, images in frames.items():
             speed = 4 if len(sheets) == 2 else fps[anim.split("/")[0]]
             a.add(f"u/{name}/{anim}", images, ox, oy, speed)
+    nature_sites.add_all(a)
     a.save()

@@ -3,7 +3,7 @@
 //! Layout: magic, format version (u32 LE), length of the sessions block (u64 LE), sessions (postcard),
 //! simulation bytes, SHA-256 of everything before it.
 
-use crate::away::Away;
+use crate::{away::Away, kept::Kept};
 use anyhow::{Context, Result, bail, ensure};
 use hm_protocol::CivId;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"HEARTHSV";
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 const HEADER: usize = 20;
 const BACKUPS: u32 = 3;
 
@@ -34,6 +34,8 @@ pub struct Sessions {
     pub last_ruled: BTreeMap<CivId, u64>,
     /// [`Clock`] time of this save.
     pub saved_at: u64,
+    /// The mods and the like that this world needs.
+    pub kept: Kept,
     /// Realms whose rulers are all gone, and what has happened since. Follows the rest in the save, so that saves
     /// from before it existed still load.
     #[serde(skip)]

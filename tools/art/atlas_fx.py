@@ -510,6 +510,14 @@ def badge(name):
     return outline(im)
 
 
+def captain():
+    """The star over a squad that a hero leads."""
+    key = {"G": P.GOLD[3], "Y": P.GOLD[4], "W": P.GOLD[5], "g": P.GOLD[2]}
+    im = lib.canvas(11, 11)
+    im.alpha_composite(art(["....Y....", "....Y....", "...YWG...", "YYYWWGGGg", ".YWWGGGg.", "..YGGGg..", "..YGgGg..", ".YGg.gGg.", ".gg...gg."], key), (1, 1))
+    return outline(im)
+
+
 def rank(n):
     """Stacked gold chevrons; the third rank adds a star."""
     im = lib.canvas(11, 17)
@@ -561,6 +569,7 @@ def sprites():
         yield f"badge/{name}", badge(name), 8, 19, 0
     for n in (1, 2, 3):
         yield f"badge/rank{n}", rank(n), 5, 16, 0
+    yield "badge/captain", captain(), 5, 10, 0
 
 
 def build():

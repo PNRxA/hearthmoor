@@ -20,6 +20,7 @@ mod explore;
 mod faith;
 mod folk;
 mod governors;
+mod heroes;
 mod land;
 mod life;
 mod mods;
@@ -35,6 +36,7 @@ mod spawn;
 mod state;
 mod stories;
 mod table;
+mod tale;
 mod territory;
 mod towns;
 mod trade;
@@ -117,9 +119,19 @@ pub enum SimEvent {
     Fx(Audience, Fx),
 }
 
+/// A map that was made by hand, with whatever lives on it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MadeMap {
+    pub map: worldgen::Map,
+    /// Kind, home and heads. Without any, herds are scattered as in every other world.
+    pub herds: Vec<(Beast, TilePos, u8)>,
+}
+
 /// The whole world.
 #[derive(Serialize, Deserialize)]
 pub struct Sim {
+    /// The definitions it was made with, see [`book`]. It cannot run with others.
+    book: book::Fingerprint,
     cfg: SimConfig,
     tick: u64,
     rng: rng::Rng,
@@ -140,6 +152,7 @@ pub struct Sim {
     folk: folk::Folk,
     trial: Option<scenario::Trial>,
     nature: nature::Nature,
+    heroes: heroes::Heroes,
     next_camp: u64,
     next_id: u32,
     land_dirty: bool,
@@ -159,6 +172,17 @@ impl Sim {
         // Keep the grid small enough for its indices and the protocol's frames.
         let (w, h) = (cfg.width.min(MAX_SIDE), cfg.height.min(MAX_SIDE));
         let map = worldgen::generate_kind(cfg.seed, w, h, cfg.rules.map);
+        Self::populate(cfg, map, &[])
+    }
+
+    /// The same on a map that was made by hand. Its size replaces the one in `cfg`. It must have at least one start, and
+    /// every place on it must lie inside it.
+    pub fn on(mut cfg: SimConfig, made: MadeMap) -> Self {
+        (cfg.width, cfg.height) = (made.map.w, made.map.h);
+        Self::populate(cfg, made.map, &made.herds)
+    }
+
+    fn populate(cfg: SimConfig, map: worldgen::Map, herds: &[(Beast, TilePos, u8)]) -> Self {
         let tiles = (map.terrain.iter().zip(&map.feature))
             .map(|(&terrain, &feature)| Tile {
                 terrain,
@@ -169,6 +193,7 @@ impl Sim {
             })
             .collect();
         let mut sim = Self {
+            book: book::fingerprint(),
             rng: rng::Rng::new(cfg.seed ^ 0x6865_6172_7468),
             tick: 0,
             land: Land::new(map.w, map.h, tiles),
@@ -189,6 +214,7 @@ impl Sim {
             folk: folk::Folk::new(cfg.seed),
             trial: cfg.rules.scenario.map(scenario::Trial::new),
             nature: nature::Nature::new(cfg.seed, cfg.rules.wildness.is_some(), &map.fresh),
+            heroes: heroes::Heroes::new(cfg.seed, cfg.rules.scenario.is_none()),
             next_id: 1,
             land_dirty: false,
             roads_dirty: false,
@@ -202,18 +228,28 @@ impl Sim {
                 sim.add_poi(kind, at);
             }
         }
-        for _ in 0..usize::from(sim.cfg.ai_civs).min(MAX_CIVS) {
-            let spec = sim.random_ai();
-            if sim.spawn_civ(spec).is_none() {
+        for k in 0..usize::from(sim.cfg.ai_civs).min(MAX_CIVS) {
+            if !sim.settle_rival(k) {
                 break;
             }
         }
-        sim.nature_begins();
+        sim.nature_begins(herds);
+        sim.heroes_begin();
         sim.events.clear();
         sim
     }
 
+    /// The definitions this world was made with.
+    pub fn book(&self) -> book::Fingerprint {
+        self.book
+    }
+
     pub fn step(&mut self) {
+        assert_eq!(
+            self.book,
+            book::fingerprint(),
+            "another book is open than the one of this world"
+        );
         self.tick += 1;
         self.weather_step();
         self.market_step();
@@ -234,6 +270,7 @@ impl Sim {
         self.raiders_step();
         self.trial_step();
         self.nature_step();
+        self.heroes_step();
         self.trade_step();
         self.diplomacy_step();
         self.faith_step();

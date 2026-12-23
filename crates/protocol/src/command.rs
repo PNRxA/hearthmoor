@@ -227,6 +227,59 @@ pub enum Command {
         hazard: u32,
         to: CivId,
     },
+
+    /// Takes whoever is asking into service as a hero, for a fee.
+    HireHero,
+    TurnAwayHero,
+    /// Lets a hero go home for good.
+    RetireHero {
+        hero: PersonId,
+    },
+    /// Settles what a hero learns: the first or the second of the two on offer.
+    LearnKnack {
+        hero: PersonId,
+        second: bool,
+    },
+    /// Gives a relic to a hero to carry, or puts it into the store room.
+    CarryRelic {
+        relic: Relic,
+        hero: Option<PersonId>,
+    },
+    ShowRelic {
+        relic: Relic,
+        building: BuildingId,
+    },
+    /// Makes another realm a present of a relic.
+    GiveRelic {
+        relic: Relic,
+        to: CivId,
+    },
+    /// Puts a hero at the head of a squad, or calls them home.
+    LeadSquad {
+        hero: PersonId,
+        unit: Option<UnitId>,
+    },
+    /// `site` for places on the map. With `open`, allies have a while to join before the party leaves.
+    SendExpedition {
+        quest: Quest,
+        site: Option<u32>,
+        heroes: Vec<PersonId>,
+        kit: Vec<Kit>,
+        open: bool,
+    },
+    JoinExpedition {
+        trip: u32,
+        heroes: Vec<PersonId>,
+    },
+    /// Answers scene number `step`. From an ally who came along it is advice.
+    DecideExpedition {
+        trip: u32,
+        step: u8,
+        choice: u8,
+    },
+    RecallExpedition {
+        trip: u32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -242,6 +295,11 @@ pub enum Deal {
     Exchange {
         give: Vec<(Resource, u32)>,
         take: Vec<(Resource, u32)>,
+    },
+    /// A relic for gold.
+    Relic {
+        relic: Relic,
+        gold: u32,
     },
 }
 
@@ -333,4 +391,18 @@ pub enum CommandError {
     AgentBusy,
     #[error("You have never seen that town")]
     UnseenTown,
+    #[error("That hero is busy")]
+    HeroBusy,
+    #[error("That hero is hurt and needs rest")]
+    HeroHurt,
+    #[error("You have as many heroes as people can keep apart. Another age brings another place")]
+    HeroesFull,
+    #[error("Somebody is on the way there already")]
+    TripUnderWay,
+    #[error("A party has room for {0}")]
+    PartyFull(u8),
+    #[error("Heroes take over a squad on your own land")]
+    LeadAtHome,
+    #[error("There is no room to show another relic there")]
+    ShelfFull,
 }

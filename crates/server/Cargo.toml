@@ -16,6 +16,7 @@ path = "src/main.rs"
 hm-content.workspace = true
 hm-protocol.workspace = true
 hm-sim.workspace = true
+hm-mods.workspace = true
 serde.workspace = true
 anyhow.workspace = true
 tracing.workspace = true

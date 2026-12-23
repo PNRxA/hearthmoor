@@ -6,6 +6,9 @@ var _hud: Hud
 var _icon: TextureRect
 var _name: Label
 var _text: Rich
+var _plan: Button
+var _site: Dictionary = {}
+var _sel: Dictionary = {}
 
 
 func _init(hud: Hud) -> void:
@@ -23,9 +26,19 @@ func _ready() -> void:
 	add_child(Ui.hbox(8, [_icon, _name, close]))
 	_text = Rich.new().wrap()
 	add_child(_text)
+	_plan = Ui.button("Plan an expedition", "expedition", func() -> void: _hud.open_window(PlanWin.new(_site)), "SmallButton")
+	_plan.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_plan.visible = false
+	add_child(_plan)
+	Game.heroes_updated.connect(func() -> void:
+		if is_visible_in_tree() and not _site.is_empty():
+			show_tile(_sel))
 
 
 func show_tile(sel: Dictionary) -> void:
+	_plan.visible = false
+	_sel = sel
+	_site = {}
 	var info := _hud.tile_info(sel["tile"] as Vector2i)
 	var terrain := str(info.get("terrain", "grass"))
 	var feature := str(info.get("feature", "none"))
@@ -52,6 +65,28 @@ func show_tile(sel: Dictionary) -> void:
 		if s["at"] == sel["tile"]:
 			_show_stone(s)
 			return
+	for s: Dictionary in Heroes.own().get("sites", []):
+		if s["at"] == sel["tile"]:
+			_show_site(s)
+			return
+	_text.set_rich("\n".join(lines))
+
+
+## An old place that expeditions go to.
+func _show_site(s: Dictionary) -> void:
+	var q := Db.entry("quests", str(s["quest"]))
+	_site = s
+	_icon.texture = Ui.icon("quest/" + str(s["quest"]))
+	_name.text = str(q["name"])
+	var lines: Array[String] = [str(q["desc"])]
+	if bool(s["spent"]):
+		lines.append(Ui.colored("Somebody has been here. There is nothing left to find.", Ui.MUTED))
+	else:
+		lines.append(Ui.colored("%s. A party needs %s to get here." % [Heroes.DEPTHS[clampi(int(s["depth"]), 1, 3) - 1], Ui.ticks(float(s["way"]))], Ui.MUTED))
+		if not str(s["needs"]).is_empty():
+			lines.append(Ui.colored(str(s["needs"]), Ui.BAD))
+	_plan.visible = not bool(s["spent"])
+	_plan.disabled = not str(s["needs"]).is_empty()
 	_text.set_rich("\n".join(lines))
 
 

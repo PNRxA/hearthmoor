@@ -50,6 +50,8 @@ pub enum Mode {
     Wall,
     Demolish,
     Target(String),
+    /// The map editor. See `editing`.
+    Paint,
 }
 
 impl Mode {
@@ -63,6 +65,7 @@ impl Mode {
             Mode::Wall => "wall".into(),
             Mode::Demolish => "demolish".into(),
             Mode::Target(p) => format!("target:{p}"),
+            Mode::Paint => "paint".into(),
         }
     }
 }
@@ -453,6 +456,8 @@ impl Stage {
             MouseButton::RIGHT if down => {
                 if self.controls.boxing {
                     self.controls.drop_line();
+                } else if self.controls.mode == Mode::Paint {
+                    self.look_under();
                 } else if self.controls.mode == Mode::Select {
                     self.order(m);
                 } else if self.controls.press.take().is_none() {
@@ -487,6 +492,11 @@ impl Stage {
 
     fn press(&mut self, m: &mut Mirror, tile: TilePos) {
         match self.controls.mode.clone() {
+            Mode::Paint => {
+                if self.begin_stroke(m, tile) {
+                    self.controls.press = Some((self.controls.mouse, tile));
+                }
+            }
             Mode::Place(kind) => {
                 let p = self.camera.to_world(self.controls.mouse);
                 let size = kind.def().size;
@@ -556,6 +566,7 @@ impl Stage {
                     m.outbox.push(Command::BuildRoad { tiles });
                 }
             }
+            Mode::Paint => self.end_stroke(m),
             Mode::Select => match self.controls.band() {
                 Some(band) => self.box_select(m, band),
                 None => self.click(m),
@@ -761,6 +772,9 @@ impl Stage {
         if e.is_action("back") {
             if self.controls.boxing {
                 self.controls.drop_line();
+            } else if self.controls.mode == Mode::Paint {
+                // Leaving the editor is up to the interface.
+                return false;
             } else if self.controls.mode != Mode::Select {
                 self.controls.set_mode(Mode::Select);
             } else if self.controls.selection != Selection::None {

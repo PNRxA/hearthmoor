@@ -6,7 +6,7 @@ use hm_content::*;
 use hm_protocol::*;
 
 /// Which `portrait/folk_<n>` shows somebody at their age.
-fn face(look: u8, age: u8) -> i64 {
+pub(crate) fn face(look: u8, age: u8) -> i64 {
     (usize::from(look) % LOOKS.len() * STAGES + stage(u32::from(age))) as i64
 }
 

@@ -4,6 +4,11 @@ use CommandError as Er;
 impl Sim {
     /// Carries out an order from whoever rules `civ`. Everything in it is checked; nothing is trusted.
     pub fn command(&mut self, civ: CivId, cmd: &Command) -> Result<(), CommandError> {
+        assert_eq!(
+            self.book,
+            book::fingerprint(),
+            "another book is open than the one of this world"
+        );
         let c = self.living(civ).ok_or(Er::NotYours)?;
         match cmd {
             Command::Build { kind, at } => self.build(civ, *kind, *at),
@@ -102,6 +107,24 @@ impl Sim {
             Command::FreeCaptive { agent } => self.free_captive(c, *agent),
             Command::Follow { person, on } => self.follow(c, *person, *on),
             Command::SendAid { hazard, to } => self.send_aid(c, *hazard, *to),
+            Command::HireHero => self.hire_hero(civ),
+            Command::TurnAwayHero => self.turn_away_hero(civ),
+            Command::RetireHero { hero } => self.retire_hero(civ, *hero),
+            Command::LearnKnack { hero, second } => self.learn_knack(civ, *hero, *second),
+            Command::CarryRelic { relic, hero } => self.carry_relic(civ, *relic, *hero),
+            Command::ShowRelic { relic, building } => self.show_relic(civ, *relic, *building),
+            Command::GiveRelic { relic, to } => self.give_relic(civ, *relic, *to),
+            Command::LeadSquad { hero, unit } => self.lead_squad(civ, *hero, *unit),
+            Command::SendExpedition {
+                quest,
+                site,
+                heroes,
+                kit,
+                open,
+            } => self.send_expedition(civ, *quest, *site, heroes, kit, *open),
+            Command::JoinExpedition { trip, heroes } => self.join_expedition(civ, *trip, heroes),
+            Command::DecideExpedition { trip, step, choice } => self.decide_expedition(civ, *trip, *step, *choice),
+            Command::RecallExpedition { trip } => self.recall_expedition(civ, *trip),
         }
     }
 

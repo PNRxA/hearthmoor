@@ -64,11 +64,14 @@ func refresh(t: Dictionary) -> void:
 	_t = t
 	_d = Trials.def(str(t["scenario"]))
 	custom_minimum_size.x = 210.0 if Ui.screen().x < 1000.0 else 250.0
-	_icon.texture = Ui.icon("scenario/" + str(t["scenario"]))
+	_icon.texture = Ui.icon("workshop/scenario" if str(t["scenario"]) == Trials.ADDED else "scenario/" + str(t["scenario"]))
 	_name.text = str(_d["name"])
-	_value.text = Trials.tally(_d, int(t["value"])).trim_suffix(" in the smaller town").trim_suffix(" from trade")
-	if str(_d["contest"]) == "race":
-		_value.text = "%s of %s" % [Ui.num(int(t["value"])), Ui.num(int(_d["amount"]))] + (" gold" if str(_d["tally"]) == "trade_gold" else " people")
+	_value.text = Trials.short_tally(_d, int(t["value"]))
+	# A story without a contest has nothing to count.
+	var open_end := str(_d["contest"]) == "none"
+	_value.text = "" if open_end else _value.text
+	(_value.get_parent() as Control).visible = not open_end
+	_bar.visible = not open_end
 	_medal.texture = Ui.icon("medal/" + str(t["medal"])) if t["medal"] != null else null
 	_medal.visible = t["medal"] != null
 	var end := int(_d["minutes"]) * 600
@@ -123,7 +126,9 @@ func _draw_bar() -> void:
 
 
 func _tip() -> String:
-	var t := "%s\n%s\n---" % [_d["name"], _d["goal"]]
+	var t := "%s\n%s\n---" % [Ui.plain(str(_d["name"])), Ui.plain(str(_d["goal"]))]
+	if str(_d["contest"]) == "none":
+		return t + "\n" + Ui.colored("<<Click|Press>> to read the rules again.", Ui.MUTED)
 	var beaten := bool(_t["beaten"])
 	for i in 3:
 		# With a rival in front, the time for gold is worth silver and the time for silver is worth bronze, as is all the rest.

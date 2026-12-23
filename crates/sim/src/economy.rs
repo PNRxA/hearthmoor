@@ -172,6 +172,9 @@ impl Sim {
         for e in self.nature_mods(c) {
             m.add(e);
         }
+        for e in self.hero_mods(c) {
+            m.add(e);
+        }
         let civ = &mut self.civs[c];
         civ.mods = m;
         civ.mods_dirty = false;
@@ -636,13 +639,14 @@ impl Sim {
             .any(|((a, b), p)| p.relation == Relation::War && (usize::from(*a) == c || usize::from(*b) == c));
         let food_kinds = (mine.iter().map(|&i| &self.buildings[i]))
             .filter(|b| b.operating() && makes_food(b.kind))
-            .fold(0u64, |m, b| m | 1 << b.kind.index())
+            .fold(0u128, |m, b| m | 1 << b.kind.index())
             .count_ones();
         let towns = self.town_count(mine).max(1) as f32;
         let taverns = (mine.iter().map(|&i| &self.buildings[i]))
             .filter(|b| b.kind == BuildingKind::Tavern && b.operating())
             .count() as f32;
         let legends: Vec<Effect> = self.nature_mods(c).collect();
+        let heroes = self.hero_mods(c);
         let civ = &mut self.civs[c];
         civ.weariness = if at_war {
             (civ.weariness + 1).min(1800)
@@ -667,6 +671,7 @@ impl Sim {
                 .sum()
         };
         let beasts = [sum(&legends, false), sum(&legends, true)];
+        let heroes = [sum(&heroes, false), sum(&heroes, true)];
         let known: Vec<Tech> = civ.known().collect();
         let techs = |h| known.iter().map(|t| sum(t.def().effects, h)).sum::<f32>();
         let laws = |h| {
@@ -706,6 +711,7 @@ impl Sim {
         add("Town life", civ.life.moods[1][0]);
         add("What people believe", civ.life.moods[2][0]);
         add("Beasts of legend", beasts[0]);
+        add("Heroes and relics", heroes[0]);
         for (s, weight) in [
             (Service::Water, 3.0),
             (Service::Faith, 5.0),
@@ -753,6 +759,7 @@ impl Sim {
         add("Town life", civ.life.moods[1][1]);
         add("What people believe", civ.life.moods[2][1]);
         add("Beasts of legend", beasts[1]);
+        add("Heroes and relics", heroes[1]);
         add("Clean water", 14.0 * cover(Service::Water));
         add("Healers", 16.0 * cover(Service::Health));
         add("Green spaces", 3.0 * cover(Service::Beauty));

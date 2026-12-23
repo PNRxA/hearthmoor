@@ -233,9 +233,10 @@ impl Sim {
         };
         let u = &self.units[i];
         let (who, pos) = (u.mover(), u.pos);
+        let led = self.heroes.speed(u.id);
         let boost = who.owner.map_or(1.0, |o| {
             let civ = &self.civs[usize::from(o.0)];
-            mult(civ.mods.speed)
+            mult(civ.mods.speed + led)
                 * if who.afloat && civ.knows(Tech::Navigation) {
                     1.2
                 } else {
@@ -563,7 +564,7 @@ impl Sim {
         let c = usize::from(civ.0);
         let b = self.own_building(civ, id)?;
         let def = kind.def();
-        if !b.def().trains.contains(&kind) || !def.trainable {
+        if !b.def().trains.contains(&kind) || !def.trainable || !kind.exists() {
             return Err(Er::Invalid);
         }
         if !b.done {

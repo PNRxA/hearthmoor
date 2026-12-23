@@ -7,6 +7,7 @@ Anyone can drop in at any moment, rule, and leave; a steward keeps their realm r
 crates/content    static game data (no behaviour)
 crates/protocol   wire types, views and codec
 crates/sim        the world simulation: no IO, no clocks, no threads
+crates/mods       maps, scenarios and mods made by players: reading, checking, packing
 crates/server     tokio WebSocket server, sessions, replication, saves (library + binary)
 crates/client     gdext cdylib: connection, world mirror, world renderer, embedded solo server
 game/             Godot 4.7 project; UI in GDScript, everything heavy in Rust
@@ -136,6 +137,30 @@ table entry opts in) everything in here is inert. It rolls its own dice, so such
 - For tools and tests: `Sim::provoke(civ, hazard, bite)` and `Sim::summon(civ, legend)`.
   `cargo run --release -p hm-sim --example wild -- [seed] [minutes] [realms] [wildness]` prints what a world went through.
 
+### Heroes and expeditions
+
+`heroes` lets a few people of a realm take to the road. Like nature it rolls its own dice. Scenarios and the guided first game go without
+(`Sim::heroes_on`).
+
+| module | rules |
+|---|---|
+| `band` | who asks to be a hero, what they learn, leading a squad, wounds, retiring and dying |
+| `relics` | where each of the one-of-a-kind relics lies: hidden, in a store room, carried or on display; gifts and trades |
+| `sites` | the places on the map, which are visited once, fade and are replaced by others elsewhere |
+| `trips` | expeditions from setting out to coming home, friends who join, and the First Fire |
+| `look` | what a realm gets to see: `heroes_for`, `parties_for` |
+
+- A hero is a `Person` of `folk` with a calling, so they have a home, a family and a grave, and age like everybody else. Their page of life and
+  the chronicle tell what became of them.
+- An expedition is a row of scenes from `content/src/heroes/scenes.rs`. `Sim::trip_odds` weighs the craft a choice asks for against who went, what they
+  carry, what they packed and who is hurt. A party that gets no answer in time takes the careful way, which never kills, so an absent ruler
+  loses nothing but a chance. Stewards answer scenes and send nobody.
+- A party on the map walks in straight legs (`Walk`), like animals. Off the map (`Quest::FarIsles`, `LongRoad`, `FirstFire`) there is only a clock.
+- One allied realm may join while a party gathers. Both see all of the story, the owner decides, the other can advise. The finds are shared.
+- Five pieces of a torn map open the way to the First Fire. The first realm to see it earns the deed `the_first_hearth`. The world goes on afterwards.
+- Realms know places they have explored, as they last saw them. They see parties of others only in sight, and never whose hands a relic is in.
+- Views carry the tick at which something ends instead of what is left of it, so running clocks are not news.
+
 ### Faiths and agents
 
 `faith` keeps `Sim::faiths`: the creeds that have been founded, and a *flock* for every town, the share of its people who follow
@@ -242,9 +267,97 @@ Coming and going:
 - Only the server of a solo game knows a `host`, who may change the speed and is exempt from the limits per address.
 - `Tuning::time_lapse` runs the world faster than real time, for soak tests and for ageing worlds (`examples/bots.rs`).
 
+## Made by players: maps, scenarios and mods
+
+`crates/mods` (`hm-mods`) reads, checks and packs everything players make. It is data from strangers, so the rules are strict:
+nothing in it is ever run, no name in it is ever used as a path before it has been checked, every number has a range, every list a
+length, and every text a size. A file that breaks a rule is refused with a sentence that names the file and the field.
+
+**Format.** TOML: people can read and write it, it has comments and long texts, and mistakes can be reported with a line. A map is TOML
+too, with one letter for each tile, so that it can be looked at, compared and repaired in any editor. Pictures are PNG.
+
+| module | job |
+|---|---|
+| `read` | a TOML table that knows where it is, so that every complaint names file, entry and field; unknown fields are complaints |
+| `limits` | every limit there is, in one place |
+| `map` | `MapFile`: tiles, starting places, sites, camps, herds. Text to map and back |
+| `check` | why a map cannot be played, or not well, in plain words |
+| `edit` | the tools of the map editor: brushes, fill, rivers, mirrors, undo. No Godot in it |
+| `scenario` | `Source`: a map or a seed, realms, rules, goals, happenings, endings. The scenario editor changes the table of the file itself |
+| `package` | `Mod`, what one contains, and `compile`, which turns the chosen mods and scenario into a `Book` and how it looks |
+| `rules` | what files may say about buildings, units, stories, conditions and outcomes, with the range of every number |
+| `art` | pictures: PNG to plain pixels, with limits, so that the engine never decodes anything from a stranger |
+| `loadout` | what one world is made of: mods, perhaps a scenario, perhaps a map. Whatever comes out can be played |
+| `pack` | several files in one: the thing that is exported, and sent to whoever joins |
+| `library` | the folders on disk. The only module that touches files |
+| `samples` | the examples that come with the game, read like everything else |
+
+Around it: `kept.rs` in the server (what a world and its save need, and handing it out), `packs.rs` in the protocol, `packs.rs` in the client (fetching
+and checking on the network thread, which hands over the finished book), and `workshop/` in the client (the `Workshop` class).
+[MODDING.md](MODDING.md) is the guide for players; `crates/mods/tests/guide.rs` reads every example in it and compares its lists of ids with the game.
+
+### The book: how added content gets into fixed tables
+
+`BuildingKind`, `UnitKind`, `Dilemma` and `Scenario` stay enums with tables, because saves, messages, art and a few hundred `match`es
+depend on that. Added content uses two things on top:
+
+1. **Spare places.** These four enums end with a fixed number of variants without a meaning of their own (`Added1`, `Added2`, ...:
+   8 buildings, 8 units, 32 dilemmas, 1 scenario). `ALL` lists only what is built in, so everything that goes through a table is as it
+   was; `COUNT` includes the spare places and sizes arrays; `in_play()` lists what exists in this world. An index on the wire or in a
+   save therefore means the same for everybody who has the same book, and an index without a meaning is refused like any wrong order.
+2. **The book.** `hm_content::Book` holds the definitions for one world: the built-in tables with the changes of the mods, plus what
+   sits in the spare places, all as the same plain structs. `def()` and `name()` of the four enums, and the lists of names, look into the
+   book that is open on this thread (`book::open`), and into the static tables if none is.
+
+One world runs on one thread, so the book belongs to the thread: the server opens it on the thread of its game loop, before it makes or
+loads the world; the client opens it on the main thread before the first `Welcome` and closes it when it leaves. A solo game has both in one
+process and they do not touch. The hundreds of places that read a definition need no change, and cannot forget to pass anything along. What
+could go wrong is a world stepped on a thread with another book open; so `Sim` keeps the *fingerprint* of its book and `step`,
+`command` and `load` refuse to work with a different one. The open book is a variable of the thread, never of the process: a second world
+on another thread cannot see or replace it, whatever mods it has. What the process shares is only the shelf, a table from fingerprint to finished
+book, whose entries are never changed or removed. Two worlds with different mods stepping side by side are a test
+(`two_worlds_two_books` in `crates/mods/tests`), and so are two on one thread that take turns.
+
+Definitions are `&'static`. A book is leaked on purpose and kept in a table by fingerprint, so opening the same one again costs nothing.
+`Book::BUDGET` limits what one run of the game may collect in this way; beyond it the player is asked to restart.
+
+Without a book the cost is one read of a thread-local and a branch for each `def()`. `scripts/bench.sh` and `examples/stress.rs` show whether
+that ever becomes visible.
+
+**What this can carry, and what it cannot.** An added building or unit is only what its table entry says: recipes, services, storage, training,
+knowledge, culture, upkeep and sites for buildings; numbers and class for soldiers. No rule elsewhere mentions it by name, so it cannot be a town hall,
+a wonder, a wall, a dock or a ship. Kinds with rules of their own can be changed only in their numbers. New resources, technologies, cultures and faiths are not supported: the simulation keeps
+arrays and bit masks by those, and computer rulers have opinions about each.
+
+**Stories and happenings** share one small list of `Outcome`s (`hm_content::tale`): give, take, people, a mood, knowledge, raiders, a danger and so on.
+`tale.rs` in the simulation carries them out. The text under an answer is written from its outcomes and never by the author, so it cannot
+promise what does not happen. A sequel or a chance is part of the list, but there are no loops and no conditions beyond `Trigger`, so a story always ends.
+
+### Playing with others
+
+- `Lobby::packs` lists the mods, and the scenario if it was made by a player, each with name, version, size and SHA-256. The client looks for them by hash in its own
+  folders and among what it received before, and asks for the rest (`ClientMsg::WantPack`). It comes in parts (`ServerMsg::PackPart`), each asked for by itself,
+  so a slow line is never flooded. The hash is checked, then the client reads the pack with the same strict reader as any other, and only then may it join. All of that
+  happens on the network thread. If anything is wrong the player gets a sentence and stays outside.
+- The hash of each pack is what both sides compare, not the fingerprint of the book: a client compiles a scenario without its secrets, so its book differs from
+  the server's in exactly those, and nothing else in it depends on them.
+- Maps are not sent: tiles arrive as they are explored, as always. A scenario goes out without its happenings and starting places, since they are secrets.
+- A save begins with the id, version and hash of its mods, and holds the text of its scenario. Loading looks for the same mods and otherwise says which are missing or
+  changed. The map is not needed again.
+- Received packs lie in `user://received` under their hash, never among the player's own mods.
+
+### The Workshop in the interface
+
+`game/ui/workshop`: `WorkshopWin` lists what there is. `MapEditor` is a screen of its own around a `WorldView`; `ToolPanel` holds the tools, `EditorMap` the small map,
+`EditorPad` the gamepad (a `ViewPad`, like `MapPad` in play). `ScenarioEditor` works on the table of the file; `Vocab` has a field for every word of `when` and `then`, so a
+new `Trigger` or `Outcome` needs a line there, in `rules.rs` and in the guide. `ExtrasPage` is the page of the new game where maps and mods are chosen.
+
+The map in progress lies on a desk inside the client library (`workshop/desk.rs`), which copies it into the mirror of the world, so the usual renderer draws it. It outlives the
+screen: trying a map starts a solo world from the desk and comes back to it. A trial run is never saved.
+
 ## Client bridge (Rust <-> GDScript)
 
-Two Rust classes. GDScript never touches the network or world state directly.
+Three Rust classes. GDScript never touches the network or world state directly.
 
 ### `GameClient` (Node; one instance at `/root/Game` as an autoload scene)
 
@@ -254,7 +367,7 @@ Methods
 - `start_solo(save_name: String, opts: Dictionary)` opts: `seed:int, size:int, ai_civs:int, raiders:bool, open:bool, new:bool`
   (open = as if `open_to_friends()` was called at once, new = fail if a world of that name exists instead of continuing it), and the
   rules by id: `map, start_age, temperament, raider_might, pace, wildness`, with `protection:int` in minutes. `scenario` plays that scenario
-  and ignores everything else about the world
+  and ignores everything else about the world. `lapse:int` lets the world run that many times faster, which only the tests use
 - `is_hosting() -> bool` this world runs inside our own game; `is_open() -> bool` friends can join it
 - `open_to_friends() -> String` opens the running solo game without interrupting it and returns the address friends type in.
   Prefers port 7777, takes any free one otherwise. "" on failure, with a warning `notice`. The pause menu shows it as "Open to
@@ -304,6 +417,17 @@ Methods
   herds:{beast: heads in sight}, legends:[{legend, fate, by, seen, last, here}], weathered, helped}`: `wildness` is null where nature keeps quiet; `stage` is
   "omen|raging|aftermath"; `force` 1 to 3; `exposed` counts our buildings in its path and `ready` those that are prepared; `aid` lists neighbours whom
   `send_aid {hazard, to}` would help
+- `heroes() -> Dictionary` `{on, most, heroes, asking, relics:[{relic, place: "stored|carried|shown", with, works}], shelves:[building ids with room for a relic],
+  sites:[{id, quest, at, depth, spent, way, needs}], ways:[{quest, depth, way, needs, rests_until}], trips, invites:[{id, civ, quest, depth, party, until}], pieces,
+  past:[{quest, tick, names, haul, pages}], fire, done}`. Times are ticks of the world, `needs` is what stands in the way or "", `fire` says who found the First Fire.
+  A hero is `{id, name, face, age, calling, level, xp, next, before, crafts:{craft: n}, knacks, offer:[two knacks or none], gear:{slot: relic or null},
+  post: "home|leading|away", with, hurt_until, story, trips, since}`; a trip `{id, civ, ally, quest, depth, party:[{civ, id, name, face, age, calling, level, hurt}], kit,
+  stage: "gathering|walking|deciding|resting|returning", since, until, step, steps, scene, other, odds:[{chance, who, why}], advice, pages:[{scene, choice, won, text,
+  finds}], haul}`
+- `parties() -> Array[Dictionary]` `{id, civ, pos, faces}`: people on the road whom we can see; `trip_cost(quest, depth, heroes, kit) -> Dictionary`
+- commands about heroes: `hire_hero {}`, `turn_away_hero {}`, `retire_hero {hero}`, `learn_knack {hero, second}`, `carry_relic {relic, hero or null}`, `show_relic {relic,
+  building}`, `give_relic {relic, to}`, `lead_squad {hero, unit or null}`, `send_expedition {quest, site or null, heroes, kit, open}`, `join_expedition {trip, heroes}`,
+  `decide_expedition {trip, step, choice}` (of an ally's party: advice), `recall_expedition {trip}`; a deal may be `{type: "relic", relic, gold}`
 - `ask_person(id)`, then `person(id) -> Dictionary` once `person_updated(id)` comes: `{id, gone}` or with `civ, name, face, age, detail`; `detail` is null for
   foreigners, else `{nature, job, work, address, home, unit, faith, thought, kin:[{id, name, face, age, tie}], bonds, tale:[{tick, text}], fame, helps, pinned}`
 - `ask_people(building)`, then `people_at(building) -> Array[Dictionary]` `{id, name, face, age, work, home}`: who lives in a home or works anywhere else.
@@ -318,7 +442,7 @@ Methods
 - a `build` order shows on the map at once and vanishes if the server refuses; `my_buildings` only lists what the server knows
 - `my_buildings(kind_id: String) -> PackedInt32Array` ("" = all); `my_units(kind_id: String) -> PackedInt32Array`
 - `catalog() -> Dictionary` everything from `hm-content`, once, for tooltips:
-  `resources, buildings, units, techs, policies, cultures, ages, dilemmas, house_tiers, taxes, services, governor_traits, pleas, focuses, halls, projects, deeds, saga, faiths, tenets, faith_stances, missions, terrain, features, scenarios, medals, maps, temperaments, raider_mights, paces, wildnesses, hazards, legends, legend_fates, beasts, troubles, covers` each
+  `resources, buildings, units, techs, policies, cultures, ages, dilemmas, house_tiers, taxes, services, governor_traits, pleas, focuses, halls, projects, deeds, saga, crafts, callings, knacks, kits, slots, relics, quests, scenes, road (the rules of the road in numbers), faiths, tenets, faith_stances, missions, terrain, features, scenarios, medals, maps, temperaments, raider_mights, paces, wildnesses, hazards, legends, legend_fates, beasts, troubles, covers` each
   `Array[Dictionary]` with `id, name, desc` and the def fields (costs as `{res: amt}`, effects as `Array[String]` descriptions, tech requirements as ids)
 - `can_afford(cost: Dictionary) -> bool`; `building_locked_reason(kind_id) -> String` ("" if buildable now)
 
@@ -328,9 +452,25 @@ Signals
 `notice(kind: String, text: String, tile: Vector2i)` (tile (-1,-1) = none), `command_failed(seq: int, name: String, reason: String)`,
 `chat_received(from: String, color: int, channel: String, text: String)`, `co_rule_request(player: int, name: String)`,
 `map_ping(from: String, color: int, at: Vector2)`, `fx(name: String, at: Vector2, data: Dictionary)` ("built", "destroyed", "unit_died", "shot", "house_upgraded", "town_founded", "coins"),
-`nature_updated()`, `folk_updated()`, `person_updated(id: int)` with -1 for answers about places, `chronicle_updated()`, `era_began(era: int)` when an era has just closed, `dilemma_received(id: String)`, `age_reached(age_id: String)`, `tech_completed(tech_id: String)`: always after the
+`nature_updated()`, `heroes_updated()`, `parties_updated()`, `folk_updated()`, `person_updated(id: int)` with -1 for answers about places, `chronicle_updated()`, `era_began(era: int)` when an era has just closed, `dilemma_received(id: String)`, `age_reached(age_id: String)`, `tech_completed(tech_id: String)`: always after the
 `own_updated` or `civs_updated` that shows them.
 After a drop, orders without an answer get `command_failed` too, although the server may have carried them out.
+
+For worlds with mods: signal `book_changed` when names, numbers and kinds are others than before (read the catalogue again); `fetching()` how far the mods of a server have
+arrived; `own_picture(kind)` and `look_alike(kind)` for the icons of added kinds. `start_solo` also takes `mods` (ids), `custom_map`, `custom_scenario`, and `draft` with
+`draft_scenario` for what lies on the desk of the Workshop.
+
+### `Workshop` (static functions)
+
+Kinds are "map", "scenario" and "mod". What can fail returns an `error` text, one line for each problem.
+
+- Folder: `folder()`, `list(kind)`, `entry(kind, id)`, `picture(map)`, `starts_of(map)`, `duplicate`, `rename`, `delete`, `export(kind, id, path)`, `offers()`, `import(path, replace)`
+- Scenarios: `scenario(id)` is the table of the file as a Dictionary, `check_scenario(form)` lists `{file, field, text}`, `save_scenario(id, form)`, `lay_out_scenario(form)` puts it on the
+  desk to be tried, `things_of(mods)` what those mods add
+- Maps: `new_map(opts)`, `open_map(id)`, `scramble(seed, kind)`, `save_map()`, `describe_map(...)`, `map_state()`, `revision()` (grows with every change), `check_map()`, `starts()`, `look_at(tile)`,
+  `show_map()` and `close_map()` for the mirror
+- Drawing: `take_tool({tool, what, fresh, density})`, `set_brush(size, round)`, `set_symmetry(id)`, `mirror_map()`, `undo()`, `redo()`. The strokes come from the `WorldView` in its
+  paint mode (`begin_paint()`), from the mouse and the gamepad alike
 
 ### `WorldView` (Node2D in `res://scenes/world.tscn`)
 
@@ -375,6 +515,10 @@ aboard, and a laden transport right-clicked onto land puts them ashore.
 server at `WorldInfo::pace`. For pictures of it: `scripts/build.sh --release --bench`, then `tests/wild.gd`, which plays a world up to
 the disaster in question (`view/fixture_wild.rs`). In the interface `ui/wild` has the strip of what is coming (`WildDesk`, `WildStrip`) and
 the page in the realm window (`WildPage`); both read `Wild.own()`, which tests can replace with `Wild.pretend`.
+
+`view/road.rs` draws old places, parties on the road and the star over a squad that a hero leads. The interface is in `ui/heroes`: `HeroesPanel` with its pages,
+`PlanWin`, `SceneWin`, `TaleWin`, `GearWin`, and `HeroesDesk`, which watches for scenes. All of it reads `Heroes.own()`, which tests can replace with
+`Heroes.pretend` (`tests/made_up.gd`). `tests/heroes.gd` takes pictures of a world that was really played, with a library built with `--bench`.
 
 What it costs: the ground and fog shaders are expensive, but give every screen pixel of an art pixel the same colour. From
 1.5 screen pixels per art pixel on, `pane` draws them into a texture with one texel per art pixel and enlarges it. Sprites
@@ -447,7 +591,8 @@ Team colour: pixels in the four `TEAM` key colours are recoloured by shader to t
 | `features` | `f/<feature>/<season>/v0..v3` for trees and plants, `f/<feature>/v0..v3` for deposits and fish (animated); decorations `d/<name>` (flowers, pebbles, tufts, reeds, logs, mushrooms, driftwood, snow lumps); `poi/<kind>`, `poi/<kind>/spent` |
 | `buildings` | `b/<building>` plus `b/house/t1..t4/v0..v2`, `b/wall/0..15`, `b/gate/h`, `b/gate/v`, `b/farm/<season>`, `b/<building>/night` lit-window overlay (same frame size), `b/scaffold/1..4` by size, `b/rubble/1..4`. Extra key `"smoke": [x,y]` where smoke rises |
 | `units` | `u/<unit>/<idle or walk or attack>/<s or e or n>` (west is mirrored), one figure each; ships (centre of the hull at the waterline) also have `u/<ship>/sink/e`, and only those with guns an `attack`; `u/villager/<v0..v19>/walk/<dir>` (who wears which: `LOOKS` in `folk.rs` of `hm-content`), `u/villager/.../work/<dir>`; `u/<animal>` for sheep, deer, chicken, dog, gull |
-| `nature` | `cover/<flood or silt or ash or cracks or drift>`: edge sheets and variants of what lies on the ground; `f/<stumps, saplings, charred or beaver_dam>`; `u/<beast or legend>`; `wild/<flames, flotsam, locust, prints, swarm_shade>` |
+| `nature` | `cover/<flood or silt or ash or cracks or drift>`: edge sheets and variants of what lies on the ground; `f/<stumps, saplings, charred or beaver_dam>`; `u/<beast or legend>`; `wild/<flames, flotsam, locust, prints, swarm_shade>`; `site/<quest>` and `site/<quest>/spent` for places of expeditions |
+| `scenes` | `scene/<id>`: vignettes of expeditions, 192x128, opaque |
 | `fx` | `fx/smoke, fx/fire, fx/dust, fx/arrow, fx/boulder, fx/sparkle, fx/coin, fx/splash, fx/blood_puff, fx/heal, fx/ping, fx/select_ring, fx/flag, fx/rain, fx/snow, fx/leaf, fx/cloud_shadow, fx/bird`; `fx/sign/<focus>` (a frame for each rank from 0), `fx/faith/<faith>` standard of a town that keeps it, `fx/hall/2..4` worn over `b/town_center`, `fx/garland/<season>/house` and `/hall`, `fx/laurel`, `fx/torch`, `fx/glow`, `fx/grave/<0..2>`, `fx/statue/<0..1>` |
 | `ui` | exported at 2x, details in [ART.md](ART.md): `icon/<category>/<id>` for content, `icon/<verb>` for actions and status; `crest/<culture>`; nine-patches `panel/<name>` with extra keys `"l","t","r","b"`; `cursor/<name>`; `portrait/<culture>`; `dilemma/<id>`; `scenario/<id>`; `logo` |
 | `title` | menu backdrop: 480x270 layers at 1x, tiling horizontally, plus `title/campfire` |

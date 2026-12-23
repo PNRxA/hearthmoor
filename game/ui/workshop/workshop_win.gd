@@ -1,0 +1,347 @@
+class_name WorkshopWin
+extends Win
+## What players have made: maps, scenarios and mods, on three pages. Each page is a list, and beside it what the chosen one is about.
+
+const KINDS := {"map": ["Maps", "map"], "scenario": ["Scenarios", "scenario"], "mod": ["Mods", "mod"]}
+const EMPTY := {
+	"map": "No maps yet. Draw one, or take in a file that somebody gave you.",
+	"scenario": "No scenarios yet. Write one, or take in a file that somebody gave you.",
+	"mod": "No mods yet. Take in a file that somebody gave you, or open the folder and read the guide in it.",
+}
+## What `contents` of a mod counts, one and many.
+const CONTENTS := {
+	"new_buildings": ["1 new building", "%d new buildings"], "changed_buildings": ["1 changed building", "%d changed buildings"],
+	"new_units": ["1 new kind of squad", "%d new kinds of squads"], "changed_units": ["1 changed kind of squad", "%d changed kinds of squads"],
+	"stories": ["1 story", "%d stories"], "names": ["New names for one of the peoples", "New names for %d peoples"], "maps": ["1 map", "%d maps"],
+	"scenarios": ["1 scenario", "%d scenarios"],
+}
+
+var _menu: MainMenu
+var _kind := ""
+var _tabs := Segments.new(4)
+var _all: Array[Dictionary] = []
+var _chosen := ""
+var _cards: Dictionary = {}
+var _list: VBoxContainer
+var _about: VBoxContainer
+var _foot: HFlowContainer
+var _head: HFlowContainer
+
+
+func _init(menu: MainMenu, kind := "map") -> void:
+	super("Workshop", Vector2(1060, 600))
+	_menu = menu
+	_kind = kind
+
+
+func build() -> void:
+	for id: String in KINDS:
+		_tabs.add(id, str(KINDS[id][0]), "workshop/" + str(KINDS[id][1]), "", "TabButton").add_theme_constant_override("icon_max_width", 16)
+	_tabs.picked.connect(_turn)
+	body.add_child(_tabs)
+	_head = HFlowContainer.new()
+	_head.add_theme_constant_override("h_separation", 6)
+	_head.add_theme_constant_override("v_separation", 4)
+	body.add_child(_head)
+	_list = Ui.vbox(4)
+	var left := Ui.scroll(_list)
+	_about = Ui.vbox(7)
+	_foot = HFlowContainer.new()
+	_foot.add_theme_constant_override("h_separation", 6)
+	_foot.add_theme_constant_override("v_separation", 4)
+	var right := Ui.vbox(6, [Ui.scroll(_about), _foot])
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.size_flags_stretch_ratio = 1.35
+	var cols := Ui.hbox(14, [left, right])
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(cols)
+	get_window().files_dropped.connect(_on_dropped)
+	_tabs.select(_kind)
+	_turn(_kind)
+
+
+func _on_dropped(files: PackedStringArray) -> void:
+	for f in files:
+		take_in(f)
+
+
+# --- The list -------------------------------------------------------------------
+
+func _turn(kind: String) -> void:
+	_kind = kind
+	_chosen = ""
+	HudWin.clear(_head)
+	match kind:
+		"map":
+			_head.add_child(Ui.button("New map", "plus", _new_map))
+		"scenario":
+			_head.add_child(Ui.button("New scenario", "plus", write.bind("")))
+	var bring := Ui.button("Take in a file", "workshop/take_in", _open_offers)
+	Ui.tip(bring, "Take in a file\nA map, scenario or mod that somebody has shared with you. Its name ends in .hearthpack.")
+	_head.add_child(bring)
+	var folder := Ui.button("Open the folder", "search", _open_folder)
+	Ui.tip(folder, "Open the folder\nWhere your maps, scenarios and mods lie as plain text files, with a guide that explains every line.")
+	_head.add_child(folder)
+	refresh()
+
+
+## Reads the folder again.
+func refresh(choose := "") -> void:
+	_all = Workshop.list(_kind)
+	if not choose.is_empty():
+		_chosen = choose
+	if not _all.any(func(e: Dictionary) -> bool: return str(e["id"]) == _chosen):
+		_chosen = str(_all[0]["id"]) if not _all.is_empty() else ""
+	HudWin.clear(_list)
+	_cards.clear()
+	for e in _all:
+		_list.add_child(_card(e))
+	if _all.is_empty():
+		_list.add_child(Ui.para(str(EMPTY[_kind])))
+	_show()
+
+
+func _card(e: Dictionary) -> Button:
+	var id := str(e["id"])
+	var b := Ui.button("", "", _choose.bind(id), "CardButton")
+	b.toggle_mode = true
+	b.set_meta("nav_id", id)
+	b.accessibility_name = str(e["name"])
+	var pic: Texture2D = Workshop.picture(id) if _kind == "map" else null
+	var img := Ui.img(pic if pic != null else Ui.icon("workshop/" + _kind), 48 if _kind == "map" else 32)
+	var name := Ui.label(str(e["name"]), "Ink")
+	name.clip_text = true
+	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var line := "Cannot be used yet" if not (e["problems"] as Array).is_empty() else _by(e)
+	var under := Ui.label(line, "InkMuted")
+	under.clip_text = true
+	under.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	b.accessibility_description = line
+	var words := Ui.vbox(-2, [name, under])
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var row := Ui.hbox(8, [img, words])
+	if not (e["problems"] as Array).is_empty():
+		row.add_child(Ui.img(Ui.icon("warning"), 16))
+	b.custom_minimum_size.y = Ui.em(58.0 if _kind == "map" else 50.0)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
+	b.add_child(row)
+	_cards[id] = b
+	return b
+
+
+static func _by(e: Dictionary) -> String:
+	if bool(e["sample"]):
+		return "Came with the game"
+	return "By %s" % e["author"] if not str(e["author"]).is_empty() else "Made by you or a friend"
+
+
+func _choose(id: String) -> void:
+	_chosen = id
+	_show()
+
+
+func _entry() -> Dictionary:
+	for e in _all:
+		if str(e["id"]) == _chosen:
+			return e
+	return {}
+
+
+# --- What it is about --------------------------------------------------------------
+
+func _show() -> void:
+	for id: String in _cards:
+		(_cards[id] as Button).set_pressed_no_signal(id == _chosen)
+	HudWin.clear(_about)
+	HudWin.clear(_foot)
+	var e := _entry()
+	if e.is_empty():
+		return
+	_about.add_child(Ui.vbox(-2, [Ui.para(str(e["name"]), "Head"), Ui.para(_by(e))]))
+	if not str(e["about"]).is_empty():
+		_about.add_child(Ui.para(str(e["about"]), ""))
+	match _kind:
+		"map":
+			_about_map(e)
+		"scenario":
+			_about_scenario(e)
+		"mod":
+			_about_mod(e)
+	var bad: Array = e["problems"]
+	if not bad.is_empty():
+		_about.add_child(Ui.label("What has to be put right", "Head"))
+		for p: Variant in bad.slice(0, 20):
+			_about.add_child(ScenarioWin._point("cross", str(p)))
+		if bad.size() > 20:
+			_about.add_child(Ui.para("There are %d more." % (bad.size() - 20)))
+	_fill_foot(e)
+
+
+func _about_map(e: Dictionary) -> void:
+	var pic: Texture2D = Workshop.picture(_chosen)
+	if pic != null:
+		var img := Ui.img(pic, 200)
+		var frame := Ui.box("PageInsetPanel", img)
+		frame.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		_about.add_child(frame)
+	if int(e["w"]) > 0:
+		_about.add_child(Ui.para("%d by %d tiles, with places for %d realms." % [int(e["w"]), int(e["h"]), int(e["starts"])]))
+
+
+func _about_scenario(e: Dictionary) -> void:
+	var d := Trials.from_file(Workshop.scenario(_chosen))
+	if not str(d["goal"]).is_empty():
+		_about.add_child(ScenarioWin._point("objectives", str(d["goal"])))
+	_about.add_child(ScenarioWin.medals(d, -1))
+	if e.get("map") != null:
+		_about.add_child(Ui.para("It is played on this map: %s." % Workshop.entry("map", str(e["map"]))["name"]))
+	var mods: Array[String] = []
+	for m: Variant in e.get("mods", []):
+		mods.append(str(Workshop.entry("mod", str(m))["name"]))
+	if not mods.is_empty():
+		_about.add_child(Ui.para("It needs these mods: %s." % ", ".join(mods)))
+
+
+func _about_mod(e: Dictionary) -> void:
+	_about.add_child(Ui.para("Version %s" % e["version"]))
+	var c: Dictionary = e.get("contents", {})
+	for key: String in CONTENTS:
+		var n := int(c.get(key, 0))
+		if n > 0:
+			_about.add_child(ScenarioWin._point("star", str(CONTENTS[key][0]) if n == 1 else str(CONTENTS[key][1]) % n))
+	_about.add_child(Ui.para("Choose it under Extras when you make a new world. Mods are data only and cannot run anything on your computer."))
+
+
+func _fill_foot(e: Dictionary) -> void:
+	var sample := bool(e["sample"])
+	var fine: bool = (e["problems"] as Array).is_empty()
+	match _kind:
+		"map":
+			_foot.add_child(Ui.button("Work on it", "edit", _edit_map, "PrimaryButton"))
+		"scenario":
+			_foot.add_child(Ui.button("Work on it", "edit", write.bind(_chosen), "PrimaryButton"))
+			var play := Ui.button("Play", "play", func() -> void:
+				_menu._open(ScenarioWin.new(_menu, ScenarioWin.MADE + _chosen)))
+			play.disabled = not fine
+			_foot.add_child(play)
+	if _kind != "mod" and not sample:
+		_small("Rename", "edit", _rename)
+	if _kind != "mod" or sample:
+		var copy := _small("Make a copy", "copy", _duplicate)
+		if _kind == "mod":
+			Ui.tip(copy, "Make a copy\nPuts its files into your folder, where you can change them. The game then uses yours.")
+	var give := _small("Share", "workshop/give_away", _give_away)
+	give.disabled = not fine and _kind != "map"
+	Ui.tip(give, "Share\nPacks it into one file that you can give to anybody.")
+	if not sample:
+		_small("Delete", "trash", _delete)
+
+
+func _small(text: String, icon_id: String, action: Callable) -> Button:
+	var b := Ui.button(text, icon_id, action, "SmallButton")
+	b.add_theme_constant_override("icon_max_width", 16)
+	_foot.add_child(b)
+	return b
+
+
+# --- What one can do with it ---------------------------------------------------------
+
+func _tell(head: String, text: String) -> void:
+	SubWin.put_over(self, NoticeWin.new(head, text, [["Back", Callable(), true]] as Array[Array]))
+
+
+func _new_map() -> void:
+	SubWin.put_over(self, NewMapWin.new(func() -> void: _menu.edit_map.emit()))
+
+
+func _edit_map() -> void:
+	var trouble: String = Workshop.open_map(_chosen)
+	if trouble.is_empty():
+		_menu.edit_map.emit()
+	else:
+		_tell("This map cannot be opened", trouble)
+
+
+## Opens the scenario editor. An empty id is a new one, and `resume` goes on with what was on the table.
+func write(id: String, resume := false) -> void:
+	if not resume:
+		var f: Dictionary = Workshop.scenario(id)
+		if f.is_empty():
+			_tell("This scenario cannot be opened", "\n".join(Workshop.entry("scenario", id)["problems"] as Array))
+			return
+		var own: bool = not id.is_empty() and not bool(Workshop.entry("scenario", id)["sample"])
+		if id.is_empty():
+			f["author"] = Settings.text("name")
+		ScenarioEditor.lay_out(id if own else "", f)
+	var w := ScenarioEditor.new(_menu)
+	w.closed.connect(func() -> void: refresh(ScenarioEditor.id))
+	SubWin.put_over(self, w)
+
+
+func _rename() -> void:
+	var id := _chosen
+	SubWin.put_over(self, AskWin.new("A new name", "Name", str(_entry()["name"]), 40, func(text: String) -> String:
+		var trouble: String = Workshop.rename(_kind, id, text)
+		if trouble.is_empty():
+			refresh(id)
+		return trouble))
+
+
+func _duplicate() -> void:
+	var made: Dictionary = Workshop.duplicate(_kind, _chosen)
+	if str(made["error"]).is_empty():
+		refresh(str(made["id"]))
+	else:
+		_tell("That did not work", str(made["error"]))
+
+
+func _delete() -> void:
+	var id := _chosen
+	var sure := func() -> void:
+		var trouble: String = Workshop.delete(_kind, id)
+		refresh()
+		if not trouble.is_empty():
+			_tell("That did not work", trouble)
+	var after := "Worlds that were made with this mod will not open without it." if _kind == "mod" else "Worlds that were made with it are not affected."
+	SubWin.put_over(self, NoticeWin.new("Delete it?", "%s\nIt will be gone for good. %s" % [_entry()["name"], after],
+		[["Keep it", Callable(), true], ["Delete", sure, false]] as Array[Array]))
+
+
+func _give_away() -> void:
+	var made: Dictionary = Workshop.export(_kind, _chosen, "")
+	if not str(made["error"]).is_empty():
+		_tell("It cannot be shared yet", str(made["error"]))
+		return
+	var path := str(made["path"])
+	var actions: Array[Array] = [["Good", Callable(), true]]
+	if DisplayServer.get_name() != "headless":
+		actions.push_front(["Show the file", func() -> void: OS.shell_show_in_file_manager(path), false])
+	SubWin.put_over(self, NoticeWin.new("Ready to share", "Everything is in this one file:\n%s" % path, actions))
+
+
+func _open_folder() -> void:
+	var path: String = Workshop.folder()
+	if OS.shell_open(path) != OK:
+		_tell("Your folder", path)
+
+
+# --- Taking in --------------------------------------------------------------------------
+
+func _open_offers() -> void:
+	SubWin.put_over(self, TakeInWin.new(self))
+
+
+## Takes in a file, asks before anything is replaced, and shows it in the list.
+func take_in(path: String, replace := false) -> void:
+	var made: Dictionary = Workshop.import(path, replace)
+	if bool(made["exists"]):
+		SubWin.put_over(self, NoticeWin.new("You have this mod already", "Shall the one from the file take its place? Worlds that are played with the old one will no longer open.",
+			[["Keep the old one", Callable(), true], ["Replace it", take_in.bind(path, true), false]] as Array[Array]))
+	elif not str(made["error"]).is_empty():
+		_tell("This file cannot be taken in", str(made["error"]))
+	else:
+		_tabs.select(str(made["kind"]))
+		_turn(str(made["kind"]))
+		refresh(str(made["id"]))

@@ -48,7 +48,7 @@ pub(crate) struct Seen {
     pub camps: u32,
     pub trades: u32,
     pub techs: u64,
-    pub built: u64,
+    pub built: u128,
     pub wonders: Vec<BuildingKind>,
     pub wars: Vec<u16>,
     pub towns: Vec<(u32, String)>,
@@ -78,6 +78,8 @@ pub(crate) struct Stone {
     pub at: TilePos,
     pub statue: bool,
     pub fame: Option<Fame>,
+    /// If it was a hero.
+    pub calling: Option<Calling>,
     /// Which words were chosen.
     pub words: u8,
     pub fell: bool,
@@ -185,7 +187,8 @@ impl Sim {
             let i = d.r.stones.iter().position(|s| !s.statue).unwrap_or(0);
             d.r.stones.remove(i);
         }
-        let table = words(fame, fell, statue);
+        let calling = p.calling();
+        let table = words(fame, calling, fell, statue);
         d.r.stones.push(Stone {
             id: p.id,
             name: p.name,
@@ -194,6 +197,7 @@ impl Sim {
             at,
             statue,
             fame,
+            calling,
             words: (mix(p.id, 9) as usize % table.len()) as u8,
             fell,
             tick: d.now,
@@ -327,15 +331,12 @@ impl Sim {
             if let Some(t) = Tech::ALL.iter().find(|t| new >> t.index() & 1 == 1) {
                 d.news(News::Learnt, "", "", t.name(), "", 0);
             }
-            for k in BuildingKind::ALL
-                .iter()
-                .filter(|k| (civ.built & !s.built) >> k.index() & 1 == 1)
-            {
+            for k in BuildingKind::in_play().filter(|k| (civ.built & !s.built) >> k.index() & 1 == 1) {
                 if !k.is_wonder() && !matches!(k, BuildingKind::Wall | BuildingKind::Gate | BuildingKind::TownCenter) {
-                    let there = (self.buildings.iter()).rfind(|b| b.owner == id && b.kind == *k && b.done);
+                    let there = (self.buildings.iter()).rfind(|b| b.owner == id && b.kind == k && b.done);
                     let town = there.map_or_else(|| town.clone(), |b| self.hall_name(b.town));
                     d.news(News::NewBuilding, "", "", k.name(), &town, 0);
-                    s.fresh.push((*k, day.max(0) as u32));
+                    s.fresh.push((k, day.max(0) as u32));
                 }
             }
             for g in governors.iter().filter(|g| !s.governors.iter().any(|o| o.0 == g.0)) {
@@ -1057,9 +1058,10 @@ pub(crate) enum Office {
 }
 
 /// What may be carved on a stone.
-pub(super) fn words(fame: Option<Fame>, fell: bool, statue: bool) -> &'static [&'static str] {
+pub(super) fn words(fame: Option<Fame>, calling: Option<Calling>, fell: bool, statue: bool) -> &'static [&'static str] {
     match fame {
         _ if statue => PLINTHS,
+        _ if calling.is_some() => HERO_STONES,
         // Whatever they were known for, this is how it ended.
         _ if fell => EPITAPHS_FALLEN,
         Some(f) => f.def().epitaphs,

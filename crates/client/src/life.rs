@@ -80,6 +80,7 @@ fn event_kind(k: ChronicleKind) -> &'static str {
         ChronicleKind::Agent => "agent",
         ChronicleKind::People => "people",
         ChronicleKind::Wild => "wild",
+        ChronicleKind::Heroes => "heroes",
     }
 }
 
@@ -120,7 +121,7 @@ pub fn focuses() -> Array<VarDictionary> {
                 "weight": FOCUS_WEIGHT[usize::from(r) - 1],
             }
         });
-        let fits = BuildingKind::ALL.iter().filter(|k| f.weight(**k) > 0);
+        let fits = BuildingKind::in_play().filter(|k| f.weight(*k) > 0);
         dict_of! {
             "id": f.id(), "name": f.name(), "desc": f.def().desc, "wants": f.def().wants, "ranks": dicts(ranks),
             "buildings": strings(fits.map(|k| k.id())),

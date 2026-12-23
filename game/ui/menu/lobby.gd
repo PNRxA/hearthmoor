@@ -30,6 +30,15 @@ func build() -> void:
 		text.add_child(what)
 		var note := Ui.para(_prospects(d), "Info")
 		text.add_child(note)
+	var made := _made()
+	if not made.is_empty():
+		var with := Ui.para(made, "Info")
+		var facts: Array[String] = ["Made by players"]
+		for p: Dictionary in _info.get("packs", []):
+			facts.append("%s, version %s, %s" % [Ui.plain(str(p["name"])), Ui.plain(str(p["version"])), size_text(int(p["size"]))])
+		facts.append("---\nYour game has already fetched all this. Mods are data only and cannot run anything on your computer.")
+		Ui.tip(with, "\n".join(facts))
+		text.add_child(with)
 	text.add_child(Ui.label("%d of %d players here now" % [int(_info.get("players", 0)), int(_info.get("max_players", 0))], "Muted"))
 	head.add_child(text)
 	var fresh := Ui.button("Found a new realm", "" if not mine.is_empty() else "flag", _choose.bind("new", -1), "" if not mine.is_empty() else "PrimaryButton")
@@ -59,6 +68,24 @@ func build() -> void:
 		list.add_child(Ui.para("Nobody lives here yet. The land is yours to shape."))
 	_scroll = Ui.scroll(list)
 	body.add_child(_scroll)
+
+
+## Which map and mods this world uses, or "".
+func _made() -> String:
+	var mods: Array[String] = []
+	for p: Dictionary in _info.get("packs", []):
+		if not bool(p["scenario"]):
+			mods.append(str(p["name"]))
+	var out: Array[String] = []
+	if _info.get("map") != null:
+		out.append("Map: %s" % _info["map"])
+	if not mods.is_empty():
+		out.append("Mods: %s" % ", ".join(mods))
+	return "\n".join(out)
+
+
+static func size_text(bytes: int) -> String:
+	return "%d KB" % maxi(1, ceili(bytes / 1024.0)) if bytes < 1024 * 1024 else "%.1f MB" % (bytes / 1048576.0)
 
 
 ## Shows newer facts in place, keeping any message and the scroll position.

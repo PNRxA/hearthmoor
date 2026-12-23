@@ -64,7 +64,7 @@ impl Desk<'_> {
         best
     }
 
-    fn stranger(&mut self, culture: Culture, woman: bool, age: u32, page: Chapter) -> Person {
+    pub(super) fn stranger(&mut self, culture: Culture, woman: bool, age: u32, page: Chapter) -> Person {
         let family = self.rng.below(culture.names().families.len()) as u8;
         let given = self.given(culture, woman);
         // Most people of a realm share a look, and every road brings others.
@@ -138,9 +138,9 @@ impl Sim {
         self.homecoming(c, map, d);
 
         // The oldest go first, wherever they are, and somebody takes their place in the numbers and in the squad. How
-        // long a governor stays is settled at court.
+        // long a governor stays is settled at court, and heroes leave the road before they are old.
         let old: Vec<u32> = (d.r.people.iter())
-            .filter(|p| p.duty != Duty::Govern && p.age(day) >= p.span())
+            .filter(|p| !matches!(p.duty, Duty::Govern | Duty::Hero) && p.age(day) >= p.span())
             .take(1 + d.r.people.len() / 150)
             .map(|p| p.id)
             .collect();
@@ -220,7 +220,7 @@ impl Sim {
     fn next_to_go(&self, c: usize, map: &Map, d: &Desk) -> Option<(u32, End)> {
         let civ = &self.civs[c];
         let day = d.day;
-        let free = |p: &&Person| !p.away() && p.duty != Duty::Govern && p.duty != Duty::Errands;
+        let free = |p: &&Person| !p.away() && !p.in_office();
         // When a town falls or is sacked, it is its own people who are missing.
         let taken = |p: &&Person| p.wrote_since(Chapter::Captured, day - 1);
         if let Some(p) = (d.r.people.iter()).rfind(|p| free(p) && taken(p)) {
@@ -346,7 +346,7 @@ impl Sim {
             !p.single() && d.r.people.iter().any(|k| !k.grown(day) && k.parents.contains(&p.id))
         };
         let best = (d.r.people.iter())
-            .filter(|p| !p.away() && p.duty != Duty::Govern && p.duty != Duty::Errands)
+            .filter(|p| !p.away() && !p.in_office())
             .min_by_key(|p| {
                 let age = p.age(day);
                 let fit = match age {
@@ -404,7 +404,7 @@ impl Sim {
             d.out.push((kind, text, self.capital(CivId(c as u16))));
         }
         let fame: Vec<Fame> = d.r.famous.iter().filter(|f| f.0 == id).map(|f| f.1).collect();
-        if !left && (!fame.is_empty() || d.r.pins.contains(&id)) {
+        if !left && (!fame.is_empty() || d.r.pins.contains(&id) || p.calling().is_some()) {
             self.lay_to_rest(c, &p, fame.first().copied(), end == End::Fell || end == End::Raid, d);
         }
         d.r.pins.retain(|x| *x != id);

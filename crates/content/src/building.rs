@@ -1,4 +1,4 @@
-use crate::{Amount, Cost, Feature, Resource::*, Tech, UnitKind};
+use crate::{Amount, Cost, Feature, Resource::*, Tech, UnitKind, book};
 
 kinds! {
     BuildCategory {
@@ -11,7 +11,7 @@ kinds! {
     }
 }
 
-kinds! {
+kinds_with_room! {
     BuildingKind {
         TownCenter = "town_center", "Town Hall";
         House = "house", "House";
@@ -66,6 +66,16 @@ kinds! {
         GrandCathedral = "grand_cathedral", "The Grand Cathedral";
         SkyObservatory = "sky_observatory", "The Sky Observatory";
         WorldTree = "world_tree", "The Hearth Tree";
+    }
+    + spare {
+        Added1 = "added_building_1";
+        Added2 = "added_building_2";
+        Added3 = "added_building_3";
+        Added4 = "added_building_4";
+        Added5 = "added_building_5";
+        Added6 = "added_building_6";
+        Added7 = "added_building_7";
+        Added8 = "added_building_8";
     }
 }
 
@@ -199,7 +209,8 @@ pub const ROAD_COST: Cost = &[(Stone, 1.0)];
 pub const BRIDGE_COST: Cost = &[(Planks, 4.0), (Stone, 2.0)];
 pub const ROAD_SPEED: f32 = 1.7;
 
-const BASE: BuildingDef = BuildingDef {
+/// Also what a mod starts from, and what stands in a spare place nobody uses.
+pub const BASE: BuildingDef = BuildingDef {
     category: BuildCategory::Civic,
     desc: "",
     size: 2,
@@ -261,9 +272,23 @@ const WONDER: BuildingDef = BuildingDef {
 };
 
 impl BuildingKind {
-    pub const fn def(self) -> &'static BuildingDef {
+    /// As this world has it: the open book first, and the table below if there is none.
+    pub fn def(self) -> &'static BuildingDef {
+        match book::open() {
+            Some(b) => &b.buildings[self.index()].1,
+            None => self.usual(),
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match book::open() {
+            Some(b) => b.buildings[self.index()].0,
+            None => self.usual_name(),
+        }
+    }
+    /// As it is in the game as it comes.
+    pub const fn usual(self) -> &'static BuildingDef {
         // One entry per variant, in declaration order (checked by tests::defs_line_up).
-        const T: &[BuildingDef; BuildingKind::COUNT] = &[
+        const T: &[BuildingDef; BuildingKind::ALL.len()] = &[
             BuildingDef {
                 desc: "The heart of a town. Claims land, stores goods, shelters its first families and trains scouts and settlers.",
                 size: 3,
@@ -761,9 +786,9 @@ impl BuildingKind {
             },
             // Wonders
             BuildingDef {
-                desc: "Every book ever copied. All knowledge gained is increased by 25%.",
+                desc: "Every book ever copied. All knowledge gained is increased by 15%.",
                 cost: &[(Planks, 2350.0), (Stone, 2350.0), (Gold, 3250.0)],
-                knowledge: 20.0,
+                knowledge: 10.0,
                 culture: 8.0,
                 tech: Some(Tech::Philosophy),
                 ..WONDER
@@ -796,7 +821,7 @@ impl BuildingKind {
             BuildingDef {
                 desc: "Maps the heavens and the realm below. Reveals the whole map.",
                 cost: &[(Bricks, 2200.0), (Metal, 1750.0), (Gold, 6350.0)],
-                knowledge: 40.0,
+                knowledge: 24.0,
                 culture: 10.0,
                 tech: Some(Tech::Astronomy),
                 ..WONDER
@@ -818,6 +843,9 @@ impl BuildingKind {
                 ..WONDER
             },
         ];
+        if self.is_spare() {
+            return &BASE;
+        }
         &T[self as usize]
     }
     /// Only of use in worlds with a will of their own, and only offered there.
@@ -832,6 +860,6 @@ impl BuildingKind {
         )
     }
     pub const fn is_wonder(self) -> bool {
-        matches!(self.def().category, BuildCategory::Wonder)
+        matches!(self.usual().category, BuildCategory::Wonder)
     }
 }

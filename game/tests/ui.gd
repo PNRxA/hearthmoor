@@ -55,6 +55,7 @@ func _initialize() -> void:
 	main = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	await _title()
+	await _made_by_players()
 	await _world()
 	await _lesson()
 	await _scenario()
@@ -84,6 +85,128 @@ func _title() -> void:
 		await _frames(3)
 		_check(menu._win != null, "%s opens a window" % b.text)
 		menu.close_window()
+
+
+## The Workshop and its editors at every size of the letters, on a wide screen and a small one.
+func _made_by_players() -> void:
+	var settings: Node = root.get_node("Settings")
+	var was := root.size
+	var mine: Array = [settings.num("ui_scale"), settings.num("text_size")]
+	for screen: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 768)]:
+		root.size = screen
+		for sizes: Array in [[1.0, 1.0], [1.0, 1.25], [1.0, 1.5], [1.5, 1.0], [1.5, 1.5]]:
+			settings.put("ui_scale", sizes[0])
+			settings.put("text_size", sizes[1])
+			await _frames(5)
+			var at := " on %s at %d%%, letters %d%%" % [screen, roundi(float(sizes[0]) * 100.0), roundi(float(sizes[1]) * 100.0)]
+			await _workshop(at)
+			await _map_editor(at)
+	settings.put("ui_scale", mine[0])
+	settings.put("text_size", mine[1])
+	root.size = was
+	await _frames(5)
+
+
+func _workshop(at: String) -> void:
+	var menu: Node = main._menu
+	menu.open_workshop("map")
+	await _frames(4)
+	var shop: Control = menu._win
+	for kind: String in ["map", "scenario", "mod"]:
+		shop._tabs.select(kind)
+		shop._turn(kind)
+		await _frames(4)
+		_whole(shop, "workshop, " + kind + at)
+	var over := func(what: String) -> void:
+		await _frames(4)
+		var win: Control = root.get_node("Pad").nav.scope()
+		_check(win != shop, what + " opens" + at)
+		_whole(win, what + at)
+		win.close()
+		await _frames(2)
+	shop._new_map()
+	await _frames(4)
+	var fresh: Control = root.get_node("Pad").nav.scope()
+	fresh._land.select("")
+	fresh._w = 64
+	fresh._h = 96
+	fresh._refresh()
+	fresh._land.select("continent")
+	fresh._land.picked.emit("continent")
+	_check(fresh._w == 128 and fresh._h == 128 and fresh._wide.minus.disabled, "land made by chance is as large as the window says" + at)
+	await over.call("new map")
+	shop._open_offers()
+	await over.call("take in a file")
+	shop._rename()
+	await over.call("rename")
+	shop._delete()
+	await over.call("delete")
+	shop.write("lamplighters")
+	await _frames(4)
+	var win: Control = root.get_node("Pad").nav.scope()
+	var table: GDScript = win.get_script()
+	# Everything there is a word for, all at once.
+	var words: GDScript = load("res://ui/workshop/vocab.gd")
+	var full := {"when": {}, "then": {}, "text": "Something happens. ".repeat(12).strip_edges(), "bad_news": true}
+	for w: Array in words.TRIGGERS:
+		full.when[w[0]] = words.fresh(w)
+	for w: Array in words.OUTCOMES:
+		if words.fresh(w) != null:
+			full.then[w[0]] = words.fresh(w)
+	full.then.chance.otherwise = {"gives": {"gold": 10}, "raiders": 1}
+	table.form.happening.push_front(full)
+	table.form.erase("name")
+	win._check()
+	for page: Array in table.PAGES:
+		win._tabs.select(page[0])
+		win._turn(page[0])
+		await _frames(4)
+		_whole(win, "scenario editor, " + str(page[0]) + at)
+	_check(win._problems.size() == 1 and str(win._problems[0].field) == "name", "every word makes sense, only the name is missing: %s" % [win._problems])
+	win._tabs.select("goal")
+	table.form.contest = {"counts": "buildings", "of": "watchtower", "kind": "race", "goal": 5, "minutes": [60, 45, 30]}
+	win._turn("goal")
+	await _frames(4)
+	_whole(win, "scenario editor, a race" + at)
+	win._open_event(0)
+	await over.call("an event")
+	win._open_realm(0)
+	await over.call("a realm")
+	table.saved = true
+	menu.close_window()
+	await _frames(3)
+
+
+func _map_editor(at: String) -> void:
+	_check(str(ClassDB.class_call_static("Workshop", "open_map", "lantern_isles")).is_empty(), "the map opens")
+	main._menu.edit_map.emit()
+	await _frames(12)
+	var ed: Node = main._editor
+	_check(ed != null, "the map editor opens" + at)
+	if ed == null:
+		return
+	ed._checks_open = true
+	ed.layout()
+	for tool: Array in ed.tools.TOOLS:
+		ed.tools.choose(tool[0])
+		await _frames(3)
+		_whole(ed.tools, "tools, " + str(tool[0]) + at)
+	for part: Control in [ed._bar, ed._checks, ed._info, ed.small]:
+		if part.visible:
+			_whole(part, "map editor, %s" % part.name + at)
+	var tools: Rect2 = ed.tools.get_global_rect()
+	_check(not tools.intersects(ed._checks.get_global_rect()) and not tools.intersects(ed._bar.get_global_rect()), "nothing lies over the tools" + at)
+	for open: Callable in [ed.open_menu, ed.describe, ed.scramble, func() -> void: ed._open(load("res://ui/workshop/editor_help.gd").new())]:
+		open.call()
+		await _frames(4)
+		var win: Control = ed._windows.back()
+		_whole(win, "map editor, %s" % win.get_script().get_global_name() + at)
+		win.close()
+		await _frames(2)
+	ed.leave_requested.emit()
+	await _frames(5)
+	main._menu.close_window()
+	await _frames(2)
 
 
 func _world() -> void:
@@ -120,6 +243,7 @@ func _world() -> void:
 	await _folk(hud)
 	await _belief(hud)
 	await _wild(hud)
+	await _heroes(hud)
 	await _letters()
 	hud = main._hud
 	hud._players.open()
@@ -542,6 +666,78 @@ func _wild(hud: Node) -> void:
 	await _frames(2)
 
 
+## Heroes, relics and expeditions, with something of everything, on every page and in every window.
+func _heroes(hud: Node) -> void:
+	var heroes: GDScript = load("res://ui/heroes/heroes.gd")
+	_check(await _until(func() -> bool: return heroes.on()), "there are heroes in an ordinary world")
+	hud.open_heroes("band")
+	await _frames(3)
+	_check(hud._windows[0]._pages["band"]._list.get_child_count() > 0, "a realm without heroes says how it gets one")
+	hud._close_all()
+	await _all_heroes(hud, "", func(_what: Control, _where: String) -> void: pass)
+	var other: int = game.civs().filter(func(c: Dictionary) -> bool: return int(c.id) != game.my_civ())[0].id
+	heroes.pretend = load("res://tests/made_up.gd").world(game, other)
+	hud._road.refresh()
+	await _frames(2)
+	_check(hud._windows.size() == 1 and hud._windows[0] == hud._road._scene, "a scene comes up by itself while nothing else is going on")
+	hud._close_all()
+	await _frames(2)
+	_check(hud._road._button.visible and hud._road._button.text.contains("what do they do?"), "a party that waits comes first: %s" % hud._road._button.text)
+	_check((hud._badges["heroes"] as Control).visible, "and the window has a dot")
+	hud._road._button.pressed.emit()
+	await _frames(3)
+	var win: Control = hud._windows[-1]
+	_check(win.trip() == 70 and win._all.get_child_count() == 4, "the button opens the scene with its three choices")
+	_check(not str(heroes.find("trips", "id", 70).scene).is_empty() and not win._all.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text.contains("{")),
+		"nothing is left to fill in")
+	# It went well.
+	heroes.pretend.trips[0].merge({"stage": "resting", "step": 2, "pages": [heroes.pretend.trips[0].pages[0], heroes.pretend.trips[0].pages[0]]}, true)
+	win.refresh()
+	await _frames(2)
+	_check(win._left == null and win._all.get_child_count() == 2, "the same page tells how it went")
+	hud._close_all()
+	for s: Dictionary in heroes.pretend.sites:
+		hud._selection._tile._show_site(s)
+		_check(hud._selection._tile._plan.visible != bool(s.spent), "a place on the map can be visited until it is empty")
+	hud.view.clear_selection()
+	var offer: Control = load("res://ui/panels/diplomacy_panel.gd").new(hud)
+	var row: Control = offer._offer({"id": 1, "from": other, "to": game.my_civ(), "ticks_left": 100, "deal": {"type": "relic", "relic": "%s" % heroes.pretend.relics[0].relic, "gold": 200}})
+	_check(row != null, "a relic can be offered")
+	row.free()
+	offer.free()
+	heroes.pretend = {}
+	hud._road.refresh()
+	await _frames(2)
+
+
+## Opens all there is about heroes, and hands each to `look`.
+func _all_heroes(hud: Node, at: String, look: Callable) -> void:
+	var heroes: GDScript = load("res://ui/heroes/heroes.gd")
+	var made_up: GDScript = load("res://tests/made_up.gd")
+	var other: int = game.civs().filter(func(c: Dictionary) -> bool: return int(c.id) != game.my_civ())[0].id
+	heroes.pretend = made_up.world(game, other)
+	for tab: String in ["band", "roads", "relics"]:
+		hud.open_heroes(tab)
+		await _frames(5)
+		look.call(hud._windows[0], "heroes, " + tab + at)
+		if tab == "band":
+			var page: Control = hud._windows[0]._pages["band"]
+			for h: Dictionary in heroes.pretend.heroes:
+				page.chosen = int(h.id)
+				page.refresh()
+				await _frames(3)
+				look.call(hud._windows[0], "hero %d%s" % [int(h.id), at])
+		hud._close_all()
+	for w: Array in made_up.windows(hud, heroes.pretend):
+		hud.open_window(w[1])
+		await _frames(5)
+		look.call(w[1], str(w[0]) + at)
+		(w[1] as Control).close()
+		await _frames(1)
+	heroes.pretend = {}
+	hud._road.refresh()
+
+
 ## Large letters: nothing may be cut, or lie where nobody can see or press it.
 func _letters() -> void:
 	var settings: Node = root.get_node("Settings")
@@ -582,6 +778,12 @@ func _letters() -> void:
 			await _frames(5)
 			_whole(hud._windows[0], "realm, " + id + at)
 		hud._close_all()
+		await _all_heroes(hud, at, _whole)
+		root.size = Vector2i(1024, 768)
+		await _frames(6)
+		await _all_heroes(hud, at + ", 1024 x 768", _whole)
+		root.size = Vector2i(1280, 720)
+		await _frames(6)
 		db.own().life["about"] = "Agnes Marsh of Oakhearth"
 		for d: Dictionary in db.list("dilemmas"):
 			var win: Control = load("res://ui/hud/dilemma_win.gd").new(d.id)
@@ -637,6 +839,10 @@ func _whole(what: Control, where: String) -> void:
 			card = card.get_parent()
 		if card is Button and not (card as Control).get_global_rect().grow(1.0).encloses(r):
 			bad.append(name + " sticks out of its card")
+	# Bars draw what they say themselves.
+	for m: Control in what.find_children("*", "Meter", true, false):
+		if m.is_visible_in_tree() and m.get_theme_default_font().get_string_size(m.caption, HORIZONTAL_ALIGNMENT_LEFT, -1, root.get_node("Ui").font_px(16)).x > m.size.x:
+			bad.append("Meter '%s' cut" % m.caption)
 	_check(bad.is_empty(), "%s: %s" % [where, ", ".join(bad.slice(0, 4))])
 
 

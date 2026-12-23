@@ -1,0 +1,79 @@
+# The example scenario of Hearthmoor. docs/MODDING.md explains every field.
+format = 1
+name = "The Lamplighters"
+author = "Hearthmoor"
+map = "lantern_isles"
+tagline = "Six islands, one good idea about lanterns, and somebody who does not like the light."
+setup = "Every evening the islands light their lanterns, so that nobody feels alone out here. Lately some of them have stayed dark."
+goal = "Gather as many people as you can. After forty minutes the elders of all the islands come to count your lanterns."
+twist = "Your neighbours are far away and friendly. What comes out of the dark is neither."
+hint = "Fish is close and plentiful. A second fishery feeds you sooner than a second farm."
+
+[endings]
+nothing = "The elders counted, coughed politely and rowed home. There is always next year, and there is always oil."
+bronze = "Enough lanterns to read by. The elders took one home, which is a compliment."
+silver = "From the sea your island looks like a small town at a very good party."
+gold = "Ships now steer by your island. One of the elders cried, and blamed the smoke."
+
+[world]
+rivals = 4
+temperament = "gentle"
+raiders = "usual"
+wildness = "normal"
+truce_minutes = 8
+
+[founder]
+start = 1
+gifts = { wood = 80, food = 60 }
+knows = ["sailing"]
+works = { fishery = 1 }
+
+[[realm]]
+name = "Kettle Rock"
+culture = "frostvale"
+start = 2
+opinion = 25
+
+[[realm]]
+name = "The Long Pier"
+culture = "rivermark"
+start = 3
+gifts = { gold = 60 }
+opinion = 15
+
+[contest]
+counts = "people"
+kind = "at_the_bell"
+minutes = 40
+marks = [40, 65, 95]
+
+[mood.lantern_night]
+name = "Lantern night"
+effects = { happiness = 6, culture = 10 }
+
+[[happening]]
+when = { after_minutes = 1 }
+text = "The first lantern is lit on the beach. Far out on the water, somebody answers."
+then = { mood = { id = "lantern_night", minutes = 8 } }
+
+[[happening]]
+when = { after_minutes = 14 }
+text = "The lantern on the next island has gone out. Shortly after, oars are heard, and nobody is singing."
+bad_news = true
+then = { raiders = 2 }
+
+[[happening]]
+when = { people_at_least = 50 }
+text = "Word of your lights has travelled. A family with a boat full of oil asks for a place by the harbour."
+then = { people_come = 4, gives = { gold = 40 } }
+
+[[happening]]
+when = { after_minutes = 26, camps_cleared = 1 }
+text = "The dark has one hiding place less. The other islands send what they can spare."
+then = { gives = { food = 80, planks = 40 }, opinion = 10 }
+
+[[happening]]
+when = { after_minutes = 32 }
+text = "The boats are back, and there are more of them this time."
+bad_news = true
+then = { raiders = 3 }

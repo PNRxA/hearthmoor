@@ -1,0 +1,14 @@
+[package]
+name = "hm-mods"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hm-content.workspace = true
+hm-protocol.workspace = true
+hm-sim.workspace = true
+png.workspace = true
+sha2.workspace = true
+toml.workspace = true

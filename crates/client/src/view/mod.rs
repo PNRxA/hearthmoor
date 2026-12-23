@@ -21,11 +21,14 @@ mod art;
 mod batch;
 mod camera;
 pub mod comfort;
+mod editing;
 mod effects;
 #[cfg(feature = "fixture")]
 mod fixture;
 #[cfg(feature = "fixture")]
 mod fixture_wild;
+#[cfg(feature = "fixture")]
+pub use fixture_wild::rule as rule_fixture;
 mod ground;
 mod input;
 mod labels;
@@ -36,6 +39,7 @@ mod pane;
 pub mod perf;
 mod placement;
 mod preview;
+mod road;
 mod scene;
 mod ships;
 mod sky;
@@ -48,6 +52,7 @@ mod wild;
 
 use crate::{game_client::GameClient, mirror::mirror};
 use art::Loader;
+pub use art::terrain_color;
 use godot::{
     classes::{INode2D, Input, InputEvent, Node2D, Texture2D},
     global::MouseButton,
@@ -77,7 +82,13 @@ impl INode2D for WorldView {
     fn ready(&mut self) {
         let mut me = self.to_gd().upcast::<Node2D>();
         let art = match self.game().and_then(|g| g.try_cast::<GameClient>().ok()) {
-            Some(mut game) => game.bind_mut().wardrobe.finish(),
+            Some(mut game) => {
+                let mut game = game.bind_mut();
+                let usual = game.wardrobe.finish();
+                let looks = game.looks.clone();
+                let plain = looks.buildings.is_empty() && looks.units.is_empty() && looks.repainted.is_empty();
+                if plain { usual } else { usual.dressed(&looks) }
+            }
             None => Loader::default().finish(),
         };
         self.stage = Some(Stage::new(&mut me, art));
@@ -155,7 +166,7 @@ impl WorldView {
     /// `{type:"none"|"building"|"units"|"person"|"tile", ids: PackedInt32Array, tile: Vector2i}`
     #[signal]
     fn selection_changed(sel: VarDictionary);
-    /// "" when back to selecting; otherwise "place:<kind>", "road", "remove_road", "wall", "demolish" or
+    /// "" when back to selecting; otherwise "place:<kind>", "road", "remove_road", "wall", "demolish", "paint" or
     /// "target:<purpose>".
     #[signal]
     fn mode_changed(mode: GString);
@@ -192,6 +203,13 @@ impl WorldView {
     #[func]
     fn begin_demolish(&mut self) {
         self.set_mode(Mode::Demolish);
+    }
+
+    /// Draws the map on the desk of the [`Workshop`](crate::workshop::Workshop), with whatever tool it has. The right mouse button
+    /// says what lies on a tile, by `target_picked`.
+    #[func]
+    fn begin_paint(&mut self) {
+        self.set_mode(Mode::Paint);
     }
 
     #[func]

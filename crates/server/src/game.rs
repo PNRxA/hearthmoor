@@ -3,13 +3,15 @@
 use crate::{
     ServerConfig, Shared,
     away::Away,
+    kept::{Kept, in_words},
     net::{ConnId, Greeting, Outbox, Peer, ToGame, subnet},
     save::{Clock, Sessions, Store, TokenHash},
     text::{Bucket, clean, player_name},
     view::{CivView, PlayerSync},
 };
 use anyhow::{Context, Result};
-use hm_content::{Culture, TICKS_PER_SECOND};
+use hm_content::{Culture, TICKS_PER_SECOND, book};
+use hm_mods::{Library, Loadout};
 use hm_protocol::*;
 use hm_sim::{Audience, CivSpec, Controller, Sim, SimEvent};
 use std::{
@@ -57,6 +59,8 @@ struct Conn {
     map_pings: Bucket,
     /// Questions about people.
     glances: Bucket,
+    /// Bytes of packs. Enough for all of them, and once more.
+    packs: Bucket,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -134,6 +138,8 @@ pub struct Game {
     asked: HashMap<(IpAddr, CivId), Instant>,
     /// As chosen by the player; see [`Game::speed`].
     chosen_speed: u8,
+    /// What everybody who joins has to have.
+    packs: Vec<(PackInfo, Vec<u8>)>,
     world: WorldInfo,
     market: Market,
     players_changed: bool,
@@ -154,8 +160,15 @@ impl Game {
     pub fn new(cfg: &ServerConfig, shared: Arc<Shared>) -> Result<Self> {
         let store = cfg.save_path.clone().map(Store::open).transpose()?;
         let saved = store.as_ref().map(Store::load).transpose()?.flatten();
-        let (sim, sessions) = match saved {
+        // This thread keeps the book of this world open for as long as it runs. See "Made by players" in docs/ARCHITECTURE.md.
+        let open = |l: &Loadout| -> Result<()> {
+            book::turn_to(l.book().map_err(|p| anyhow::anyhow!("{}", in_words(&p)))?);
+            Ok(())
+        };
+        let (sim, sessions, loadout) = match saved {
             Some((mut sessions, world)) => {
+                let loadout = sessions.kept.find(&Library::new(&cfg.library))?;
+                open(&loadout)?;
                 let mut sim =
                     Sim::load(&world).context("the save was left untouched, but its world cannot be loaded")?;
                 // Nobody is connected yet, whatever the save remembers.
@@ -171,17 +184,32 @@ impl Game {
                     sim.world_info().year,
                     sim.lobby().len()
                 );
-                (sim, sessions)
+                (sim, sessions, Arc::new(loadout))
             }
             None => {
-                let mut sim = Sim::new(cfg.sim.clone());
+                open(&cfg.loadout)?;
+                let world = cfg.loadout.config(cfg.sim.clone());
+                let mut sim = cfg.loadout.world(world);
                 sim.set_world_id(world_id());
                 tracing::info!("generated a new world with seed {}", cfg.sim.seed);
-                (sim, Sessions::default())
+                let sessions = Sessions {
+                    kept: Kept::of(&cfg.loadout),
+                    ..Sessions::default()
+                };
+                (sim, sessions, cfg.loadout.clone())
             }
         };
+        for m in loadout.mods() {
+            tracing::info!(
+                "playing with the mod {} ({}), version {}",
+                m.info.name,
+                m.info.id,
+                m.info.version
+            );
+        }
         let now = Instant::now();
         let mut game = Self {
+            packs: pack_up(&loadout),
             world: sim.world_info(),
             market: sim.market(),
             sim,
@@ -500,6 +528,8 @@ impl Game {
             civs,
             yours: None,
             scenario: self.sim.scenario().zip(self.sim.stage()),
+            map: self.sessions.kept.map.clone(),
+            packs: self.packs.iter().map(|p| p.0.clone()).collect(),
         }
     }
 
@@ -589,6 +619,7 @@ impl Game {
                     chat: Bucket::new(0.7, 5.0),
                     map_pings: Bucket::new(1.0, 4.0),
                     glances: Bucket::new(6.0, 24.0),
+                    packs: Bucket::new(PACK_PART as f32, 2.0 * MAX_PACKS as f32),
                 };
                 self.send_lobby(&self.lobby(), &c);
                 self.conns.insert(conn, c);
@@ -605,6 +636,17 @@ impl Game {
         match msg {
             ClientMsg::Join(mode) => return self.join(conn, mode),
             ClientMsg::Leave => return self.leave(conn),
+            ClientMsg::WantPack { pack, part } => {
+                let bytes = self
+                    .packs
+                    .get(usize::from(pack))
+                    .and_then(|p| p.1.chunks(PACK_PART).nth(part.into()));
+                if let Some(bytes) = bytes.filter(|b| c.packs.take(b.len() as f32)) {
+                    let bytes = bytes.to_vec();
+                    c.hello.out.send(&ServerMsg::PackPart { pack, part, bytes });
+                }
+                return;
+            }
             _ if c.stage != Stage::Playing => return,
             _ => {}
         }
@@ -715,7 +757,7 @@ impl Game {
             }
             ClientMsg::SetSpeed(_) => {}
             // Answered by the connection task, or handled above.
-            ClientMsg::Ping { .. } | ClientMsg::Join(_) | ClientMsg::Leave => {}
+            ClientMsg::Ping { .. } | ClientMsg::Join(_) | ClientMsg::WantPack { .. } | ClientMsg::Leave => {}
             ClientMsg::Hello(_) => {}
         }
     }
@@ -1339,6 +1381,18 @@ fn pick_vacant(civs: &[LobbyCiv], at_war: impl Fn(CivId) -> bool) -> Option<CivI
 fn world_id() -> u64 {
     use std::hash::{BuildHasher, RandomState};
     RandomState::new().hash_one(std::time::SystemTime::now())
+}
+
+/// The packs of a world as they are sent, with what the lobby says about them.
+fn pack_up(l: &Loadout) -> Vec<(PackInfo, Vec<u8>)> {
+    let info = |r: hm_mods::Ref| PackInfo {
+        name: r.name,
+        version: r.version,
+        scenario: r.kind == hm_mods::Kind::Scenario,
+        size: r.size,
+        hash: r.hash.0,
+    };
+    l.packs().into_iter().map(|(r, bytes)| (info(r), bytes)).collect()
 }
 
 fn on_map(sim: &Sim, at: Pos) -> Option<Pos> {

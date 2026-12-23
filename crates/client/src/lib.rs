@@ -7,14 +7,17 @@ mod dict;
 mod files;
 mod folk;
 mod game_client;
+mod heroes;
 mod lan;
 mod life;
 mod mirror;
 mod nature;
 mod net;
 mod order;
+mod packs;
 mod trial;
 mod view;
+mod workshop;
 
 use godot::prelude::*;
 

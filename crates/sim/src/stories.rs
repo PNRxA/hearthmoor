@@ -19,6 +19,7 @@ fn is_sequel(d: D) -> bool {
         d,
         D::FoundlingGrown | D::RightfulOwner | D::DebtRepaid | D::WeddingOak | D::SameRope
     ) || d.is_wild()
+        || d.tale().is_some_and(|t| t.sequel)
 }
 
 /// What an answer leads to, and after how many minutes.
@@ -68,6 +69,9 @@ impl Sim {
         let due = season.index() as u32 == turn && day >= 1 || late;
         if civ.life.feast_year < year && due && civ.pop >= 16 {
             self.civs[c].life.feast_year = year;
+            if festival_of(season).is_untold() {
+                return None;
+            }
             return Some(festival_of(season));
         }
         None
@@ -77,6 +81,9 @@ impl Sim {
     pub(crate) fn story_fits(&self, c: usize, d: D) -> bool {
         let civ = &self.civs[c];
         let id = CivId(c as u16);
+        if let Some(t) = d.tale() {
+            return self.ready_for(c, t.when);
+        }
         let owns = |f: &dyn Fn(&Building) -> bool| self.buildings.iter().any(|b| b.owner == id && b.done && f(b));
         let season = self.season();
         match d {
@@ -217,7 +224,9 @@ impl Sim {
         life.last_story = now;
         if let Some((next, mins)) = sequel(d, option) {
             life.sequels.retain(|s| s.0 != next);
-            life.sequels.push((next, now + mins * MINUTE));
+            if !next.is_untold() {
+                life.sequels.push((next, now + mins * MINUTE));
+            }
         }
     }
 

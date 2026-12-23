@@ -190,6 +190,26 @@ chapters! {
     SavedRow => ["Stood in the bucket chain until the fire was out, and then until somebody noticed it was out.",];
     Turned => ["Changed faiths, quietly, and moved to a pew with a better view.",];
     Honoured => ["Was shown the statue. Said that the ears were wrong, and could not speak for a while.",];
+    /// `{thing}` is the calling. Marks somebody who is or was a hero.
+    TookToRoad => ["Took to the road for the realm, and wrote under occupation: {thing}.",];
+    /// `{place}` is where the expedition went.
+    CameBack => [
+        "Came back from the road, with a story about it. It was this one: {place}.",
+        "Was away for a while, and came home thinner and louder. Asked where, says only: {place}.",
+        "Came home, emptied both boots on the step, and told the street all about it: {place}.",
+        "Went and saw. It was as bad as they say, and is recommended: {place}.",
+    ];
+    /// `{thing}` is a relic.
+    FoundRelic => [
+        "Found something that others had been looking for since before there were roads: {thing}.",
+        "Came home with something under one arm, wrapped in a coat: {thing}.",
+    ];
+    HurtOnRoad => [
+        "Was carried home from the road, and complained about the carrying.",
+        "Got hurt a long way from home, and has a different story about it every time.",
+    ];
+    LeftRoad => ["Hung up the boots, on a nail where they can be seen.",];
+    SawFirstFire => ["Sat down at the first fire of all, and told it what had become of it.",];
 }
 
 /// Told about somebody whose life the ruler follows.

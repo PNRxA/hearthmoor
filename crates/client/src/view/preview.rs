@@ -125,7 +125,7 @@ impl Preview {
                     None => Self::new(What::Clear, Vec::new(), sorry("Nothing of yours here")),
                 })
             }
-            Mode::Select | Mode::Target(_) => None,
+            Mode::Select | Mode::Target(_) | Mode::Paint => None,
         }
     }
 

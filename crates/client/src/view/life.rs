@@ -14,7 +14,7 @@ use hm_content::*;
 use hm_protocol::*;
 
 /// Any of them may be missing; then nothing is drawn.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct LifeArt {
     /// By focus; one frame for each rank from 0.
     sign: Vec<Option<Sprite>>,

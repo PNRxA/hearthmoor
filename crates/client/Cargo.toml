@@ -14,6 +14,7 @@ fixture = []
 
 [dependencies]
 hm-content.workspace = true
+hm-mods.workspace = true
 hm-protocol.workspace = true
 hm-server.workspace = true
 hm-sim.workspace = true
@@ -24,6 +25,7 @@ hmac = "0.13"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 sha2.workspace = true
 tokio.workspace = true
+toml.workspace = true
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 webpki-roots = "1"
 godot = { version = "0.5.6", features = ["api-4-7"] }

@@ -1,6 +1,6 @@
-use crate::{Cost, Resource::*, Tech};
+use crate::{Cost, Resource::*, Tech, book};
 
-kinds! {
+kinds_with_room! {
     /// A unit is a squad: one simulated entity drawn as several figures.
     UnitKind {
         Settler = "settler", "Settlers";
@@ -26,6 +26,16 @@ kinds! {
         Galley = "galley", "Galley";
         Frigate = "frigate", "Frigate";
         PirateShip = "pirate_ship", "Pirate Ship";
+    }
+    + spare {
+        Added1 = "added_unit_1";
+        Added2 = "added_unit_2";
+        Added3 = "added_unit_3";
+        Added4 = "added_unit_4";
+        Added5 = "added_unit_5";
+        Added6 = "added_unit_6";
+        Added7 = "added_unit_7";
+        Added8 = "added_unit_8";
     }
 }
 
@@ -98,6 +108,26 @@ impl UnitClass {
     }
 }
 
+/// What stands in a spare place nobody uses.
+const NOBODY: UnitDef = UnitDef {
+    class: UnitClass::Civilian,
+    desc: "",
+    cost: &[],
+    pop: 1,
+    train_secs: 1.0,
+    hp: 1.0,
+    attack: 0.0,
+    armor: 0.0,
+    range: 0.0,
+    attack_secs: 1.0,
+    speed: 1.0,
+    vision: 1.0,
+    upkeep: 0.0,
+    tech: None,
+    figures: 1,
+    trainable: false,
+};
+
 macro_rules! unit {
     ($class:ident, $desc:literal, cost $cost:expr, pop $pop:literal, train $train:literal, hp $hp:literal, atk $atk:literal,
      armor $armor:literal, range $range:literal, every $every:literal, speed $speed:literal, vision $vision:literal,
@@ -124,8 +154,22 @@ macro_rules! unit {
 }
 
 impl UnitKind {
-    pub const fn def(self) -> &'static UnitDef {
-        const T: &[UnitDef; UnitKind::COUNT] = &[
+    /// As this world has it: the open book first, and the table below if there is none.
+    pub fn def(self) -> &'static UnitDef {
+        match book::open() {
+            Some(b) => &b.units[self.index()].1,
+            None => self.usual(),
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match book::open() {
+            Some(b) => b.units[self.index()].0,
+            None => self.usual_name(),
+        }
+    }
+    /// As it is in the game as it comes.
+    pub const fn usual(self) -> &'static UnitDef {
+        const T: &[UnitDef; UnitKind::ALL.len()] = &[
             unit!(Civilian, "Families ready to found a new town anywhere inside or beyond your borders.",
                 cost &[(Food, 120.0), (Wood, 120.0), (Tools, 5.0)], pop 5, train 45.0, hp 60.0, atk 0.0, armor 0.0, range 0.0, every 1.0, speed 1.4, vision 6.0, upkeep 0.0, tech Some(Tech::Wayfinding), figures 4, trainable true),
             unit!(Civilian, "Fast and far-sighted. Explores ruins and hidden places. Can explore on its own.",
@@ -171,9 +215,12 @@ impl UnitKind {
             unit!(Ship, "Black sails and bad manners. Preys on traders and quiet harbours.",
                 cost &[], pop 0, train 0.0, hp 190.0, atk 11.0, armor 0.0, range 4.5, every 1.8, speed 2.6, vision 9.0, upkeep 0.0, tech None, figures 1, trainable false),
         ];
+        if self.is_spare() {
+            return &NOBODY;
+        }
         &T[self as usize]
     }
-    pub const fn is_military(self) -> bool {
+    pub fn is_military(self) -> bool {
         !matches!(self.def().class, UnitClass::Civilian)
     }
     /// Moves on water and never on land.

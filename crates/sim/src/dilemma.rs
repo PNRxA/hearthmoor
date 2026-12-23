@@ -34,8 +34,8 @@ impl Sim {
             return;
         }
         self.civs[c].next_dilemma = now + (self.rng.range(3.2, 5.8) * 600.0) as u64;
-        let fitting: Vec<Dilemma> = (Dilemma::ALL.iter().copied())
-            .filter(|d| self.its_turn(c, *d) && self.fits(c, *d))
+        let fitting: Vec<Dilemma> = Dilemma::in_play()
+            .filter(|d| !d.is_untold() && self.its_turn(c, *d) && self.fits(c, *d))
             .collect();
         if fitting.is_empty() {
             return;
@@ -83,6 +83,9 @@ impl Sim {
     fn fits(&self, c: usize, d: Dilemma) -> bool {
         let civ = &self.civs[c];
         let id = CivId(c as u16);
+        if let Some(t) = d.tale() {
+            return self.ready_for(c, t.when);
+        }
         let owns = |f: &dyn Fn(&Building) -> bool| self.buildings.iter().any(|b| b.owner == id && b.done && f(b));
         match d {
             Dilemma::Refugees => civ.has(Food) > 70.0 && civ.housing >= civ.pop + 3,
@@ -241,6 +244,7 @@ impl Sim {
                 civ.set_temp(TempKind::MissedTree, now + 2 * DAY);
                 "It takes six people two days. The valley looks bare: +120 wood.".into()
             }
+            _ if d.is_spare() => self.tell_tale(c, d, option),
             _ => self.story(c, d, option),
         };
         self.tell(id, NoticeKind::Info, text, home);
@@ -307,6 +311,9 @@ impl Sim {
 
 /// What an option costs up front. Matches the hints in the content tables.
 pub(crate) fn price(d: Dilemma, option: u8) -> &'static [Amount] {
+    if let Some(t) = d.tale() {
+        return t.answers.get(usize::from(option)).map_or(&[], |a| a.price);
+    }
     match (d, option) {
         (Dilemma::Refugees, 0) => &[(Food, 60.0)],
         (Dilemma::Refugees, 1) => &[(Food, 30.0)],

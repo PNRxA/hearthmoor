@@ -85,7 +85,7 @@ impl Mods {
 pub(crate) fn wonder_effects(kind: BuildingKind) -> &'static [Effect] {
     use Effect as E;
     match kind {
-        BuildingKind::GreatLibrary => &[E::Knowledge(0.25)],
+        BuildingKind::GreatLibrary => &[E::Knowledge(0.15)],
         BuildingKind::Colossus => &[E::GoldIncome(0.20)],
         BuildingKind::HangingGardens => &[E::FoodOutput(0.20), E::Happiness(6.0)],
         BuildingKind::GrandCathedral => &[E::Culture(0.50)],
@@ -164,6 +164,8 @@ pub(crate) enum TempKind {
     HelpCame,
     RiverMud,
     MudIndoors,
+    /// From a mod or a scenario, by its number in the book.
+    Told(u16),
 }
 
 impl TempKind {
@@ -236,6 +238,7 @@ impl TempKind {
             TempKind::HelpCame => "Help came",
             TempKind::RiverMud => "River mud on the fields",
             TempKind::MudIndoors => "Mud indoors",
+            TempKind::Told(m) => book::mood(m).name,
         }
     }
     pub fn effects(self) -> &'static [Effect] {
@@ -305,6 +308,7 @@ impl TempKind {
             TempKind::HelpCame => &[E::Happiness(4.0)],
             TempKind::RiverMud => &[E::FoodOutput(0.12)],
             TempKind::MudIndoors => &[E::Happiness(-3.0)],
+            TempKind::Told(m) => book::mood(m).effects,
         }
     }
     /// Change to all production.

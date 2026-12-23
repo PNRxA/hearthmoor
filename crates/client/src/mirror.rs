@@ -62,6 +62,9 @@ pub struct Mirror {
     pub ask_out: Vec<FolkQuery>,
     pub world: WorldInfo,
     pub nature: NatureView,
+    pub heroes: HeroesView,
+    /// Everybody on the road that we can see.
+    pub parties: Vec<PartyView>,
     /// Drained by the renderer each frame.
     pub fx: Vec<Fx>,
     pub cursors: Vec<(PlayerId, String, Pos)>,
@@ -166,6 +169,8 @@ impl Mirror {
             self.folk = old.folk;
             self.world = old.world;
             self.nature = old.nature;
+            self.heroes = old.heroes;
+            self.parties = old.parties;
         }
     }
 

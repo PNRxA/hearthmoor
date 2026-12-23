@@ -418,7 +418,7 @@ impl WorldView {
                     hashf(i as i32, 1, 210) * 24.0 - 12.0,
                     hashf(i as i32, 2, 210) * 24.0 - 12.0,
                 );
-                let k = UnitKind::ALL[i % UnitKind::COUNT];
+                let k = UnitKind::ALL[i % UnitKind::ALL.len()];
                 b.unit(
                     k,
                     Some(CivId((i % 4) as u16)),

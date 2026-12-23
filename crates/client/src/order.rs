@@ -69,6 +69,12 @@ impl Args<'_> {
         let list: AnyArray = typed(key, &list)?;
         list.iter_shared().map(|v| int(key, &v).map(UnitId)).collect()
     }
+    fn people(&mut self, key: &str) -> Parsed<Vec<PersonId>> {
+        Ok(self.ids(key)?.into_iter().map(|u| PersonId(u.0)).collect())
+    }
+    fn person(&mut self, key: &str) -> Parsed<PersonId> {
+        self.int(key).map(PersonId)
+    }
     fn building(&mut self, key: &str) -> Parsed<BuildingId> {
         self.int(key).map(BuildingId)
     }
@@ -142,6 +148,14 @@ fn deal(v: &Variant) -> Parsed<Deal> {
     let dict: VarDictionary = typed("deal", v)?;
     let mut args = Args { dict: &dict, used: 0 };
     let name = text("type", &args.raw("type")?)?;
+    if name == "relic" {
+        let deal = Deal::Relic {
+            relic: args.kind("relic", Relic::from_id)?,
+            gold: args.int("gold")?,
+        };
+        finish(&args)?;
+        return Ok(deal);
+    }
     let (give, take) = (goods(&mut args, "give")?, goods(&mut args, "take")?);
     finish(&args)?;
     if name == "exchange" {
@@ -351,6 +365,48 @@ pub fn parse(name: &str, dict: &VarDictionary) -> Parsed<Command> {
             hazard: a.int("hazard")?,
             to: CivId(a.int("to")?),
         },
+        "hire_hero" => Command::HireHero,
+        "turn_away_hero" => Command::TurnAwayHero,
+        "retire_hero" => Command::RetireHero {
+            hero: a.person("hero")?,
+        },
+        "learn_knack" => Command::LearnKnack {
+            hero: a.person("hero")?,
+            second: a.get("second")?,
+        },
+        "carry_relic" => Command::CarryRelic {
+            relic: a.kind("relic", Relic::from_id)?,
+            hero: a.find("hero").map(|v| int("hero", &v).map(PersonId)).transpose()?,
+        },
+        "show_relic" => Command::ShowRelic {
+            relic: a.kind("relic", Relic::from_id)?,
+            building: a.building("building")?,
+        },
+        "give_relic" => Command::GiveRelic {
+            relic: a.kind("relic", Relic::from_id)?,
+            to: a.civ("to")?,
+        },
+        "lead_squad" => Command::LeadSquad {
+            hero: a.person("hero")?,
+            unit: a.find("unit").map(|v| int("unit", &v).map(UnitId)).transpose()?,
+        },
+        "send_expedition" => Command::SendExpedition {
+            quest: a.kind("quest", Quest::from_id)?,
+            site: a.find("site").map(|v| int("site", &v)).transpose()?,
+            heroes: a.people("heroes")?,
+            kit: a.kinds("kit", Kit::from_id)?,
+            open: a.get("open")?,
+        },
+        "join_expedition" => Command::JoinExpedition {
+            trip: a.int("trip")?,
+            heroes: a.people("heroes")?,
+        },
+        "decide_expedition" => Command::DecideExpedition {
+            trip: a.int("trip")?,
+            step: a.int("step")?,
+            choice: a.int("choice")?,
+        },
+        "recall_expedition" => Command::RecallExpedition { trip: a.int("trip")? },
         _ => return Err("there is no such command".into()),
     };
     finish(&args)?;
@@ -414,5 +470,17 @@ pub fn name(command: &Command) -> &'static str {
         Command::FreeCaptive { .. } => "free_captive",
         Command::Follow { .. } => "follow",
         Command::SendAid { .. } => "send_aid",
+        Command::HireHero => "hire_hero",
+        Command::TurnAwayHero => "turn_away_hero",
+        Command::RetireHero { .. } => "retire_hero",
+        Command::LearnKnack { .. } => "learn_knack",
+        Command::CarryRelic { .. } => "carry_relic",
+        Command::ShowRelic { .. } => "show_relic",
+        Command::GiveRelic { .. } => "give_relic",
+        Command::LeadSquad { .. } => "lead_squad",
+        Command::SendExpedition { .. } => "send_expedition",
+        Command::JoinExpedition { .. } => "join_expedition",
+        Command::DecideExpedition { .. } => "decide_expedition",
+        Command::RecallExpedition { .. } => "recall_expedition",
     }
 }

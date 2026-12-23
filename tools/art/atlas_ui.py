@@ -10,8 +10,10 @@ import ui_folk
 import ui_glyphs
 import ui_governors
 import ui_icons_belief
+import ui_icons_editor
 import ui_icons_folk
 import ui_icons_goods
+import ui_icons_heroes
 import ui_icons_ideas
 import ui_icons_life
 import ui_icons_sea
@@ -43,14 +45,20 @@ CATEGORIES = {
     "Nature": "nature", "Fame": "fame",
     "Wildness": "wildness", "Cover": "cover", "Hazard": "hazard", "Trouble": "trouble", "Beast": "beast", "Legend": "legend", "LegendFate": "legend_fate",
     "Scenario": "scenario", "Medal": "medal", "MapKind": "map", "Temperament": "temperament", "RaiderMight": "might", "Pace": "pace",
+    "Craft": "craft", "Calling": "calling", "Knack": "knack", "Kit": "kit", "Slot": "slot", "Relic": "relic", "Quest": "quest",
 }
+
+# These have a vignette instead, in the atlas `scenes`.
+PICTURED = ("Scene",)
 
 
 def content_ids():
     """{category: [ids]} read from the `kinds!` tables, so new content without art fails the build."""
-    text = "\n".join(p.read_text() for p in sorted(CONTENT.glob("*.rs")) if p.name != "macros.rs")
+    text = "\n".join(p.read_text() for p in sorted(CONTENT.rglob("*.rs")) if p.name != "macros.rs")
     out = {}
     for name, body in re.findall(r"kinds! \{\s*(?:(?:///|#\[)[^\n]*\n\s*)*(\w+) \{(.*?)\n    \}", text, re.S):
+        if name in PICTURED:
+            continue
         out[CATEGORIES[name]] = re.findall(r'\w+ = "(\w+)",', body)
     return out
 
@@ -58,7 +66,7 @@ def content_ids():
 def icons():
     """{sprite id: Icon}"""
     out = {}
-    for module in (ui_icons_goods, ui_icons_works, ui_icons_ideas, ui_icons_verbs, ui_icons_sea, ui_icons_life, ui_icons_belief, ui_icons_folk, ui_icons_trials, ui_icons_wild):
+    for module in (ui_icons_goods, ui_icons_works, ui_icons_ideas, ui_icons_verbs, ui_icons_sea, ui_icons_life, ui_icons_belief, ui_icons_folk, ui_icons_trials, ui_icons_wild, ui_icons_editor, ui_icons_heroes):
         for category, group in module.all_icons().items():
             for name, icon in group.items():
                 out[f"icon/{category}/{name}" if category else f"icon/{name}"] = icon

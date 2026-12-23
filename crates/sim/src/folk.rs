@@ -15,6 +15,7 @@
 //! | `mind` | thoughts |
 //! | `paper` | the gazette |
 //! | `look` | what players get to see |
+//! | `road` | heroes, as far as they are people like others |
 //!
 //! Dice are rolled with a generator of its own, so that nothing here changes the rest of the world by accident. The only
 //! things that reach outside are the small effects of notables, the governors and agents some of them become, and the
@@ -28,12 +29,14 @@ mod look;
 mod mind;
 mod paper;
 mod places;
+mod road;
 mod years;
 
 #[cfg(test)]
 mod tests;
 
 pub(crate) use fame::{Bond, Item, Office, Seen, Stone, Volunteer};
+pub(crate) use road::Ending;
 
 /// Ticks between two looks at the register of a realm.
 const BEAT: u64 = 4 * ECON_TICKS;
@@ -84,6 +87,8 @@ pub(crate) enum Duty {
     Govern,
     /// Nobody knows.
     Errands,
+    /// A hero of the realm, wherever they are. They keep their bed at home.
+    Hero,
 }
 
 /// One entry in the story of a life. What `with` means depends on the chapter: a name, a building, a unit or a fame.
@@ -139,6 +144,15 @@ impl Person {
     }
     fn away(&self) -> bool {
         matches!(self.duty, Duty::March(_))
+    }
+    /// Those who have something better to do than what the numbers ask for.
+    fn in_office(&self) -> bool {
+        matches!(self.duty, Duty::Govern | Duty::Errands | Duty::Hero)
+    }
+    /// What they were called to, if they are or were a hero.
+    pub fn calling(&self) -> Option<Calling> {
+        self.page(Chapter::TookToRoad)
+            .and_then(|p| Calling::from_index(p.with as usize))
     }
     fn single(&self) -> bool {
         self.partner == 0
@@ -355,7 +369,8 @@ impl Register {
         self.famous.iter().any(|f| f.0 == id)
     }
     fn pages(&self, id: u32) -> usize {
-        if self.is_famous(id) || self.pins.contains(&id) {
+        let hero = self.get(id).is_some_and(|p| p.duty == Duty::Hero);
+        if hero || self.is_famous(id) || self.pins.contains(&id) {
             PAGES_KNOWN
         } else {
             PAGES

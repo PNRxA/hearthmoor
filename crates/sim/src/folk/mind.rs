@@ -223,6 +223,7 @@ impl Sim {
             }
             Duty::Govern => h.lines(GOVERNOR.lines, 24.0, Vec::new()),
             Duty::Errands => h.lines(AGENT.lines, 20.0, Vec::new()),
+            Duty::Hero => h.lines(HERO.lines, 24.0, Vec::new()),
             Duty::March(_) => h.lines(MARCHER.lines, 26.0, Vec::new()),
             _ => {}
         }

@@ -12,6 +12,7 @@ publish = false
 hm-content = { path = "crates/content" }
 hm-protocol = { path = "crates/protocol" }
 hm-sim = { path = "crates/sim" }
+hm-mods = { path = "crates/mods" }
 hm-server = { path = "crates/server" }
 serde = { version = "1", features = ["derive"] }
 postcard = { version = "1", features = ["use-std"] }
@@ -23,6 +24,8 @@ tokio-tungstenite = "0.30"
 tokio-util = "0.7"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 sha2 = "0.11"
+png = "0.18"
+toml = { version = "1.2", default-features = false, features = ["std", "serde", "parse", "display", "preserve_order"] }
 
 [profile.dev]
 opt-level = 1

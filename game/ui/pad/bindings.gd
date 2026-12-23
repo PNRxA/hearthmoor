@@ -34,7 +34,8 @@ const ACTIONS: Array[Array] = [
 	["Windows", [
 		["pad_windows", "All windows (hold)", MAP, "back"], ["pad_menu", "Menu", BOTH, "start"], ["focus_hud", "Into the panels on screen", MAP, "down"],
 		["panel_tech", "Technologies", BOTH, ""], ["panel_realm", "Realm", BOTH, ""], ["panel_market", "Market", BOTH, ""],
-		["panel_diplomacy", "Diplomacy", BOTH, ""], ["panel_chronicle", "Chronicle", BOTH, ""], ["panel_help", "Help", BOTH, ""],
+		["panel_diplomacy", "Diplomacy", BOTH, ""], ["panel_heroes", "Heroes", BOTH, ""],
+		["panel_chronicle", "Chronicle", BOTH, ""], ["panel_help", "Help", BOTH, ""],
 		["chat", "Chat", MAP, ""], ["players", "Players (hold)", MAP, ""],
 	]],
 	["Inside windows", [
@@ -59,7 +60,7 @@ const ACTIONS: Array[Array] = [
 const VITAL: Array[String] = ["nav_accept", "back", "nav_up", "nav_down", "nav_left", "nav_right"]
 
 const KEYS := {
-	"box_select": ["p66"], "focus_hud": ["k4194337"], "slot_1": ["p49"], "slot_2": ["p50"], "slot_3": ["p51"], "slot_4": ["p52"], "slot_5": ["p53"],
+	"panel_heroes": ["p74"], "box_select": ["p66"], "focus_hud": ["k4194337"], "slot_1": ["p49"], "slot_2": ["p50"], "slot_3": ["p51"], "slot_4": ["p52"], "slot_5": ["p53"],
 	"slot_6": ["p54"], "slot_7": ["p55"], "slot_8": ["p56"], "slot_9": ["p57"], "slot_10": ["p48"],
 }
 

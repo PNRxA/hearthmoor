@@ -272,14 +272,15 @@ static func _buttons(t: Theme) -> void:
 
 
 static func _fields(t: Theme) -> void:
-	t.set_stylebox("normal", "LineEdit", Ui.panel("input"))
-	t.set_stylebox("read_only", "LineEdit", Ui.panel("input"))
-	t.set_stylebox("focus", "LineEdit", Ui.panel("input_focus"))
-	t.set_color("font_color", "LineEdit", Ui.INK)
-	t.set_color("font_selected_color", "LineEdit", Color.WHITE)
-	t.set_color("font_placeholder_color", "LineEdit", Ui.INK_MUTED if Settings.on("high_contrast") else Color("7d5f55"))
-	t.set_color("caret_color", "LineEdit", Ui.INK)
-	t.set_color("selection_color", "LineEdit", Color("3f609c"))
+	for kind: String in ["LineEdit", "TextEdit"]:
+		t.set_stylebox("normal", kind, Ui.panel("input"))
+		t.set_stylebox("read_only", kind, Ui.panel("input"))
+		t.set_stylebox("focus", kind, Ui.panel("input_focus"))
+		t.set_color("font_color", kind, Ui.INK)
+		t.set_color("font_selected_color", kind, Color.WHITE)
+		t.set_color("font_placeholder_color", kind, Ui.INK_MUTED if Settings.on("high_contrast") else Color("7d5f55"))
+		t.set_color("caret_color", kind, Ui.INK)
+		t.set_color("selection_color", kind, Color("3f609c"))
 	t.set_stylebox("panel", "ScrollContainer", StyleBoxEmpty.new())
 
 

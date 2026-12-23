@@ -379,11 +379,21 @@ impl Mind<'_> {
             if (n(B::Bathhouse) as f32) < pop / 80.0 {
                 out.push((41.0, B::Bathhouse));
             }
+            self.added_wishes(&mut out);
             self.wild_wishes(&mut out);
             self.military_wishes(&mut out);
             self.wonder_wish(&mut out);
         }
         out
+    }
+
+    /// What mods have added, as often as they ask for it.
+    fn added_wishes(&self, out: &mut Vec<Wish>) {
+        for k in B::in_play().filter(|k| k.wanted() > 0) {
+            if (self.count(k) as u32) < self.own.population / k.wanted() && self.all_done(k) {
+                out.push((44.0, k));
+            }
+        }
     }
 
     /// No unfinished building of this kind, whose effect we should wait for.

@@ -121,7 +121,7 @@ impl Sim {
         };
         let events = (a.events.iter())
             // Whom a town talks about is its own affair, in every era.
-            .filter(|e| e.kind != ChronicleKind::People || e.civ == Some(civ))
+            .filter(|e| !matches!(e.kind, ChronicleKind::People | ChronicleKind::Heroes) || e.civ == Some(civ))
             .filter(|e| open > 0 && e.tick <= open || public(e.kind) || e.civ.is_none_or(known))
             .cloned()
             .collect();

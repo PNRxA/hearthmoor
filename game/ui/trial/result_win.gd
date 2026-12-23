@@ -24,12 +24,13 @@ func _init(owner_hud: Hud, t: Dictionary, record: bool, before: Dictionary) -> v
 func build() -> void:
 	var id := str(_t["scenario"])
 	var d := Trials.def(id)
+	var open_end := str(d["contest"]) == "none"
 	var got := Trials.MEDALS.find(str(_t["medal"]))
 	Sound.play("victory" if got == 2 else ("deed" if got >= 0 else "notice_warning"))
 	var all := Ui.vbox(12)
 
 	# The verdict.
-	var title := Ui.label("%s!" % Db.label("medals", str(_t["medal"])) if got >= 0 else "No medal this time", "Title")
+	var title := Ui.label("%s!" % Db.label("medals", str(_t["medal"])) if got >= 0 else ("The story is told" if open_end else "No medal this time"), "Title")
 	var verdict := Ui.vbox(4, [title, Ui.para(str((d["endings"] as Array)[got + 1]), "")])
 	if _fallen:
 		verdict.add_child(Ui.para("Your last town is gone and your people have taken to the roads."))
@@ -64,9 +65,9 @@ func build() -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	if not _fallen:
 		row.add_child(Ui.button("Play on", "play", close, "PrimaryButton"))
-	if Game.is_hosting():
+	if Game.is_hosting() and not hud.trial_run:
 		row.add_child(Ui.button("Try again", "rotate", func() -> void:
-			Trials.again = id
+			Trials.again = id if id != Trials.ADDED else ScenarioWin.MADE + "?" + str(d["name"])
 			hud.leave_requested.emit(), "PrimaryButton" if _fallen else ""))
 	if _fallen:
 		var stay := Ui.button("Start afresh here", "town", func() -> void: hud.afresh_requested.emit(), "" if Game.is_hosting() else "PrimaryButton")
@@ -74,6 +75,10 @@ func build() -> void:
 		row.add_child(stay)
 	row.add_child(Ui.button("Leave", "exit", func() -> void: hud.leave_requested.emit()))
 	body.add_child(row)
+	if hud.trial_run:
+		var trying := Ui.para("This was only a trial, so the result does not count.")
+		trying.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		body.add_child(trying)
 	if Game.is_hosting() and Game.players().size() > 1:
 		var note := Ui.para("Trying again or leaving closes this world for everyone. It is saved for next time.")
 		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -83,7 +88,9 @@ func build() -> void:
 ## `[icon, what, how much]`
 func _facts(d: Dictionary) -> Array[Array]:
 	var own := Db.own()
-	var out: Array[Array] = [["objectives", "You reached", Trials.tally(d, int(_t["value"]))], ["time", "It took", Ui.ticks(float(_t["elapsed"]))]]
+	var out: Array[Array] = [["time", "It took", Ui.ticks(float(_t["elapsed"]))]]
+	if str(d["contest"]) != "none":
+		out.push_front(["objectives", "You reached", Trials.tally(d, int(_t["value"]))])
 	if _t["other"] is Dictionary:
 		var o: Dictionary = _t["other"]
 		out.append(["players", str(o["name"]), Trials.tally(d, int(o["value"])).replace(" in the smaller town", "")])

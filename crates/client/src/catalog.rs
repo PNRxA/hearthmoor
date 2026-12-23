@@ -105,8 +105,7 @@ fn unit(u: UnitKind) -> VarDictionary {
     for c in UnitClass::ALL {
         multipliers.set(c.id(), &d.class.versus(*c).to_variant());
     }
-    let trained_at = BuildingKind::ALL
-        .iter()
+    let trained_at = BuildingKind::in_play()
         .filter(|b| b.def().trains.contains(&u))
         .map(|b| b.id());
     dict_of! {
@@ -142,11 +141,10 @@ fn unit(u: UnitKind) -> VarDictionary {
 
 fn tech(t: Tech) -> VarDictionary {
     let d = t.def();
-    let buildings = BuildingKind::ALL
-        .iter()
+    let buildings = BuildingKind::in_play()
         .filter(|b| b.def().tech == Some(t))
         .map(|b| b.id());
-    let units = UnitKind::ALL.iter().filter(|u| u.def().tech == Some(t)).map(|u| u.id());
+    let units = UnitKind::in_play().filter(|u| u.def().tech == Some(t)).map(|u| u.id());
     let leads_to = Tech::ALL
         .iter()
         .filter(|o| o.def().requires.contains(&t))
@@ -197,8 +195,7 @@ fn house_tier((i, t): (usize, &HouseTier)) -> VarDictionary {
 }
 
 fn service(s: Service) -> VarDictionary {
-    let providers: Vec<_> = BuildingKind::ALL
-        .iter()
+    let providers: Vec<_> = BuildingKind::in_play()
         .filter(|b| b.def().services.contains(&s))
         .collect();
     dict_of! {
@@ -246,24 +243,25 @@ pub fn build() -> VarDictionary {
     let mut all = tables();
     crate::trial::catalogue(&mut all);
     crate::nature::catalog(&mut all);
+    crate::heroes::catalog(&mut all);
     all
 }
 
 fn tables() -> VarDictionary {
     dict_of! {
         "resources": list!(Resource, |r| { "desc": r.desc(), "base_price": r.base_price() }),
-        "buildings": dicts(BuildingKind::ALL.iter().map(|b| building(*b))),
-        "units": dicts(UnitKind::ALL.iter().map(|u| unit(*u))),
+        "buildings": dicts(BuildingKind::in_play().map(building)),
+        "units": dicts(UnitKind::in_play().map(unit)),
         "techs": dicts(Tech::ALL.iter().map(|t| tech(*t))),
         "policies": list!(Policy, |p| {
             "desc": p.def().desc, "age": p.def().age.id(), "effects": effects(p.def().effects),
         }),
         "cultures": list!(Culture, |c| {
             "desc": c.def().desc, "motto": c.def().motto, "leader": c.def().leader,
-            "effects": effects(c.def().effects), "town_names": strings(c.def().town_names.iter().copied()),
+            "effects": effects(c.def().effects), "town_names": strings(c.town_names().iter().copied()),
         }),
         "ages": list!(Age, |a| { "desc": age_desc(a), "techs_needed": a.techs_needed() }),
-        "dilemmas": dicts(Dilemma::ALL.iter().map(|d| dilemma(*d))),
+        "dilemmas": dicts(Dilemma::in_play().map(dilemma)),
         "house_tiers": dicts(HOUSE_TIERS.iter().enumerate().map(house_tier)),
         "taxes": list!(TaxRate, |t| {
             "desc": format!("{} of normal income, {:+.0} happiness", percent(t.income_mult()), t.happiness()),

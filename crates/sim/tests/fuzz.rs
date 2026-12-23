@@ -60,6 +60,9 @@ struct Known {
     offers: Vec<u32>,
     routes: Vec<u32>,
     agents: Vec<u32>,
+    heroes: Vec<u32>,
+    sites: Vec<(Quest, u32)>,
+    trips: Vec<u32>,
 }
 
 /// Orders about governors and towns.
@@ -120,6 +123,59 @@ fn whisper(d: &mut Dice, k: &Known, town: BuildingId) -> Command {
     }
 }
 
+/// Orders about heroes, relics and expeditions.
+fn quest(d: &mut Dice, k: &Known, building: BuildingId, unit: UnitId, to: CivId) -> Command {
+    let hero = PersonId(d.id(&k.heroes));
+    let heroes: Vec<PersonId> = match d.below(12) {
+        0 => vec![hero; 9_000],
+        1 => Vec::new(),
+        n => (0..n.min(4)).map(|_| PersonId(d.id(&k.heroes))).collect(),
+    };
+    let relic = d.pick(Relic::ALL);
+    let trip = d.id(&k.trips);
+    match d.below(15) {
+        0 | 1 => Command::HireHero,
+        2 if d.below(4) == 0 => Command::TurnAwayHero,
+        2 if d.below(4) == 0 => Command::RetireHero { hero },
+        2 | 3 => Command::LearnKnack { hero, second: d.flip() },
+        4 => Command::CarryRelic {
+            relic,
+            hero: if d.flip() { Some(hero) } else { None },
+        },
+        5 => Command::ShowRelic { relic, building },
+        6 => Command::GiveRelic { relic, to },
+        7 => Command::LeadSquad {
+            hero,
+            unit: if d.below(3) > 0 { Some(unit) } else { None },
+        },
+        8 if d.below(5) == 0 => Command::RecallExpedition { trip },
+        8 | 9 => Command::JoinExpedition { trip, heroes },
+        10 | 11 => Command::DecideExpedition {
+            trip,
+            step: d.next() as u8 % 5,
+            choice: d.next() as u8 % 5,
+        },
+        _ => {
+            let real = d.below(6) > 0 && !k.sites.is_empty();
+            let (quest, site) = if real {
+                let (q, s) = d.pick(&k.sites);
+                (q, Some(s))
+            } else {
+                (d.pick(Quest::ALL), if d.flip() { Some(d.id(&[])) } else { None })
+            };
+            let kit = (0..d.below(5)).map(|_| d.pick(Kit::ALL)).collect();
+            let open = d.flip();
+            Command::SendExpedition {
+                quest,
+                site,
+                heroes,
+                kit,
+                open,
+            }
+        }
+    }
+}
+
 fn random_command(d: &mut Dice, k: &Known, civs: usize) -> Command {
     let building = BuildingId(d.id(&k.buildings));
     let other = BuildingId(d.id(&k.buildings));
@@ -135,7 +191,7 @@ fn random_command(d: &mut Dice, k: &Known, civs: usize) -> Command {
         n => (0..n * 3).map(|_| d.tile(k.home)).collect(),
     };
     let at = d.pos(k.home);
-    match d.below(37) {
+    match d.below(41) {
         0..=3 => Command::Build {
             kind: d.pick(BuildingKind::ALL),
             at: d.tile(k.home),
@@ -233,7 +289,11 @@ fn random_command(d: &mut Dice, k: &Known, civs: usize) -> Command {
             route: RouteId(d.id(&k.routes)),
         },
         31 => {
-            let deal = match d.below(5) {
+            let deal = match d.below(6) {
+                5 => Deal::Relic {
+                    relic: d.pick(Relic::ALL),
+                    gold: d.pick(&[0, 30, 200, u32::MAX]),
+                },
                 0 => Deal::Peace,
                 1 => Deal::NonAggression,
                 2 => Deal::TradePact,
@@ -256,6 +316,7 @@ fn random_command(d: &mut Dice, k: &Known, civs: usize) -> Command {
             to,
         },
         34 | 35 => whisper(d, k, building),
+        37..=40 => quest(d, k, building, unit, to),
         _ => Command::SendGift {
             to,
             resource: d.pick(Resource::ALL),
@@ -310,7 +371,13 @@ fn mayhem(seed: u64) {
         for c in [2u16, 3] {
             let civ = CivId(c);
             let own = sim.own(civ);
+            let road = sim.heroes_for(civ);
             let known = Known {
+                heroes: road.heroes.iter().map(|h| h.id.0).collect(),
+                sites: road.sites.iter().map(|s| (s.quest, s.id)).collect(),
+                trips: (road.trips.iter().map(|t| t.id))
+                    .chain(road.invites.iter().map(|i| i.id))
+                    .collect(),
                 home: sim.capital(civ).unwrap_or(TilePos::new(60, 60)),
                 buildings: sim.buildings_for(civ).iter().map(|b| b.id.0).collect(),
                 units: sim.units_for(civ).iter().map(|u| u.id.0).collect(),

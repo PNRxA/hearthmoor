@@ -67,13 +67,15 @@ their edges and look the same stretched or tiled. Margins of 0 mean a fixed-size
 
 `icon/<category>/<id>` for content, one per id in `crates/content`:
 `resource, building, unit, class, tech, branch, policy, service, culture, age, season, weather, tax, terrain, feature, poi, category, dilemma, trait, plea, focus, project, deed, faith, tenet, faith_stance, mission, nature, fame,
-scenario, medal, map, temperament, might, pace, wildness, hazard, legend, legend_fate, beast, trouble, cover`,
+scenario, medal, map, temperament, might, pace, wildness, hazard, legend, legend_fate, beast, trouble, cover,
+calling, craft, knack, kit, slot, quest, relic`,
 plus `relation` (`war, neutral, non_aggression, allied`) and `effect` (the `Effect` variants in snake case: `food_output`, `gold_income`, ...).
 
 `icon/<id>` for verbs and status:
 
 - realm: `population housing workers builders happiness happy neutral unhappy angry health knowledge culture score land wealth might wonders upkeep storage protected fertility growth`
 - the wild: `wild aid tracks`
+- the road: `heroes expedition`
 - people: `folk family friends feud heart tomb statue gazette pin`
 - rulers: `crown human steward ai fallen host co_rule players governor prestige laurel faith agent captive`
 - diplomacy: `war peace alliance pact trade gift offer opinion`
@@ -84,6 +86,8 @@ plus `relation` (`war, neutral, non_aggression, allied`) and `effect` (the `Effe
 - building tools: `road bridge demolish wall repair priority grid overlay rotate`
 - orders: `move attack stop defend aggressive hold explore found_town disband rally train route embark disembark ship`
 - stats: `armor range speed vision`
+- the workshop, `icon/workshop/<id>`: what players make (`bench map scenario mod`), tools (`ground fill raise lower river clear start undo redo take_in give_away`) and
+  ways to mirror (`none left_right top_bottom both turned quarters`)
 - small controls: `close check cross lock unlock arrow_up arrow_down arrow_left arrow_right plus minus edit home here zoom_in zoom_out eye ping unknown`
 
 Aliases for stances match `Stance`: `aggressive`, `defend`, `hold`.
@@ -99,6 +103,7 @@ Aliases for stances match `Stance`: `aggressive`, `defend`, `hold`.
 | `portrait/agent_<n>` | 96x96 | 8 agents, `AGENT_FACES` in `crates/content/src/agent.rs` |
 | `portrait/adviser` | 96x96 | Mistress Quill of the guided first game |
 | `dilemma/<id>`, `scenario/<id>` | 192x128 | vignette, opaque; frame it with `inset` |
+| `scene/<id>` in the atlas `scenes` | 192x128 | vignette of an expedition, from `ui_scenes_heroes.py`; `Heroes.vignette(id)` frames it |
 | `cursor/<name>` | 32x32 | `default pointer grab build demolish attack move target forbidden`; `ox, oy` is the hotspot |
 | `logo` | 476x148 | transparent; flame, ivy and sparks included |
 

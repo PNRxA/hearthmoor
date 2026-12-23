@@ -99,20 +99,24 @@ impl Sim {
             };
             let Some(home) = self.find_range(kind) else { continue };
             let heads = f32::from(kind.def().herd) * self.nature.rng.range(0.55, 1.0);
-            self.nature.next_id += 1;
-            let herd = Herd {
-                id: self.nature.next_id,
-                kind,
-                heads,
-                leg: self.rest_at(home),
-                home: home as u32,
-                bold: 0,
-                calm: 0,
-                dam: None,
-                settled: false,
-            };
-            self.nature.herds.push(herd);
+            self.release(kind, home, heads);
         }
+    }
+
+    pub(super) fn release(&mut self, kind: Beast, home: usize, heads: f32) {
+        self.nature.next_id += 1;
+        let herd = Herd {
+            id: self.nature.next_id,
+            kind,
+            heads,
+            leg: self.rest_at(home),
+            home: home as u32,
+            bold: 0,
+            calm: 0,
+            dam: None,
+            settled: false,
+        };
+        self.nature.herds.push(herd);
     }
 
     /// Somewhere wild that suits a kind of beast.

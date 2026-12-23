@@ -1,0 +1,502 @@
+//! Reading what people wrote. A [`Page`] is a table that knows which file it is in and where, so that every complaint can say so. A
+//! mistake does not stop the reading: whoever made it wants to hear about all of them at once.
+
+use crate::limits;
+use hm_content::{Amount, Resource};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeSet,
+    fmt,
+};
+use toml::{Table, Value};
+
+/// Something that is wrong, and where.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    /// Empty if it is about no file in particular.
+    pub file: String,
+    /// `building.bakery.cost`, or empty for the whole file.
+    pub field: String,
+    /// A whole sentence.
+    pub what: String,
+}
+
+impl Problem {
+    pub fn new(file: &str, field: &str, what: impl Into<String>) -> Self {
+        Self {
+            file: file.into(),
+            field: field.into(),
+            what: what.into(),
+        }
+    }
+    pub fn plain(what: impl Into<String>) -> Self {
+        Self::new("", "", what)
+    }
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        for part in [&self.file, &self.field].into_iter().filter(|p| !p.is_empty()) {
+            write!(f, "{part}: ")?;
+        }
+        f.write_str(&self.what)
+    }
+}
+
+pub type Problems = Vec<Problem>;
+
+/// The complaints so far.
+#[derive(Default)]
+pub struct Desk(RefCell<Problems>);
+
+impl Desk {
+    pub fn complain(&self, p: Problem) {
+        let mut all = self.0.borrow_mut();
+        if all.len() < limits::PROBLEMS && !all.contains(&p) {
+            all.push(p);
+        }
+    }
+    pub fn is_clear(&self) -> bool {
+        self.0.borrow().is_empty()
+    }
+    /// What was read, unless there was something wrong with it.
+    pub fn sign<T>(self, done: T) -> Result<T, Problems> {
+        let all = self.0.into_inner();
+        if all.is_empty() { Ok(done) } else { Err(all) }
+    }
+}
+
+/// Definitions have to last as long as the game, see `hm_content::book`. A dry pen only adds up what they would take: everything is read
+/// once with a dry pen, and written with ink only if nothing was wrong and there is room for it.
+pub struct Pen {
+    wet: bool,
+    used: Cell<usize>,
+}
+
+impl Pen {
+    pub fn dry() -> Self {
+        Self {
+            wet: false,
+            used: Cell::new(0),
+        }
+    }
+    pub fn wet() -> Self {
+        Self {
+            wet: true,
+            ..Self::dry()
+        }
+    }
+    pub fn used(&self) -> usize {
+        self.used.get()
+    }
+    pub fn text(&self, s: String) -> &'static str {
+        self.used.set(self.used.get() + s.len());
+        if self.wet { Box::leak(s.into_boxed_str()) } else { "" }
+    }
+    pub fn list<T>(&self, v: Vec<T>) -> &'static [T] {
+        self.used.set(self.used.get() + std::mem::size_of_val(v.as_slice()));
+        if self.wet { Box::leak(v.into_boxed_slice()) } else { &[] }
+    }
+}
+
+/// Reads a file as TOML, after making sure that it is nothing to be afraid of.
+pub fn parse(file: &str, text: &[u8]) -> Result<Table, Problem> {
+    let wrong = |what: String| Problem::new(file, "", what);
+    if text.len() > limits::FILE {
+        let most = limits::FILE / 1024;
+        return Err(wrong(format!("This file is too large. It may have {most} KB at most.")));
+    }
+    let text = std::str::from_utf8(text).map_err(|_| wrong("This file is not UTF-8 text.".into()))?;
+    if depth(text) > limits::DEPTH {
+        return Err(wrong("There are too many brackets within brackets.".into()));
+    }
+    // `a.a.a.a = 1` makes a table for every dot.
+    if text.lines().any(|l| l.bytes().filter(|b| *b == b'.').count() > 200) {
+        return Err(wrong("There are too many dots in one line.".into()));
+    }
+    let table: Table = text.parse().map_err(|e: toml::de::Error| {
+        let line = e
+            .span()
+            .map_or(1, |s| text.get(..s.start).unwrap_or(text).matches('\n').count() + 1);
+        let why = e.message().lines().next().unwrap_or("it cannot be read").to_string();
+        wrong(format!("Line {line} is not proper TOML: {why}."))
+    })?;
+    let mut too_deep = false;
+    table.values().for_each(|v| measure(v, 1, &mut too_deep));
+    if too_deep {
+        return Err(wrong("There are too many tables within tables.".into()));
+    }
+    Ok(table)
+}
+
+/// The most brackets that are ever open at once. Those in texts count too, which does no harm.
+fn depth(text: &str) -> usize {
+    let (mut now, mut most) = (0usize, 0);
+    for b in text.bytes() {
+        match b {
+            b'[' | b'{' => {
+                now += 1;
+                most = most.max(now);
+            }
+            b']' | b'}' => now = now.saturating_sub(1),
+            // A bracket that stays open does so to the end of its table at the latest, and tables begin on lines of their own.
+            _ => {}
+        }
+    }
+    most
+}
+
+fn measure(v: &Value, level: usize, too_deep: &mut bool) {
+    if level > limits::DEPTH {
+        *too_deep = true;
+        return;
+    }
+    match v {
+        Value::Table(t) => t.values().for_each(|v| measure(v, level + 1, too_deep)),
+        Value::Array(a) => a.iter().for_each(|v| measure(v, level + 1, too_deep)),
+        _ => {}
+    }
+}
+
+/// Lower case letters, digits and underscores. Used for file names too, so nothing else gets through.
+pub fn is_id(s: &str) -> bool {
+    let ok = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+    (1..=limits::ID).contains(&s.len()) && s.starts_with(|c: char| c.is_ascii_lowercase()) && s.chars().all(ok)
+}
+
+/// What is wrong with a text, if anything.
+pub fn text_trouble(s: &str, most: usize) -> Option<String> {
+    // Marks that turn the direction of everything after them.
+    let sneaky =
+        |c: char| matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}');
+    let n = s.chars().count();
+    if n > most {
+        Some(format!("This text has {n} characters. There is room for {most}."))
+    } else if s.chars().any(|c| c.is_control() && c != '\n' || sneaky(c)) {
+        Some("This text has invisible control characters in it.".into())
+    } else if s.contains(['[', ']']) {
+        Some("Square brackets cannot be used in texts.".into())
+    } else {
+        None
+    }
+}
+
+/// A table in a file.
+pub struct Page<'a> {
+    desk: &'a Desk,
+    file: &'a str,
+    path: String,
+    table: &'a Table,
+    asked: RefCell<BTreeSet<&'static str>>,
+}
+
+impl<'a> Page<'a> {
+    pub fn new(desk: &'a Desk, file: &'a str, table: &'a Table) -> Self {
+        Self::at(desk, file, String::new(), table)
+    }
+    fn at(desk: &'a Desk, file: &'a str, path: String, table: &'a Table) -> Self {
+        Self {
+            desk,
+            file,
+            path,
+            table,
+            asked: RefCell::default(),
+        }
+    }
+    fn field(&self, key: &str) -> String {
+        match (self.path.as_str(), key) {
+            ("", k) => k.into(),
+            (p, "") => p.into(),
+            (p, k) => format!("{p}.{k}"),
+        }
+    }
+    /// Complains about a field, or about all of it if `key` is empty.
+    pub fn wrong(&self, key: &str, what: impl Into<String>) {
+        self.desk.complain(Problem::new(self.file, &self.field(key), what));
+    }
+    fn get(&self, key: &'static str) -> Option<&'a Value> {
+        self.asked.borrow_mut().insert(key);
+        self.table.get(key)
+    }
+    pub fn has(&self, key: &'static str) -> bool {
+        self.get(key).is_some()
+    }
+    /// Every key, for tables whose keys are names.
+    pub fn keys(&self) -> impl Iterator<Item = &'a str> + use<'a> {
+        self.table.keys().map(String::as_str)
+    }
+    /// Complains about everything nobody has asked for. Most of the time it is a slip of the pen.
+    pub fn done(self) {
+        let asked = self.asked.borrow();
+        for k in self.table.keys().filter(|k| !asked.contains(k.as_str())) {
+            let known: Vec<&str> = asked.iter().copied().collect();
+            let k: String = k.chars().take(limits::NAME).collect();
+            self.wrong(
+                &k,
+                format!(
+                    "There is no field of this name. The fields here are: {}.",
+                    known.join(", ")
+                ),
+            );
+        }
+    }
+
+    pub fn text(&self, key: &'static str, most: usize) -> Option<String> {
+        let v = self.get(key)?;
+        let Some(s) = v.as_str() else {
+            self.wrong(key, "This has to be a text in quotes.");
+            return None;
+        };
+        let s = s.trim();
+        if let Some(t) = text_trouble(s, most) {
+            self.wrong(key, t);
+            return None;
+        }
+        Some(s.to_string())
+    }
+    /// A text that has to be there.
+    pub fn needs_text(&self, key: &'static str, most: usize) -> String {
+        match self.text(key, most) {
+            Some(s) if !s.is_empty() => s,
+            Some(_) => {
+                self.wrong(key, "This text is empty.");
+                String::new()
+            }
+            None => {
+                self.missing(key);
+                String::new()
+            }
+        }
+    }
+    /// Complains if a field is not there.
+    pub fn needs(&self, key: &'static str) {
+        self.missing(key);
+    }
+    fn missing(&self, key: &'static str) {
+        if !self.table.contains_key(key) {
+            self.wrong(key, "This is missing.");
+        }
+    }
+    pub fn id(&self, key: &'static str) -> String {
+        let s = self.needs_text(key, limits::ID);
+        if !s.is_empty() && !is_id(&s) {
+            self.wrong(key, ID_RULE);
+        }
+        s
+    }
+    pub fn flag(&self, key: &'static str) -> bool {
+        match self.get(key) {
+            None => false,
+            Some(Value::Boolean(b)) => *b,
+            Some(_) => {
+                self.wrong(key, "This has to be true or false.");
+                false
+            }
+        }
+    }
+    pub fn num(&self, key: &'static str, least: f32, most: f32) -> Option<f32> {
+        self.number(key, self.get(key)?, least, most)
+    }
+    fn number(&self, key: &str, v: &Value, least: f32, most: f32) -> Option<f32> {
+        let n = match v {
+            Value::Integer(n) => *n as f32,
+            Value::Float(n) => *n as f32,
+            _ => {
+                self.wrong(key, "This has to be a number.");
+                return None;
+            }
+        };
+        // Written so that "not a number" fails as well.
+        if !(least..=most).contains(&n) {
+            self.wrong(key, format!("This has to be between {least} and {most}."));
+            return None;
+        }
+        Some(n)
+    }
+    pub fn whole(&self, key: &'static str, least: u32, most: u32) -> Option<u32> {
+        self.whole_number(key, self.get(key)?, least, most)
+    }
+    fn whole_number(&self, key: &str, v: &Value, least: u32, most: u32) -> Option<u32> {
+        let n = v.as_integer().and_then(|n| u32::try_from(n).ok());
+        let n = n.filter(|n| (least..=most).contains(n));
+        if n.is_none() {
+            self.wrong(
+                key,
+                format!("This has to be a whole number between {least} and {most}."),
+            );
+        }
+        n
+    }
+    pub fn seed(&self, key: &'static str) -> Option<u64> {
+        let n = self.get(key)?.as_integer().and_then(|n| u64::try_from(n).ok());
+        if n.is_none() {
+            self.wrong(key, "This has to be a whole number of 0 or more.");
+        }
+        n
+    }
+    /// Something with an id of its own.
+    pub fn pick<T>(&self, key: &'static str, find: impl Fn(&str) -> Option<T>, known: &[&str]) -> Option<T> {
+        self.found(key, self.get(key)?, &find, known)
+    }
+    fn found<T>(&self, key: &str, v: &Value, find: &impl Fn(&str) -> Option<T>, known: &[&str]) -> Option<T> {
+        let got = v.as_str().and_then(find);
+        if got.is_none() {
+            let known = known.join(", ");
+            self.wrong(
+                key,
+                format!("Nothing is known by this name. It has to be one of these: {known}."),
+            );
+        }
+        got
+    }
+    pub fn picks<T>(
+        &self,
+        key: &'static str,
+        most: usize,
+        find: impl Fn(&str) -> Option<T>,
+        known: &[&str],
+    ) -> Option<Vec<T>> {
+        let all = self.array(key, most)?;
+        Some(all.iter().filter_map(|v| self.found(key, v, &find, known)).collect())
+    }
+    fn array(&self, key: &'static str, most: usize) -> Option<&'a [Value]> {
+        let v = self.get(key)?;
+        let Some(a) = v.as_array() else {
+            self.wrong(key, "This has to be a list in square brackets.");
+            return None;
+        };
+        if a.len() > most {
+            self.wrong(key, format!("This list has {} entries. There may be {most}.", a.len()));
+            return None;
+        }
+        Some(a)
+    }
+    pub fn texts(&self, key: &'static str, most: usize, longest: usize) -> Option<Vec<String>> {
+        let mut out = Vec::new();
+        for v in self.array(key, most)? {
+            let s = v.as_str().map(str::trim).unwrap_or_default();
+            if s.is_empty() {
+                self.wrong(key, "Every entry has to be a text in quotes.");
+            } else if let Some(t) = text_trouble(s, longest) {
+                self.wrong(key, t);
+            } else {
+                out.push(s.to_string());
+            }
+        }
+        Some(out)
+    }
+    pub fn three(&self, key: &'static str, most: u32) -> Option<[u32; 3]> {
+        let a = self.array(key, 3)?;
+        if a.len() != 3 {
+            self.wrong(key, "This has to be three numbers: for bronze, silver and gold.");
+            return None;
+        }
+        let mut out = [0; 3];
+        for (o, v) in out.iter_mut().zip(a) {
+            *o = self.whole_number(key, v, 0, most)?;
+        }
+        Some(out)
+    }
+    /// `[x, y]`
+    pub fn place(&self, key: &'static str, w: u16, h: u16) -> Option<hm_protocol::TilePos> {
+        let a = self.array(key, 2)?;
+        let n = |i: usize| a.get(i).and_then(Value::as_integer).and_then(|n| u16::try_from(n).ok());
+        match (n(0), n(1)) {
+            (Some(x), Some(y)) if x < w && y < h => Some(hm_protocol::TilePos::new(x, y)),
+            _ => {
+                self.wrong(key, "This has to be a place on the map, such as [40, 25].");
+                None
+            }
+        }
+    }
+    pub fn page(&self, key: &'static str) -> Option<Page<'a>> {
+        self.sub(key, self.get(key)?)
+    }
+    fn sub(&self, key: &str, v: &'a Value) -> Option<Page<'a>> {
+        match v.as_table() {
+            Some(t) => Some(Page::at(self.desk, self.file, self.field(key), t)),
+            None => {
+                self.wrong(key, "This has to be a table with fields of its own.");
+                None
+            }
+        }
+    }
+    /// `[[key]]`, each with a number for the complaints, starting with 1.
+    pub fn pages(&self, key: &'static str, most: usize) -> Vec<Page<'a>> {
+        let all = self.array(key, most).unwrap_or(&[]);
+        let all = all.iter().enumerate();
+        all.filter_map(|(i, v)| self.sub(&format!("{key}[{}]", i + 1), v))
+            .collect()
+    }
+    /// `[key.name]` for any names that are ids.
+    pub fn named(&self, key: &'static str, most: usize) -> Vec<(&'a str, Page<'a>)> {
+        let Some(p) = self.page(key) else { return Vec::new() };
+        if p.table.len() > most {
+            self.wrong(
+                key,
+                format!("There are {} of these. There may be {most}.", p.table.len()),
+            );
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for (k, v) in p.table {
+            if !is_id(k) {
+                let k: String = k.chars().take(limits::NAME).collect();
+                p.wrong(&k, ID_RULE);
+            } else if let Some(sub) = p.sub(k, v) {
+                out.push((k.as_str(), sub));
+            }
+        }
+        out
+    }
+    /// `{ wood = 30, planks = 5 }`
+    pub fn goods(&self, key: &'static str, most: f32) -> Option<Vec<Amount>> {
+        let ids: Vec<&str> = Resource::ALL.iter().map(|r| r.id()).collect();
+        let all = self.counted(key, Resource::from_id, &ids)?;
+        let all = all.into_iter();
+        Some(
+            all.filter_map(|(r, at, v)| Some((r, self.number(&at, v, 0.0, most)?)))
+                .collect(),
+        )
+    }
+    /// `{ house = 3 }`
+    pub fn counts<T>(
+        &self,
+        key: &'static str,
+        most: u32,
+        find: impl Fn(&str) -> Option<T>,
+        known: &[&str],
+    ) -> Option<Vec<(T, u32)>> {
+        let all = self.counted(key, find, known)?.into_iter();
+        Some(
+            all.filter_map(|(k, at, v)| Some((k, self.whole_number(&at, v, 1, most)?)))
+                .collect(),
+        )
+    }
+    fn counted<T>(
+        &self,
+        key: &'static str,
+        find: impl Fn(&str) -> Option<T>,
+        known: &[&str],
+    ) -> Option<Vec<(T, String, &'a Value)>> {
+        let p = self.page(key)?;
+        let mut out = Vec::new();
+        for (k, v) in p.table {
+            let at = format!("{key}.{}", k.chars().take(limits::NAME).collect::<String>());
+            match find(k) {
+                Some(t) => out.push((t, at, v)),
+                None => {
+                    let known = known.join(", ");
+                    self.wrong(
+                        &at,
+                        format!("Nothing is known by this name. It has to be one of these: {known}."),
+                    );
+                }
+            }
+        }
+        Some(out)
+    }
+}
+
+pub const ID_RULE: &str = "A name for files and references may only have small letters a to z, digits and underscores, has to begin with a \
+                           letter, and has 32 characters at most.";

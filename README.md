@@ -43,6 +43,8 @@ a dedicated server that never sleeps.
 - **Six scenarios.** An endless winter, a trade race among islands, a siege, a town without farms, a rescue for two and a comeback from
   the ashes, each with three medals, alone or with friends.
 - **Worlds to choose from.** Continent, islands, two lands or highlands, the age you start in, how rivals and raiders behave, and the pace.
+- **Make your own.** A map editor and a scenario editor in the game, and mods made of plain text files that add buildings, soldiers and stories.
+  They cannot run anything. Friends who join get what they need from the server. [How it works](docs/MODDING.md).
 - **Neighbours.** Computer-led realms play by the same rules and through the same orders as you do. Raiders camp in the
   wilds, and can be turned off.
 
@@ -143,12 +145,13 @@ open and half speed.
 | `crates/content` | Every building, unit, technology and policy, as plain tables |
 | `crates/protocol` | What server and client say to each other |
 | `crates/sim` | The rules of the world: deterministic, without files, clocks or threads |
+| `crates/mods` | Maps, scenarios and mods made by players: reading, checking, editing and packing them |
 | `crates/server` | The WebSocket server, sessions and saves |
 | `crates/client` | The Godot extension: connection, world renderer and the server used for solo play |
 | `game` | The Godot project: interface, scenes and generated assets |
 | `tools` | Python scripts that draw all art and compose all sound |
 | `scripts` | Build, run and export |
-| `docs` | [Architecture](docs/ARCHITECTURE.md), [interface art](docs/ART.md), [hosting](docs/HOSTING.md) |
+| `docs` | [Architecture](docs/ARCHITECTURE.md), [interface art](docs/ART.md), [hosting](docs/HOSTING.md), [maps, scenarios and mods](docs/MODDING.md) |
 
 To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 

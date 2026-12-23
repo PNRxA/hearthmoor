@@ -6,6 +6,7 @@ extends SceneTree
 const SAVE := "Gamepad Test"
 ## The world of somebody else, which we join.
 const HOST := "Gamepad Test Host"
+const ROAD := "Gamepad Test Road"
 const TIMEOUT_MS := 60_000
 const WILD_CHOICES: Array[String] = ["mud_bill", "green_shoots", "cold_hearths", "dam_across_the_stream", "meet_stag", "meet_moss",
 	"meet_winter", "meet_alderman", "meet_fathom"]
@@ -111,15 +112,18 @@ func _initialize() -> void:
 	_bindings()
 	await _title()
 	await _rebinding()
+	await _workshop()
 	await _network()
 	await _opening()
 	await _errands()
 	await _windows()
 	await _wild()
+	await _heroes()
 	await _refreshing()
 	await _comfort()
 	main._leave()
 	await _frames(3)
+	await _road()
 	main.queue_free()
 	game.leave()
 	await _frames(3)
@@ -185,7 +189,7 @@ func _wheel(button: String, entry: String) -> void:
 
 ## Walks the cursor over a tile with the stick, then by single tiles.
 func _go_to(tile: Vector2i) -> void:
-	var view: Node = main._hud.view
+	var view: Node = main._hud.view if main._hud != null else main._editor.view
 	var there := func() -> bool:
 		var d := Vector2(tile) + Vector2(0.5, 0.5) - (view.pad_tile() as Vector2)
 		var v := d.limit_length(1.0) if d.length() > 1.0 else d * 0.6
@@ -915,6 +919,167 @@ func _wild() -> void:
 	main._hud._wild.refresh()
 
 
+## Everything about heroes with something of everything on it, by focus alone and in large letters. `_road` plays the real thing.
+func _heroes() -> void:
+	var heroes: GDScript = load("res://ui/heroes/heroes.gd")
+	var made_up: GDScript = load("res://tests/made_up.gd")
+	var other: int = game.civs().filter(func(c: Dictionary) -> bool: return int(c.id) != game.my_civ())[0].id
+	game.set_speed(0)
+	await _until(func() -> bool: return int(game.world().speed) == 0)
+	for scale: float in [1.0, 1.5]:
+		await _letters(scale)
+		var hud: Node = main._hud
+		var at := " at %d%%" % roundi(scale * 100.0)
+		heroes.pretend = made_up.world(game, other)
+		await _wheel("back", "Heroes")
+		var tabs: Control = nav.tabs_of(hud._windows[0])
+		for n in 3:
+			await _all_reachable("heroes, %s%s" % [tabs.selected, at])
+			_fits(hud._windows[0], "heroes" + at)
+			await _press("r1")
+			_held("heroes after turning a page" + at)
+		hud._close_all()
+		await _frames(2)
+		for w: Array in made_up.windows(hud, heroes.pretend):
+			hud.open_window(w[1])
+			await _all_reachable(str(w[0]) + at)
+			_fits(w[1], str(w[0]) + at)
+			(w[1] as Control).close()
+			await _frames(2)
+		heroes.pretend = {}
+		hud._road.refresh()
+		hud._close_all()
+	await _letters(1.0)
+	game.set_speed(1)
+
+
+## A hero from the first word to the end of an expedition, with nothing but the gamepad. The world runs fast, and stands still
+## while we walk through windows.
+func _road() -> void:
+	main._start_solo(ROAD, {"seed": 7, "size": 128, "ai_civs": 0, "raiders": false, "open": false, "wildness": "gentle", "lapse": 40})
+	if not await _until(func() -> bool: return main._hud != null and not game.my_buildings("town_center").is_empty()):
+		_fail("the road never began")
+		return
+	var hud: Node = main._hud
+	var heroes: GDScript = load("res://ui/heroes/heroes.gd")
+	var o := func() -> Dictionary: return heroes.own()
+	# Places are found by looking around.
+	await _frames(10)
+	for i in 6:
+		await _press("right")
+		if hud._selection.has_units() and game.my_units("scout").has(hud._selection._units._ids[0]):
+			break
+	await _wheel("l2", "Explore")
+	await _press("east")
+	_check(await _until(func() -> bool: return not o.call().sites.is_empty()), "a scout finds an old place")
+	_check(await _until(func() -> bool: return o.call().get("asking") != null), "somebody asks to be a hero")
+	if o.call().get("asking") == null:
+		return
+	await _still(true)
+	_check(hud._road._button.visible, "which can be seen at the top of the screen")
+	await _clear_screen()
+	await _wheel("back", "Heroes")
+	var page: Control = hud._windows[0]._pages["band"]
+	await _all_reachable("somebody at the door")
+	_check(not page._hire.disabled, "the first hero is within our means")
+	await _walk_to(page._hire, "heroes")
+	await _press("south")
+	_check(await _until(func() -> bool: return o.call().heroes.size() == 1), "they are welcome")
+	_check(await _until(func() -> bool: return nav.stops().any(func(c: Control) -> bool: return str(c.get_meta("nav_id", "")).begins_with("hero "))), "and are on the list")
+	_held("the list of heroes")
+	while tabs_page(hud._windows[0]) != "roads":
+		await _press("r1")
+	var hero: Dictionary = o.call().heroes[0]
+	var near: Array = o.call().sites.filter(func(s: Dictionary) -> bool: return not bool(s.spent) and str(s.needs).is_empty())
+	near.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.way) < int(b.way))
+	_check(not near.is_empty(), "there is an old place to go to")
+	if near.is_empty():
+		return
+	await _choose("plan %s %d" % [near[0].quest, int(near[0].id)], "expeditions")
+	var plan: Control = nav.scope()
+	_check(plan.get_script() == load("res://ui/heroes/plan_win.gd"), "a place opens the plan")
+	await _all_reachable("the plan")
+	_check(plan._go.disabled, "nobody goes before somebody is chosen")
+	await _choose("goes %d" % int(hero.id), "the plan")
+	await _choose("kit ropes", "the plan")
+	_check(plan._party == [int(hero.id)] and plan._kit == ["ropes"], "who goes and what they pack is ours to say")
+	await _walk_to(plan._go, "the plan")
+	await _press("south")
+	_check(await _until(func() -> bool: return o.call().trips.size() == 1), "they set out")
+	await _press("east")
+	_check(hud._windows.is_empty(), "back closes the page")
+	# Every scene is answered on the page that comes up by itself.
+	var answered := 0
+	while answered < 4:
+		await _still(false)
+		if not await _until(func() -> bool: return o.call().trips.is_empty() or not heroes.deciding().is_empty()):
+			_fail("the road goes on for ever")
+			return
+		if o.call().trips.is_empty():
+			break
+		await _still(true)
+		if hud._road._scene == null:
+			# Something else was open. The button at the top leads there.
+			await _clear_screen()
+			await _press("down")
+			await _walk_to(hud._road._button, "screen")
+			await _press("south")
+		var scene: Control = hud._road._scene
+		_check(scene != null, "a scene comes up")
+		if scene == null:
+			return
+		await _press("south")
+		_check(scene._left != null, "and is not answered by accident")
+		await create_timer(0.8).timeout
+		await _all_reachable("a scene")
+		await _choose("choice 0", "a scene")
+		answered += 1
+		_check(await _until(func() -> bool: return not is_instance_valid(scene) or scene._left == null), "and it tells how it went")
+		if is_instance_valid(scene) and hud._windows.has(scene):
+			await _frames(3)
+			_held("how it went")
+			await _press("south")
+			_check(hud._road._scene == null, "one press goes on")
+	_check(answered > 0, "something happened on the way")
+	_check(await _until(func() -> bool: return o.call().past.size() == 1), "the story is kept")
+	await _still(true)
+	await _clear_screen()
+	await _wheel("back", "Heroes")
+	while tabs_page(hud._windows[0]) != "roads":
+		await _press("r1")
+	await _choose("past %d" % int(o.call().past[0].tick), "expeditions")
+	_check(nav.scope().get_script() == load("res://ui/heroes/tale_win.gd"), "and can be read again")
+	await _all_reachable("the tale")
+	hud._close_all()
+	main._leave()
+	await _frames(3)
+
+
+## Stops the world or lets it go on.
+func _still(on: bool) -> void:
+	game.set_speed(0 if on else 1)
+	await _until(func() -> bool: return (int(game.world().speed) == 0) == on)
+
+
+## Puts away whatever came up by itself.
+func _clear_screen() -> void:
+	for i in 10:
+		if nav.scope() == null:
+			break
+		await create_timer(0.8).timeout
+		await _press("east" if main._hud._dilemma == null else "south")
+	await _frames(3)
+	_check(nav.scope() == null, "the screen is clear")
+
+
+## Walks to what has this name and presses it.
+func _choose(id: String, where: String) -> void:
+	var there: Array = nav.stops().filter(func(c: Control) -> bool: return str(c.get_meta("nav_id", "")) == id)
+	_check(not there.is_empty(), "%s: there is '%s'" % [where, id])
+	if not there.is_empty() and await _walk_to(there[0], where):
+		await _press("south")
+
+
 ## Another size of letters. The screen is made anew once the settings are closed.
 func _letters(scale: float) -> void:
 	main._hud.open_window(load("res://ui/menu/settings_win.gd").new())
@@ -1087,8 +1252,247 @@ func _click(at: Vector2) -> void:
 
 # --- Helpers -----------------------------------------------------------------------
 
+# --- Made by players ------------------------------------------------------------------
+
+func _pick_in(box: Control, text: String) -> Button:
+	for b: Button in box.find_children("*", "Button", true, false):
+		if b.is_visible_in_tree() and (b.text == text or b.accessibility_name == text):
+			return b
+	_fail("there is no button '%s'" % text)
+	return null
+
+
+## Walks to a button of the window on top and presses it.
+func _do(text: String) -> void:
+	await _frames(2)
+	var b := _pick_in(nav.scope(), text)
+	if b != null and await _walk_to(b, text):
+		await _press("south")
+		await _frames(3)
+
+
+## Holds the brush down on the way from one tile to another.
+func _stroke(from: Vector2i, to: Vector2i) -> void:
+	await _go_to(from)
+	_button("south", true)
+	await _frames(2)
+	await _go_to(to)
+	_button("south", false)
+	await _frames(3)
+
+
+## Draws a map from nothing, plays on it, saves it, and then writes a scenario for it. All with the gamepad.
+func _workshop() -> void:
+	# The class is not known yet when this is compiled.
+	var shop := func(what: String, args: Array = []) -> Variant: return ClassDB.class_call_static.callv(["Workshop", what] + args)
+	for id: String in ["ab", "cd"]:
+		shop.call("delete", ["map", id])
+		shop.call("delete", ["scenario", id])
+	await _press("down")
+	await _do_title("Workshop")
+	await _do("New map")
+	await _all_reachable("a new map")
+	var win: Control = nav.scope()
+	nav.focus(win._name)
+	await _press("south")
+	await _write("ab")
+	await _press("start")
+	_check(win._name.text.to_lower() == "ab", "the map has a name: %s" % win._name.text)
+	# Only bare land can be this small.
+	if await _walk_to(win._land.button(""), "bare land"):
+		await _press("south")
+	for i in 4:
+		if await _walk_to(win._wide.minus, "width"):
+			await _press("south")
+		if await _walk_to(win._high.minus, "height"):
+			await _press("south")
+	await _do("Begin")
+	_check(await _until(func() -> bool: return main._editor != null), "the map editor opens")
+	if main._editor == null:
+		return
+	var ed: Node = main._editor
+	await _frames(10)
+	var at := func(tile: Vector2i) -> Dictionary: return shop.call("look_at", [tile])
+	var state := func() -> Dictionary: return shop.call("map_state")
+	_check(state.call().w == 64 and state.call().h == 64, "a small one: %s" % state.call())
+	_check(ed.findings.any(func(f: Dictionary) -> bool: return f.fatal), "without a starting place it cannot be played")
+	# The cursor paints.
+	await _wheel("l2", "Woods and deposits")
+	_check(ed.tools.tool == "growth", "the wheel hands over a tool")
+	await _wheel("r2", "3")
+	_check(ed.tools.size_now == 3, "and a brush")
+	await _stroke(Vector2i(26, 26), Vector2i(36, 26))
+	var woods := 0
+	for x in range(26, 37):
+		woods += int(at.call(Vector2i(x, 26)).feature == "forest")
+	_check(woods >= 4, "a stroke of the cursor plants woods: %d" % woods)
+	_check(state.call().can_undo and not state.call().can_redo, "one that can be undone")
+	await _press("l1")
+	_check(at.call(Vector2i(30, 26)).feature == "none" and not state.call().can_undo, "all at once")
+	await _press("r1")
+	_check(state.call().can_undo and not state.call().can_redo, "and done again")
+	# Everything around the map.
+	await _press("north")
+	_check(nav.in_hud, "north goes to the tools")
+	await _all_reachable("the map editor")
+	if await _walk_to(ed.tools._mirror.button("left_right"), "the mirror"):
+		await _press("south")
+	_check(state.call().symmetry == "left_right", "the mirror is on")
+	await _press("east")
+	_check(not nav.in_hud and main._editor == ed, "back leads to the map")
+	# A map without a starting place is refused, and says why.
+	await _wheel("back", "Try it out")
+	_check(main._hud == null and main._editor == ed, "nobody can play on a map without a starting place")
+	await _wheel("l2", "Starting places")
+	await _go_to(Vector2i(16, 32))
+	await _press("south")
+	_check(state.call().starts == 2, "one press puts down a starting place, and the mirror another: %s" % state.call().starts)
+	await _go_to(Vector2i(16, 32))
+	await _press("west")
+	_check(ed.tools.tool == "start", "west takes up what is there")
+	await _wheel("l2", "Paint the ground")
+	await _press("up")
+	await _wheel("back", "How to draw a map")
+	await _all_reachable("help for the map editor")
+	await _press("east")
+	await _wheel("back", "Name and description")
+	await _all_reachable("about this map")
+	await _press("east")
+	await _wheel("back", "Make the land anew")
+	await _all_reachable("make the land anew")
+	await _press("east")
+	_check(state.call().starts == 2 and not state.call().saved, "looking at windows changes nothing")
+	await _press("start")
+	await _all_reachable("the menu of the map editor")
+	await _do("Save")
+	_check(state.call().saved and state.call().id == "ab", "it is saved: %s" % state.call())
+	# To play and back again.
+	await _wheel("back", "Try it out")
+	_check(await _until(func() -> bool: return main._hud != null and not game.my_buildings("town_center").is_empty()), "the map can be played at once")
+	if main._hud == null:
+		return
+	_check(main._editor == null and game.lobby().get("map_size", 64) in [64, Vector2i(64, 64)], "on this very map")
+	await _until(func() -> bool: return nav.scope() == null)
+	await _press("start")
+	await _do("Back to the workshop")
+	_check(await _until(func() -> bool: return main._editor != null), "and back to the drawing board")
+	if main._editor == null:
+		return
+	ed = main._editor
+	await _frames(10)
+	_check(state.call().saved and state.call().starts == 2, "where all is as it was")
+	_check(game.list_saves().all(func(s: Dictionary) -> bool: return not str(s.name).contains("ab")), "nothing of it is kept")
+	# Leaving with something unsaved asks first.
+	await _wheel("l2", "Clear away")
+	await _wheel("l2", "Woods and deposits")
+	await _stroke(Vector2i(24, 40), Vector2i(28, 40))
+	_check(not state.call().saved, "there is something new")
+	await _press("start")
+	await _do("Back to the Workshop")
+	_check(main._editor == ed, "which would be lost")
+	await _all_reachable("leave without saving")
+	await _do("Save and leave")
+	_check(await _until(func() -> bool: return main._editor == null and main._menu != null and main._menu._win != null), "back in the Workshop")
+	await _frames(10)
+	_check(main._menu._win._cards.has("ab"), "where the map is on the list")
+	await _all_reachable("the workshop")
+	await _write_scenario(shop)
+	for id: String in ["ab", "cd"]:
+		shop.call("delete", ["map", id])
+		shop.call("delete", ["scenario", id])
+
+
+func _do_title(text: String) -> void:
+	var b: Button = main._menu._column.get_children().filter(func(c: Button) -> bool: return c.text == text)[0]
+	if await _walk_to(b, "title"):
+		await _press("south")
+		await _frames(3)
+
+
+## Chooses from a drop-down list.
+func _choose_from(list: OptionButton, text: String) -> void:
+	if list == null or not await _walk_to(list, "the list with %s" % text):
+		return
+	await _press("south")
+	await _do(text)
+
+
+func _write_scenario(shop: Callable) -> void:
+	await _press("r1")
+	await _do("New scenario")
+	var win: Control = nav.scope()
+	var table: GDScript = load("res://ui/workshop/scenario_editor.gd")
+	_check(win.get_script() == table, "the scenario editor opens")
+	if win.get_script() != table:
+		return
+	await _all_reachable("scenario, story")
+	var name: LineEdit = win._sheet.find_children("*", "LineEdit", true, false)[0]
+	nav.focus(name)
+	await _press("south")
+	for i in name.text.length():
+		await _press("west")
+	await _write("cd")
+	await _press("start")
+	_check(str(table.form.name).to_lower() == "cd", "it has a name: %s" % table.form.name)
+	# A long text opens the letters as well.
+	var long: Control = win._sheet.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n.get_script() == load("res://ui/workshop/long_text.gd"))[0]
+	if await _walk_to(long, "a long text"):
+		await _press("south")
+		nav.focus(nav.scope()._field)
+		await _press("south")
+		await _write("hi")
+		await _press("start")
+		await _do("Save")
+		_check(str(table.form.get("tagline", "")).to_lower() == "hi", "a long text can be written: %s" % table.form.get("tagline"))
+	await _press("r1")
+	await _all_reachable("scenario, world")
+	await _choose_from(win._sheet.find_children("*", "OptionButton", true, false)[0], "Ab" if shop.call("entry", ["map", "ab"]).name == "Ab" else "ab")
+	_check(table.form.get("map") == "ab", "it is played on our map: %s" % table.form.get("map"))
+	await _press("r1")
+	await _all_reachable("scenario, realms")
+	await _do("Add a realm")
+	await _all_reachable("another realm")
+	await _do("Done")
+	_check(table.form.get("realm", []).size() == 1, "there is another realm")
+	await _press("r1")
+	await _all_reachable("scenario, goal")
+	await _do("A race")
+	_check(table.form.contest.kind == "race", "it is a race")
+	await _all_reachable("scenario, a race")
+	await _press("r1")
+	await _do("Add an event")
+	await _all_reachable("an event")
+	var event: Control = nav.scope()
+	var lists: Array = event.find_children("*", "OptionButton", true, false)
+	await _choose_from(lists[lists.size() - 1], "It is left to chance")
+	_check(table.form.happening[0].then.has("chance"), "chance has a hand in it: %s" % table.form.happening[0])
+	await _all_reachable("an event with a chance")
+	await _press("east")
+	_check(nav.scope() == win, "back to the scenario")
+	await _press("r1")
+	await _all_reachable("scenario, check")
+	await _until(func() -> bool: return not win._dirty)
+	_check(win._problems.is_empty(), "nothing is wrong with it: %s" % [win._problems])
+	await _do("Save")
+	_check(table.saved and table.id == "cd", "it is saved as %s" % table.id)
+	await _do("Try it out")
+	_check(await _until(func() -> bool: return main._hud != null and not game.my_buildings("town_center").is_empty()), "the scenario can be played at once")
+	if main._hud == null:
+		return
+	await _frames(10)
+	for i in 5:
+		if nav.scope() != null:
+			await _press("east")
+	await _press("start")
+	await _do("Back to the workshop")
+	_check(await _until(func() -> bool: return main._menu != null and nav.scope() != null and nav.scope().get_script() == table), "and back to the scenario")
+	await _press("east")
+	await _press("east")
+	_check(main._menu._win == null, "and back to the title")
+
+
 func _forget() -> void:
-	for name: String in [SAVE, HOST]:
+	for name: String in [SAVE, HOST, ROAD]:
 		if game.list_saves().any(func(s: Dictionary) -> bool: return s.name == name):
 			game.delete_save(name)
 

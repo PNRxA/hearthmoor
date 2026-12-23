@@ -35,6 +35,12 @@ pub(super) fn page_text(p: &Person, page: usize) -> String {
             "thing",
             UnitKind::from_index(at).map_or_else(String::new, |k| k.name().to_lowercase()),
         ),
+        TookToRoad => (
+            "thing",
+            Calling::from_index(at).map_or_else(String::new, |k| k.name().to_lowercase()),
+        ),
+        CameBack => ("place", Quest::from_index(at).map_or("", |q| q.name()).to_string()),
+        FoundRelic => ("thing", Relic::from_index(at).map_or("", |r| r.name()).to_string()),
         Famed => ("thing", Fame::from_index(at).map_or("", |f| f.name()).to_string()),
         _ => ("name", Name(t.with).text()),
     };
@@ -150,6 +156,7 @@ impl Sim {
             }
             Duty::Govern => GOVERNOR.title.into(),
             Duty::Errands => AGENT.title.into(),
+            Duty::Hero => p.calling().map_or(HERO.title, Calling::name).into(),
             Duty::Free => match self.gangs(c).iter().find(|g| g.0 == p.id) {
                 Some(g) => {
                     work = Some(BuildingId(g.1));
@@ -305,14 +312,17 @@ impl Sim {
         all.sort_by_key(|s| (s.id, s.statue));
         (all.into_iter())
             .map(|s| {
-                let table = words(s.fame, s.fell, s.statue);
+                let table = words(s.fame, s.calling, s.fell, s.statue);
                 let name = s.name.text();
                 StoneView {
                     id: PersonId(s.id),
                     at: s.at,
                     statue: s.statue,
                     look: s.look,
-                    title: s.fame.map_or("", |f| f.name()).into(),
+                    title: (s.calling.map(|c| c.name()))
+                        .or(s.fame.map(|f| f.name()))
+                        .unwrap_or("")
+                        .into(),
                     words: fill(table[usize::from(s.words) % table.len()], &[("name", &name)]),
                     name,
                     age: s.age,

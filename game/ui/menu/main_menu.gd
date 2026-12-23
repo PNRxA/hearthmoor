@@ -4,6 +4,8 @@ extends Control
 
 signal start_solo(save_name: String, opts: Dictionary)
 signal join_server(address: String, password: String)
+## The map on the desk of the workshop is to be worked on.
+signal edit_map
 
 ## Of each choice.
 const WIDTH := 270.0
@@ -61,6 +63,7 @@ func _fill_column(saves: Array[Dictionary]) -> void:
 	_add("Scenarios", "scenarios", func() -> void: _open(ScenarioWin.new(self)))
 	if not saves.is_empty():
 		_add("Load Game", "save", func() -> void: _open(LoadGame.new(self)))
+	_add("Workshop", "workshop/bench", open_workshop.bind("map"))
 	_add("Join Game", "players", func() -> void: _open(JoinGame.new(self)))
 	_add("Settings", "settings", func() -> void: _open(SettingsWin.new()))
 	_add("Credits", "score", func() -> void: _open(CreditsWin.new()))
@@ -103,6 +106,20 @@ func _open(w: Win) -> void:
 	w.closed.connect(close_window)
 	_make_room()
 	add_child(w)
+
+
+## What players make themselves. `kind` is "map", "scenario" or "mod".
+func open_workshop(kind: String) -> void:
+	_open(WorkshopWin.new(self, kind))
+
+
+## Goes on with the scenario that was being written.
+func write_scenario() -> void:
+	(_win as WorkshopWin).write("", true)
+
+
+func in_workshop() -> bool:
+	return _win is WorkshopWin
 
 
 func _make_room() -> void:

@@ -267,6 +267,20 @@ impl Sim {
         true
     }
 
+    /// A danger that a story has called for. Nothing happens in a tame world, or where it cannot strike.
+    pub(crate) fn danger(&mut self, c: usize, h: Hazard) {
+        let (Some(wild), Some(town)) = (self.wildness(), self.capital(CivId(c as u16))) else {
+            return;
+        };
+        let Some((_, at)) = self.chance_of(c, h, town.center()) else {
+            return;
+        };
+        let near = |e: &Event| !e.over && e.at.center().dist(at.center()) < e.radius + h.def().radius;
+        if !self.nature.hazards.iter().any(near) {
+            self.foretell(h, at, wild.bite() * self.ripeness(c));
+        }
+    }
+
     /// Older and richer realms can take a little more.
     fn ripeness(&self, c: usize) -> f32 {
         let civ = &self.civs[c];

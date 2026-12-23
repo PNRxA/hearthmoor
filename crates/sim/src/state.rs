@@ -116,7 +116,7 @@ pub(crate) struct Civ {
     pub met: BTreeSet<u16>,
     pub nags: BTreeMap<Nag, u64>,
     /// Kinds of building ever completed, as a bit mask.
-    pub built: u64,
+    pub built: u128,
     pub best_house: u8,
 
     pub trades: u32,
@@ -540,3 +540,6 @@ pub(crate) struct Market {
     pub trend: Stock,
     pub history: Vec<Vec<f32>>,
 }
+
+/// `Civ::built` has a bit for every kind.
+const _: () = assert!(BuildingKind::COUNT <= u128::BITS as usize);

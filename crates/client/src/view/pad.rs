@@ -137,6 +137,10 @@ impl Stage {
     pub fn press_pad(&mut self, m: &mut Mirror, down: bool) {
         self.aim_pad();
         self.update_hover(m);
+        if self.controls.mode == Mode::Paint && !down {
+            self.release_at(m);
+            return;
+        }
         let Some(tile) = self.controls.hover.tile.filter(|_| down) else {
             return;
         };
@@ -161,7 +165,7 @@ impl Stage {
                 self.press_at(m, tile);
                 self.controls.set_shift(false);
             }
-            Mode::Target(_) => self.press_at(m, tile),
+            Mode::Target(_) | Mode::Paint => self.press_at(m, tile),
             Mode::Select => {
                 self.press_at(m, tile);
                 self.release_at(m);

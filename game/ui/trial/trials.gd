@@ -5,7 +5,9 @@ extends RefCounted
 
 const PATH := "user://records.cfg"
 const MEDALS: Array[String] = ["bronze", "silver", "gold"]
-const PLACES: Array[String] = ["1st", "2nd", "3rd", "4th", "5th", "6th"]
+const PLACES: Array[String] = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th", "13th", "14th", "15th", "16th"]
+## What the catalogue calls a scenario that a player has made, while a world with one is open.
+const ADDED := "added_scenario"
 ## Finished games that were counted, so that opening one again does not count it twice.
 const REMEMBERED := 60
 
@@ -13,11 +15,14 @@ const REMEMBERED := 60
 static var world := ""
 ## The scenario whose card the title screen should show at once, for another try.
 static var again := ""
+## The world is only being tried out from the workshop, so its results do not count.
+static var draft := false
 
 
 ## Off to a world. A `fresh` one may have the name of one that was deleted, and is taught from the start.
-static func enter(name: String, fresh: bool) -> void:
+static func enter(name: String, fresh: bool, only_trying := false) -> void:
 	world = name
+	draft = only_trying
 	if fresh:
 		Guide.forget()
 
@@ -32,13 +37,45 @@ static func def(id: String) -> Dictionary:
 	return Db.entry("scenarios", id)
 
 
-## Scenarios in the order of their cards.
+## The scenarios of the game, in the order of their cards.
 static func all() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for d: Dictionary in Db.list("scenarios"):
-		if not bool(d["lesson"]):
+		if not bool(d["lesson"]) and str(d["id"]) != ADDED:
 			out.append(d)
 	return out
+
+
+## The scenarios players have made that can be played, as entries of the workshop. Those of mods are called `mod/scenario`.
+static func made() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e: Dictionary in Workshop.list("scenario"):
+		if (e["problems"] as Array).is_empty():
+			out.append({"id": e["id"], "name": e["name"], "map": e.get("map"), "sample": e["sample"]})
+	for m: Dictionary in Workshop.list("mod"):
+		for s: Dictionary in m.get("scenarios", []):
+			out.append({"id": s["id"], "name": s["name"], "map": null})
+	return out
+
+
+## A scenario as it is written in its file, in the words of the catalogue, so that the same screens can show it.
+static func from_file(f: Dictionary) -> Dictionary:
+	var endings: Dictionary = f.get("endings", {})
+	var contest: Dictionary = f.get("contest", {})
+	var race := str(contest.get("kind", "")) == "race"
+	var marks := PackedInt32Array([0, 0, 0])
+	var three: Variant = contest.get("minutes" if race else "marks")
+	if three is Array:
+		for i in mini(3, (three as Array).size()):
+			marks[i] = int((three as Array)[i])
+	var of := str(contest.get("of", ""))
+	var counted := Db.label("resources" if str(contest.get("counts")) == "stock" else "buildings", of) if not of.is_empty() else ""
+	return {"id": ADDED, "name": str(f.get("name", "")), "desc": str(f.get("tagline", "")), "setup": str(f.get("setup", "")),
+		"goal": str(f.get("goal", "")), "twist": str(f.get("twist", "")), "hint": str(f.get("hint", "")),
+		"endings": ["nothing", "bronze", "silver", "gold"].map(func(k: String) -> String: return str(endings.get(k, ""))),
+		"tally": str(contest.get("counts", "people")), "of": counted, "contest": "none" if contest.is_empty() else ("race" if race else "bell"),
+		"amount": int(contest.get("goal", 0)), "marks": marks, "minutes": marks[0] if race else int(contest.get("minutes", 0)),
+		"rivals": int((f.get("world", {}) as Dictionary).get("rivals", 0)), "lesson": false}
 
 
 ## A name for a new world that is not taken yet.
@@ -54,6 +91,9 @@ static func fresh_name(base: String) -> String:
 static func picture(id: String, height := 128.0) -> Control:
 	var pic := TextureRect.new()
 	pic.texture = Ui.sprite("ui", "scenario/" + id)
+	if pic.texture == null:
+		pic.texture = Ui.icon("workshop/scenario")
+		pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	pic.custom_minimum_size = Vector2(height * 1.5, height)
@@ -80,7 +120,50 @@ static func tally(d: Dictionary, value: int) -> String:
 			return "%s place" % PLACES[clampi(value - 1, 0, PLACES.size() - 1)] if value > 0 else "No place yet"
 		"waves":
 			return "1 attack seen off" if value == 1 else "%d attacks seen off" % value
+		"stock":
+			return "%s in store: %s" % [d["of"], Ui.num(value)]
+		"buildings":
+			return "%s: %d" % [d["of"], value]
+		"techs":
+			return "1 technology" if value == 1 else "%d technologies" % value
+		"land":
+			return "%s tiles of land" % Ui.num(value)
+		"camps":
+			return "1 camp cleared" if value == 1 else "%d camps cleared" % value
+		"sites":
+			return "1 site explored" if value == 1 else "%d sites explored" % value
+		"score":
+			return "Score %s" % Ui.num(value)
 	return ""
+
+
+## The same where there is little room.
+static func short_tally(d: Dictionary, value: int) -> String:
+	if str(d["contest"]) == "race":
+		var goal := int(d["amount"])
+		match str(d["tally"]):
+			"trade_gold":
+				return "%s of %s gold" % [Ui.num(value), Ui.num(goal)]
+			"people":
+				return "%s of %s people" % [Ui.num(value), Ui.num(goal)]
+			"stock", "buildings":
+				return "%s: %s of %s" % [d["of"], Ui.num(value), Ui.num(goal)]
+			"techs":
+				return "%d of %d technologies" % [value, goal]
+			"land":
+				return "%s of %s tiles" % [Ui.num(value), Ui.num(goal)]
+			"camps":
+				return "%d of %d camps" % [value, goal]
+			"sites":
+				return "%d of %d sites" % [value, goal]
+			"score":
+				return "Score: %s of %s" % [Ui.num(value), Ui.num(goal)]
+	match str(d["tally"]):
+		"least_people":
+			return "%d people" % value
+		"trade_gold":
+			return "%s gold" % Ui.num(value)
+	return tally(d, value)
 
 
 ## What a medal takes, in words.
@@ -96,11 +179,15 @@ static func mark(d: Dictionary, medal: int) -> String:
 			return "%s place" % PLACES[m - 1] + (" or better" if m > 1 else "")
 		"least_people":
 			return "%d people in each" % m
-	return "%d people" % m
+		"people":
+			return "%d people" % m
+	return tally(d, m)
 
 
 ## How long a game takes at most.
 static func length(d: Dictionary) -> String:
+	if str(d["contest"]) == "none":
+		return "as long as you like"
 	return "%d minutes" % int(d["minutes"]) if int(d["minutes"]) > 0 else "about 30 minutes"
 
 
@@ -108,6 +195,19 @@ static func length(d: Dictionary) -> String:
 
 ## `{medal: 0..2 or -1, value, ticks, runs}`, or empty if this was never played to the end.
 static func best(id: String) -> Dictionary:
+	return best_of(def(id))
+
+
+## Those of players share an id, so what counts is what they are called and what they ask for.
+static func _slot(d: Dictionary) -> String:
+	var id := str(d["id"])
+	return id if id != ADDED else "made_" + str([d["name"], d["tally"], d["of"], d["contest"], d["amount"], d["marks"]]).md5_text()
+
+
+static func best_of(d: Dictionary) -> Dictionary:
+	if d.is_empty():
+		return {}
+	var id := _slot(d)
 	var file := ConfigFile.new()
 	if file.load(PATH) != OK or not file.has_section_key("best", id):
 		return {}
@@ -148,13 +248,17 @@ static func _note(file: ConfigFile, list: String, t: Dictionary) -> void:
 static func record(t: Dictionary) -> bool:
 	if counted(t):
 		return false
-	var id := str(t["scenario"])
-	var old := best(id)
+	var d := def(str(t["scenario"]))
+	var id := _slot(d)
+	var old := best_of(d)
 	var file := ConfigFile.new()
 	file.load(PATH)
 	_note(file, "done", t)
 	var new := {"medal": MEDALS.find(str(t["medal"])), "value": int(t["value"]), "ticks": int(t["elapsed"]), "runs": int(old.get("runs", 0)) + 1}
-	var better := old.is_empty() or beats(def(id), new, old)
+	if draft:
+		# Not even that it was played, for its next trial is another world.
+		return false
+	var better := old.is_empty() or beats(d, new, old)
 	if not better:
 		new = old.merged({"runs": new["runs"]}, true)
 	file.set_value("best", id, new)

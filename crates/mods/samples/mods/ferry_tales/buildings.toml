@@ -1,0 +1,38 @@
+# A new building with a picture of its own.
+[building.ferry_bakery]
+name = "Ferry Bakery"
+about = "Bakes with whatever the river brings. People queue for the smell alone, and stay for the gossip."
+category = "industry"
+size = 2
+cost = { wood = 60, stone = 40, gold = 20 }
+build_seconds = 35
+strength = 260
+workers = 3
+upkeep = 1.0
+recipe = { uses = { wood = 3 }, makes = { food = 13 }, seconds = 20 }
+services = ["leisure"]
+radius = 7
+tech = "milling"
+looks_like = "tavern"
+picture = "ferry_bakery"
+# Computer realms build one for every 60 citizens.
+citizens_for_each = 60
+
+# A new building that looks like one of the game.
+[building.boathouse]
+name = "Ferry Boathouse"
+about = "Oars on the left, boathooks on the right, and nobody touches the good rope."
+category = "military"
+size = 3
+cost = { wood = 120, stone = 40 }
+build_seconds = 45
+strength = 480
+upkeep = 1.5
+on_shore = true
+trains = ["boathook_guard"]
+looks_like = "barracks"
+
+# A building of the game with other numbers.
+[change.well]
+cost = { stone = 14 }
+about = "Clean water for the houses around it. In this world the ferrymen help to dig."

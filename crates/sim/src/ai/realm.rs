@@ -292,6 +292,10 @@ impl Mind<'_> {
                     let margin = 1.08 - feeling.clamp(-40.0, 60.0) / 400.0;
                     self.can_spare(take) && self.worth(give) >= self.worth(take) * margin
                 }
+                Deal::Relic { gold, .. } => {
+                    let fair = RELIC_WORTH * (0.8 + feeling.clamp(-40.0, 60.0) / 200.0);
+                    *gold as f32 <= fair && self.can_spare(&[(Resource::Gold, *gold)])
+                }
             };
             self.out.push(Command::Respond { offer: o.id, accept });
         }

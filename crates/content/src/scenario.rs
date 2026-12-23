@@ -1,8 +1,11 @@
 //! Short games with a setup, a goal and a twist. What is not in this table is in `scenario.rs` of the simulation.
 
-use crate::{Age, Amount, BuildingKind, MapKind, Pace, RaiderMight, Resource::*, Tech, Temperament, Wildness};
+use crate::{
+    Age, Amount, BuildingKind, Culture, Happening, MapKind, Pace, RaiderMight, Resource, Resource::*, Tech,
+    Temperament, Wildness, book,
+};
 
-kinds! {
+kinds_with_room! {
     Scenario {
         LongWinter = "long_winter", "The Long Winter";
         GoldenIsles = "golden_isles", "The Golden Isles";
@@ -11,6 +14,9 @@ kinds! {
         TwoHearths = "two_hearths", "Two Hearths";
         LastEmber = "last_ember", "The Last Ember";
         FirstHearth = "first_hearth", "First Hearth";
+    }
+    + spare {
+        Added = "added_scenario";
     }
 }
 
@@ -35,6 +41,20 @@ pub enum Tally {
     Rank,
     /// Attacks seen off.
     Waves,
+    /// Of one resource in the stores.
+    Stock(Resource),
+    /// Finished buildings of one kind.
+    Buildings(BuildingKind),
+    /// Technologies known.
+    Techs,
+    /// Tiles inside the borders.
+    Land,
+    /// Raider camps cleared.
+    Camps,
+    /// Ruins, shrines and the like that have been explored.
+    Sites,
+    /// Points of the realm's score.
+    Score,
 }
 
 /// How a scenario is won. Marks are for bronze, silver and gold.
@@ -50,6 +70,20 @@ pub enum Contest {
     },
     /// Attacks wiped out before the town hall is sacked for the first time.
     Siege([u32; 3]),
+}
+
+/// A realm that is there from the beginning, or the one kept for the player. Only in scenarios made by players.
+#[derive(Clone, Copy, Debug)]
+pub struct RealmDef {
+    pub name: &'static str,
+    pub culture: Culture,
+    /// Which of the starting places of the map.
+    pub start: Option<u16>,
+    /// On top of what everybody starts with.
+    pub gifts: &'static [Amount],
+    pub lore: &'static [Tech],
+    /// What it thinks of the founder at first, -100 to 100.
+    pub opinion: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -92,6 +126,13 @@ pub struct ScenarioDef {
     /// Buildings the founder has sworn off.
     pub banned: &'static [BuildingKind],
     pub winter: bool,
+
+    // Only in scenarios made by players
+    /// Rivals by name. If there are fewer than `rivals`, the rest are left to chance.
+    pub realms: &'static [RealmDef],
+    /// The starting place kept for the first founder.
+    pub start: Option<u16>,
+    pub happenings: &'static [Happening],
 }
 
 impl ScenarioDef {
@@ -107,7 +148,8 @@ impl ScenarioDef {
     }
 }
 
-const PLAIN: ScenarioDef = ScenarioDef {
+/// Also what a player's scenario starts from.
+pub const PLAIN_SCENARIO: ScenarioDef = ScenarioDef {
     tagline: "",
     setup: "",
     goal: "",
@@ -132,6 +174,9 @@ const PLAIN: ScenarioDef = ScenarioDef {
     works: &[],
     banned: &[],
     winter: false,
+    realms: &[],
+    start: None,
+    happenings: &[],
 };
 
 impl Scenario {
@@ -140,9 +185,23 @@ impl Scenario {
         matches!(self, Scenario::FirstHearth)
     }
 
-    pub const fn def(self) -> &'static ScenarioDef {
+    /// As this world has it: the open book first, and the table below if there is none.
+    pub fn def(self) -> &'static ScenarioDef {
+        match book::open() {
+            Some(b) => &b.scenarios[self.index()].1,
+            None => self.usual(),
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match book::open() {
+            Some(b) => b.scenarios[self.index()].0,
+            None => self.usual_name(),
+        }
+    }
+    /// As it is in the game as it comes.
+    pub const fn usual(self) -> &'static ScenarioDef {
         use BuildingKind as B;
-        const T: &[ScenarioDef; Scenario::COUNT] = &[
+        const T: &[ScenarioDef; Scenario::ALL.len()] = &[
             ScenarioDef {
                 tagline: "The snow came early and forgot to leave.",
                 setup: "A young village, a decent store of food and a sky the colour of old pewter. The elders say spring \
@@ -164,7 +223,7 @@ impl Scenario {
                 seed: 12,
                 raiders: Some(RaiderMight::Timid),
                 winter: true,
-                ..PLAIN
+                ..PLAIN_SCENARIO
             },
             ScenarioDef {
                 tagline: "Five harbours, one very large chest.",
@@ -196,7 +255,7 @@ impl Scenario {
                 age: Age::Bronze,
                 lore: &[Tech::Trade, Tech::Weaving, Tech::Sailing],
                 gifts: &[(Planks, 120.0), (Cloth, 20.0), (Gold, 80.0)],
-                ..PLAIN
+                ..PLAIN_SCENARIO
             },
             ScenarioDef {
                 tagline: "They are coming. They have brought friends.",
@@ -233,7 +292,7 @@ impl Scenario {
                     (B::Quarry, 1),
                     (B::Storehouse, 1),
                 ],
-                ..PLAIN
+                ..PLAIN_SCENARIO
             },
             ScenarioDef {
                 tagline: "Your grandmother swore an oath. It covers turnips.",
@@ -257,7 +316,7 @@ impl Scenario {
                 minutes: 45,
                 banned: &[B::Farm, B::Pasture],
                 gifts: &[(Gold, 60.0)],
-                ..PLAIN
+                ..PLAIN_SCENARIO
             },
             ScenarioDef {
                 tagline: "A chain of two links, and one of them is damp.",
@@ -280,7 +339,7 @@ impl Scenario {
                 rivals: 1,
                 temperament: Temperament::Gentle,
                 gifts: &[(Food, 150.0), (Wood, 150.0), (Stone, 60.0)],
-                ..PLAIN
+                ..PLAIN_SCENARIO
             },
             ScenarioDef {
                 tagline: "There was a realm here. There could be again.",
@@ -304,7 +363,7 @@ impl Scenario {
                 rivals: 4,
                 age: Age::Bronze,
                 protection_minutes: 15,
-                ..PLAIN
+                ..PLAIN_SCENARIO
             },
             ScenarioDef {
                 tagline: "A quiet valley, a kind neighbour and somebody to explain it all.",
@@ -319,9 +378,12 @@ impl Scenario {
                 raiders: Some(RaiderMight::Timid),
                 protection_minutes: 60,
                 gifts: &[(Wood, 60.0), (Stone, 45.0), (Planks, 26.0), (Food, 60.0), (Gold, 20.0)],
-                ..PLAIN
+                ..PLAIN_SCENARIO
             },
         ];
+        if self.is_spare() {
+            return &PLAIN_SCENARIO;
+        }
         &T[self as usize]
     }
 }

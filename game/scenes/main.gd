@@ -1,5 +1,5 @@
 extends Node
-## Switches between the title screen, the lobby and the running game as the connection changes.
+## Switches between the title screen, the map editor, the lobby and the running game as the connection changes.
 
 const WORLD := "res://scenes/world.tscn"
 
@@ -16,6 +16,9 @@ var _password := ""
 var _leaving := false
 ## The solo world being played: its name and options.
 var _solo: Array = []
+var _editor: MapEditor
+## What is being tried out from the workshop: "map", "scenario" or "". Leaving the world goes back to it.
+var _bench := ""
 ## Why the last choice in the lobby did not work.
 var _refusal := ""
 
@@ -36,19 +39,85 @@ func _ready() -> void:
 	_show_menu()
 
 
+## Where we are when no world is open: usually the title screen, but whoever tried out their own work goes back to it.
+func _go_home() -> void:
+	if _editor != null:
+		return
+	var bench := _bench
+	_bench = ""
+	if bench == "map" and Workshop.has_map():
+		_open_editor()
+		return
+	_show_menu()
+	if bench == "scenario":
+		_menu.open_workshop("scenario")
+		_menu.write_scenario()
+
+
 func _show_menu() -> void:
 	_clear_game()
 	_clear_lobby()
+	_show_backdrop()
+	if _menu == null:
+		_menu = MainMenu.new()
+		_menu.start_solo.connect(_start_solo)
+		_menu.join_server.connect(_join_server)
+		_menu.edit_map.connect(_open_editor)
+		_menu_root.add_child(_menu)
+
+
+func _show_backdrop() -> void:
 	if _backdrop_layer == null:
 		_backdrop_layer = CanvasLayer.new()
 		_backdrop_layer.layer = 5
 		_backdrop_layer.add_child(Backdrop.new())
 		add_child(_backdrop_layer)
-	if _menu == null:
-		_menu = MainMenu.new()
-		_menu.start_solo.connect(_start_solo)
-		_menu.join_server.connect(_join_server)
-		_menu_root.add_child(_menu)
+
+
+func _clear_backdrop() -> void:
+	if _backdrop_layer != null:
+		_backdrop_layer.queue_free()
+		_backdrop_layer = null
+
+
+# --- The map editor ---------------------------------------------------------
+
+## Shows the map that lies on the desk of the workshop.
+func _open_editor() -> void:
+	_clear_game()
+	_clear_lobby()
+	_clear_menu()
+	_clear_backdrop()
+	_world = (load(WORLD) as PackedScene).instantiate()
+	add_child(_world)
+	_add_editor()
+
+
+func _add_editor() -> void:
+	_editor = MapEditor.new(_world as Node2D)
+	_editor.leave_requested.connect(func() -> void:
+		_close_editor()
+		Workshop.close_map()
+		_show_menu()
+		_menu.open_workshop("map"))
+	_editor.try_requested.connect(func(opts: Dictionary) -> void:
+		_close_editor()
+		_show_backdrop()
+		_start_solo("", opts))
+	_editor.restyle_requested.connect(func() -> void:
+		remove_child(_editor)
+		_editor.queue_free()
+		_add_editor())
+	add_child(_editor)
+
+
+func _close_editor() -> void:
+	_editor.queue_free()
+	_editor = null
+	_clear_game()
+
+
+# --- Worlds -------------------------------------------------------------------
 
 
 func _start_solo(save_name: String, opts: Dictionary) -> void:
@@ -58,7 +127,8 @@ func _start_solo(save_name: String, opts: Dictionary) -> void:
 	var again := opts.duplicate()
 	again.erase("new")
 	_solo = [save_name, again]
-	Trials.enter(save_name, opts.has("new"))
+	_bench = "" if not opts.has("draft") else ("scenario" if opts.has("draft_scenario") else "map")
+	Trials.enter(save_name, opts.has("new"), not _bench.is_empty())
 	Game.set_profile(Settings.text("name"), Settings.text("culture"))
 	Game.start_solo(save_name, opts)
 
@@ -66,6 +136,7 @@ func _start_solo(save_name: String, opts: Dictionary) -> void:
 func _join_server(address: String, password: String) -> void:
 	_address = address
 	_password = password
+	_bench = ""
 	Trials.enter(address, false)
 	_leaving = false
 	Game.set_profile(Settings.text("name"), Settings.text("culture"))
@@ -89,7 +160,7 @@ func _on_state(state: String) -> void:
 		"offline":
 			_overlay.close()
 			if _leaving or _hud == null:
-				_show_menu()
+				_go_home()
 
 
 func _on_lobby(info: Dictionary) -> void:
@@ -122,19 +193,21 @@ func _on_failed(reason: String) -> void:
 		_refusal = reason
 		return
 	if _hud == null:
-		_show_menu()
+		_go_home()
 	if _notice != null:
 		_notice.queue_free()
 		_notice = null
 	var retry := func() -> void:
 		if _address.is_empty():
-			_show_menu()
+			_go_home()
 		else:
 			_join_server(_address, _password)
-	var actions: Array[Array] = [["Main menu", _show_menu, _address.is_empty()]]
+	var actions: Array[Array] = [["Main menu", _go_home, _address.is_empty()]]
+	if _editor != null or _menu != null and _menu.in_workshop():
+		actions = [["Back to work", _go_home, true]]
 	if not _address.is_empty():
 		actions.push_front(["Try again", retry, true])
-	_notice = NoticeWin.new("Connection lost" if _hud != null else "Could not connect", reason, actions)
+	_notice = NoticeWin.new("Connection lost" if _hud != null else ("This world cannot be opened" if _address.is_empty() else "Could not connect"), reason, actions)
 	Navigator.unasked(_notice)
 	var dim := ColorRect.new()
 	dim.color = Color(Ui.INK, 0.5)
@@ -152,9 +225,7 @@ func _enter_game() -> void:
 	_clear_lobby()
 	if _hud != null:
 		return
-	if _backdrop_layer != null:
-		_backdrop_layer.queue_free()
-		_backdrop_layer = null
+	_clear_backdrop()
 	_world = (load(WORLD) as PackedScene).instantiate()
 	add_child(_world)
 	_add_hud()
@@ -162,6 +233,7 @@ func _enter_game() -> void:
 
 func _add_hud() -> void:
 	_hud = Hud.new(_world as Node2D)
+	_hud.trial_run = not _bench.is_empty()
 	_hud.leave_requested.connect(_leave)
 	_hud.afresh_requested.connect(_start_afresh)
 	_hud.restyle_requested.connect(_renew_hud)
@@ -184,11 +256,15 @@ func _leave() -> void:
 	_leaving = true
 	Game.leave()
 	_overlay.close()
-	_show_menu()
+	_go_home()
 
 
 ## Goes back into the same world, where a fallen ruler founds a new realm.
 func _start_afresh() -> void:
+	if not _bench.is_empty():
+		# Nothing of it was kept, so there is no world to go back into.
+		_leave()
+		return
 	_leave()
 	if _address.is_empty():
 		_start_solo(str(_solo[0]), _solo[1] as Dictionary)

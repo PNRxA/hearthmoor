@@ -5,7 +5,7 @@ use super::{
     art::Art,
     batch::{Batch, Quad, Tint},
     camera::Camera,
-    comfort,
+    comfort, editing,
     effects::{Effects, Noise},
     ground::Ground,
     ground::team_of,
@@ -14,6 +14,7 @@ use super::{
     overlay::Overlay,
     perf, placement,
     preview::{Preview, draw_selected},
+    road::Road,
     scene::{self, Ctx, Layers, T, tile_px},
     ships,
     sky::Sky,
@@ -94,6 +95,7 @@ pub struct Stage {
     pub options: Options,
     ambient: Ambient,
     wild: Wild,
+    road: Road,
     pub street: Street,
     layers: Layers,
     labels: Labels,
@@ -144,6 +146,7 @@ impl Stage {
         ground.add_fog(parent);
         let top = Batch::new(parent, &mat, false);
         let wild = Wild::new(&art);
+        let road = Road::load(&art);
         Self {
             art,
             sky: Sky::default(),
@@ -155,6 +158,7 @@ impl Stage {
             options: Options::default(),
             ambient: Ambient::default(),
             wild,
+            road,
             street: Street::default(),
             layers: Layers {
                 flat,
@@ -221,7 +225,10 @@ impl Stage {
         self.camera.jump(start);
         // Or the cursor of a gamepad would drag the view back to where it was.
         self.send_pad(start);
-        self.controls.set_mode(Mode::Select);
+        // Another map on the desk is still for drawing on.
+        if self.controls.mode != Mode::Paint || m.my_civ.is_some() {
+            self.controls.set_mode(Mode::Select);
+        }
         self.controls.select(Selection::None);
         self.colors.clear();
         self.roads.clear();
@@ -317,6 +324,7 @@ impl Stage {
             self.greet_ships(m, dt);
             self.controls.prune(m);
             self.update_hover(m);
+            self.go_on_drawing(m);
         }
         self.refresh_overlay(m, dt);
 
@@ -583,6 +591,7 @@ impl Stage {
             let _span = perf::span("view.ambient");
             self.ambient.draw(&c, l);
             self.wild.draw(&c, l);
+            self.road.draw(&c, l, &self.wild);
             self.street.draw(&c, l);
         }
         self.effects
@@ -592,6 +601,7 @@ impl Stage {
             ambient::weather(&c, l);
         }
         draw_selected(&c, &self.controls, l);
+        let trouble = editing::draw(&c, &self.controls, l);
         if let Some(p) = &preview {
             p.draw(&c, self.refused, l);
         }
@@ -631,6 +641,9 @@ impl Stage {
         self.refused = (self.refused - dt).max(0.0);
         if let Some(p) = preview {
             self.controls.report(p.verdict);
+        }
+        if let Some(v) = trouble {
+            self.controls.report(v);
         }
         asks
     }

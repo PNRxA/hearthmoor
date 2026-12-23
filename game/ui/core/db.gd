@@ -14,6 +14,11 @@ func _ready() -> void:
 	# Autoloads connect first, so every listener after us sees the new state.
 	Game.own_updated.connect(_own_changed)
 	Game.state_changed.connect(func(_state: String) -> void: _own_changed())
+	# A world with mods brings a book of its own.
+	Game.book_changed.connect(func() -> void:
+		_lists = {}
+		_by_id = {}
+		_own_changed())
 
 
 func _own_changed() -> void:

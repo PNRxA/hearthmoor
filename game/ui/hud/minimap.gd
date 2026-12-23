@@ -97,6 +97,12 @@ func _draw_map() -> void:
 			var war := str(c["relation"]) == "war"
 			_map.draw_string_outline(get_theme_default_font(), p + Vector2(5, 5), "x" if war else "o", HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.font_px(16), 4, Ui.INK)
 			_map.draw_string(get_theme_default_font(), p + Vector2(5, 5), "x" if war else "o", HORIZONTAL_ALIGNMENT_LEFT, -1, Ui.font_px(16), Ui.CREAM)
+	for s: Dictionary in Heroes.own().get("sites", []):
+		if not bool(s["spent"]):
+			_diamond(((Vector2(s["at"] as Vector2i) + Vector2(0.5, 0.5) - w.position) * k).round(), 3.0, Ui.GOLD)
+	for p: Dictionary in Game.parties():
+		if int(p["civ"]) == Game.my_civ():
+			_diamond((((p["pos"] as Vector2) - w.position) * k).round(), 4.0, Ui.CREAM)
 	var r := Rect2(((_cam.position - w.position) * k).round(), (_cam.size * k).round())
 	_map.draw_rect(r.grow(1), Ui.INK, false, 1.0)
 	_map.draw_rect(r, Ui.CREAM, false, 1.0)
@@ -108,6 +114,13 @@ func _draw_map() -> void:
 		var at := (((p["at"] as Vector2) - w.position) * k).round()
 		_map.draw_rect(Rect2(at - Vector2(radius, radius), Vector2(radius, radius) * 2.0), p["color"] as Color, false, 2.0)
 		_map.draw_rect(Rect2(at - Vector2(2, 2), Vector2(4, 4)), p["color"] as Color)
+
+
+## Old places and our parties. The shape is enough to tell them from towns.
+func _diamond(at: Vector2, r: float, color: Color) -> void:
+	for part: Array in [[r + 1.0, Ui.INK], [r - 1.0, color]]:
+		var n := float(part[0])
+		_map.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -n), at + Vector2(n, 0), at + Vector2(0, n), at + Vector2(-n, 0)]), part[1] as Color)
 
 
 func _on_ping(from: String, color: int, at: Vector2) -> void:

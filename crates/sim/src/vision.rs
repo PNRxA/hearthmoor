@@ -53,6 +53,9 @@ impl Sim {
                 self.stamp(&mut sight, u.pos, r);
             }
         }
+        for (at, r) in self.party_eyes(c) {
+            self.stamp(&mut sight, at, r * fog);
+        }
         for (at, r) in self.watched(c) {
             self.stamp(&mut sight, at, r);
         }

@@ -1,0 +1,65 @@
+[mood.free_ferry]
+name = "The free ferry"
+effects = { trade = 10, happiness = 3 }
+
+[mood.long_way_round]
+name = "The long way round"
+effects = { trade = -8 }
+
+[mood.warm_bread]
+name = "Warm bread for everyone"
+effects = { happiness = 6 }
+
+[story.ferryman]
+name = "The Ferryman's Purse"
+text = "The ferryman has carried everybody for forty years and never raised his fare. Now the boat leaks, and so does he, a little, when he speaks of it."
+when = { people_at_least = 14 }
+# The picture is that of this story of the game.
+looks_like = "debt_repaid"
+
+[[story.ferryman.answer]]
+text = "Pay for a new boat"
+price = { wood = 40, gold = 25 }
+then = { mood = { id = "free_ferry", minutes = 12 }, later = { story = "ferryman_returns", minutes = 10 } }
+result = "The new boat is launched with a song and a small bump. From now on nobody pays to cross."
+
+[[story.ferryman.answer]]
+text = "Let him raise the fare"
+then = { gives = { gold = 30 }, mood = { id = "long_way_round", minutes = 6 } }
+result = "He raises it by one coin and apologises to every single passenger. Some of them walk to the bridge instead."
+
+[story.ferryman_returns]
+name = "What the Ferryman Knew"
+text = "The ferryman ties up his boat, sits down in your hall and unfolds a map. Forty years of passengers talk a lot, it turns out, and he has listened."
+only_as_sequel = true
+looks_like = "wandering_scholar"
+
+[[story.ferryman_returns.answer]]
+text = "Study the map with him"
+then = { reveals = 45, knowledge = 40 }
+result = "Every cove, every ford and every aunt in the valley is on it."
+
+[[story.ferryman_returns.answer]]
+text = "Ask where the gold is"
+then = { chance = { percent = 50, then = { gives = { gold = 90 } }, otherwise = { raiders = 1 } } }
+result = "He sighs, turns the map over and points. It was that sort of question."
+
+[story.burnt_loaves]
+name = "The Burnt Loaves"
+text = "The bakery has burnt a whole batch. The baker calls it dark bread, and asks whether anybody of importance would like to be seen eating it."
+when = { owns = { ferry_bakery = 1 }, happiness_at_most = 80 }
+looks_like = "harvest_festival"
+
+[[story.burnt_loaves.answer]]
+text = "Eat a loaf in public"
+then = { mood = { id = "warm_bread", minutes = 10 } }
+result = "You chew for a long time. By the evening dark bread is the fashion."
+
+[[story.burnt_loaves.answer]]
+text = "Feed it to the pigs"
+then = { gives = { food = 25 } }
+result = "The pigs are delighted. The baker is not, but gets over it."
+
+# This story of the game is told in other words here.
+[change.old_tree]
+text = "An oak older than the town stands where the road to the ferry should go. The carpenters look at it with love, and so does everyone else."

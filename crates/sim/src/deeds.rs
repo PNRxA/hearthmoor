@@ -68,6 +68,8 @@ impl Sim {
             SagaGoal::Agents => civ.life.cloak.agents.len() as u32,
             SagaGoal::Weathered => self.weathered(c),
             SagaGoal::Sightings => self.sightings(c),
+            SagaGoal::Heroes => self.heroes_count(c),
+            SagaGoal::Expeditions => self.expeditions_done(c),
         }
     }
 
@@ -80,6 +82,7 @@ impl Sim {
             SagaGoal::Wonders => (BuildingKind::ALL.iter().filter(|k| k.is_wonder()))
                 .any(|k| !self.buildings.iter().any(|b| b.kind == *k && b.done)),
             SagaGoal::Weathered => self.wildness().is_some(),
+            SagaGoal::Heroes | SagaGoal::Expeditions => self.heroes_on(),
             // Once every beast has been dealt with there is nothing left to see.
             SagaGoal::Sightings => self.sightings(c) >= step.amount || self.beasts_at_large(),
             _ => true,
@@ -153,6 +156,7 @@ impl Sim {
             Deed::NobodySawAThing => civ.life.cloak.done,
             Deed::ComeHighWater => self.times_helped(c),
             Deed::FriendsWithTeeth => self.legends_settled(c),
+            Deed::TheFirstHearth => u32::from(self.first_at_fire() == Some(id)),
         }
     }
 
@@ -186,6 +190,7 @@ impl Sim {
         match d {
             Deed::QuietRoads => self.cfg.raiders,
             Deed::ComeHighWater | Deed::FriendsWithTeeth => self.wildness().is_some(),
+            Deed::TheFirstHearth => self.heroes_on(),
             _ => true,
         }
     }

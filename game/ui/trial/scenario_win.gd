@@ -3,6 +3,8 @@ extends Win
 ## The scenarios as cards, and what the chosen one is about.
 
 const CARD := Vector2(202, 176)
+## In front of the ids of scenarios that players have made.
+const MADE := "made:"
 
 var _menu: MainMenu
 var _cards: Dictionary = {}
@@ -26,9 +28,21 @@ func build() -> void:
 	_grid.add_theme_constant_override("h_separation", 6)
 	_grid.add_theme_constant_override("v_separation", 6)
 	for d in Trials.all():
-		var card := _card(d)
-		_cards[str(d["id"])] = card
-		_grid.add_child(card)
+		var id := str(d["id"])
+		var best := Trials.best(id)
+		var medal := int(best.get("medal", -1))
+		var note := Trials.length(d).trim_prefix("about ").replace("minutes", "min")
+		_add_card(id, str(d["name"]), "%s %s" % [d["desc"], d["goal"]], Ui.sprite("ui", "scenario/" + id), note, medal)
+	for e in Trials.made():
+		var id := MADE + str(e["id"])
+		var pic: Texture2D = Workshop.picture(str(e["map"])) if e["map"] != null else null
+		var d := Trials.from_file(Workshop.scenario(str(e["id"])))
+		var note := Trials.length(d).trim_prefix("about ").replace("minutes", "min") if str(d["contest"]) != "none" else ""
+		_add_card(id, str(e["name"]), "An example that came with the game." if bool(e.get("sample", false)) else "Made by a player.",
+			pic if pic != null else Ui.icon("workshop/scenario"), note, int(Trials.best_of(d).get("medal", -1)))
+		# After a game we only know what it was called.
+		if _chosen == MADE + "?" + str(e["name"]):
+			_chosen = id
 	var left := Ui.scroll(_grid)
 	left.size_flags_stretch_ratio = 2.0
 	cols.add_child(left)
@@ -57,34 +71,36 @@ func _fit_cards() -> void:
 	_grid.columns = clampi(int((room + 6.0) / (CARD.x + 6.0)), 1, 3)
 
 
-func _card(d: Dictionary) -> Button:
-	var id := str(d["id"])
+func _add_card(id: String, title: String, about: String, picture: Texture2D, note: String, medal: int) -> void:
 	var b := Ui.button("", "", _choose.bind(id), "CardButton")
 	b.toggle_mode = true
-	b.accessibility_name = str(d["name"])
-	b.accessibility_description = "%s %s" % [d["desc"], d["goal"]]
+	b.accessibility_name = title
+	b.accessibility_description = about
 	b.custom_minimum_size = CARD
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var pic := TextureRect.new()
-	pic.texture = Ui.sprite("ui", "scenario/" + id)
+	pic.texture = picture
 	pic.custom_minimum_size = Vector2(192, 128)
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	if id.begins_with(MADE):
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var name := Ui.para(str(d["name"]), "Ink")
+	var name := Ui.para(title, "Ink")
 	var row := Ui.hbox(4, [name])
 	name.custom_minimum_size.x = 100
-	var best := Trials.best(id)
-	if not best.is_empty() and int(best["medal"]) >= 0:
-		row.add_child(Ui.img(Ui.icon("medal/" + Trials.MEDALS[int(best["medal"])]), 32))
-	else:
-		row.add_child(Ui.label(Trials.length(d).trim_prefix("about ").replace("minutes", "min"), "InkMuted"))
+	if medal >= 0:
+		row.add_child(Ui.img(Ui.icon("medal/" + Trials.MEDALS[medal]), 32))
+	elif not note.is_empty():
+		row.add_child(Ui.label(note, "InkMuted"))
 	row.custom_minimum_size.y = 32
 	var v := Ui.vbox(2, [pic, row])
 	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 5)
 	b.add_child(v)
 	TownsPage._grow(b, v)
-	return b
+	_cards[id] = b
+	_grid.add_child(b)
 
 
 func _choose(id: String) -> void:
@@ -94,13 +110,18 @@ func _choose(id: String) -> void:
 	for c in _about.get_children():
 		_about.remove_child(c)
 		c.queue_free()
-	var d := Trials.def(id)
-	_about.add_child(Ui.vbox(-2, [Ui.label(str(d["name"]), "Head"), Ui.para(str(d["desc"]))]))
-	_about.add_child(Ui.para(str(d["setup"]), ""))
-	_about.add_child(_point("objectives", str(d["goal"])))
-	_about.add_child(_point("star", str(d["twist"])))
+	var d := _def(id)
+	var name := Ui.para(str(d["name"]), "Head")
+	_about.add_child(Ui.vbox(-2, [name, Ui.para(str(d["desc"]))]))
+	# What players write may leave some of these out.
+	if not str(d["setup"]).is_empty():
+		_about.add_child(Ui.para(str(d["setup"]), ""))
+	if not str(d["goal"]).is_empty():
+		_about.add_child(_point("objectives", str(d["goal"])))
+	if not str(d["twist"]).is_empty():
+		_about.add_child(_point("star", str(d["twist"])))
 	_about.add_child(medals(d, -1))
-	var best := Trials.best(id)
+	var best := Trials.best_of(d)
 	if not best.is_empty():
 		var runs := int(best["runs"])
 		_about.add_child(Ui.para("Your best: %s, after %s." % [Trials.best_text(d, best), "one try" if runs == 1 else "%d tries" % runs], "Good"))
@@ -108,7 +129,12 @@ func _choose(id: String) -> void:
 	if Ui.screen().x >= 1000.0:
 		people.push_front(Ui.label("People", "Muted"))
 	_about.add_child(Ui.hbox(8, people))
-	_about.add_child(Ui.para("A word of advice. " + str(d["hint"])))
+	if not str(d["hint"]).is_empty():
+		_about.add_child(Ui.para("A word of advice. " + str(d["hint"])))
+
+
+static func _def(id: String) -> Dictionary:
+	return Trials.from_file(Workshop.scenario(id.trim_prefix(MADE))) if id.begins_with(MADE) else Trials.def(id)
 
 
 static func _point(icon_id: String, text: String) -> Control:
@@ -119,6 +145,8 @@ static func _point(icon_id: String, text: String) -> Control:
 
 ## What each medal takes, side by side. `got` is the best one that was earned, or -1.
 static func medals(d: Dictionary, got: int) -> Control:
+	if str(d["contest"]) == "none":
+		return Ui.para("Nothing is counted here. The story decides how it ends.")
 	var row := Ui.hbox(4)
 	for i in 3:
 		var text := Ui.para(Trials.mark(d, i), "")
@@ -133,5 +161,9 @@ static func medals(d: Dictionary, got: int) -> Control:
 
 
 func _start() -> void:
-	_menu.start_solo.emit(Trials.fresh_name(str(Trials.def(_chosen)["name"])), {
-		"new": true, "scenario": _chosen, "open": _friends.button_pressed})
+	var opts := {"new": true, "open": _friends.button_pressed}
+	if _chosen.begins_with(MADE):
+		opts["custom_scenario"] = _chosen.trim_prefix(MADE)
+	else:
+		opts["scenario"] = _chosen
+	_menu.start_solo.emit(Trials.fresh_name(str(_def(_chosen)["name"]).left(32).strip_edges()), opts)

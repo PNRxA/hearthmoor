@@ -4,7 +4,7 @@ const MAGIC: &[u8; 4] = b"HMSV";
 /// The save format is the exact shape of [`Sim`] and everything in it, including the enums in `hm-content` and
 /// `hm-protocol`. **Every change to that shape must bump this**: a field added, removed, reordered or retyped, or an
 /// enum variant inserted. Otherwise older saves are reported as damaged instead of as belonging to another version.
-const VERSION: u32 = 9;
+const VERSION: u32 = 10;
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
@@ -14,6 +14,8 @@ pub enum LoadError {
         "this save was made by a different version of Hearthmoor (save format {found}, this game reads {expected})"
     )]
     Version { found: u32, expected: u32 },
+    #[error("this world was made with other mods than the ones that are loaded")]
+    OtherMods,
     #[error("the save is damaged: {0}")]
     Damaged(String),
 }
@@ -43,6 +45,9 @@ impl Sim {
     pub fn load(bytes: &[u8]) -> Result<Self, LoadError> {
         let body = Self::readable(bytes)?;
         let mut sim: Sim = postcard::from_bytes(body).map_err(|e| LoadError::Damaged(e.to_string()))?;
+        if sim.book != book::fingerprint() {
+            return Err(LoadError::OtherMods);
+        }
         sim.check().map_err(|e| LoadError::Damaged(e.into()))?;
         sim.land.rebuild_occupancy(&sim.buildings);
         sim.land.refresh_regions();
@@ -79,6 +84,16 @@ impl Sim {
         if !sorted || !self.routes.is_sorted() || !self.offers.is_sorted() {
             return Err("entities are out of order");
         }
+        // A place kept for mods that no mod has filled.
+        if (self.buildings.iter()).any(|b| !b.kind.exists() || b.queue.iter().any(|q| !q.exists()))
+            || self.units.iter().any(|u| !u.kind.exists())
+            || (self.civs.iter()).any(|c| {
+                let told = c.life.sequels.iter().map(|s| s.0);
+                !told.chain(c.dilemma.map(|d| d.0)).all(Dilemma::exists)
+            })
+        {
+            return Err("something in it does not exist");
+        }
         let on_map = |p: TilePos| p.x < w && p.y < h;
         if (self.buildings.iter()).any(|b| !known(b.owner) || !on_map(b.at) || !(1..=4).contains(&b.tier))
             || (self.units.iter()).any(|u| u.owner.is_some_and(|o| !known(o)) || !on_map(u.pos.tile()))
@@ -92,6 +107,9 @@ impl Sim {
         }
         if !self.nature.check(n, civs) {
             return Err("the wild is out of bounds");
+        }
+        if !self.heroes.check((w, h), civs) {
+            return Err("the heroes have lost their way");
         }
         if !self.folk.check(civs) {
             return Err("the register of people is out of order");

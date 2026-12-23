@@ -99,6 +99,8 @@ pub enum ChronicleKind {
     Wild,
     /// Those who became known, and those who are missed.
     People,
+    /// Heroes, and where they went.
+    Heroes,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -1,0 +1,7 @@
+# The example mod of Hearthmoor. docs/MODDING.md explains every field.
+format = 1
+id = "ferry_tales"
+name = "Ferry Tales"
+version = "1.0"
+author = "Hearthmoor"
+about = "Life by the ferry: a bakery that smells across the river, guards with boathooks, and a ferryman with a secret. It shows what a mod can do."

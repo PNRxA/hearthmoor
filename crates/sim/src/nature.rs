@@ -78,9 +78,14 @@ impl Sim {
     }
 
     /// Lets the beasts in, once the realms of the first day have their places.
-    pub(crate) fn nature_begins(&mut self) {
+    pub(crate) fn nature_begins(&mut self, herds: &[(Beast, TilePos, u8)]) {
         if self.wildness().is_some() {
-            self.release_herds();
+            if herds.is_empty() {
+                self.release_herds();
+            }
+            for (kind, at, heads) in herds {
+                self.release(*kind, self.land.idx(*at), f32::from(*heads));
+            }
             self.write_tales();
         }
     }

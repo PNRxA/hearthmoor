@@ -205,6 +205,27 @@ news! {
     Homes, 24 => [
         ("Moving Up in {town}", "A family has turned its house into a {thing}. The neighbours have been to see the stairs."),
     ];
+    HeroTook, 62 => [
+        ("{name} Takes to the Road", "Asked what had been packed, {name} said socks. Asked what else, {name} said more socks. We are in good hands."),
+        ("A Hero for {town}", "{name} has offered to go and look at things so that the rest of us need not. This newspaper is grateful."),
+        ("Boots Bought", "{name} bought good boots on Monday and was seen looking at the horizon on Tuesday."),
+    ];
+    HeroHome, 64 => [
+        ("{name} Is Back", "The party is home: {thing}. We have heard the story four times, and the bear has grown each time."),
+        ("Home From the Road", "{name} came in by the east gate with the donkey in front. Where from: {thing}. The donkey is not giving interviews."),
+        ("Expedition Returns", "It went, it saw, and it came home with wet feet: {thing}. {name} has asked for soup and quiet, in that order."),
+    ];
+    HeroLost, 90 => [
+        ("{name} Will Not Be Coming Home", "The lamp in the window was lit all the same. Nobody wants to be the one to put it out."),
+        ("{name}: a Life on the Road", "The road is long, and somebody has to go first along it. The donkey came home by itself, and has been given the good hay."),
+    ];
+    RelicFound, 61 => [
+        ("An Old Thing Turns Up", "It is this: {thing}. Scholars are arguing over how old it is. Children are arguing over who may hold it."),
+        ("Found: {thing}", "The hall would like to say that it is not to be touched. The hall has touched it."),
+    ];
+    FirstFire, 99 => [
+        ("The First Fire", "{name} has been there, and sat by it, and come back. It is quite small, we are told. We are told that it was enough."),
+    ];
 }
 
 /// For the top of the page when nothing happened at all.

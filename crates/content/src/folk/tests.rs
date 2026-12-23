@@ -28,7 +28,7 @@ fn all() -> Vec<(String, &'static str)> {
         }
     }
     add("job".into(), BUILDER.lines);
-    for j in [&JOBLESS, &GOVERNOR, &AGENT, &MARCHER] {
+    for j in [&JOBLESS, &GOVERNOR, &AGENT, &HERO, &MARCHER] {
         add("job".into(), j.lines);
     }
     for n in News::ALL {

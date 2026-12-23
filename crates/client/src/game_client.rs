@@ -5,14 +5,16 @@ use crate::{
     catalog, dict, files, lan,
     mirror::{Mirror, SharedMirror, is_planned, mirror},
     net::{Event, Link, Session, Target, open_to_friends},
-    order,
+    order, packs,
     view::Wardrobe,
+    workshop,
 };
 use godot::{
-    classes::{INode, Node, ProjectSettings, node::ProcessMode},
+    classes::{INode, ImageTexture, Node, ProjectSettings, node::ProcessMode},
     prelude::*,
 };
 use hm_content::{Resource, *};
+use hm_mods::{Look, Looks};
 use hm_protocol::*;
 use hm_server::{Door, ServerConfig};
 use hm_sim::SimConfig;
@@ -20,6 +22,7 @@ use std::{
     collections::{HashMap, VecDeque},
     net::{Ipv4Addr, SocketAddr},
     path::PathBuf,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -55,6 +58,8 @@ enum Out {
     State(State),
     Failed(String),
     Lobby,
+    /// Another book is open.
+    Book,
     CoRulePending(CivId),
     Notice(Notice),
     CommandFailed(u32, &'static str, String),
@@ -78,6 +83,8 @@ enum Topic {
     Players,
     Chronicle,
     Nature,
+    Heroes,
+    Parties,
     Folk,
 }
 
@@ -139,9 +146,13 @@ pub struct GameClient {
     /// Commands without an answer yet.
     in_flight: HashMap<u32, &'static str>,
     signals_out: VecDeque<Out>,
-    updates: [Update; 8],
+    updates: [Update; 10],
     cursor_sent: Option<Instant>,
     catalog: Option<VarDictionary>,
+    /// How everything looks that a mod has added.
+    pub(crate) looks: Rc<Looks>,
+    /// What is still being fetched from the server.
+    fetching: Option<packs::Progress>,
     /// What `WorldView` wears.
     pub(crate) wardrobe: Wardrobe,
 }
@@ -179,6 +190,9 @@ impl GameClient {
     fn connection_failed(reason: GString);
     #[signal]
     fn lobby_received(lobby: VarDictionary);
+    /// The rules have changed: the catalogue has other things in it now, because of mods or a scenario somebody made.
+    #[signal]
+    fn book_changed();
     #[signal]
     fn co_rule_pending(civ: i64);
     #[signal]
@@ -213,6 +227,12 @@ impl GameClient {
     fn chronicle_updated();
     #[signal]
     fn nature_updated();
+    /// Heroes, relics or expeditions have changed.
+    #[signal]
+    fn heroes_updated();
+    /// Somebody on the road has come into sight, turned a corner or gone.
+    #[signal]
+    fn parties_updated();
     /// An era has closed, and this one, counted from 1, has begun.
     #[signal]
     fn era_began(era: i64);
@@ -236,7 +256,9 @@ impl GameClient {
         match self.solo_config(&save_name.to_string(), &opts) {
             Ok((config, open)) => {
                 let config = Box::new(config);
-                self.open(Target::Solo { config, open }, None);
+                let lapse = opts.get("lapse").and_then(|v| v.try_to::<i64>().ok()).unwrap_or(1);
+                let lapse = lapse.clamp(1, 50) as u32;
+                self.open(Target::Solo { config, open, lapse }, None);
             }
             Err(reason) => self.fail(reason),
         }
@@ -343,6 +365,14 @@ impl GameClient {
         self.host_address()
     }
 
+    /// Mods on their way from the server: `{name, got, of}` in bytes. Empty when nothing is being fetched.
+    #[func]
+    fn fetching(&self) -> VarDictionary {
+        let f = self.fetching.as_ref();
+        f.map(|f| dict::dict_of! { "name": f.name, "got": f.got, "of": f.of })
+            .unwrap_or_default()
+    }
+
     /// Whether friends can join the world we are hosting.
     #[func]
     fn is_open(&self) -> bool {
@@ -440,6 +470,25 @@ impl GameClient {
     #[func]
     fn nature(&self) -> VarDictionary {
         crate::nature::nature(&self.mirror.borrow().nature)
+    }
+
+    /// Our heroes, relics and expeditions.
+    #[func]
+    fn heroes(&self) -> VarDictionary {
+        crate::heroes::heroes(&self.mirror.borrow().heroes)
+    }
+
+    /// Everybody on the road that we can see, and where they are now.
+    #[func]
+    fn parties(&self) -> Array<VarDictionary> {
+        let m = self.mirror.borrow();
+        crate::heroes::parties(&m.parties, m.world.tick as f64)
+    }
+
+    /// What an expedition would cost in gold and food, given how many go and what they pack.
+    #[func]
+    fn trip_cost(&self, quest: GString, depth: i64, heroes: Array<i64>, kit: Array<GString>) -> VarDictionary {
+        crate::heroes::cost(&self.mirror.borrow(), &quest.to_string(), depth, &heroes, &kit)
     }
 
     /// What our realm knows about its people without asking.
@@ -559,6 +608,31 @@ impl GameClient {
             .clone()
     }
 
+    /// Whose icon stands in for a building or unit that a mod has added, or "".
+    #[func]
+    fn look_alike(&self, id: GString) -> GString {
+        let id = id.to_string();
+        let building = BuildingKind::from_id(&id).and_then(BuildingKind::spare_index);
+        let unit = UnitKind::from_id(&id).and_then(UnitKind::spare_index);
+        let akin = building.and_then(|i| self.looks.akin.get(i)).map(|k| k.id());
+        let like = unit.and_then(|i| self.looks.units.get(i)).map(|k| k.id());
+        let story = Dilemma::from_id(&id).and_then(Dilemma::spare_index);
+        let told = story.and_then(|i| self.looks.stories.get(i)).map(|k| k.id());
+        akin.or(like).or(told).unwrap_or_default().into()
+    }
+
+    /// The picture a mod has brought for a building, if it has.
+    #[func]
+    fn own_picture(&self, id: GString) -> Option<Gd<ImageTexture>> {
+        let kind = BuildingKind::from_id(&id.to_string())?;
+        let painted = self.looks.repainted.iter().find(|r| r.0 == kind).map(|r| &r.1);
+        let added = || match self.looks.buildings.get(kind.spare_index()?)? {
+            Look::Own(p) => Some(p),
+            Look::Like(_) => None,
+        };
+        workshop::texture(painted.or_else(added)?)
+    }
+
     #[func]
     fn can_afford(&self, cost: VarDictionary) -> bool {
         let mirror = self.mirror.borrow();
@@ -639,7 +713,7 @@ fn sorted(ids: impl Iterator<Item = u32>) -> PackedInt32Array {
     ids.into()
 }
 
-fn user_path(path: &str) -> PathBuf {
+pub(crate) fn user_path(path: &str) -> PathBuf {
     let path = ProjectSettings::singleton().globalize_path(&format!("user://{path}"));
     path.to_string().into()
 }
@@ -668,8 +742,10 @@ impl GameClient {
         let defaults = SimConfig::default();
         let size = opt::<i64>(opts, "size")?.map_or(defaults.width, |s| s.clamp(96, MAX_MAP_SIDE.into()) as u16);
         let open = opt(opts, "open")?.unwrap_or(false);
+        // A world from the editor is only for trying it out.
+        let draft = opt::<bool>(opts, "draft")?.unwrap_or(false);
         let save_path = files::save_path(&dir, name);
-        if opt(opts, "new")?.unwrap_or(false) && save_path.exists() {
+        if !draft && opt(opts, "new")?.unwrap_or(false) && save_path.exists() {
             return Err("That name is taken by another world".into());
         }
         let sim = SimConfig {
@@ -686,10 +762,12 @@ impl GameClient {
             name: format!("{}'s world", self.name),
             password: None,
             max_players: 1,
-            save_path: Some(save_path),
+            save_path: (!draft).then_some(save_path),
             autosave_secs: AUTOSAVE_SECS,
             solo: true,
             sim: crate::trial::config(sim, opts)?,
+            loadout: workshop::loadout(opts)?,
+            library: workshop::root(),
             ..ServerConfig::default()
         };
         Ok((config, open))
@@ -711,7 +789,8 @@ impl GameClient {
             culture: self.culture,
             password,
         };
-        self.link = Some(Link::open(Session { target, hello }));
+        let shelf = matches!(target, Target::Remote(_)).then(|| user_path("received"));
+        self.link = Some(Link::open(Session { target, hello, shelf }));
         self.set_state(State::Connecting);
     }
 
@@ -744,6 +823,19 @@ impl GameClient {
         self.known = Known::default();
         self.in_flight.clear();
         self.updates = Default::default();
+        self.turn_to(packs::Cargo::default());
+    }
+
+    /// Plays by these rules from now on.
+    fn turn_to(&mut self, cargo: packs::Cargo) {
+        self.fetching = None;
+        self.looks = Rc::new(cargo.looks);
+        let before = book::fingerprint();
+        book::turn_to(cargo.book);
+        if book::fingerprint() != before {
+            self.catalog = None;
+            self.signals_out.push_front(Out::Book);
+        }
     }
 
     fn send(&self, msg: ClientMsg) {
@@ -762,6 +854,14 @@ impl GameClient {
     fn order(&mut self, command: Command) -> u32 {
         self.last_seq = self.last_seq.wrapping_add(1);
         let (seq, name) = (self.last_seq, order::name(&command));
+        #[cfg(feature = "fixture")]
+        if let Some(said) = crate::view::rule_fixture(&command) {
+            if let Err(why) = said {
+                self.signals_out.push_back(Out::CommandFailed(seq, name, why));
+            }
+            self.wild_show(0);
+            return seq;
+        }
         if self.state == State::Playing {
             self.in_flight.insert(seq, name);
             if let Command::Build { kind, at } = command {
@@ -810,6 +910,8 @@ impl GameClient {
                     self.open_at = open_at;
                 }
                 Event::Msg(msg) => self.handle(msg),
+                Event::Fetching(progress) => self.fetching = Some(progress),
+                Event::Cargo(cargo) => self.turn_to(*cargo),
                 Event::Reconnecting(reason) => {
                     self.dropped = reason;
                     // The answers are lost, but the server may have carried some of them out.
@@ -926,6 +1028,14 @@ impl GameClient {
                 self.mirror.borrow_mut().world = world;
                 self.updated(Topic::World);
             }
+            ServerMsg::Heroes(heroes) => {
+                self.mirror.borrow_mut().heroes = *heroes;
+                self.updated(Topic::Heroes);
+            }
+            ServerMsg::Parties(parties) => {
+                self.mirror.borrow_mut().parties = parties;
+                self.updated(Topic::Parties);
+            }
             ServerMsg::Nature(nature) => {
                 self.mirror.borrow_mut().nature = *nature;
                 self.updated(Topic::Nature);
@@ -965,8 +1075,8 @@ impl GameClient {
                 self.set_state(State::Lobby);
                 self.signals_out.extend([Out::Failed(reason), Out::Lobby]);
             }
-            // The network thread deals with goodbyes.
-            ServerMsg::Goodbye { .. } | ServerMsg::Pong { .. } => {}
+            // The network thread deals with goodbyes and mods.
+            ServerMsg::Goodbye { .. } | ServerMsg::Pong { .. } | ServerMsg::PackPart { .. } => {}
         }
     }
 
@@ -1015,6 +1125,8 @@ impl GameClient {
             Topic::Chronicle,
             Topic::Folk,
             Topic::Nature,
+            Topic::Heroes,
+            Topic::Parties,
         ] {
             self.emit_update(topic, UPDATE_PERIOD);
         }
@@ -1040,6 +1152,8 @@ impl GameClient {
             Topic::Chronicle => self.signals().chronicle_updated().emit(),
             Topic::Folk => self.signals().folk_updated().emit(),
             Topic::Nature => self.signals().nature_updated().emit(),
+            Topic::Heroes => self.signals().heroes_updated().emit(),
+            Topic::Parties => self.signals().parties_updated().emit(),
         }
     }
 
@@ -1051,6 +1165,7 @@ impl GameClient {
                 let lobby = self.lobby();
                 self.signals().lobby_received().emit(&lobby);
             }
+            Out::Book => self.signals().book_changed().emit(),
             Out::CoRulePending(civ) => self.signals().co_rule_pending().emit(i64::from(civ.0)),
             Out::Notice(n) => {
                 let kind = match n.kind {

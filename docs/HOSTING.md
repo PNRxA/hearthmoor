@@ -17,10 +17,11 @@ HEARTHMOOR_NAME=The Old Country
 HEARTHMOOR_PASSWORD=something long
 ```
 
-All variables [below](#settings) work there, except `HEARTHMOOR_BIND` and `HEARTHMOOR_SAVE`, which are fixed inside the
-container. To listen on another port, set `HEARTHMOOR_PORT`.
+All variables [below](#settings) work there, except `HEARTHMOOR_BIND`, `HEARTHMOOR_SAVE` and `HEARTHMOOR_LIBRARY`, which are fixed
+inside the container. To listen on another port, set `HEARTHMOOR_PORT`.
 
-The world lives in the `saves` volume.
+The world lives in the `saves` volume. Maps, scenarios and mods go into a folder `library` next to `docker-compose.yml`, see
+[below](#maps-scenarios-and-mods).
 
 To update the server, get the new version and build it again. The world is saved and carries on:
 
@@ -67,6 +68,10 @@ Every flag has an environment variable. Flags win.
 | `--wildness` | `HEARTHMOOR_WILDNESS` | `normal` | New worlds only. Floods, fires, storms and beasts: `gentle`, `normal`, `harsh`, or `off` for woods that never run out and weather that is only weather |
 | `--protection` | `HEARTHMOOR_PROTECTION` | `15` | New worlds only. Minutes in which nobody may attack a newcomer, up to 240 |
 | `--scenario` | `HEARTHMOOR_SCENARIO` | none | New worlds only. See [Scenarios](#scenarios) |
+| `--library` | `HEARTHMOOR_LIBRARY` | `library` | Folder with maps, scenarios and mods made by players |
+| `--mods` | `HEARTHMOOR_MODS` | none | New worlds only. Ids of mods, with commas between them |
+| `--custom-map` | `HEARTHMOOR_CUSTOM_MAP` | none | New worlds only. Id of a map from the library |
+| `--custom-scenario` | `HEARTHMOOR_CUSTOM_SCENARIO` | none | New worlds only. Id of a scenario from the library |
 
 `RUST_LOG=hm_server=debug` shows more detail.
 
@@ -81,6 +86,39 @@ without a part in anybody's result. The lobby says which it will be.
 
 When it is over, the world goes on like any other and nothing starts by itself. To play again, stop the server and start it with a
 new save file (`--save`).
+
+## Maps, scenarios and mods
+
+What players have made goes into the library, a folder that looks like this:
+
+```
+library/
+  maps/our_valley.toml
+  scenarios/the_long_pier.toml
+  mods/ferry_tales/mod.toml ...
+  mods/better_bread.hearthpack
+```
+
+It is the same as the game's own folder (Workshop, then "Open the folder"), so maps and scenarios can be copied from there. A mod may
+stay a folder or the single file that the game exports. The file has to be called like the id of the mod.
+
+An example, which also works without any library, because these come with the game:
+
+```sh
+hearthmoor-server --mods ferry_tales --custom-map four_rivers --save saves/rivers.hearth
+```
+
+- `--custom-map` replaces `--map` and `--size`. Everything else is set as usual. If all starting places are taken, newcomers settle
+  wherever there is room.
+- `--custom-scenario` brings its own map, its own rules and the mods it asks for. `--mods` adds more.
+- A map or scenario inside a mod is called `mod/map`, for example `--custom-scenario my_mod/the_race`.
+- The server checks all of it when it starts and names the file and the field if something is wrong.
+- Players need not prepare anything. The lobby says what the world uses, and the game fetches what is missing from the server, at
+  most 9 MB. It is data only, checked again on arrival, and used for this world alone.
+- The world remembers its mods. If one of them is missing or has been changed since, the server refuses to start, says which one,
+  and leaves the save alone. To update a mod, start a new world.
+
+[MODDING.md](MODDING.md) explains how all of these are made.
 
 ## Playing over the internet
 

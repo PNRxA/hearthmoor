@@ -19,12 +19,14 @@ func build() -> void:
 	p.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(p)
+	# News from a mod can be long.
+	body.add_child(Ui.scroll(p))
 	var row := Ui.hbox(10)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	for a in _actions:
 		var action: Callable = a[1]
 		row.add_child(Ui.button(str(a[0]), "", func() -> void:
 			close()
-			action.call(), "PrimaryButton" if bool(a[2]) else ""))
+			if action.is_valid():
+				action.call(), "PrimaryButton" if bool(a[2]) else ""))
 	body.add_child(row)

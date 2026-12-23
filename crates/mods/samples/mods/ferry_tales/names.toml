@@ -1,0 +1,6 @@
+# Further names for people and towns. With "replace = true" they would take the place of those of the game.
+[culture.rivermark]
+women = ["Ferrah", "Oarlind", "Marrible"]
+men = ["Rudderic", "Skiffin", "Tideon"]
+families = ["Longoar", "Drybilge", "Farshore"]
+towns = ["Ferrybridge", "Nine Moorings"]

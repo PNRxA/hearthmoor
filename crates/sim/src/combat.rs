@@ -196,7 +196,7 @@ impl Sim {
             self.pick_target(i);
             return self.units[i].want.is_some();
         };
-        let bonus = owner.map_or(0.0, |o| self.civs[usize::from(o.0)].mods.attack);
+        let bonus = owner.map_or(0.0, |o| self.civs[usize::from(o.0)].mods.attack) + self.heroes.attack(u.id);
         let tick = self.tick;
         // Melee units reach across the gap between a tile centre and a wall.
         let reach = def.range
@@ -393,7 +393,7 @@ impl Sim {
         let armor = v.def().armor * if h.pierce { 0.3 } else { 1.0 };
         let raw = h.damage * h.class.versus(v.def().class) * cover;
         let damage = (raw - armor).max(raw * 0.25);
-        let hp_mod = v.owner.map_or(0.0, |o| self.civs[usize::from(o.0)].mods.hp);
+        let hp_mod = v.owner.map_or(0.0, |o| self.civs[usize::from(o.0)].mods.hp) + self.heroes.hp(id);
         let full = v.full_hp(hp_mod);
         let tick = self.tick;
         // Can it answer whoever did this?
@@ -492,6 +492,7 @@ impl Sim {
             }
         }
         self.folk.end(&u, Fate::Fell, back);
+        self.squad_fell(&u);
         if u.kind == UnitKind::PirateShip
             && let Some(b) = by
         {
@@ -564,6 +565,7 @@ impl Sim {
     pub(crate) fn destroy(&mut self, id: BuildingId, by: Option<CivId>) {
         let Some(b) = self.remove_building(id) else { return };
         self.folk.lose(b.owner, id);
+        self.shelf_lost(b.owner, id);
         self.fx(b.center(), Fx::Destroyed { at: b.at, kind: b.kind });
         let civ = &mut self.civs[usize::from(b.owner.0)];
         // Most residents get out in time.
@@ -716,6 +718,7 @@ impl Sim {
         for id in offers {
             self.offers.remove(id.0);
         }
+        self.heroes_fall(civ);
         self.pacts.retain(|(a, b), _| *a != civ.0 && *b != civ.0);
         self.land_dirty = true;
         let text = format!("{} has fallen. Its people take to the roads.", self.civs[c].name);

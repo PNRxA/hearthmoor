@@ -149,7 +149,14 @@ fn every_building_can_run() {
             assert!(!d.flows.is_empty(), "{:?}", b.kind);
         }
     }
-    assert!(sim.civs[0].mods.knowledge > 0.9, "the Great Archive counts");
+    let with = sim.civs[0].mods.knowledge;
+    for b in sim.buildings.iter_mut().filter(|b| b.kind == B::GreatLibrary) {
+        b.done = false;
+    }
+    sim.civs[0].mods_dirty = true;
+    sim.refresh_mods(0);
+    let gain = with - sim.civs[0].mods.knowledge;
+    assert!((gain - 0.15).abs() < 0.001, "the Great Archive counts: {gain}");
 }
 
 #[test]

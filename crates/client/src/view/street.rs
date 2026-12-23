@@ -67,7 +67,7 @@ pub struct Street {
 }
 
 /// Graves and statues.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct StoneArt {
     grave: Vec<Option<Sprite>>,
     statue: Vec<Option<Sprite>>,

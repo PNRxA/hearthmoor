@@ -9,6 +9,7 @@ use godot::{
     prelude::*,
 };
 use hm_content::{Resource, *};
+use hm_mods::{Look, Looks, art::Picture};
 use std::{collections::HashMap, rc::Rc};
 
 /// Kept at 2048 so that texel coordinates survive the half floats of instance data.
@@ -73,7 +74,7 @@ pub enum Anim {
     Attack = 2,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct FxArt {
     pub smoke: Sprite,
     pub fire: Sprite,
@@ -103,12 +104,14 @@ pub struct FxArt {
     pub badge_fire: Sprite,
     pub badge_settle: Sprite,
     pub rank: [Sprite; 3],
+    /// Over a squad that a hero leads.
+    pub captain: Sprite,
     pub life: super::life::LifeArt,
     pub stones: super::street::StoneArt,
 }
 
 /// Sprites drawn here rather than by the art pipeline.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Shapes {
     pub px: Sprite,
     /// Soft shadow ellipses, 8 to 80 px wide in steps of 8.
@@ -135,6 +138,7 @@ pub struct Ground {
     pub seasonal: bool,
 }
 
+#[derive(Clone)]
 pub struct Art {
     pub texture: Gd<ImageTexture>,
     pub height: usize,
@@ -486,6 +490,70 @@ fn read_frames(
 }
 
 impl Art {
+    /// The same with everything that mods have added or painted over.
+    pub fn dressed(&self, looks: &Looks) -> Rc<Art> {
+        let mut art = self.clone();
+        let own = |l: &Look<BuildingKind>| if let Look::Own(p) = l { Some(p.clone()) } else { None };
+        let pictures: Vec<Picture> = looks
+            .buildings
+            .iter()
+            .filter_map(own)
+            .chain(looks.repainted.iter().map(|r| r.1.clone()))
+            .collect();
+        let mut sprites = art.hang(&pictures).into_iter();
+        // Repainted ones first, so that whoever looks like them does.
+        let added = sprites
+            .by_ref()
+            .take(pictures.len() - looks.repainted.len())
+            .collect::<Vec<_>>();
+        for ((k, p), s) in looks.repainted.iter().zip(sprites) {
+            art.building[k.index()] = anchored(s, 0, p.h as i16 - 16 * k.def().size as i16);
+            art.night[k.index()] = None;
+        }
+        let mut added = added.into_iter();
+        for (l, k) in looks.buildings.iter().zip(BuildingKind::SPARE) {
+            let (s, night) = match l {
+                Look::Like(BuildingKind::House) => (art.house[0][0], art.house_night[0].first().copied().flatten()),
+                Look::Like(BuildingKind::Farm) => (art.farm[Season::Summer.index()], None),
+                Look::Like(a) => (art.building[a.index()], art.night[a.index()]),
+                Look::Own(p) => {
+                    let s = added.next().unwrap_or_default();
+                    (anchored(s, 0, p.h as i16 - 16 * k.def().size as i16), None)
+                }
+            };
+            (art.building[k.index()], art.night[k.index()]) = (s, night);
+        }
+        for (like, k) in looks.units.iter().zip(UnitKind::SPARE) {
+            art.unit[k.index()] = art.unit[like.index()];
+        }
+        Rc::new(art)
+    }
+
+    /// Puts pictures below everything else on a sheet of our own.
+    fn hang(&mut self, pictures: &[Picture]) -> Vec<Sprite> {
+        let Some(img) = self.texture.get_image().filter(|_| !pictures.is_empty()) else {
+            return vec![Sprite::default(); pictures.len()];
+        };
+        let mut sh = Sheet {
+            px: img.get_data().to_vec(),
+            h: self.height,
+            cx: 0,
+            cy: self.height,
+            row: 0,
+        };
+        let done = pictures.iter().map(|p| {
+            sh.paint(p.w as usize, p.h as usize, |x, y| {
+                let at = (y as usize * p.w as usize + x as usize) * 4;
+                let [r, g, b, a] = p.px[at..at + 4].try_into().ok()?;
+                (a > 0).then_some(((r, g, b), a))
+            })
+        });
+        let done = done.collect();
+        let sheet = finished(sh);
+        (self.texture, self.height, self.opaque) = (sheet.0, sheet.1, sheet.2);
+        done
+    }
+
     fn assemble(
         ids: HashMap<String, Sprite>,
         icons: Option<Icons>,
@@ -546,7 +614,8 @@ impl Art {
         };
         let mut building = Vec::new();
         let mut night = Vec::new();
-        for &k in BuildingKind::ALL {
+        // Spare places as well, so that every kind has its number here. See `dressed`.
+        for k in BuildingKind::every() {
             let id = format!("b/{}", k.id());
             building.push(get(&id).unwrap_or_else(|| house_box(&mut sh, k.def().size, building_color(k))));
             night.push(get(&format!("{id}/night")));
@@ -601,8 +670,7 @@ impl Art {
                 })
                 .collect()
         };
-        let unit = UnitKind::ALL
-            .iter()
+        let unit = UnitKind::every()
             .map(|k| {
                 let c = if k.is_military() {
                     (0x90, 0x00, 0x90)
@@ -676,6 +744,7 @@ impl Art {
             badge_fire: fx("badge/burning", 12, 12, 0xdd5633),
             badge_settle: fx("badge/settle", 12, 12, 0x2f5140),
             rank: ["1", "2", "3"].map(|n| fx(&format!("badge/rank{n}"), 5, 5, 0xf0b93f)),
+            captain: fx("badge/captain", 11, 11, 0xf0b93f),
             life: super::life::LifeArt::load(&get),
             stones: super::street::StoneArt::load(&get),
             bird: fx("bird", 7, 4, 0x3a3150),
@@ -791,18 +860,11 @@ impl Art {
             (hit && (x + y) % 6 < 4).then_some(((0xd0, 0, 0xd0), 255))
         });
 
-        let image = Image::create_from_data(
-            SHEET_W as i32,
-            sh.h as i32,
-            false,
-            Format::RGBA8,
-            &PackedByteArray::from(&sh.px[..]),
-        )
-        .expect("sheet size matches its data");
+        let (texture, height, opaque) = finished(sh);
         Self {
-            texture: ImageTexture::create_from_image(&image).expect("a valid image"),
-            height: sh.h,
-            opaque: sh.px.as_chunks::<4>().0.iter().map(|c| c[3]).collect(),
+            texture,
+            height,
+            opaque,
             noise,
             ids,
             feature,
@@ -858,6 +920,15 @@ impl Art {
             && (0..s.h as i32).contains(&y)
             && self.opaque[(s.y as usize + y as usize) * SHEET_W + s.x as usize + x as usize] > 0
     }
+}
+
+/// The texture, how high it is, and which of its pixels are drawn.
+fn finished(sh: Sheet) -> (Gd<ImageTexture>, usize, Vec<u8>) {
+    let px = PackedByteArray::from(&sh.px[..]);
+    let image = Image::create_from_data(SHEET_W as i32, sh.h as i32, false, Format::RGBA8, &px)
+        .expect("sheet size matches its data");
+    let texture = ImageTexture::create_from_image(&image).expect("a valid image");
+    (texture, sh.h, sh.px.as_chunks::<4>().0.iter().map(|c| c[3]).collect())
 }
 
 fn corner_of(s: Sprite) -> Vector2 {

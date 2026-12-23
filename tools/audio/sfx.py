@@ -576,6 +576,40 @@ def omen(rng):
     return room(layer((0, 1, cut(notes(CHURCH_BELL, "A3", 0.1, 1.6, 0.6, rng), 1.7)), (0.75, 0.7, cut(notes(CHURCH_BELL, "A3", 0.1, 1.6, 0.5, rng), 1.7)), (0, 0.16, whoosh(rng, 2.2, (300, 700, 380), 3, 0.5))), 0.5, 1.6)
 
 
+# --- Heroes ----------------------------------------------------------------------------------------
+
+
+def hero_joins(rng):
+    """Boots on the step, three knocks, and somebody who has rehearsed this on a lute."""
+    knocks = [(at, 0.6, wood_hit(rng, 0.9)) for at in (0.3, 0.46, 0.62)]
+    return room(layer((0, 0.45, step(rng)), (0.15, 0.5, step(rng)), *knocks, (0.85, 0.9, notes(LUTE, "D4 G4 A4 D5+A4", 0.13, 0.7, 0.65, rng))), 0.25, 0.9)
+
+
+def road_start(rng):
+    """A horn at the gate, and a donkey with bells on."""
+    horn = sung(HORN, "G3:.2 D4:.3 G4:.8", rng)
+    bells = [(0.3 + i * 0.21, 0.24, level(JINGLES.render("D", 0.7, rng))) for i in range(6)]
+    walk = [(0.3 + i * 0.21, 0.35, step(rng)) for i in range(6)]
+    return room(layer((0, 0.8, horn), *bells, *walk), 0.35, 1.2)
+
+
+def road_scene(rng):
+    """A page is turned, and something is behind the door."""
+    low = sung(LOW_STRINGS, "D3:1.6 + E3:1.6", rng)
+    return room(layer((0, 0.45, parchment(rng)), (0.12, 0.6, low), (0.3, 0.7, notes(HARP, "D4 F4 E4 . A4", 0.2, 1.0, 0.5, rng))), 0.45, 1.5)
+
+
+def relic_found(rng):
+    """Dust is wiped off, and it catches the light."""
+    return room(layer((0, 0.35, whoosh(rng, 0.35, (900, 2200, 1200), 1.5)), (0.25, 0.8, notes(CELESTA, "A5 D6 E6 A6+E6", 0.12, 0.9, 0.55, rng)), (0.3, 0.45, sung(CHOIR, "D4:1.2 + A4:1.2", rng))), 0.5, 1.6)
+
+
+def road_home(rng):
+    """The same bells, coming the other way, and the tune resolved."""
+    bells = [(i * 0.21, 0.24, level(JINGLES.render("D", 0.7, rng))) for i in range(5)]
+    return room(layer(*bells, (0.4, 0.8, sung(RECORDER, "D5:.2 B4:.2 G4:.7", rng)), (0.4, 0.5, notes(LUTE, "G3+D4 . G4+B4", 0.2, 0.7, 0.6, rng))), 0.3, 1.0)
+
+
 # --- Catalogue -------------------------------------------------------------------------------------
 
 
@@ -659,5 +693,10 @@ SFX = {
         Effect(wolf_howl, 1, -13),
         Effect(earth_rumble, 1, -5),
         Effect(omen, 1, -8),
+        Effect(hero_joins, 1, -11),
+        Effect(road_start, 1, -9),
+        Effect(road_scene, 1, -9),
+        Effect(relic_found, 1, -8),
+        Effect(road_home, 1, -10),
     )
 }

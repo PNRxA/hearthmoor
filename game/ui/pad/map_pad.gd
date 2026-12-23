@@ -1,16 +1,11 @@
 class_name MapPad
-extends Node
-## A gamepad on the map: the cursor, orders, wheels and quick jumps. Lives in the HUD. What the buttons are is up to `Bindings`.
+extends ViewPad
+## A gamepad on the map: orders, wheels and quick jumps. Lives in the HUD. What the buttons are is up to `Bindings`.
 
-const ZOOM_REPEAT := 0.24
 ## The four that move by a tile, while they are where they usually are.
 const NUDGE := "prev_idle+next_alert+focus_hud+next_idle"
 
 var hud: Hud
-var wheel: Wheel
-## The button that opened the wheel, so that letting go of it chooses.
-var _wheel_by := ""
-var _zoom := 0.0
 var _town := -1
 var _idle := -1
 var _news := 0
@@ -22,31 +17,22 @@ var _spots_ok := false
 
 
 func _init(owner_hud: Hud) -> void:
+	super(owner_hud.view)
 	hud = owner_hud
 
 
 func _ready() -> void:
-	Pad.map = self
-	Pad.changed.connect(_on_pad)
 	hud.view.mode_changed.connect(func(mode: String) -> void:
 		if not mode.is_empty():
 			leave_hud())
 	hud.view.selection_changed.connect(func(sel: Dictionary) -> void:
 		if _for_card and str(sel.get("type", "none")) == "none":
 			leave_hud())
-	_on_pad()
-
-
-func _exit_tree() -> void:
-	if Pad.map == self:
-		Pad.map = null
-		Pad.nav.in_hud = false
+	super()
 
 
 func _on_pad() -> void:
-	hud.view.set_pad(Pad.on)
-	if not Pad.on:
-		_close_wheel()
+	super()
 	hud.layout()
 
 
@@ -114,24 +100,6 @@ func turn_window(by: int) -> bool:
 	var ids := Hud.PANELS.keys()
 	hud.toggle_panel(str(ids[posmod(ids.find(hud._panel_id) + by, ids.size())]))
 	return true
-
-
-# --- Every frame -------------------------------------------------------------------
-
-func _process(delta: float) -> void:
-	if not Pad.on:
-		return
-	if wheel != null and Pad.nav.scope() != null:
-		_close_wheel()
-	var free: bool = wheel == null and Pad.nav.scope() == null
-	hud.view.pad_push(Pad.stick("l") * Settings.num("cursor_speed") if free else Vector2.ZERO)
-	var tilt := Pad.stick("r").y * (-1.0 if Settings.on("invert_zoom") else 1.0) if free else 0.0
-	_zoom = maxf(0.0, _zoom - delta)
-	if absf(tilt) < 0.5:
-		_zoom = 0.0
-	elif _zoom <= 0.0:
-		_zoom = ZOOM_REPEAT
-		hud.view.pad_zoom(-1 if tilt > 0.0 else 1)
 
 
 # --- Buttons ------------------------------------------------------------------------
@@ -283,44 +251,6 @@ func next_alert() -> void:
 
 
 # --- Wheels ---------------------------------------------------------------------------
-
-func _open_wheel(by: String, title: String, entries: Array[Dictionary]) -> void:
-	if entries.is_empty():
-		return
-	leave_hud()
-	_wheel_by = by
-	wheel = Wheel.new(title, entries)
-	wheel.ended.connect(_close_wheel)
-	Ui.layer_root(30, self).add_child(wheel)
-
-
-func _close_wheel() -> void:
-	if wheel != null:
-		wheel.get_parent().get_parent().queue_free()
-		wheel = null
-
-
-func _act_wheel(action: String, pressed: bool) -> void:
-	if action == _wheel_by:
-		if pressed:
-			wheel.finish(false)
-		else:
-			wheel.released()
-	elif not pressed:
-		return
-	elif action == "pad_select":
-		wheel.finish(true)
-	elif action == "back" or action == "pad_menu":
-		wheel.finish(false)
-	elif action in ["next_idle", "focus_hud"]:
-		wheel.turn(1)
-	elif action in ["prev_idle", "next_alert"]:
-		wheel.turn(-1)
-
-
-static func _entry(icon: Variant, text: String, action: Callable, off := false, lit := false, note := "") -> Dictionary:
-	return {"icon": icon, "text": text, "action": action, "off": off, "lit": lit, "note": note}
-
 
 func _orders() -> Array[Dictionary]:
 	return hud._selection._units.orders()

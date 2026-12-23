@@ -15,6 +15,8 @@ const TEXTS := {
 	"governor_arrives": "Somebody new at court", "deed": "A fanfare", "victory": "A great fanfare", "age_up": "Music for a new age", "wonder": "Music for a wonder",
 	"defeat": "Sad music", "peace": "Music for peace", "epic": "A gong", "join": "Somebody arrives", "leave": "Somebody leaves", "ping": "Somebody points at the map",
 	"chat": "A message", "omen": "The bell of the fire watch", "flood_rush": "Rushing water", "wild_wind": "A howling wind", "locust_hum": "A great humming",
+	"hero_joins": "Somebody knocks", "road_start": "A horn at the gate", "road_scene": "A page is turned", "relic_found": "Something old rings",
+	"road_home": "Donkey bells, coming home",
 	"wolf_howl": "Wolves howl", "earth_rumble": "The ground rumbles",
 }
 ## Heard all the time, and nothing to worry about.

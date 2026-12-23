@@ -21,12 +21,14 @@ func build() -> void:
 	v.add_child(_entry("How to play", "help", func() -> void:
 		close()
 		_hud.toggle_panel("help")))
-	if Game.is_hosting():
+	if Game.is_hosting() and not _hud.trial_run:
 		v.add_child(_invite())
-	v.add_child(_entry("Leave to title", "exit", func() -> void: leave.emit()))
+	v.add_child(_entry("Back to the workshop" if _hud.trial_run else "Leave to title", "exit", func() -> void: leave.emit()))
 	var solo: bool = Game.is_host() and Game.players().size() <= 1
 	var text := "A steward will look after your realm until you return."
-	if solo:
+	if _hud.trial_run:
+		text = "This is only a trial. Nothing that happens here is kept."
+	elif solo:
 		text = "Your world is saved when you leave."
 	elif Game.is_hosting():
 		text = "Leaving closes this world for everyone. It is saved for next time."

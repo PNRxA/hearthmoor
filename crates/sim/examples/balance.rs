@@ -91,6 +91,18 @@ fn main() {
             v.iter().map(|s| format!("{s:>7}")).collect::<String>()
         );
     }
+    println!("\nheroes, relics, expeditions, pieces of the map, best level:");
+    for c in 0..civs {
+        let h = sim.heroes_for(CivId(c));
+        let best = h.heroes.iter().map(|h| h.level).max().unwrap_or(0);
+        println!(
+            "  {c}: {} {} {} {} {best}",
+            h.heroes.len(),
+            h.relics.len(),
+            h.done,
+            h.pieces
+        );
+    }
     println!("\nraids and notices of lost squads: {trouble:?}");
     let n = (minutes * MINUTE) as f64;
     println!("\nstep: {:.3} ms on average, {worst:.1} ms at worst", spent / n);

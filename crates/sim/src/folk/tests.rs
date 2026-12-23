@@ -945,8 +945,8 @@ fn stones_abroad_are_known_as_we_last_saw_them() {
 #[test]
 fn the_fallen_have_no_peaceful_words() {
     for f in Fame::ALL {
-        assert_eq!(super::fame::words(Some(*f), true, false), EPITAPHS_FALLEN);
-        assert_eq!(super::fame::words(Some(*f), false, false), f.def().epitaphs);
+        assert_eq!(super::fame::words(Some(*f), None, true, false), EPITAPHS_FALLEN);
+        assert_eq!(super::fame::words(Some(*f), None, false, false), f.def().epitaphs);
     }
 }
 

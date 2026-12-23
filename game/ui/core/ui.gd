@@ -59,6 +59,10 @@ func _ready() -> void:
 			_fit_roots()
 		elif key in ["text_size", "plain_font", "high_contrast", "palette"]:
 			_restyle())
+	Game.book_changed.connect(func() -> void:
+		for key: String in _cache.keys():
+			if key.begins_with("placeholder:"):
+				_cache.erase(key))
 	_tip = TipLayer.new()
 	layer_root(120).add_child(_tip)
 	_set_cursors()
@@ -189,19 +193,30 @@ func sprite(atlas: String, id: String, index := 0) -> Texture2D:
 	return _cache[key]
 
 
-## `Ui.icon("resource/wood")`. Falls back to a lettered tile so that nothing is ever invisible.
+## `Ui.icon("resource/wood")`. What a mod has added looks like its own picture, or like whatever it was made from. Anything else
+## falls back to a plain tile so that nothing is ever invisible.
 func icon(id: String) -> Texture2D:
 	var t := sprite("ui", "icon/" + id)
 	if t != null:
 		return t
 	var key := "placeholder:" + id
 	if not _cache.has(key):
-		_cache[key] = _placeholder(id)
+		_cache[key] = _added(id)
+		if _cache[key] == null:
+			_cache[key] = _placeholder(id)
 	return _cache[key]
 
 
 func has_icon(id: String) -> bool:
 	return not frame("ui", "icon/" + id).is_empty()
+
+
+func _added(id: String) -> Texture2D:
+	var kind := id.get_slice("/", 0)
+	if not kind in ["building", "unit"]:
+		return null
+	var own: Texture2D = Game.own_picture(id.get_slice("/", 1))
+	return own if own != null else sprite("ui", "icon/%s/%s" % [kind, Game.look_alike(id.get_slice("/", 1))])
 
 
 func _placeholder(id: String) -> Texture2D:

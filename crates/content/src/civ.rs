@@ -1,4 +1,4 @@
-use crate::{Age, Effect, Effect as E, Legend, Season};
+use crate::{Age, Effect, Effect as E, Legend, Season, book};
 
 kinds! {
     /// A people with their own banner, roof style and strengths.
@@ -246,7 +246,7 @@ impl TaxRate {
     }
 }
 
-kinds! {
+kinds_with_room! {
     /// Choices put to the ruler. Each has two or three options; see the simulation for outcomes.
     Dilemma {
         Refugees = "refugees", "Strangers at the Gate";
@@ -302,13 +302,54 @@ kinds! {
         HarvestHome = "harvest_home", "Harvest Home";
         WinterLights = "winter_lights", "Winter Lights";
     }
+    + spare {
+        Added1 = "added_story_1";
+        Added2 = "added_story_2";
+        Added3 = "added_story_3";
+        Added4 = "added_story_4";
+        Added5 = "added_story_5";
+        Added6 = "added_story_6";
+        Added7 = "added_story_7";
+        Added8 = "added_story_8";
+        Added9 = "added_story_9";
+        Added10 = "added_story_10";
+        Added11 = "added_story_11";
+        Added12 = "added_story_12";
+        Added13 = "added_story_13";
+        Added14 = "added_story_14";
+        Added15 = "added_story_15";
+        Added16 = "added_story_16";
+        Added17 = "added_story_17";
+        Added18 = "added_story_18";
+        Added19 = "added_story_19";
+        Added20 = "added_story_20";
+        Added21 = "added_story_21";
+        Added22 = "added_story_22";
+        Added23 = "added_story_23";
+        Added24 = "added_story_24";
+        Added25 = "added_story_25";
+        Added26 = "added_story_26";
+        Added27 = "added_story_27";
+        Added28 = "added_story_28";
+        Added29 = "added_story_29";
+        Added30 = "added_story_30";
+        Added31 = "added_story_31";
+        Added32 = "added_story_32";
+    }
 }
 
+#[derive(Clone, Copy, Debug)]
 pub struct DilemmaDef {
     pub text: &'static str,
     /// (button label, consequence hint)
     pub options: &'static [(&'static str, &'static str)],
 }
+
+/// What stands in a spare place nobody uses.
+const NOTHING: DilemmaDef = DilemmaDef {
+    text: "",
+    options: &[("Carry on", "Nothing changes")],
+};
 
 impl Dilemma {
     /// The yearly festival of a season, which every realm is asked about once.
@@ -339,8 +380,22 @@ impl Dilemma {
             _ => None,
         }
     }
-    pub const fn def(self) -> &'static DilemmaDef {
-        const T: &[DilemmaDef; Dilemma::COUNT] = &[
+    /// As this world has it: the open book first, and the table below if there is none.
+    pub fn def(self) -> &'static DilemmaDef {
+        match book::open() {
+            Some(b) => &b.dilemmas[self.index()].1,
+            None => self.usual(),
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match book::open() {
+            Some(b) => b.dilemmas[self.index()].0,
+            None => self.usual_name(),
+        }
+    }
+    /// As it is in the game as it comes.
+    pub const fn usual(self) -> &'static DilemmaDef {
+        const T: &[DilemmaDef; Dilemma::ALL.len()] = &[
             DilemmaDef {
                 text: "Families from a fallen town huddle outside your walls. They have nothing but the clothes they walked in.",
                 options: &[
@@ -796,6 +851,9 @@ impl Dilemma {
                 ],
             },
         ];
+        if self.is_spare() {
+            return &NOTHING;
+        }
         &T[self as usize]
     }
 }

@@ -121,6 +121,16 @@ Tables in `crates/content/src/nature.rs`. Every danger needs a warning, somethin
 - `Legend`: also a dilemma (`Dilemma::legend`), whose three answers are hunting, winning over and leaving alone, with a vignette in `ui_scenes_wild.py`.
 - Watch it: `cargo run --release -p hm-sim --example wild -- 10 200`, and `tests/wild.gd` for pictures.
 
+### A relic, a knack or something that happens on the road
+
+Tables in `crates/content/src/heroes.rs` and `heroes/`. Whatever a line promises has to be what `Gift` or `Effect` does, and tests compare them.
+- `Relic`: `relics.rs`. A gift for whoever carries it and modest effects on display. Icon: `relic` in `tools/art/ui_icons_heroes.py`.
+- `Knack`: beside the calling that can learn it, in pairs. Icon: `knack` in the same file.
+- `Scene`: `scenes.rs`. A text and three choices, one of them careful, each with a page for luck and one without. Say in `Quest::def` or `Scene::TRAIL` where
+  it can happen. Picture: a function named after the id in `tools/art/ui_scenes_heroes.py`. Build `scenes`.
+- `Quest` on the map: also `site/<id>` in `tools/art/nature_sites.py`. Build `nature ui`.
+- Play it: `tests/heroes.gd` for pictures; `every_scene_can_be_played_to_every_end` in the simulation goes through all of them.
+
 ### A scenario
 
 1. `scenario.rs` in `crates/content`: add it to `Scenario`, before `FirstHearth`, and to the table in the same place. The table sets the
@@ -129,6 +139,12 @@ Tables in `crates/content/src/nature.rs`. Every danger needs a warning, somethin
 2. A rule that no field of the table covers goes into `scenario.rs` of `crates/sim`, with a test beside it.
 3. Vignette: a function named after the id in `tools/art/ui_scenes_trials.py`. Icon: `scenario` in `ui_icons_trials.py`. Build `ui`.
 4. `docs/HOSTING.md` and the help text of `--scenario` in `crates/server/src/main.rs` list the ids.
+
+### What mods can use
+
+Anything new in a table can be named by mods at once, and `docs/MODDING.md` lists all ids. If `crates/mods/tests/guide.rs` fails after an addition, put what it
+prints into the guide. A new word for `when` or `then` goes into `Trigger` or `Outcome` in `crates/content/src/tale.rs`, `tale.rs` in the simulation, `rules.rs` in `crates/mods`,
+`game/ui/workshop/vocab.gd` and the guide. Limits are in `crates/mods/src/limits.rs`; everything that comes from a file needs one, and the fuzz tests there have to know it.
 
 ## Versions
 

@@ -24,6 +24,9 @@ pub(crate) enum Goal {
     Allies,
     Ships,
     Islands,
+    Heroes,
+    Expeditions,
+    Relics,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -161,12 +164,28 @@ pub(crate) const LESSONS: &[Lesson] = &[
         (Food, 100.0),
     ),
     lesson(
+        "first_hero",
+        "Somebody with good boots",
+        "Sooner or later somebody asks to take to the road for you. Open the page of heroes and take them into service.",
+        Goal::Heroes,
+        1,
+        (Gold, 30.0),
+    ),
+    lesson(
         "bronze_age",
         "The Bronze Age",
         "Discover five technologies to enter the next age. Each age opens another policy slot.",
         Goal::Reach(Age::Bronze),
         1,
         (Tools, 10.0),
+    ),
+    lesson(
+        "first_expedition",
+        "Gone to have a look",
+        "Plan an expedition to a place on the map and see it through. Heroes ask you what to do along the way.",
+        Goal::Expeditions,
+        1,
+        (Food, 80.0),
     ),
     lesson(
         "first_library",
@@ -264,6 +283,9 @@ impl Sim {
                 .filter(|u| u.owner == Some(id) && u.kind.is_ship())
                 .count() as u32,
             Goal::Islands => self.island_towns(id),
+            Goal::Heroes => self.heroes_count(c),
+            Goal::Expeditions => self.expeditions_done(c),
+            Goal::Relics => self.relics_owned(c),
             Goal::Soldiers => (self.units.iter())
                 .filter(|u| u.owner == Some(id) && u.kind.is_military())
                 .count() as u32,
@@ -288,6 +310,7 @@ impl Sim {
                 !taken && ashore && k.def().tech.is_none_or(|t| t.def().age <= self.civs[c].age)
             }
             Goal::Sites => self.goal_progress(c, goal) + open(false) >= amount,
+            Goal::Heroes | Goal::Expeditions | Goal::Relics => self.heroes_on(),
             Goal::Camps => self.cfg.raiders || self.goal_progress(c, goal) + open(true) >= amount,
             _ => true,
         }
@@ -305,8 +328,10 @@ impl Sim {
             if self.goal_progress(c, l.goal) >= l.amount {
                 self.civs[c].goals.learned |= 1 << i;
                 self.grant(c, l.title, l.reward);
-            } else if l.goal == Goal::Sites && !self.achievable(c, l.goal, l.amount) {
-                // Others searched everything first; that must not hold up the rest.
+            } else if matches!(l.goal, Goal::Sites | Goal::Heroes | Goal::Expeditions)
+                && !self.achievable(c, l.goal, l.amount)
+            {
+                // Others searched everything first, or there are no heroes here; that must not hold up the rest.
                 self.civs[c].goals.learned |= 1 << i;
             }
         }
@@ -391,20 +416,26 @@ impl Sim {
         if age >= 2 && self.civs[c].met.len() > 1 && now(Goal::Allies) == 0 {
             pool.push((Goal::Allies, 1));
         }
+        if self.heroes_count(c) > 0 {
+            pool.push((Goal::Expeditions, now(Goal::Expeditions) + 2));
+            if now(Goal::Relics) < 8 {
+                pool.push((Goal::Relics, now(Goal::Relics) + 1));
+            }
+        }
         for t in 2..=4u8 {
             // The next rung of the housing ladder within reach of this age.
             if u32::from(t) <= age + 2 {
                 pool.push((Goal::HouseTier(t), now(Goal::HouseTier(t)) + 4));
             }
         }
-        for k in B::ALL {
+        for k in B::in_play() {
             let def = k.def();
             let known = def.tech.is_none_or(|t| self.civs[c].knows(t));
             let fresh = self.civs[c].built >> k.index() & 1 == 0;
             // A levee is for those who have seen a river rise. The others make sense in any wild world.
-            let sensible = *k != B::Levee && (!k.is_wild() || self.wildness().is_some());
-            if known && fresh && sensible && *k != B::TownCenter {
-                pool.push((Goal::Build(*k), 1));
+            let sensible = k != B::Levee && (!k.is_wild() || self.wildness().is_some());
+            if known && fresh && sensible && k != B::TownCenter {
+                pool.push((Goal::Build(k), 1));
             }
         }
         let current: Vec<_> = (self.civs[c].goals.ambitions.iter())
@@ -493,6 +524,9 @@ fn goal_id(g: Goal) -> String {
         Goal::Allies => "allies".into(),
         Goal::Ships => "ships".into(),
         Goal::Islands => "islands".into(),
+        Goal::Heroes => "heroes".into(),
+        Goal::Expeditions => "expeditions".into(),
+        Goal::Relics => "relics".into(),
     }
 }
 
@@ -516,6 +550,9 @@ fn title(a: &Ambition) -> String {
         Goal::Allies => "Win an ally".into(),
         Goal::Ships => "Ships under your flag".into(),
         Goal::Islands => "Found a town on an island".into(),
+        Goal::Heroes => "Heroes in your service".into(),
+        Goal::Expeditions => "Expeditions brought home".into(),
+        Goal::Relics => "Relics in the realm".into(),
     }
 }
 
@@ -540,6 +577,9 @@ fn hint(g: Goal) -> String {
         Goal::Soldiers => "Barracks, ranges and stables train soldiers. Mind the upkeep.".into(),
         Goal::Allies => "Gifts, trade pacts and common enemies win friends.".into(),
         Goal::Ships => "A Shipyard on the coast launches fishing boats, traders and warships.".into(),
+        Goal::Heroes => "One place opens with every age. Somebody will ask for it.".into(),
+        Goal::Expeditions => "Pick a place on the map, a party and what to pack, on the page of heroes.".into(),
+        Goal::Relics => "Old things turn up in ruins and caves, and further away. Allies may part with theirs.".into(),
         Goal::Islands => {
             "Send Settlers aboard a Transport Cog. Islands are rich in stone, ore and gold, and nobody walks in.".into()
         }

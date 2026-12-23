@@ -33,6 +33,9 @@ impl Sim {
         if self.sworn_off(civ, kind) {
             return Err(Er::Sworn);
         }
+        if !kind.exists() {
+            return Err(Er::Invalid);
+        }
         if kind.is_wild() && self.wildness().is_none() {
             return Err(Er::NotNow);
         }
@@ -447,7 +450,7 @@ impl Sim {
     /// A town name nobody uses yet.
     pub(crate) fn town_name(&mut self, culture: Culture) -> String {
         let taken = |n: &str| self.buildings.iter().any(|b| b.name.as_deref() == Some(n));
-        let names = culture.def().town_names;
+        let names = culture.town_names();
         for prefix in ["", "New ", "Upper ", "Lower ", "Far "] {
             if let Some(n) = names.iter().map(|n| format!("{prefix}{n}")).find(|n| !taken(n)) {
                 return n;

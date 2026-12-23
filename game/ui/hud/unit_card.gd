@@ -31,6 +31,7 @@ var _route: Button
 var _attack: Button
 var _disband: Button
 var _ship: ShipOrders
+var _captain: CaptainRow
 var _armed := false
 
 
@@ -82,6 +83,8 @@ func _ready() -> void:
 	_route = Ui.button("Trade route", "route", _pick_route, "SmallButton")
 	Ui.tip(_route, "Create a trade route\nCaravans go to towns, markets, docks and trading posts. Trade ships sail from dock to dock. Longer trips earn more.")
 	_orders.add_child(Ui.hbox(4, [_explore, _found, _route]))
+	_captain = CaptainRow.new(_hud)
+	_orders.add_child(_captain)
 	_ship = ShipOrders.new(_hud)
 	_orders.add_child(_ship)
 
@@ -203,6 +206,7 @@ func _refresh_orders(units: Array[Dictionary], kinds: Dictionary, def: Dictionar
 	_route.visible = units.size() == 1 and bool(def.get("trades", false))
 	_route.text = "Change route" if str(units[0]["activity"]) == "trading" else ("Sea route" if kind == "trade_ship" else "Trade route")
 	_ship.show_units(units)
+	_captain.show_unit(int(units[0]["id"]) if units.size() == 1 and fighters and not bool(def.get("ship", false)) else -1)
 
 
 func _exploring() -> bool:

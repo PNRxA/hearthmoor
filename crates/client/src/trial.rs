@@ -42,11 +42,24 @@ fn scenario(s: Scenario) -> VarDictionary {
         Tally::TradeGold => "trade_gold",
         Tally::Rank => "rank",
         Tally::Waves => "waves",
+        Tally::Stock(_) => "stock",
+        Tally::Buildings(_) => "buildings",
+        Tally::Techs => "techs",
+        Tally::Land => "land",
+        Tally::Camps => "camps",
+        Tally::Sites => "sites",
+        Tally::Score => "score",
+    };
+    // What exactly is counted, in a word.
+    let of = match d.tally {
+        Tally::Stock(r) => r.name(),
+        Tally::Buildings(b) => b.name(),
+        _ => "",
     };
     let marks: PackedInt32Array = d.marks().iter().map(|m| *m as i32).collect();
     dict_of! {
         "id": s.id(), "name": s.name(), "desc": d.tagline, "setup": d.setup, "goal": d.goal, "twist": d.twist, "hint": d.hint,
-        "endings": strings(d.endings), "tally": tally, "contest": contest, "amount": goal, "marks": marks,
+        "endings": strings(d.endings), "tally": tally, "of": of, "contest": contest, "amount": goal, "marks": marks,
         "minutes": d.minutes, "rivals": d.rivals, "map": d.map.id(), "size": d.size, "lesson": s.is_lesson(),
         "banned": strings(d.banned.iter().map(|b| b.id())), "gifts": amounts(d.gifts),
     }
@@ -63,7 +76,7 @@ pub fn catalogue(into: &mut VarDictionary) {
             )
         };
     }
-    into.set("scenarios", &dicts(Scenario::ALL.iter().map(|s| scenario(*s))));
+    into.set("scenarios", &dicts(Scenario::in_play().map(scenario)));
     into.set(
         "medals",
         &dicts(

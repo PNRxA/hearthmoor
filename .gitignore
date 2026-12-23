@@ -5,6 +5,7 @@ game/bin/*
 !game/bin/.gitkeep
 /dist
 /saves
+/library
 __pycache__/
 *.pyc
 /screenshots

@@ -108,6 +108,10 @@ pub(crate) struct Trial {
     next_wave: u64,
     /// A rival has reached the goal of a race.
     beaten: bool,
+    /// Happenings that have come to a realm, by their place in the table, and when they may come again.
+    happened: BTreeMap<(u16, u16), u64>,
+    /// Realms for which a story has ended the scenario, until the next second.
+    ends: BTreeMap<u16, Option<Medal>>,
 }
 
 impl Trial {
@@ -122,6 +126,8 @@ impl Trial {
             waves: 0,
             next_wave: 0,
             beaten: false,
+            happened: BTreeMap::new(),
+            ends: BTreeMap::new(),
         }
     }
     fn def(&self) -> &'static ScenarioDef {
@@ -139,6 +145,8 @@ impl Trial {
             .iter()
             .chain(&self.late)
             .chain(self.runs.keys())
+            .chain(self.ends.keys())
+            .chain(self.happened.keys().map(|k| &k.0))
             .all(|c| usize::from(*c) < civs)
     }
 }
@@ -320,6 +328,11 @@ impl Sim {
             }
             _ => {}
         }
+        for (k, r) in def.realms.iter().enumerate().filter(|(k, _)| *k < c) {
+            if r.opinion != 0.0 && self.civs[k].controller != Controller::Human {
+                self.shift_opinion(CivId(k as u16), civ, r.opinion);
+            }
+        }
         for (kind, n) in def.works {
             for _ in 0..*n {
                 self.starter_work(civ, at, *kind);
@@ -456,6 +469,7 @@ impl Sim {
         if !self.tick.is_multiple_of(ECON_TICKS) || self.trial.as_ref().is_none_or(|t| t.began.is_none()) {
             return;
         }
+        self.happenings();
         let Some(mut t) = self.trial.clone() else { return };
         if t.scenario.is_lesson() {
             self.lesson_step(&mut t);
@@ -465,14 +479,59 @@ impl Sim {
         self.trial = Some(t);
     }
 
+    /// What a player's scenario has in store for those who still take part.
+    fn happenings(&mut self) {
+        let Some(t) = &self.trial else { return };
+        let all = t.def().happenings;
+        if all.is_empty() {
+            return;
+        }
+        let on: Vec<u16> = (t.runs.iter()).filter(|r| r.1.done.is_none()).map(|r| *r.0).collect();
+        for c in on.into_iter().map(usize::from) {
+            if !self.civs[c].fallen {
+                self.happenings_step(c, all);
+            }
+        }
+    }
+    pub(crate) fn is_due(&self, c: usize, i: usize) -> bool {
+        let t = self.trial.as_ref();
+        t.is_some_and(|t| t.happened.get(&(c as u16, i as u16)).is_none_or(|at| *at <= self.tick))
+    }
+    pub(crate) fn has_happened(&mut self, c: usize, i: usize, again: f32) {
+        let next = if again > 0.0 { self.later(again) } else { u64::MAX };
+        if let Some(t) = &mut self.trial {
+            t.happened.insert((c as u16, i as u16), next);
+        }
+    }
+    /// A story ends the scenario for a realm. The next [`Self::contest_step`] sees to it.
+    pub(crate) fn trial_ends(&mut self, civ: CivId, medal: Option<Medal>) {
+        if let Some(t) = &mut self.trial
+            && t.runs.get(&civ.0).is_some_and(|r| r.done.is_none())
+        {
+            t.ends.entry(civ.0).or_insert(medal);
+        }
+    }
+    /// What the scenario has counted for a realm that takes part.
+    pub(crate) fn trial_value(&self, c: usize) -> Option<u32> {
+        self.trial.as_ref()?.runs.get(&(c as u16)).map(|r| r.value)
+    }
+    /// When the clock started for a realm: with its scenario if it takes part in one, or else with the world.
+    pub(crate) fn day_one(&self, c: usize) -> u64 {
+        let t = self.trial.as_ref().filter(|t| t.runs.contains_key(&(c as u16)));
+        t.and_then(|t| t.began).unwrap_or(0)
+    }
+
     fn contest_step(&mut self, t: &mut Trial) {
         let def = t.def();
-        let Some(contest) = def.contest else { return };
+        let contest = def.contest;
+        if contest.is_none() && def.happenings.is_empty() {
+            return;
+        }
         let ran = self.tick - t.began.unwrap_or(self.tick);
         let bell = def.minutes > 0 && ran >= u64::from(def.minutes) * MINUTE;
-        if let Contest::Race {
+        if let Some(Contest::Race {
             goal, contested: true, ..
-        } = contest
+        }) = contest
         {
             let rival = (0..self.civs.len()).any(|c| self.is_rival(t, c) && self.tally(t, c) >= goal);
             if rival && !t.beaten {
@@ -495,10 +554,12 @@ impl Sim {
             let fallen = self.civs[i].fallen;
             let end = match contest {
                 _ if fallen => Some(None),
-                Contest::Race { goal, minutes, .. } if value >= goal => Some(race_worth(minutes, ran, t.beaten)),
-                Contest::Race { .. } => bell.then_some(None),
-                Contest::AtTheBell(marks) => bell.then(|| worth(def.tally, marks, value)),
-                Contest::Siege(marks) => {
+                _ if t.ends.contains_key(&c) => t.ends.remove(&c),
+                None => None,
+                Some(Contest::Race { goal, minutes, .. }) if value >= goal => Some(race_worth(minutes, ran, t.beaten)),
+                Some(Contest::Race { .. }) => bell.then_some(None),
+                Some(Contest::AtTheBell(marks)) => bell.then(|| worth(def.tally, marks, value)),
+                Some(Contest::Siege(marks)) => {
                     let sacked = self.civs[i].temp(TempKind::Pillaged).is_some();
                     (sacked || value >= WAVES.len() as u32).then(|| worth(def.tally, marks, value))
                 }
@@ -625,6 +686,13 @@ impl Sim {
                     .count() as u32;
                 old.max(seen_off)
             }
+            Tally::Stock(r) => civ.has(r) as u32,
+            Tally::Buildings(k) => self.owned(civ.id, k),
+            Tally::Techs => civ.tech_count(),
+            Tally::Land => civ.land,
+            Tally::Camps => civ.camps_cleared,
+            Tally::Sites => civ.explored_sites,
+            Tally::Score => civ.score.total(),
         }
     }
 
@@ -666,7 +734,7 @@ impl Sim {
     }
 
     /// Raiders appear out of the wilds around a town and march on it. Returns the side they come from.
-    fn send_warbands(&mut self, on: CivId, n: usize, warlord: bool, until: u64) -> Option<&'static str> {
+    pub(crate) fn send_warbands(&mut self, on: CivId, n: usize, warlord: bool, until: u64) -> Option<&'static str> {
         let town = self.capital(on)?;
         let mid = town.center();
         let mut best: Option<(f32, usize, Pos)> = None;

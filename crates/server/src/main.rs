@@ -1,8 +1,8 @@
 use anyhow::Result;
 use clap::Parser;
 use hm_content::{Age, MapKind, Pace, RaiderMight, Scenario, TICKS_PER_SECOND, Temperament, Wildness};
-use hm_server::{Rules, ServerConfig, SimConfig, Tuning, check_health, spawn_with};
-use std::{net::SocketAddr, path::PathBuf, time::Duration};
+use hm_server::{Library, Loadout, Rules, ServerConfig, SimConfig, Tuning, check_health, spawn_with};
+use std::{net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use tracing_subscriber::EnvFilter;
 
 /// Dedicated server for Hearthmoor, a shared world of small realms.
@@ -77,6 +77,18 @@ struct Args {
     /// Plays a scenario, which brings a world of its own, for new worlds: long_winter, golden_isles, high_walls, ploughless, two_hearths or last_ember
     #[arg(long, env = "HEARTHMOOR_SCENARIO", value_parser = scenario)]
     scenario: Option<Scenario>,
+    /// Folder with maps, scenarios and mods made by players. The examples that come with the game need none
+    #[arg(long, env = "HEARTHMOOR_LIBRARY", default_value = "library")]
+    library: PathBuf,
+    /// Mods to play with, for new worlds: their ids with commas between them
+    #[arg(long, env = "HEARTHMOOR_MODS", value_delimiter = ',')]
+    mods: Vec<String>,
+    /// Plays on a map from the library, for new worlds: its id, or mod/map for a map that came with a mod
+    #[arg(long, env = "HEARTHMOOR_CUSTOM_MAP")]
+    custom_map: Option<String>,
+    /// Plays a scenario from the library, for new worlds: its id, or mod/scenario for one that came with a mod
+    #[arg(long, env = "HEARTHMOOR_CUSTOM_SCENARIO")]
+    custom_scenario: Option<String>,
 
     /// Ask the server running on this machine for its status, then exit
     #[arg(long)]
@@ -104,7 +116,25 @@ fn one_of<T: Copy + Send + Sync + 'static>(
 fn scenario(s: &str) -> Parsed<Scenario> {
     // The guided first game needs somebody at the screen to guide.
     let hosted = |s: &str| Scenario::from_id(s).filter(|s| !s.is_lesson());
-    one_of(hosted, &Scenario::ALL[..Scenario::COUNT - 1], Scenario::id)(s)
+    one_of(hosted, &Scenario::ALL[..Scenario::ALL.len() - 1], Scenario::id)(s)
+}
+
+/// What the settings ask for from the library.
+fn made_by_players(args: &Args) -> Result<Loadout> {
+    // An empty variable in a compose file means that there is none.
+    let named = |s: &Option<String>| s.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    let (scenario, map) = (named(&args.custom_scenario), named(&args.custom_map));
+    anyhow::ensure!(
+        args.scenario.is_none() || scenario.is_none() && map.is_none(),
+        "HEARTHMOOR_SCENARIO brings a world of its own. Leave out HEARTHMOOR_CUSTOM_SCENARIO and HEARTHMOOR_CUSTOM_MAP, or leave out HEARTHMOOR_SCENARIO."
+    );
+    let mods = args.mods.iter().map(|m| m.trim()).filter(|m| !m.is_empty());
+    let mods: Vec<String> = mods.map(String::from).collect();
+    let found = Library::new(&args.library).loadout(&mods, scenario.as_deref(), map.as_deref());
+    found.map_err(|problems| {
+        let all: Vec<String> = problems.iter().map(ToString::to_string).collect();
+        anyhow::anyhow!("this world cannot be made:\n{}", all.join("\n"))
+    })
 }
 
 fn main() -> Result<()> {
@@ -138,6 +168,7 @@ fn main() -> Result<()> {
             scenario: None,
         },
     };
+    let loadout = made_by_players(&args)?;
     let cfg = ServerConfig {
         bind: args.bind,
         name: args.name,
@@ -149,6 +180,8 @@ fn main() -> Result<()> {
         solo: false,
         abandon_after: Duration::from_secs(u64::from(args.abandon_after) * 24 * 3600),
         sim: args.scenario.map_or(ordinary, SimConfig::scenario),
+        loadout: Arc::new(loadout),
+        library: args.library,
     };
     let tuning = Tuning {
         grace: Duration::from_secs(args.grace),

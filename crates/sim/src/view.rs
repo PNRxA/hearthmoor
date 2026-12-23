@@ -142,7 +142,7 @@ impl Sim {
         (self.units.iter())
             .filter(|u| u.owner == Some(civ) || self.can_see(civ, u.pos.tile()))
             .map(|u| {
-                let hp_mod = u.owner.map_or(0.0, |o| self.civs[usize::from(o.0)].mods.hp);
+                let hp_mod = u.owner.map_or(0.0, |o| self.civs[usize::from(o.0)].mods.hp) + self.heroes.hp(u.id);
                 let max_hp = u.full_hp(hp_mod);
                 let activity = if u.shown_target.is_some() {
                     UnitActivity::Fighting

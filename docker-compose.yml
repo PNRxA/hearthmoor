@@ -31,9 +31,15 @@ services:
       HEARTHMOOR_WILDNESS:
       HEARTHMOOR_PROTECTION:
       HEARTHMOOR_SCENARIO:
+      HEARTHMOOR_LIBRARY: /library
+      HEARTHMOOR_MODS:
+      HEARTHMOOR_CUSTOM_MAP:
+      HEARTHMOOR_CUSTOM_SCENARIO:
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - saves:/saves
+      # Maps, scenarios and mods made by players. See docs/HOSTING.md.
+      - ./library:/library:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

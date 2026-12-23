@@ -70,6 +70,11 @@ pub enum ClientMsg {
     Ping {
         nonce: u32,
     },
+    /// One part of one of the packs in the [`Lobby`]. Answered with [`ServerMsg::PackPart`].
+    WantPack {
+        pack: u8,
+        part: u16,
+    },
     /// Leave politely; the steward takes over at once.
     Leave,
 }
@@ -93,6 +98,10 @@ pub struct Lobby {
     pub yours: Option<CivId>,
     /// What everybody here is playing, unless it is an ordinary world.
     pub scenario: Option<(Scenario, Stage)>,
+    /// The map by its name, if somebody drew it.
+    pub map: Option<String>,
+    /// What this world needs beyond the game itself. Without it nothing after `Welcome` can be understood.
+    pub packs: Vec<PackInfo>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -114,6 +123,11 @@ pub enum ServerMsg {
         reason: String,
     },
     Lobby(Lobby),
+    PackPart {
+        pack: u8,
+        part: u16,
+        bytes: Vec<u8>,
+    },
     /// Waiting for the rulers of a civ to accept a co-rule request.
     CoRulePending {
         civ: CivId,
@@ -153,6 +167,10 @@ pub enum ServerMsg {
     Nature(Box<NatureView>),
     /// Our notables, stones and gazettes. Sent when something about them changes.
     Folk(Box<FolkView>),
+    /// Our heroes, relics and expeditions. Sent when something about them changes.
+    Heroes(Box<HeroesView>),
+    /// Everybody on the road that we can see. Sent whenever one of them takes a turn.
+    Parties(Vec<PartyView>),
     Places(Vec<PlaceView>),
     /// `None` if they are gone, or not for us to know about.
     Person {

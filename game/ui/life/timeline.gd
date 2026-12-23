@@ -5,7 +5,7 @@ extends Control
 const LANE := 30.0
 const NAMES := 130.0
 ## What each kind of event looks like. Kinds that are missing are left to the written chronicle.
-const ICONS := {"founded": "home", "town": "town", "wonder": "wonders", "war": "war", "conquest": "attack", "fallen": "fallen", "deed": "laurel", "era": "crown"}
+const ICONS := {"founded": "home", "town": "town", "wonder": "wonders", "war": "war", "conquest": "attack", "fallen": "fallen", "deed": "laurel", "era": "crown", "heroes": "expedition"}
 
 var _lanes: Array[Dictionary] = []
 var _events: Array[Dictionary] = []

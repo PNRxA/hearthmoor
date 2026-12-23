@@ -22,6 +22,7 @@ fn deal_name(d: &Deal) -> &'static str {
         Deal::TradePact => "a trade pact",
         Deal::Alliance => "an alliance",
         Deal::Exchange { .. } => "an exchange of goods",
+        Deal::Relic { .. } => "the sale of a relic",
     }
 }
 
@@ -48,7 +49,7 @@ impl Sim {
     }
 
     /// A living realm other than `me` that `me` has met.
-    fn neighbour(&self, me: CivId, other: CivId) -> Result<(), CommandError> {
+    pub(crate) fn neighbour(&self, me: CivId, other: CivId) -> Result<(), CommandError> {
         if me == other {
             return Err(Er::Invalid);
         }
@@ -75,6 +76,13 @@ impl Sim {
                 if !fair(give) || !fair(take) || give.is_empty() && take.is_empty() {
                     return Err(Er::Invalid);
                 }
+                p.relation != Relation::War
+            }
+            Deal::Relic { relic, gold } => {
+                if *gold > MAX_SWAP {
+                    return Err(Er::Invalid);
+                }
+                self.relic_at_hand(a, *relic)?;
                 p.relation != Relation::War
             }
         };
@@ -175,6 +183,10 @@ impl Sim {
             self.can_store(civ, give)?;
             self.can_store(o.from, take)?;
         }
+        if let Deal::Relic { gold, .. } = o.deal {
+            self.can_give(civ, &[(Resource::Gold, gold)])?;
+            self.can_store(o.from, &[(Resource::Gold, gold)])?;
+        }
         self.offers.remove(id.0);
         self.strike_deal(o.from, civ, &o.deal);
         Ok(())
@@ -217,6 +229,8 @@ impl Sim {
                     self.chronicle(Some(a), ChronicleKind::Peace, format!("{an} and {bn} became allies."));
                 }
             }
+            // Below, as it is the only one that needs no words of its own.
+            Deal::Relic { .. } => {}
             Deal::Exchange { give, take } => {
                 let worth = |v: &[(Resource, u32)]| v.iter().map(|(r, n)| r.base_price() * *n as f32).sum::<f32>();
                 let edge = worth(give) - worth(take);
@@ -235,6 +249,12 @@ impl Sim {
                     self.owe_favour(taker, giver);
                 }
             }
+        }
+        if let Deal::Relic { relic, gold } = deal {
+            warmth = 4.0;
+            let paid = self.civs[usize::from(b.0)].take(Resource::Gold, *gold as f32);
+            self.civs[usize::from(a.0)].gain(Resource::Gold, paid);
+            self.hand_relic(a, b, *relic);
         }
         for (x, y, n) in [(a, b, &bn), (b, a, &an)] {
             self.shift_opinion(x, y, warmth);

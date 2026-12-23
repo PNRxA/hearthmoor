@@ -45,6 +45,18 @@ pub const AGENT: JobDef = job(
         "I have learnt to say good morning so that nobody remembers it.",
     ],
 );
+/// `title` is only for those whose calling is not known.
+pub const HERO: JobDef = job(
+    "Hero",
+    &[
+        "People ask what it was like. It was wet.",
+        "Children follow me about. So does a duck. I have not told the children that I am afraid of the duck.",
+        "The song has me fighting a bear. It was a goose. The goose was worse.",
+        "I can sleep anywhere now, except in a bed.",
+        "Somebody asked me to sign a turnip today. I signed it.",
+        "One hears that it calls to you, the road. It does. Mostly it calls you names.",
+    ],
+);
 /// Those who are away with a squad or a ship.
 pub const MARCHER: JobDef = job(
     "Away",

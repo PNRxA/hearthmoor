@@ -5,11 +5,13 @@
 
 mod away;
 mod game;
+mod kept;
 mod net;
 mod save;
 mod text;
 mod view;
 
+pub use hm_mods::{Library, Loadout};
 pub use hm_sim::{Rules, SimConfig};
 
 use anyhow::{Context, Result};
@@ -43,8 +45,12 @@ pub struct ServerConfig {
     /// A realm that no human has ruled for this long becomes an AI realm that others may take over. Zero means
     /// never. Solo games ignore it.
     pub abandon_after: Duration,
-    /// Used only when there is no save to continue.
+    /// Used only when there is no save to continue. A scenario in `loadout` brings settings of its own.
     pub sim: SimConfig,
+    /// Mods, and perhaps a scenario or a map that somebody made. Used only when there is no save to continue.
+    pub loadout: Arc<Loadout>,
+    /// Where the mods of a save are looked for.
+    pub library: PathBuf,
 }
 
 impl Default for ServerConfig {
@@ -59,6 +65,8 @@ impl Default for ServerConfig {
             solo: false,
             abandon_after: Duration::from_secs(7 * 24 * 3600),
             sim: SimConfig::default(),
+            loadout: Arc::default(),
+            library: PathBuf::new(),
         }
     }
 }

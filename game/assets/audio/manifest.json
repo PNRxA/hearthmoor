@@ -528,6 +528,36 @@
         "sfx/omen_1.wav"
       ],
       "volume_db": -8
+    },
+    "hero_joins": {
+      "files": [
+        "sfx/hero_joins_1.wav"
+      ],
+      "volume_db": -11
+    },
+    "road_start": {
+      "files": [
+        "sfx/road_start_1.wav"
+      ],
+      "volume_db": -9
+    },
+    "road_scene": {
+      "files": [
+        "sfx/road_scene_1.wav"
+      ],
+      "volume_db": -9
+    },
+    "relic_found": {
+      "files": [
+        "sfx/relic_found_1.wav"
+      ],
+      "volume_db": -8
+    },
+    "road_home": {
+      "files": [
+        "sfx/road_home_1.wav"
+      ],
+      "volume_db": -10
     }
   }
 }

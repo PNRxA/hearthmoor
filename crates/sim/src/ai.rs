@@ -7,6 +7,7 @@
 
 mod army;
 mod belief;
+mod heroes;
 mod life;
 mod plan;
 mod realm;
@@ -130,6 +131,12 @@ enum Chore {
     Charts,
     Boarding,
     Ashore,
+    /// Looking in on the heroes.
+    Heroes,
+    /// Sending them somewhere.
+    Expedition,
+    /// Giving away a relic.
+    Present,
 }
 
 impl Memory {
@@ -265,6 +272,7 @@ pub fn think(sim: &Sim, civ: CivId, steward: bool, memory: &mut Memory) -> Vec<C
     mind.repair();
     mind.dilemma();
     mind.offers();
+    mind.heroes();
     match mind.mem.beats % 4 {
         0 => {
             mind.research();

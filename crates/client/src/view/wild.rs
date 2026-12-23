@@ -139,6 +139,11 @@ impl Wild {
         }
     }
 
+    /// The tick of the world, running on smoothly between two updates.
+    pub fn clock(&self) -> f64 {
+        self.clock
+    }
+
     pub fn clear(&mut self) {
         (self.clock, self.heard, self.shaken) = (0.0, 0, 0);
         self.swells.clear();

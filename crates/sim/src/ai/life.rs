@@ -241,6 +241,11 @@ impl Mind<'_> {
     /// An answer to one of the newer dilemmas. Stewards take the quiet way.
     pub(super) fn story_choice(&self, d: D) -> u8 {
         let options = d.def().options.len() as u8;
+        if d.is_spare() {
+            // Nobody has thought these through for the computer. The first answer it can well afford will do.
+            let easy = |o: &u8| self.plenty(crate::dilemma::price(d, *o), 2.0);
+            return (0..options).find(easy).filter(|_| !self.steward).unwrap_or(options - 1);
+        }
         let bold: &[u8] = match d {
             D::Foundling | D::FoundlingGrown | D::BearInMarket | D::LongTailedStar | D::PaintersBill => &[0],
             D::TwinInventors if self.persona.build > 1.1 => &[0, 1],
