@@ -197,7 +197,7 @@ func _legend(l: Dictionary) -> Control:
 			var dot := Ui.img(Ui.icon("tracks"), 16)
 			dot.modulate.a = 1.0 if i < seen else 0.25
 			signs.add_child(dot)
-		said = "%s %s" % [Say.t("Not seen yet.") if seen == 0 else Say.n(seen, "Seen {n} time.", "Seen {n} times."), Say.t("Your people know where to find it.") if seen >= 3 else Say.t("At three it can be found.")]
+		said = Say.sentences([Say.t("Not seen yet.") if seen == 0 else Say.n(seen, "Seen {n} time.", "Seen {n} times."), Say.t("Your people know where to find it.") if seen >= 3 else Say.t("At three it can be found.")])
 	else:
 		var by := int(l["by"]) if l["by"] != null else -1
 		# translators: stands where the name of a realm would

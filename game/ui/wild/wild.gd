@@ -88,9 +88,9 @@ static func force(h: Dictionary) -> String:
 
 static func tip(h: Dictionary) -> String:
 	var d := def(str(h["kind"]))
-	var t := "%s\n%s\n---\n%s. %s." % [d["name"], d["desc"], stage(h), force(h)]
+	var t := "%s\n%s\n---\n%s" % [d["name"], d["desc"], Say.sentences([Say.stop(stage(h)), Say.stop(force(h))])]
 	if str(h["stage"]) != "aftermath":
-		t += "\n%s." % readiness(h)
+		t += "\n" + Say.stop(readiness(h))
 	for a: String in d["advice"]:
 		t += "\n[i info] %s" % a
 	return t

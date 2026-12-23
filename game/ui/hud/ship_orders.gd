@@ -29,7 +29,7 @@ func _ready() -> void:
 	add_child(_list)
 	_embark = Ui.button(Say.t("Go aboard"), "embark", _pick_ship, "SmallButton")
 	Ui.tip(_embark, Say.t("Go aboard\nPick a Transport Cog. If it is at rest it comes to the nearest shore. <<You can also right-click the ship.|{pad_order} on the ship does the same.>>"))
-	_land = Ui.button(Say.t("Land"), "disembark", _pick_shore.bind(EVERYONE), "SmallButton")
+	_land = Ui.button(Say.c("order to a ship", "Land"), "disembark", _pick_shore.bind(EVERYONE), "SmallButton")
 	Ui.tip(_land, Say.t("Land\nPick a place ashore. The ship finds the nearest beach and everyone walks on from there. <<You can also right-click the land.|{pad_order} on the land does the same.>>"))
 	add_child(Ui.hbox(4, [_embark, _land]))
 

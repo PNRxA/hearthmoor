@@ -290,7 +290,7 @@ func _works(box: VBoxContainer, t: Dictionary) -> void:
 		var names: Array[String] = []
 		for id: String in done:
 			names.append(Db.label("projects", id))
-		page.add_child(Ui.para(Say.t("Done: {works}", {works = ", ".join(names)})))
+		page.add_child(Ui.para(Say.t("Done: {works}", {works = Say.many(names)})))
 	var list := Ui.scroll(page)
 	_lists.append(list)
 	box.add_child(list)

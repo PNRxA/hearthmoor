@@ -244,7 +244,7 @@ func refresh(state: Dictionary) -> void:
 	_mirror.button("quarters").disabled = int(state["w"]) != int(state["h"])
 	for e in SYMMETRIES:
 		if e[0] == s:
-			_mirror_name.text = "%s. %s" % [Say.known(str(e[1])), Say.known(str(e[2]))]
+			_mirror_name.text = Say.sentences([Say.stop(Say.known(str(e[1]))), Say.known(str(e[2]))])
 	_mirror_all.disabled = s == "none"
 
 

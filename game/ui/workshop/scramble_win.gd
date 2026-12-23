@@ -23,7 +23,7 @@ func build() -> void:
 	for d: Dictionary in Db.list("maps"):
 		_land.add(str(d["id"]), "", "map/" + str(d["id"]), "%s\n%s" % [d["name"], d["desc"]]).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_land.select("continent")
-	body.add_child(Form.row(Say.t("Land"), _land))
+	body.add_child(Form.row(Say.c("what kind of land a world has", "Land"), _land))
 	_seed = Form.line(str(randi() % 1000000), Say.t("Random"), 18)
 	var dice := Ui.button("", "rotate", func() -> void: _seed.text = str(randi() % 1000000), "IconButton")
 	Ui.tip(dice, Say.t("Roll a seed\nThe same seed always grows the same land."))

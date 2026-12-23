@@ -5,7 +5,7 @@ use crate::mods::TempKind as T;
 use crate::*;
 use Dilemma as D;
 use Resource::*;
-use hm_words::{num, say};
+use hm_words::{num, say, sentences};
 
 const DAY: u64 = TICKS_PER_DAY;
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
@@ -688,7 +688,7 @@ impl Sim {
         }
         let text = if grand { big } else { small };
         match self.folk_feast(c) {
-            Some(line) => format!("{text} {line}"),
+            Some(line) => sentences(&[text, line]),
             None => text,
         }
     }

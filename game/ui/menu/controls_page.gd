@@ -176,4 +176,4 @@ func refresh() -> void:
 		if _stuck == id:
 			clash.text = Say.t("That button is needed to get through windows.")
 		elif clash.visible:
-			clash.text = Say.t("Also does: {actions}", {actions = ", ".join(others.map(func(o: String) -> String: return Bindings.title(o)))})
+			clash.text = Say.t("Also does: {actions}", {actions = Say.many(others.map(func(o: String) -> String: return Bindings.title(o)))})

@@ -4,11 +4,14 @@ extends Win
 
 
 func _init() -> void:
-	super(Say.t("Language"), Vector2(560, 330))
+	super(Say.t("Language"), Vector2(560, 400))
 
 
 func build() -> void:
 	body.add_child(LanguagePicker.heading())
+	var remark := LanguagePicker.remark()
+	if remark != null:
+		body.add_child(remark)
 	body.add_child(Ui.scroll(LanguagePicker.new()))
 	Settings.changed.connect(_on_setting)
 

@@ -7,6 +7,7 @@ msgid ""
 msgstr ""
 "Language: de\n"
 "X-Name: Deutsch\n"
+"X-Checked: yes\n"
 "X-Decimal: ,\n"
 "X-Thousands: .\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
@@ -40,6 +41,7 @@ msgstr "Erbse"
 #[test]
 fn messages_come_out_in_any_language() {
     let de = german();
+    assert!(de.checked && Catalog::source().checked && !Catalog::pseudo().checked);
     let m = say!(
         "{realm} has taken {town}.",
         town = "Oakhearth",

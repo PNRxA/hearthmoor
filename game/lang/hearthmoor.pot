@@ -217,13 +217,273 @@ msgid "Arms for professional soldiers."
 msgstr ""
 
 #: crates/content
-msgctxt "building"
-msgid "Town Hall"
+msgctxt "building, in a sentence"
+msgid "town hall"
 msgstr ""
 
 #: crates/content
 msgctxt "building, in a sentence"
-msgid "town hall"
+msgid "house"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "storehouse"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "well"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "cistern"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "fire watch"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "market square"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "shrine"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "temple"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "tavern"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "library"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "university"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "theatre"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "bathhouse"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "healer's lodge"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "garden"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "monument"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "forager's hut"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "hunting lodge"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "fishery"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "farm"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "pasture"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "lumber camp"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "forester's lodge"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "quarry"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "clay pit"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "mine"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "windmill"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "sawmill"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "brickworks"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "smelter"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "toolsmith"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "weaver's workshop"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "brewery"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "armoury"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "mint"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "barracks"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "archery range"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "stables"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "siege workshop"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "watchtower"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "stone wall"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "gatehouse"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "levee"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "trading dock"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "trading post"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "shipyard"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "the Great Archive"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "the Bronze Colossus"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "the Hanging Gardens"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "the Grand Cathedral"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "the Sky Observatory"
+msgstr ""
+
+#: crates/content
+msgctxt "building, in a sentence"
+msgid "the Hearth Tree"
+msgstr ""
+
+#: crates/content
+msgctxt "building"
+msgid "Town Hall"
 msgstr ""
 
 #. About the building "Town Hall".
@@ -236,11 +496,6 @@ msgctxt "building"
 msgid "House"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "house"
-msgstr ""
-
 #. About the building "House".
 #: crates/content
 msgid "Homes for your citizens. Grows from hut to manor by itself as nearby services improve."
@@ -249,11 +504,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Storehouse"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "storehouse"
 msgstr ""
 
 #. About the building "Storehouse".
@@ -266,11 +516,6 @@ msgctxt "building"
 msgid "Well"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "well"
-msgstr ""
-
 #. About the building "Well".
 #: crates/content
 msgid "Clean water for nearby houses. The first thing a hut needs to become a cottage."
@@ -279,11 +524,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Cistern"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "cistern"
 msgstr ""
 
 #. About the building "Cistern".
@@ -296,11 +536,6 @@ msgctxt "building"
 msgid "Fire Watch"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "fire watch"
-msgstr ""
-
 #. About the building "Fire Watch".
 #: crates/content
 msgid "A bell, a ladder and forty buckets. Everything within twelve tiles is watched over: wildfires stall and roofs do not catch."
@@ -309,11 +544,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Market Square"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "market square"
 msgstr ""
 
 #. About the building "Market Square".
@@ -326,11 +556,6 @@ msgctxt "building"
 msgid "Shrine"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "shrine"
-msgstr ""
-
 #. About the building "Shrine".
 #: crates/content
 msgid "A quiet place to give thanks. Brings faith to nearby houses."
@@ -339,11 +564,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Temple"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "temple"
 msgstr ""
 
 #. About the building "Temple".
@@ -356,11 +576,6 @@ msgctxt "building"
 msgid "Tavern"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "tavern"
-msgstr ""
-
 #. About the building "Tavern".
 #: crates/content
 msgid "Ale, song and gossip. Entertains nearby houses and is merrier still with ale in stock."
@@ -369,11 +584,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Library"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "library"
 msgstr ""
 
 #. About the building "Library".
@@ -386,11 +596,6 @@ msgctxt "building"
 msgid "University"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "university"
-msgstr ""
-
 #. About the building "University".
 #: crates/content
 msgid "The finest minds of the realm under one roof. A great leap in knowledge."
@@ -399,11 +604,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Theatre"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "theatre"
 msgstr ""
 
 #. About the building "Theatre".
@@ -416,11 +616,6 @@ msgctxt "building"
 msgid "Bathhouse"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "bathhouse"
-msgstr ""
-
 #. About the building "Bathhouse".
 #: crates/content
 msgid "Hot water and good company. Improves health and spirits nearby."
@@ -429,11 +624,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Healer's Lodge"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "healer's lodge"
 msgstr ""
 
 #. About the building "Healer's Lodge".
@@ -446,11 +636,6 @@ msgctxt "building"
 msgid "Garden"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "garden"
-msgstr ""
-
 #. About the building "Garden".
 #: crates/content
 msgid "Flowers, hedges and a bench in the shade."
@@ -459,11 +644,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Monument"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "monument"
 msgstr ""
 
 #. About the building "Monument".
@@ -476,11 +656,6 @@ msgctxt "building"
 msgid "Forager's Hut"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "forager's hut"
-msgstr ""
-
 #. About the building "Forager's Hut".
 #: crates/content
 msgid "Gathers berries, mushrooms and game from nearby woods and bushes. Works in every season."
@@ -489,11 +664,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Hunting Lodge"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "hunting lodge"
 msgstr ""
 
 #. About the building "Hunting Lodge".
@@ -506,11 +676,6 @@ msgctxt "building"
 msgid "Fishery"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "fishery"
-msgstr ""
-
 #. About the building "Fishery".
 #: crates/content
 msgid "Hauls in fish. Best placed beside a shoal."
@@ -519,11 +684,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Farm"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "farm"
 msgstr ""
 
 #. About the building "Farm".
@@ -536,11 +696,6 @@ msgctxt "building"
 msgid "Pasture"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "pasture"
-msgstr ""
-
 #. About the building "Pasture".
 #: crates/content
 msgid "Sheep for wool and a little meat."
@@ -549,11 +704,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Lumber Camp"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "lumber camp"
 msgstr ""
 
 #. About the building "Lumber Camp".
@@ -566,11 +716,6 @@ msgctxt "building"
 msgid "Forester's Lodge"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "forester's lodge"
-msgstr ""
-
 #. About the building "Forester's Lodge".
 #: crates/content
 msgid "Plants two trees for each one felled. Woods within eight tiles grow back three times as fast, and new ones take root."
@@ -579,11 +724,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Quarry"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "quarry"
 msgstr ""
 
 #. About the building "Quarry".
@@ -596,11 +736,6 @@ msgctxt "building"
 msgid "Clay Pit"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "clay pit"
-msgstr ""
-
 #. About the building "Clay Pit".
 #: crates/content
 msgid "Digs clay from a nearby bank."
@@ -609,11 +744,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Mine"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "mine"
 msgstr ""
 
 #. About the building "Mine".
@@ -626,11 +756,6 @@ msgctxt "building"
 msgid "Windmill"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "windmill"
-msgstr ""
-
 #. About the building "Windmill".
 #: crates/content
 msgid "Grinds grain. Every farm in range yields a third more."
@@ -639,11 +764,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Sawmill"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "sawmill"
 msgstr ""
 
 #. About the building "Sawmill".
@@ -656,11 +776,6 @@ msgctxt "building"
 msgid "Brickworks"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "brickworks"
-msgstr ""
-
 #. About the building "Brickworks".
 #: crates/content
 msgid "Fires clay into bricks."
@@ -669,11 +784,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Smelter"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "smelter"
 msgstr ""
 
 #. About the building "Smelter".
@@ -686,11 +796,6 @@ msgctxt "building"
 msgid "Toolsmith"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "toolsmith"
-msgstr ""
-
 #. About the building "Toolsmith".
 #: crates/content
 msgid "Forges tools. While you have tools, every workplace is faster."
@@ -699,11 +804,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Weaver's Workshop"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "weaver's workshop"
 msgstr ""
 
 #. About the building "Weaver's Workshop".
@@ -716,11 +816,6 @@ msgctxt "building"
 msgid "Brewery"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "brewery"
-msgstr ""
-
 #. About the building "Brewery".
 #: crates/content
 msgid "Turns food into ale. Nobody complains."
@@ -729,11 +824,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Armoury"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "armoury"
 msgstr ""
 
 #. About the building "Armoury".
@@ -746,11 +836,6 @@ msgctxt "building"
 msgid "Mint"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "mint"
-msgstr ""
-
 #. About the building "Mint".
 #: crates/content
 msgid "Strikes coin from metal. A powerful, thirsty source of gold."
@@ -759,11 +844,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Barracks"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "barracks"
 msgstr ""
 
 #. About the building "Barracks".
@@ -776,11 +856,6 @@ msgctxt "building"
 msgid "Archery Range"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "archery range"
-msgstr ""
-
 #. About the building "Archery Range".
 #: crates/content
 msgid "Trains archers and crossbowmen."
@@ -789,11 +864,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Stables"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "stables"
 msgstr ""
 
 #. About the building "Stables".
@@ -806,11 +876,6 @@ msgctxt "building"
 msgid "Siege Workshop"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "siege workshop"
-msgstr ""
-
 #. About the building "Siege Workshop".
 #: crates/content
 msgid "Engineers with grand and terrible ideas."
@@ -819,11 +884,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Watchtower"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "watchtower"
 msgstr ""
 
 #. About the building "Watchtower".
@@ -836,11 +896,6 @@ msgctxt "building"
 msgid "Stone Wall"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "stone wall"
-msgstr ""
-
 #. About the building "Stone Wall".
 #: crates/content
 msgid "Keeps the outside outside."
@@ -849,11 +904,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Gatehouse"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "gatehouse"
 msgstr ""
 
 #. About the building "Gatehouse".
@@ -866,11 +916,6 @@ msgctxt "building"
 msgid "Levee"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "levee"
-msgstr ""
-
 #. About the building "Levee".
 #: crates/content
 msgid "Packed earth and stubbornness. Keeps a flood off everything within four tiles. A few along the bank do the job."
@@ -879,11 +924,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Trading Dock"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "trading dock"
 msgstr ""
 
 #. About the building "Trading Dock".
@@ -896,11 +936,6 @@ msgctxt "building"
 msgid "Trading Post"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "trading post"
-msgstr ""
-
 #. About the building "Trading Post".
 #: crates/content
 msgid "A waystation for caravans. Every trade route ending here earns a quarter more."
@@ -909,11 +944,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "Shipyard"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "shipyard"
 msgstr ""
 
 #. About the building "Shipyard".
@@ -926,11 +956,6 @@ msgctxt "building"
 msgid "The Great Archive"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "the Great Archive"
-msgstr ""
-
 #. About the building "The Great Archive".
 #: crates/content
 msgid "Every book ever copied. All knowledge gained is increased by 15%."
@@ -939,11 +964,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "The Bronze Colossus"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "the Bronze Colossus"
 msgstr ""
 
 #. About the building "The Bronze Colossus".
@@ -956,11 +976,6 @@ msgctxt "building"
 msgid "The Hanging Gardens"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "the Hanging Gardens"
-msgstr ""
-
 #. About the building "The Hanging Gardens".
 #: crates/content
 msgid "A mountain of flowers. Food output +20% and every citizen is happier."
@@ -969,11 +984,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "The Grand Cathedral"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "the Grand Cathedral"
 msgstr ""
 
 #. About the building "The Grand Cathedral".
@@ -986,11 +996,6 @@ msgctxt "building"
 msgid "The Sky Observatory"
 msgstr ""
 
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "the Sky Observatory"
-msgstr ""
-
 #. About the building "The Sky Observatory".
 #: crates/content
 msgid "Maps the heavens and the realm below. Reveals the whole map."
@@ -999,11 +1004,6 @@ msgstr ""
 #: crates/content
 msgctxt "building"
 msgid "The Hearth Tree"
-msgstr ""
-
-#: crates/content
-msgctxt "building, in a sentence"
-msgid "the Hearth Tree"
 msgstr ""
 
 #. About the building "The Hearth Tree".
@@ -1052,13 +1052,118 @@ msgid "manor"
 msgstr ""
 
 #: crates/content
-msgctxt "unit"
-msgid "Settlers"
+msgctxt "unit, in a sentence"
+msgid "settlers"
 msgstr ""
 
 #: crates/content
 msgctxt "unit, in a sentence"
-msgid "settlers"
+msgid "scouts"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "trade caravan"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "pilgrims"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "militia"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "spearmen"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "swordsmen"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "archers"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "crossbowmen"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "horsemen"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "knights"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "catapult"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "bombard"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "raiders"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "raider archers"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "raider warlord"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "fishing boat"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "transport cog"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "trade ship"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "galley"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "frigate"
+msgstr ""
+
+#: crates/content
+msgctxt "unit, in a sentence"
+msgid "pirate ship"
+msgstr ""
+
+#: crates/content
+msgctxt "unit"
+msgid "Settlers"
 msgstr ""
 
 #. About the unit "Settlers".
@@ -1071,11 +1176,6 @@ msgctxt "unit"
 msgid "Scouts"
 msgstr ""
 
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "scouts"
-msgstr ""
-
 #. About the unit "Scouts".
 #: crates/content
 msgid "Fast and far-sighted. Explores ruins and hidden places. Can explore on its own."
@@ -1084,11 +1184,6 @@ msgstr ""
 #: crates/content
 msgctxt "unit"
 msgid "Trade Caravan"
-msgstr ""
-
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "trade caravan"
 msgstr ""
 
 #. About the unit "Trade Caravan".
@@ -1101,11 +1196,6 @@ msgctxt "unit"
 msgid "Pilgrims"
 msgstr ""
 
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "pilgrims"
-msgstr ""
-
 #. About the unit "Pilgrims".
 #: crates/content
 msgid "Walk to a town in another realm by themselves, singing. They bring back gold and stories, and leave a little of their faith behind."
@@ -1114,11 +1204,6 @@ msgstr ""
 #: crates/content
 msgctxt "unit"
 msgid "Militia"
-msgstr ""
-
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "militia"
 msgstr ""
 
 #. About the unit "Militia".
@@ -1131,11 +1216,6 @@ msgctxt "unit"
 msgid "Spearmen"
 msgstr ""
 
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "spearmen"
-msgstr ""
-
 #. About the unit "Spearmen".
 #: crates/content
 msgid "A wall of spears that stops cavalry cold."
@@ -1144,11 +1224,6 @@ msgstr ""
 #: crates/content
 msgctxt "unit"
 msgid "Swordsmen"
-msgstr ""
-
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "swordsmen"
 msgstr ""
 
 #. About the unit "Swordsmen".
@@ -1161,11 +1236,6 @@ msgctxt "unit"
 msgid "Archers"
 msgstr ""
 
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "archers"
-msgstr ""
-
 #. About the unit "Archers".
 #: crates/content
 msgid "Rain arrows from behind the lines."
@@ -1174,11 +1244,6 @@ msgstr ""
 #: crates/content
 msgctxt "unit"
 msgid "Crossbowmen"
-msgstr ""
-
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "crossbowmen"
 msgstr ""
 
 #. About the unit "Crossbowmen".
@@ -1191,11 +1256,6 @@ msgctxt "unit"
 msgid "Horsemen"
 msgstr ""
 
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "horsemen"
-msgstr ""
-
 #. About the unit "Horsemen".
 #: crates/content
 msgid "Swift riders for raids and for running down archers."
@@ -1204,11 +1264,6 @@ msgstr ""
 #: crates/content
 msgctxt "unit"
 msgid "Knights"
-msgstr ""
-
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "knights"
 msgstr ""
 
 #. About the unit "Knights".
@@ -1221,11 +1276,6 @@ msgctxt "unit"
 msgid "Catapult"
 msgstr ""
 
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "catapult"
-msgstr ""
-
 #. About the unit "Catapult".
 #: crates/content
 msgid "Hurls boulders at walls from a safe distance. Guard it well."
@@ -1234,11 +1284,6 @@ msgstr ""
 #: crates/content
 msgctxt "unit"
 msgid "Bombard"
-msgstr ""
-
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "bombard"
 msgstr ""
 
 #. About the unit "Bombard".
@@ -1251,11 +1296,6 @@ msgctxt "unit"
 msgid "Raiders"
 msgstr ""
 
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "raiders"
-msgstr ""
-
 #. About the unit "Raiders".
 #: crates/content
 msgid "Lawless bands from the wilds."
@@ -1264,11 +1304,6 @@ msgstr ""
 #: crates/content
 msgctxt "unit"
 msgid "Raider Archers"
-msgstr ""
-
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "raider archers"
 msgstr ""
 
 #. About the unit "Raider Archers".
@@ -1281,11 +1316,6 @@ msgctxt "unit"
 msgid "Raider Warlord"
 msgstr ""
 
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "raider warlord"
-msgstr ""
-
 #. About the unit "Raider Warlord".
 #: crates/content
 msgid "Leads the raids. Bring an army."
@@ -1294,11 +1324,6 @@ msgstr ""
 #: crates/content
 msgctxt "unit"
 msgid "Fishing Boat"
-msgstr ""
-
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "fishing boat"
 msgstr ""
 
 #. About the unit "Fishing Boat".
@@ -1311,11 +1336,6 @@ msgctxt "unit"
 msgid "Transport Cog"
 msgstr ""
 
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "transport cog"
-msgstr ""
-
 #. About the unit "Transport Cog".
 #: crates/content
 msgid "Carries up to six squads across the sea. Right-click it to go aboard, then right-click a shore to land."
@@ -1324,11 +1344,6 @@ msgstr ""
 #: crates/content
 msgctxt "unit"
 msgid "Trade Ship"
-msgstr ""
-
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "trade ship"
 msgstr ""
 
 #. About the unit "Trade Ship".
@@ -1341,11 +1356,6 @@ msgctxt "unit"
 msgid "Galley"
 msgstr ""
 
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "galley"
-msgstr ""
-
 #. About the unit "Galley".
 #: crates/content
 msgid "Oars, archers and a bronze ram. Hunts pirates and guards your traders."
@@ -1356,11 +1366,6 @@ msgctxt "unit"
 msgid "Frigate"
 msgstr ""
 
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "frigate"
-msgstr ""
-
 #. About the unit "Frigate".
 #: crates/content
 msgid "Two decks of cannon. Rules the waves and breaks the walls of any town within reach of the sea."
@@ -1369,11 +1374,6 @@ msgstr ""
 #: crates/content
 msgctxt "unit"
 msgid "Pirate Ship"
-msgstr ""
-
-#: crates/content
-msgctxt "unit, in a sentence"
-msgid "pirate ship"
 msgstr ""
 
 #. About the unit "Pirate Ship".
@@ -2559,12 +2559,6 @@ msgctxt "speciality of a town"
 msgid "Farming"
 msgstr ""
 
-#. What a town is known for.
-#: crates/content
-msgctxt "speciality of a town, in a sentence"
-msgid "farming"
-msgstr ""
-
 #. About towns known for "Farming".
 #: crates/content
 msgid "Fields to the horizon, and a scarecrow with a pension."
@@ -2579,12 +2573,6 @@ msgstr ""
 #: crates/content
 msgctxt "speciality of a town"
 msgid "Crafts"
-msgstr ""
-
-#. What a town is known for.
-#: crates/content
-msgctxt "speciality of a town, in a sentence"
-msgid "crafts"
 msgstr ""
 
 #. About towns known for "Crafts".
@@ -2603,12 +2591,6 @@ msgctxt "speciality of a town"
 msgid "Trade"
 msgstr ""
 
-#. What a town is known for.
-#: crates/content
-msgctxt "speciality of a town, in a sentence"
-msgid "trade"
-msgstr ""
-
 #. About towns known for "Trade".
 #: crates/content
 msgid "Everything has a price, and here it is painted on."
@@ -2623,12 +2605,6 @@ msgstr ""
 #: crates/content
 msgctxt "speciality of a town"
 msgid "Learning"
-msgstr ""
-
-#. What a town is known for.
-#: crates/content
-msgctxt "speciality of a town, in a sentence"
-msgid "learning"
 msgstr ""
 
 #. About towns known for "Learning".
@@ -2647,12 +2623,6 @@ msgctxt "speciality of a town"
 msgid "Fortress"
 msgstr ""
 
-#. What a town is known for.
-#: crates/content
-msgctxt "speciality of a town, in a sentence"
-msgid "fortress"
-msgstr ""
-
 #. About towns known for "Fortress".
 #: crates/content
 msgid "Thick walls, short tempers, excellent soup."
@@ -2667,12 +2637,6 @@ msgstr ""
 #: crates/content
 msgctxt "speciality of a town"
 msgid "Arts"
-msgstr ""
-
-#. What a town is known for.
-#: crates/content
-msgctxt "speciality of a town, in a sentence"
-msgid "arts"
 msgstr ""
 
 #. About towns known for "Arts".
@@ -3151,12 +3115,6 @@ msgctxt "wish of a governor"
 msgid "A Rise in Pay"
 msgstr ""
 
-#. What a governor asks the ruler for.
-#: crates/content
-msgctxt "wish of a governor, in a sentence"
-msgid "a rise in pay"
-msgstr ""
-
 #. A governor says why they want "A Rise in Pay".
 #: crates/content
 msgid "I have done the sums, and the sums say I am cheap."
@@ -3166,12 +3124,6 @@ msgstr ""
 #: crates/content
 msgctxt "wish of a governor"
 msgid "A Proper Supper"
-msgstr ""
-
-#. What a governor asks the ruler for.
-#: crates/content
-msgctxt "wish of a governor, in a sentence"
-msgid "a proper supper"
 msgstr ""
 
 #. A governor says why they want "A Proper Supper".
@@ -3185,12 +3137,6 @@ msgctxt "wish of a governor"
 msgid "A Shelf of Books"
 msgstr ""
 
-#. What a governor asks the ruler for.
-#: crates/content
-msgctxt "wish of a governor, in a sentence"
-msgid "a shelf of books"
-msgstr ""
-
 #. A governor says why they want "A Shelf of Books".
 #: crates/content
 msgid "I have read the one we have. Twice."
@@ -3200,12 +3146,6 @@ msgstr ""
 #: crates/content
 msgctxt "wish of a governor"
 msgid "A Roof That Holds"
-msgstr ""
-
-#. What a governor asks the ruler for.
-#: crates/content
-msgctxt "wish of a governor, in a sentence"
-msgid "a roof that holds"
 msgstr ""
 
 #. A governor says why they want "A Roof That Holds".
@@ -3219,12 +3159,6 @@ msgctxt "wish of a governor"
 msgid "Decent Tools"
 msgstr ""
 
-#. What a governor asks the ruler for.
-#: crates/content
-msgctxt "wish of a governor, in a sentence"
-msgid "decent tools"
-msgstr ""
-
 #. A governor says why they want "Decent Tools".
 #: crates/content
 msgid "The town hammer has two owners and no handle."
@@ -3234,12 +3168,6 @@ msgstr ""
 #: crates/content
 msgctxt "wish of a governor"
 msgid "A Few Days Off"
-msgstr ""
-
-#. What a governor asks the ruler for.
-#: crates/content
-msgctxt "wish of a governor, in a sentence"
-msgid "a few days off"
 msgstr ""
 
 #. A governor says why they want "A Few Days Off".
@@ -3933,13 +3861,38 @@ msgid "Gather 9,000 culture."
 msgstr ""
 
 #: crates/content
-msgctxt "faith"
-msgid "The Kept Flame"
+msgctxt "faith, in a sentence"
+msgid "the Kept Flame"
 msgstr ""
 
 #: crates/content
 msgctxt "faith, in a sentence"
-msgid "the Kept Flame"
+msgid "the Long River"
+msgstr ""
+
+#: crates/content
+msgctxt "faith, in a sentence"
+msgid "the Quiet Orchard"
+msgstr ""
+
+#: crates/content
+msgctxt "faith, in a sentence"
+msgid "the House of Many Doors"
+msgstr ""
+
+#: crates/content
+msgctxt "faith, in a sentence"
+msgid "the Patient Stone"
+msgstr ""
+
+#: crates/content
+msgctxt "faith, in a sentence"
+msgid "the Wider Sky"
+msgstr ""
+
+#: crates/content
+msgctxt "faith"
+msgid "The Kept Flame"
 msgstr ""
 
 #. About the faith "The Kept Flame".
@@ -3957,11 +3910,6 @@ msgctxt "faith"
 msgid "The Long River"
 msgstr ""
 
-#: crates/content
-msgctxt "faith, in a sentence"
-msgid "the Long River"
-msgstr ""
-
 #. About the faith "The Long River".
 #: crates/content
 msgid "Everything passes, and most of it comes round again as rain. They are very relaxed about bridges."
@@ -3975,11 +3923,6 @@ msgstr ""
 #: crates/content
 msgctxt "faith"
 msgid "The Quiet Orchard"
-msgstr ""
-
-#: crates/content
-msgctxt "faith, in a sentence"
-msgid "the Quiet Orchard"
 msgstr ""
 
 #. About the faith "The Quiet Orchard".
@@ -3997,11 +3940,6 @@ msgctxt "faith"
 msgid "The House of Many Doors"
 msgstr ""
 
-#: crates/content
-msgctxt "faith, in a sentence"
-msgid "the House of Many Doors"
-msgstr ""
-
 #. About the faith "The House of Many Doors".
 #: crates/content
 msgid "There are many ways in, and all of them are open. The draught is a matter of doctrine."
@@ -4017,11 +3955,6 @@ msgctxt "faith"
 msgid "The Patient Stone"
 msgstr ""
 
-#: crates/content
-msgctxt "faith, in a sentence"
-msgid "the Patient Stone"
-msgstr ""
-
 #. About the faith "The Patient Stone".
 #: crates/content
 msgid "Nothing worth having was ever done in a hurry. Their services start late and end when they end."
@@ -4035,11 +3968,6 @@ msgstr ""
 #: crates/content
 msgctxt "faith"
 msgid "The Wider Sky"
-msgstr ""
-
-#: crates/content
-msgctxt "faith, in a sentence"
-msgid "the Wider Sky"
 msgstr ""
 
 #. About the faith "The Wider Sky".
@@ -6998,6 +6926,41 @@ msgid "Cold now, and good for the soil. Farms on it yield 15% more."
 msgstr ""
 
 #: crates/content
+msgctxt "danger, in a sentence"
+msgid "flood"
+msgstr ""
+
+#: crates/content
+msgctxt "danger, in a sentence"
+msgid "drought"
+msgstr ""
+
+#: crates/content
+msgctxt "danger, in a sentence"
+msgid "wildfire"
+msgstr ""
+
+#: crates/content
+msgctxt "danger, in a sentence"
+msgid "blizzard"
+msgstr ""
+
+#: crates/content
+msgctxt "danger, in a sentence"
+msgid "great storm"
+msgstr ""
+
+#: crates/content
+msgctxt "danger, in a sentence"
+msgid "locusts"
+msgstr ""
+
+#: crates/content
+msgctxt "danger, in a sentence"
+msgid "earthquake"
+msgstr ""
+
+#: crates/content
 msgctxt "danger"
 msgid "Flood"
 msgstr ""
@@ -7405,11 +7368,6 @@ msgctxt "legendary beast"
 msgid "The Lantern Stag"
 msgstr ""
 
-#: crates/content
-msgctxt "legendary beast, in a sentence"
-msgid "the Lantern Stag"
-msgstr ""
-
 #. About the legendary beast "The Lantern Stag".
 #: crates/content
 msgid "A white stag with small lights in his antlers. Nobody has ever seen anyone light them."
@@ -7427,11 +7385,6 @@ msgstr ""
 
 #: crates/content
 msgctxt "legendary beast"
-msgid "Grandmother Moss"
-msgstr ""
-
-#: crates/content
-msgctxt "legendary beast, in a sentence"
 msgid "Grandmother Moss"
 msgstr ""
 
@@ -7455,11 +7408,6 @@ msgctxt "legendary beast"
 msgid "Pale Winter"
 msgstr ""
 
-#: crates/content
-msgctxt "legendary beast, in a sentence"
-msgid "Pale Winter"
-msgstr ""
-
 #. About the legendary beast "Pale Winter".
 #: crates/content
 msgid "A wolf the colour of snow, as tall as a pony. Other wolves do as they are told when she is near."
@@ -7480,11 +7428,6 @@ msgctxt "legendary beast"
 msgid "The Alderman"
 msgstr ""
 
-#: crates/content
-msgctxt "legendary beast, in a sentence"
-msgid "the Alderman"
-msgstr ""
-
 #. About the legendary beast "The Alderman".
 #: crates/content
 msgid "A boar the size of a cottage. He walks through hedges as if they had been passed without his consent."
@@ -7502,11 +7445,6 @@ msgstr ""
 
 #: crates/content
 msgctxt "legendary beast"
-msgid "Auntie Fathom"
-msgstr ""
-
-#: crates/content
-msgctxt "legendary beast, in a sentence"
 msgid "Auntie Fathom"
 msgstr ""
 
@@ -7602,14 +7540,44 @@ msgstr ""
 
 #. A kind of hero, of any gender.
 #: crates/content
-msgctxt "calling of a hero"
-msgid "Captain"
+msgctxt "calling of a hero, in a sentence"
+msgid "captain"
 msgstr ""
 
 #. A kind of hero, of any gender.
 #: crates/content
 msgctxt "calling of a hero, in a sentence"
-msgid "captain"
+msgid "ranger"
+msgstr ""
+
+#. A kind of hero, of any gender.
+#: crates/content
+msgctxt "calling of a hero, in a sentence"
+msgid "loremaster"
+msgstr ""
+
+#. A kind of hero, of any gender.
+#: crates/content
+msgctxt "calling of a hero, in a sentence"
+msgid "wayside healer"
+msgstr ""
+
+#. A kind of hero, of any gender.
+#: crates/content
+msgctxt "calling of a hero, in a sentence"
+msgid "rogue"
+msgstr ""
+
+#. A kind of hero, of any gender.
+#: crates/content
+msgctxt "calling of a hero, in a sentence"
+msgid "envoy"
+msgstr ""
+
+#. A kind of hero, of any gender.
+#: crates/content
+msgctxt "calling of a hero"
+msgid "Captain"
 msgstr ""
 
 #. About the calling "Captain". Has no subject.
@@ -7623,12 +7591,6 @@ msgctxt "calling of a hero"
 msgid "Ranger"
 msgstr ""
 
-#. A kind of hero, of any gender.
-#: crates/content
-msgctxt "calling of a hero, in a sentence"
-msgid "ranger"
-msgstr ""
-
 #. About the calling "Ranger". Has no subject.
 #: crates/content
 msgid "Knows where the path went, and why it thought better of it."
@@ -7638,12 +7600,6 @@ msgstr ""
 #: crates/content
 msgctxt "calling of a hero"
 msgid "Loremaster"
-msgstr ""
-
-#. A kind of hero, of any gender.
-#: crates/content
-msgctxt "calling of a hero, in a sentence"
-msgid "loremaster"
 msgstr ""
 
 #. About the calling "Loremaster". Has no subject.
@@ -7657,12 +7613,6 @@ msgctxt "calling of a hero"
 msgid "Wayside Healer"
 msgstr ""
 
-#. A kind of hero, of any gender.
-#: crates/content
-msgctxt "calling of a hero, in a sentence"
-msgid "wayside healer"
-msgstr ""
-
 #. About the calling "Wayside Healer". Has no subject.
 #: crates/content
 msgid "Carries bandages, soup and bad news, in that order."
@@ -7674,12 +7624,6 @@ msgctxt "calling of a hero"
 msgid "Rogue"
 msgstr ""
 
-#. A kind of hero, of any gender.
-#: crates/content
-msgctxt "calling of a hero, in a sentence"
-msgid "rogue"
-msgstr ""
-
 #. About the calling "Rogue". Has no subject.
 #: crates/content
 msgid "Was never here, and has a receipt to prove it."
@@ -7689,12 +7633,6 @@ msgstr ""
 #: crates/content
 msgctxt "calling of a hero"
 msgid "Envoy"
-msgstr ""
-
-#. A kind of hero, of any gender.
-#: crates/content
-msgctxt "calling of a hero, in a sentence"
-msgid "envoy"
 msgstr ""
 
 #. About the calling "Envoy". Has no subject.
@@ -16507,6 +16445,14 @@ msgid "Only a world of your own can go online"
 msgstr ""
 
 #: crates/client/src/game_client.rs
+msgid "Your world is not online any more, so nobody was removed."
+msgstr ""
+
+#: crates/client/src/game_client.rs
+msgid "This guest is not on the list any more, so nobody was removed."
+msgstr ""
+
+#: crates/client/src/game_client.rs
 msgctxt "name of a player who gave none"
 msgid "Ruler"
 msgstr ""
@@ -16685,7 +16631,7 @@ msgid "That game is not letting anybody new in at the moment."
 msgstr ""
 
 #: crates/client/src/online.rs
-msgid "The host removed you from the game."
+msgid "Your friend's game has ended the connection. That happens when many people try to join at once. You can try again."
 msgstr ""
 
 #: crates/client/src/online.rs
@@ -17859,6 +17805,14 @@ msgstr ""
 msgid "There is no room to show another relic there"
 msgstr ""
 
+#: crates/protocol/src/lib.rs
+msgid "The host has removed you from this world."
+msgstr ""
+
+#: crates/protocol/src/lib.rs
+msgid "This world is crowded, and others were waiting for your place. You can join again whenever you like."
+msgstr ""
+
 #: crates/server/src/away.rs
 msgid "Your realm has reached a new age: {age}."
 msgstr ""
@@ -17912,10 +17866,6 @@ msgid "All places for players who join with a code are taken"
 msgstr ""
 
 #: crates/server/src/game.rs
-msgid "The host has removed you from this world."
-msgstr ""
-
-#: crates/server/src/game.rs
 msgid "the save was left untouched, but its world cannot be loaded"
 msgstr ""
 
@@ -17942,6 +17892,10 @@ msgstr ""
 
 #: crates/server/src/game.rs
 msgid "Your request to share the throne was declined"
+msgstr ""
+
+#: crates/server/src/game.rs
+msgid "Too many different players have come from your computer. Join with the code again."
 msgstr ""
 
 #: crates/server/src/game.rs
@@ -18263,10 +18217,6 @@ msgstr ""
 
 #: crates/sim/src/agents.rs
 msgid "Nobody saw a thing. An agent of your own standing guard would help."
-msgstr ""
-
-#: crates/sim/src/agents.rs
-msgid "{news} {who}"
 msgstr ""
 
 #: crates/sim/src/agents.rs
@@ -20543,6 +20493,12 @@ msgctxt "list"
 msgid "{before}, {last}"
 msgstr ""
 
+#. two sentences, one after the other. Leave out the space if your language has none there.
+#: crates/words/src/message.rs
+msgctxt "sentences"
+msgid "{before} {next}"
+msgstr ""
+
 #: game/scenes/main.gd
 #: game/ui/workshop/map_editor.gd
 #: game/ui/workshop/scenario_editor.gd
@@ -20939,7 +20895,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #: game/ui/belief/faith_page.gd
-#: game/ui/panels/chronicle_panel.gd
+msgctxt "a faith"
 msgid "Ours"
 msgstr ""
 
@@ -21766,7 +21722,7 @@ msgid "Led by: {hero}"
 msgstr ""
 
 #: game/ui/heroes/captain_row.gd
-#: game/ui/menu/lobby.gd
+msgctxt "a squad from its hero"
 msgid "Take over"
 msgstr ""
 
@@ -22545,6 +22501,7 @@ msgstr ""
 #. a button that closes the message
 #: game/ui/hud/building_card.gd
 #: game/ui/workshop/map_editor.gd
+#: game/ui/workshop/workshop_win.gd
 msgid "Good"
 msgstr ""
 
@@ -22553,7 +22510,6 @@ msgid "In good order"
 msgstr ""
 
 #: game/ui/hud/building_card.gd
-#: game/ui/hud/calendar.gd
 msgid "Paused"
 msgstr ""
 
@@ -22627,6 +22583,11 @@ msgstr ""
 
 #: game/ui/hud/calendar.gd
 msgid "After the Era of {realm}"
+msgstr ""
+
+#: game/ui/hud/calendar.gd
+msgctxt "the game"
+msgid "Paused"
 msgstr ""
 
 #. what can be heard
@@ -23247,6 +23208,10 @@ msgid "Somebody who is still arriving"
 msgstr ""
 
 #: game/ui/hud/online_win.gd
+msgid "Has left, but can come back"
+msgstr ""
+
+#: game/ui/hud/online_win.gd
 msgid "Really remove?"
 msgstr ""
 
@@ -23281,7 +23246,7 @@ msgstr ""
 #: game/ui/hud/online_win.gd
 msgid ""
 "Remove this guest\n"
-"They have to leave at once and lose their seat, also on your own throne if you shared it. The code changes so that they cannot come back with it, and their game is not let in again while this world is open. Everybody else stays."
+"They have to leave at once, if they are still here, and lose their seat, also on your own throne if you shared it. The code changes so that they cannot come back with it, and their game is not let in again while this world is open. Everybody else stays."
 msgstr ""
 
 #: game/ui/hud/online_win.gd
@@ -23499,9 +23464,7 @@ msgid ""
 msgstr ""
 
 #: game/ui/hud/ship_orders.gd
-#: game/ui/menu/new_game.gd
-#: game/ui/workshop/scenario_editor.gd
-#: game/ui/workshop/scramble_win.gd
+msgctxt "order to a ship"
 msgid "Land"
 msgstr ""
 
@@ -23902,7 +23865,7 @@ msgid "People also insist on eating. A Forager's Hut lives off bushes and woods,
 msgstr ""
 
 #: game/ui/learn/lesson.gd
-msgid "Your people only multiply when there are empty beds. Two Houses, please, from Homes. <<Hold Shift to place more than one at a time.|You keep the plan in hand until you press {back}.>>"
+msgid "Your people only multiply when there are empty beds. Two Houses, please, from the {drawer} drawer. <<Hold Shift to place more than one at a time.|You keep the plan in hand until you press {back}.>>"
 msgstr ""
 
 #: game/ui/learn/lesson.gd
@@ -24010,7 +23973,7 @@ msgid "Send your scouts exploring until they find them."
 msgstr ""
 
 #: game/ui/learn/lesson.gd
-msgid "A Market Square next, from Homes. It earns gold, and it lets you turn what you have into what you need."
+msgid "A Market Square next, from the {drawer} drawer. It earns gold, and it lets you turn what you have into what you need."
 msgstr ""
 
 #: game/ui/learn/lesson.gd
@@ -24773,6 +24736,11 @@ msgstr ""
 msgid "Language"
 msgstr ""
 
+#. {address} is that of the project's page
+#: game/ui/menu/language_picker.gd
+msgid "A machine has translated this language, and nobody who grew up with it has checked it yet. Corrections are very welcome: {address}"
+msgstr ""
+
 #: game/ui/menu/load_game.gd
 #: game/ui/menu/main_menu.gd
 msgid "Load Game"
@@ -24933,6 +24901,11 @@ msgid "The scenario begins with a new realm. Found one to start it."
 msgstr ""
 
 #: game/ui/menu/lobby.gd
+msgctxt "a realm of the computer"
+msgid "Take over"
+msgstr ""
+
+#: game/ui/menu/lobby.gd
 msgid ""
 "Take over this realm\n"
 "Step in for its AI ruler, with everything it has built."
@@ -25082,6 +25055,13 @@ msgid "Size"
 msgstr ""
 
 #: game/ui/menu/new_game.gd
+#: game/ui/workshop/scenario_editor.gd
+#: game/ui/workshop/scramble_win.gd
+msgctxt "what kind of land a world has"
+msgid "Land"
+msgstr ""
+
+#: game/ui/menu/new_game.gd
 #: game/ui/menu/world_rules.gd
 msgid "Rivals"
 msgstr ""
@@ -25203,8 +25183,7 @@ msgid "Graphics"
 msgstr ""
 
 #: game/ui/menu/settings_win.gd
-#: game/ui/menu/world_rules.gd
-#: game/ui/workshop/scenario_editor.gd
+msgctxt "limit of frames"
 msgid "None"
 msgstr ""
 
@@ -25435,6 +25414,12 @@ msgid "Everybody starts with what it takes to get here, and a village to match."
 msgstr ""
 
 #: game/ui/menu/world_rules.gd
+#: game/ui/workshop/scenario_editor.gd
+msgctxt "raiders"
+msgid "None"
+msgstr ""
+
+#: game/ui/menu/world_rules.gd
 msgid ""
 "None\n"
 "The wilds are only wild."
@@ -25467,6 +25452,11 @@ msgstr ""
 
 #: game/ui/menu/world_rules.gd
 msgid "This is the usual game."
+msgstr ""
+
+#: game/ui/menu/world_rules.gd
+msgctxt "truce"
+msgid "None"
 msgstr ""
 
 #: game/ui/menu/world_rules.gd
@@ -26342,6 +26332,11 @@ msgstr ""
 
 #: game/ui/panels/chronicle_panel.gd
 msgid "Rising, {n}%"
+msgstr ""
+
+#: game/ui/panels/chronicle_panel.gd
+msgctxt "a wonder"
+msgid "Ours"
 msgstr ""
 
 #: game/ui/panels/chronicle_panel.gd

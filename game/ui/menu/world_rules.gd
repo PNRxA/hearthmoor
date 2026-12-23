@@ -21,7 +21,7 @@ func _init() -> void:
 		_wide(_age.add(str(d["id"]), "", "age/" + str(d["id"]), tip, "TightButton"))
 	for d: Dictionary in Db.list("temperaments"):
 		_wide(_mood.add(str(d["id"]), str(d["name"]), "", "%s\n%s" % [d["name"], d["desc"]], "SmallButton"))
-	_wide(_raiders.add("none", Say.t("None"), "", Say.t("None\nThe wilds are only wild."), "SmallButton"))
+	_wide(_raiders.add("none", Say.c("raiders", "None"), "", Say.t("None\nThe wilds are only wild."), "SmallButton"))
 	for d: Dictionary in Db.list("raider_mights"):
 		_wide(_raiders.add(str(d["id"]), str(d["name"]), "", "%s\n%s" % [d["name"], d["desc"]], "SmallButton"))
 	for d: Dictionary in Db.list("paces"):
@@ -64,7 +64,7 @@ static func _wide(b: Button) -> void:
 func _set_truce(dir: int) -> void:
 	var at := clampi(PROTECTION.find(_minutes) + dir, 0, PROTECTION.size() - 1)
 	_minutes = PROTECTION[at]
-	_truce.set_text(Say.t("{n} min", {n = int(_minutes)}) if _minutes > 0 else Say.t("None"))
+	_truce.set_text(Say.t("{n} min", {n = int(_minutes)}) if _minutes > 0 else Say.c("truce", "None"))
 	_truce.minus.disabled = at == 0
 	_truce.plus.disabled = at == PROTECTION.size() - 1
 

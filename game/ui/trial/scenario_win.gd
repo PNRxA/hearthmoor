@@ -32,7 +32,7 @@ func build() -> void:
 		var best := Trials.best(id)
 		var medal := int(best.get("medal", -1))
 		var note := Trials.short_length(d)
-		_add_card(id, str(d["name"]), "%s %s" % [d["desc"], d["goal"]], Ui.sprite("ui", "scenario/" + id), note, medal)
+		_add_card(id, str(d["name"]), Say.sentences([d["desc"], d["goal"]]), Ui.sprite("ui", "scenario/" + id), note, medal)
 	for e in Trials.made():
 		var id := MADE + str(e["id"])
 		var pic: Texture2D = Workshop.picture(str(e["map"])) if e["map"] != null else null
@@ -40,7 +40,7 @@ func build() -> void:
 		# It may have gone since the list was made. The others are still there.
 		if file.is_empty():
 			continue
-		var d := Trials.from_file(file)
+		var d := Trials.from_file(file, bool(e.get("sample", false)))
 		var note := Trials.short_length(d) if str(d["contest"]) != "none" else ""
 		_add_card(id, str(e["name"]), Say.t("An example that came with the game.") if bool(e.get("sample", false)) else Say.t("Made by a player."),
 			pic if pic != null else Ui.icon("workshop/scenario"), note, int(Trials.best_of(d).get("medal", -1)))
@@ -138,7 +138,7 @@ func _choose(id: String) -> void:
 
 
 static func _def(id: String) -> Dictionary:
-	return Trials.from_file(Workshop.scenario(id.trim_prefix(MADE))) if id.begins_with(MADE) else Trials.def(id)
+	return Trials.from_file(Workshop.scenario(id.trim_prefix(MADE)), Trials.is_sample(id.trim_prefix(MADE))) if id.begins_with(MADE) else Trials.def(id)
 
 
 static func _point(icon_id: String, text: String) -> Control:

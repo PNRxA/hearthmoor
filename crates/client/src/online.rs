@@ -2,13 +2,13 @@
 //! Nothing here waits for the network, so the game may ask every frame. See "Online play" in docs/ARCHITECTURE.md.
 
 use crate::{address::Address, files};
-use hm_protocol::{PROTOCOL_VERSION, deed, oath, watchword};
+use hm_protocol::{CROWDED, PROTOCOL_VERSION, REMOVED, deed, oath, watchword};
 use hm_server::{
     Door,
     online::{Error, GuestDoor, HostStatus, Lilypad, Online, Route, lilypad, wanted},
     proof::{Watchword, has_signed},
 };
-use hm_words::say;
+use hm_words::{say, which};
 use lilypad::{Code, JoinOptions, JoinStatus, Joining};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use std::{
@@ -66,7 +66,12 @@ pub fn said(e: &Error) -> String {
         Error::WrongGame => return say!("That code belongs to a different game."),
         Error::HostFull => return say!("That game is full."),
         Error::HostNotOpen => return say!("That game is not letting anybody new in at the moment."),
-        Error::Kicked => return say!("The host removed you from the game."),
+        // Whoever is removed by the host hears `REMOVED` from the game. Lilypad would say the same of those who only had no room.
+        Error::Kicked => {
+            return say!(
+                "Your friend's game has ended the connection. That happens when many people try to join at once. You can try again."
+            );
+        }
         Error::HostGone => return say!("The host has closed the game or lost their connection."),
         Error::TimedOut => return say!("The host could not be reached. Try again in a moment."),
         Error::CodeIsPermanent => return say!("This server always keeps its code."),
@@ -239,10 +244,13 @@ impl Invitation {
         })
     }
 
-    /// See `code_state` of the bridge. `been_in` says whether we have seen the world.
-    pub fn code_state(&self, been_in: bool) -> &'static str {
+    /// See `code_state` of the bridge. `been_in` says whether we have seen the world, and `reason` is the message for the player.
+    pub fn code_state(&self, been_in: bool, reason: &str) -> &'static str {
         match self.status() {
-            JoinStatus::Ended(Error::Kicked) => "removed",
+            _ if which(reason) == REMOVED => "removed",
+            _ if which(reason) == CROWDED => "",
+            // Without a word, so it was for lack of room, as far as anybody can tell.
+            JoinStatus::Ended(Error::Kicked) => "",
             JoinStatus::Ended(Error::BadCode | Error::WrongGame) => "wrong",
             _ if been_in && !self.is_lasting() => "spent",
             _ => "",
@@ -377,7 +385,9 @@ mod tests {
     use futures_util::{SinkExt, StreamExt};
     use hm_content::*;
     use hm_protocol::*;
-    use hm_server::{ServerConfig, ServerHandle, SimConfig, online::HostOptions, proof::WorldKey, spawn};
+    use hm_server::{
+        ServerConfig, ServerHandle, SimConfig, Tuning, online::HostOptions, proof::WorldKey, spawn, spawn_with,
+    };
     use iroh_base::SecretKey;
     use lilypad_server::Server;
     use std::time::Instant;
@@ -481,15 +491,28 @@ mod tests {
         play(&guest);
         assert!(!invitation.is_lasting());
         assert!(matches!(invitation.status(), JoinStatus::Connected { .. }));
+        // For lack of room, as the host's game does it by itself. Nobody was removed, so nobody is told that.
         online.kick(online.guests()[0].id);
-        assert_eq!(ended(&guest), said(&Error::Kicked));
+        let why = ended(&guest);
+        assert!(why.contains("try again") && !why.contains("removed"), "{why}");
         assert_eq!(invitation.status(), JoinStatus::Ended(Error::Kicked));
+        assert_eq!(invitation.code_state(true, &why), "");
         // The code is still good, but whoever was thrown out does not knock again by themselves.
         std::thread::sleep(Duration::from_secs(3));
-        assert!(online.guests().is_empty());
+        assert!(online.guests().iter().all(|g| g.gone));
+
+        let (guest, invitation) = link(&at, &code.to_string());
+        play(&guest);
+        let here = online.guests().into_iter().find(|g| !g.gone).unwrap();
+        online.ban(here.id).unwrap();
+        let why = ended(&guest);
+        assert_eq!((which(&why), invitation.code_state(true, &why)), (REMOVED, "removed"));
+        assert!(online.guests().is_empty(), "nobody is left to be removed");
+        let code = rt.block_on(async { timeout(PATIENCE, online.online()).await.unwrap().unwrap() });
 
         // Everybody hears it when the world is closed.
-        let (guest, _) = link(&at, &code.to_string());
+        let friend = Arc::new(Invitation::new(lily(&at), &code.to_string(), JoinOptions::default(), [8; 32]).unwrap());
+        let guest = open(friend);
         play(&guest);
         server.stop();
         assert!(ended(&guest).contains("clos"));
@@ -512,6 +535,34 @@ mod tests {
         let gone = Arc::new(Invitation::new(friend, &code.to_string(), options, ROOT).unwrap());
         let nobody = open(gone);
         assert_eq!(ended(&nobody), said(&Error::ServerUnreachable));
+    }
+
+    #[test]
+    fn whoever_makes_room_for_others_hears_why() {
+        let rt = Runtime::new().unwrap();
+        let at = rt.block_on(lily_server());
+        let tuning = Tuning {
+            guest_patience: Duration::from_secs(4),
+            ..Tuning::default()
+        };
+        let config = ServerConfig {
+            bind: "127.0.0.1:0".parse().unwrap(),
+            solo: true,
+            ..ServerConfig::default()
+        };
+        let server = spawn_with(config, tuning).unwrap();
+        let door = GuestDoor::open(server.door(), lily(&at), OPEN_GAME_PLAYERS, 15, false).unwrap();
+        let options = HostOptions {
+            max_guests: 4,
+            ..HostOptions::default()
+        };
+        let online = door.host_with(options);
+        let code = rt.block_on(async { timeout(PATIENCE, online.online()).await.unwrap().unwrap() });
+        let (guest, _) = link(&at, &code.to_string());
+        assert!(matches!(next(&guest), Event::Msg(ServerMsg::Lobby(_))));
+        assert_eq!(which(&ended(&guest)), CROWDED, "and not that the host has removed them");
+        let (guest, _) = link(&at, &code.to_string());
+        play(&guest);
     }
 
     /// Somebody else's program behind a code, which may say anything.

@@ -22,7 +22,7 @@ func _ready() -> void:
 	_add(grid, "workers", "workers", Say.t("Workers\nWhich workplaces are short of hands."))
 	_add(grid, "faith", "faith", _faith_tip)
 	for s: Dictionary in Db.list("services"):
-		_add(grid, "service:" + str(s["id"]), "service/" + str(s["id"]), "%s\n%s %s" % [s["name"], Say.t("Which houses it reaches."), s["desc"]])
+		_add(grid, "service:" + str(s["id"]), "service/" + str(s["id"]), "%s\n%s" % [s["name"], Say.sentences([Say.t("Which houses it reaches."), s["desc"]])])
 	visible = false
 
 

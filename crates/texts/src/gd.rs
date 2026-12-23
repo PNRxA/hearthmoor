@@ -103,6 +103,19 @@ fn is_prose(text: &str) -> bool {
     !looks && (begins.is_some_and(char::is_uppercase) || text.trim().contains(' '))
 }
 
+/// The contexts in which `Say.known` looks for texts, with their lines. Each must be on a table somewhere, or players read English.
+pub fn contexts(source: &str) -> Vec<(usize, String)> {
+    let code: Vec<Token> = tokens(source).into_iter().filter(|t| t.comment().is_none()).collect();
+    let mut out = Vec::new();
+    for (i, t) in code.windows(4).enumerate() {
+        if t[0].word() == Some("Say") && t[1].is('.') && t[2].word() == Some("known") && t[3].is('(') {
+            let context = arguments(&code, i + 4).0.get(2).and_then(|a| literal(a));
+            out.extend(context.map(|c| (t[0].line, c)));
+        }
+    }
+    out
+}
+
 pub fn texts(source: &str) -> (Vec<Found>, Vec<String>) {
     let all = tokens(source);
     let code: Vec<Token> = all.iter().filter(|t| t.comment().is_none()).cloned().collect();
@@ -233,5 +246,9 @@ func f():
             ("on a button", "before a name")
         );
         assert_eq!(trouble.len(), 2, "{trouble:?}");
+        let asked = contexts(
+            "\tvar a := Say.known(str(X[b]), {n = 1}, \"a tie\")\n\tSay.known(c)\n\t# Say.known(d, {}, \"no\")\n",
+        );
+        assert_eq!(asked, [(1, "a tie".to_string())]);
     }
 }

@@ -8,13 +8,15 @@ use crate::{
     save::{Lock, with_suffix},
 };
 use anyhow::{Context, Result};
+use hm_protocol::PlayerId;
 use hm_words::say;
 pub use lilypad::{Code, Error, HostOptions, HostStatus, Lilypad, PeerId, Route};
-use lilypad::{Config, Hosting};
+use lilypad::{Config, Hosting, Peer};
 use std::{
-    collections::HashMap,
+    cmp::Reverse,
+    collections::{HashMap, HashSet},
     fs,
-    net::{Ipv4Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     time::{Duration, Instant},
@@ -27,14 +29,18 @@ const OFF: &str = "off";
 const SWEEP: Duration = Duration::from_millis(500);
 /// Time for a goodbye to arrive.
 const FAREWELL: Duration = Duration::from_millis(500);
-/// So many places are kept free for the next ones to come, if need be by showing out who has been at the door for longest.
+/// How long the host can remove somebody who has left, and how many of those are listed.
+const REMOVABLE: Duration = Duration::from_secs(600);
+const GONE: usize = 12;
+/// At least so many places are kept free for the next ones to come, or a fifth of them, if need be by showing out who has been at the
+/// door for longest.
 const SPARE: usize = 4;
 
 /// How many may come with the code when so many of them may play. The game counts the seats and refuses whoever is one too many.
 /// Lilypad lets in many more, or a few who only stand in the door would keep everybody else out until [`keep_house`] finds them.
 /// It also takes half a minute to notice that somebody's game has crashed, and they can return to their seat at once.
 pub fn max_guests(seats: u32) -> usize {
-    seats as usize * 2 + 16
+    seats as usize * 2 + 48
 }
 
 /// The address of the Lilypad server out of a setting. `None` if it is empty or says "off".
@@ -61,6 +67,7 @@ pub struct GuestDoor {
     seats: u32,
     /// What is hosted at the moment. Not kept alive by the door, which stays when hosting ends.
     now: Arc<Mutex<Weak<Hosting>>>,
+    book: Arc<Mutex<Book>>,
 }
 
 fn lock(now: &Mutex<Weak<Hosting>>) -> MutexGuard<'_, Weak<Hosting>> {
@@ -87,6 +94,7 @@ impl GuestDoor {
             addr,
             seats,
             now,
+            book: Arc::default(),
         })
     }
 
@@ -103,11 +111,12 @@ impl GuestDoor {
         let most = options.max_guests;
         let hosting = Arc::new(self.lily.host(self.addr, options));
         *lock(&self.now) = Arc::downgrade(&hosting);
-        let keeper = keep_house(Arc::downgrade(&hosting), self.door.clone(), most);
+        let keeper = keep_house(Arc::downgrade(&hosting), self.door.clone(), self.book.clone(), most);
         self.door.runtime.spawn(keeper);
         Online {
             hosting,
             door: self.door.clone(),
+            book: self.book.clone(),
         }
     }
 
@@ -117,37 +126,77 @@ impl GuestDoor {
     }
 }
 
-/// Shows out whoever takes up a place for nothing: those who have been banished, those who never come on to the game, and when it
-/// gets crowded those who have been at the door for longest without entering. Lilypad only knows that their program is alive.
-async fn keep_house(hosting: Weak<Hosting>, door: Door, most: usize) {
+/// Shows out whoever takes up a place for nothing: those who have been removed, and those who never come on to the game. Lilypad only
+/// knows that their program is alive.
+///
+/// When it gets crowded, that goes for others too. A Lilypad server lets one address join about four times a second, so with the usual
+/// patience one program could hold every place. First those go who have been silent for longest, though a slow line gets a few
+/// seconds, and then those who have been at the door for longest. They hear why and may come back. Nobody goes who plays or whose seat
+/// waits for them, and whoever has asked to share a realm gets some time for an answer, once.
+async fn keep_house(hosting: Weak<Hosting>, door: Door, book: Arc<Mutex<Book>>, most: usize) {
     let patience = door.shared.tuning.guest_patience;
-    // Since when they have been silent, and since when they have not played.
-    let mut idle: HashMap<PeerId, (Instant, Instant)> = HashMap::new();
+    let (silence, dawdling, answer) = (patience / 8, patience / 5, patience / 2);
+    let spare = SPARE.max(most / 5);
+    // Who has been told to go, and when: because they were removed, or because there is no room.
+    let (mut removed, mut told) = (HashMap::new(), HashMap::new());
+    // Since when they have been silent, since when they have not played, and when they first asked to share a realm.
+    let mut idle: HashMap<PeerId, (Instant, Instant, Option<Instant>)> = HashMap::new();
     loop {
         tokio::time::sleep(SWEEP.min(patience / 2)).await;
         let Some(hosting) = hosting.upgrade() else { return };
-        let (peers, visitors, unwelcome) = (hosting.peers(), door.guests(), door.unwelcome());
+        let (peers, visitors) = (hosting.peers(), door.guests());
+        let unwelcome = door.unwelcome(&peers.iter().map(Peer::stand_in_ip).collect::<Vec<_>>());
         let now = Instant::now();
+        let mut book = locked(&book);
+        book.note(&peers, &visitors);
         idle.retain(|id, _| peers.iter().any(|p| p.id == *id));
-        let mut waiting = Vec::new();
+        for past in [&mut removed, &mut told] {
+            past.retain(|id, _| idle.contains_key(id));
+        }
+        let (mut waiting, mut leaving) = (Vec::new(), 0);
         for p in &peers {
-            let (silent, outside) = idle.entry(p.id).or_insert((now, now));
-            let mut players = visitors.iter().filter(|v| v.ip == p.stand_in_ip()).peekable();
-            if players.peek().is_some() {
+            let (silent, outside, asked) = idle.entry(p.id).or_insert((now, now, None));
+            let players: Vec<_> = visitors.iter().filter(|v| v.ip == p.stand_in_ip()).collect();
+            let here = !players.is_empty() || door.is_connected(p.stand_in_ip());
+            if here {
                 *silent = now;
             }
-            if players.any(|v| v.realm.is_some()) {
+            if players.iter().any(|v| v.realm.is_some()) {
                 *outside = now;
+                told.remove(&p.id);
             }
-            if unwelcome.contains(&p.stand_in_ip()) || now - *silent > patience {
+            if players.iter().any(|v| v.asking) {
+                asked.get_or_insert(now);
+            }
+            if book.removed.contains(&p.id) || unwelcome.contains(&p.stand_in_ip()) {
+                removed.entry(p.id).or_insert(now);
+            }
+            let heard = |at: &Instant| now - *at > FAREWELL;
+            if let Some(at) = removed.get(&p.id).or(told.get(&p.id)) {
+                leaving += 1;
+                if heard(at) {
+                    hosting.kick(p.id);
+                }
+            } else if now - *silent > patience {
                 hosting.kick(p.id);
-            } else if now - *outside > patience {
-                waiting.push((*outside, p.id));
+                leaving += 1;
+            } else if asked.is_some_and(|at| now - at < answer) {
+                // Not now.
+            } else if !here && now - *silent > silence || here && now - *outside > dawdling {
+                waiting.push((here, if here { *outside } else { *silent }, p));
             }
         }
-        waiting.sort_by_key(|(since, _)| *since);
-        for (_, id) in waiting.into_iter().take((peers.len() + SPARE).saturating_sub(most)) {
-            hosting.kick(id);
+        waiting.sort_by_key(|(here, since, _)| (*here, *since));
+        for (here, _, p) in waiting
+            .into_iter()
+            .take((peers.len() - leaving + spare).saturating_sub(most))
+        {
+            if here {
+                door.show_out(p.stand_in_ip());
+                told.insert(p.id, now);
+            } else {
+                hosting.kick(p.id);
+            }
         }
     }
 }
@@ -160,6 +209,8 @@ pub struct Guest {
     pub players: Vec<Visitor>,
     pub route: Route,
     pub ping: Duration,
+    /// They have left not long ago. What they have here waits for them, so they can still be removed.
+    pub gone: bool,
 }
 
 impl Guest {
@@ -168,11 +219,124 @@ impl Guest {
     }
 }
 
+/// Why somebody could not be removed as they should.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NotRemoved {
+    /// Nobody was: there is no such guest, or no longer.
+    Unknown,
+    /// They were, but the code is still the one they know, so that they could come back as somebody new.
+    SameCode(Error),
+}
+
+/// Who has come with the code, for as long as the host may want to remove them. Leaving does not get anybody out of that.
+///
+/// Somebody who joins again is another guest to Lilypad, with another number and stand-in address, and neither is ever used again.
+#[derive(Default)]
+struct Book {
+    guests: HashMap<PeerId, Entry>,
+    removed: HashSet<PeerId>,
+    /// The players that these were.
+    banished: HashSet<PlayerId>,
+}
+
+struct Entry {
+    ip: IpAddr,
+    /// Those who have ruled something, and whoever was here last.
+    players: Vec<Visitor>,
+    route: Route,
+    ping: Duration,
+    seen: Instant,
+}
+
+fn locked(book: &Mutex<Book>) -> MutexGuard<'_, Book> {
+    book.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Book {
+    fn note(&mut self, peers: &[Peer], visitors: &[Visitor]) {
+        self.guests.retain(|_, e| e.seen.elapsed() < REMOVABLE);
+        for p in peers.iter().filter(|p| !self.removed.contains(&p.id)) {
+            let e = self.guests.entry(p.id).or_insert_with(|| Entry {
+                ip: p.stand_in_ip(),
+                players: Vec::new(),
+                route: p.route,
+                ping: p.ping,
+                seen: Instant::now(),
+            });
+            (e.route, e.ping, e.seen) = (p.route, p.ping, Instant::now());
+            let here: Vec<_> = visitors.iter().filter(|v| v.ip == e.ip).cloned().collect();
+            if here.is_empty() {
+                continue;
+            }
+            let before = std::mem::take(&mut e.players);
+            let ruled = |who| before.iter().find(|b| b.who == who).and_then(|b| b.realm.clone());
+            e.players = here
+                .iter()
+                .map(|v| Visitor {
+                    realm: v.realm.clone().or_else(|| ruled(v.who)),
+                    ..v.clone()
+                })
+                .collect();
+            let others = before
+                .into_iter()
+                .filter(|b| b.realm.is_some() && here.iter().all(|v| v.who != b.who));
+            e.players.extend(others);
+        }
+    }
+
+    /// Everybody who is here, and then the last who have left. Of those only the ones who have not come back as another guest, for
+    /// then that one is to be removed.
+    fn list(&self, peers: &[Peer], visitors: &[Visitor]) -> Vec<Guest> {
+        let guest = |id: &PeerId, e: &Entry, players: Vec<Visitor>, gone| Guest {
+            id: *id,
+            players,
+            route: e.route,
+            ping: e.ping,
+            gone,
+        };
+        let (here, mut gone): (Vec<_>, Vec<_>) = self
+            .guests
+            .iter()
+            .partition(|(id, _)| peers.iter().any(|p| p.id == **id));
+        let mut listed: Vec<Guest> = here
+            .into_iter()
+            .map(|(id, e)| {
+                let now: Vec<_> = visitors.iter().filter(|v| v.ip == e.ip).cloned().collect();
+                guest(id, e, if now.is_empty() { e.players.clone() } else { now }, false)
+            })
+            .collect();
+        listed.sort_by_cached_key(|g| g.id.to_string());
+        let mut known: HashSet<PlayerId> = self.banished.clone();
+        known.extend(listed.iter().flat_map(|g| &g.players).map(|p| p.who));
+        // Those who have ruled first, or somebody could hide behind many others who only looked in.
+        gone.sort_by_key(|(_, e)| (e.players.iter().all(|p| p.realm.is_none()), Reverse(e.seen)));
+        let mut left = Vec::new();
+        for (id, e) in gone {
+            if left.len() < GONE && e.players.iter().any(|p| !known.contains(&p.who)) {
+                known.extend(e.players.iter().map(|p| p.who));
+                left.push(guest(id, e, e.players.clone(), true));
+            }
+        }
+        left.sort_by_cached_key(|g| g.id.to_string());
+        listed.extend(left);
+        listed
+    }
+
+    /// Returns where they came from. Whoever is still here is shown out by [`keep_house`].
+    fn remove(&mut self, id: PeerId) -> Option<IpAddr> {
+        let e = self.guests.remove(&id)?;
+        self.removed.insert(id);
+        self.banished.extend(e.players.iter().map(|p| p.who));
+        Some(e.ip)
+    }
+}
+
 /// A server that is online. Dropping it takes it offline, and cuts off everybody who came with the code. Stop the server first
 /// if it is to say goodbye to them.
 pub struct Online {
     hosting: Arc<Hosting>,
     door: Door,
+    book: Arc<Mutex<Book>>,
 }
 
 impl Online {
@@ -184,22 +348,13 @@ impl Online {
         self.hosting.code()
     }
 
-    /// Everybody who is here, in an order that does not change.
+    /// Everybody who is here, and then those who have left not long ago, both in an order that does not change.
     pub fn guests(&self) -> Vec<Guest> {
-        let visitors = self.door.guests();
-        let mut guests: Vec<_> = self
-            .hosting
-            .peers()
-            .into_iter()
-            .map(|p| Guest {
-                id: p.id,
-                players: visitors.iter().filter(|v| v.ip == p.stand_in_ip()).cloned().collect(),
-                route: p.route,
-                ping: p.ping,
-            })
-            .collect();
-        guests.sort_by_cached_key(|g| g.id.to_string());
-        guests
+        let (peers, visitors) = (self.hosting.peers(), self.door.guests());
+        let mut book = locked(&self.book);
+        // Whoever is listed can be removed, even if they go before anybody has looked again.
+        book.note(&peers, &visitors);
+        book.list(&peers, &visitors)
     }
 
     pub fn is_open(&self) -> bool {
@@ -216,17 +371,14 @@ impl Online {
         self.hosting.kick(id)
     }
 
-    /// Removes a guest for good: they lose their seat and whatever others have shared with them, and none of the players they have
-    /// been here gets in again while this server runs. An error means that the code is still the one they know, so that they could
-    /// come back as somebody new.
-    pub fn ban(&self, id: PeerId) -> Result<(), Error> {
+    /// Removes a guest for good, also if they have just left: they lose their seat and whatever others have shared with them, and none
+    /// of the players they have been here gets in again while this server runs. An error says what is not as it should be.
+    pub fn ban(&self, id: PeerId) -> Result<(), NotRemoved> {
+        let from = locked(&self.book).remove(id).ok_or(NotRemoved::Unknown)?;
         // In this order. The other way round they could slip back in between.
         let changed = self.hosting.new_code();
-        if let Some(p) = self.hosting.peers().into_iter().find(|p| p.id == id) {
-            self.door.banish(p.stand_in_ip());
-        }
-        self.hosting.kick(id);
-        changed
+        self.door.banish(from);
+        changed.map_err(NotRemoved::SameCode)
     }
 
     /// Takes the server offline, but not before those who came with the code have heard why. Whoever wants it online again need not

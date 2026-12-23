@@ -47,6 +47,9 @@ a dedicated server that never sleeps.
 - **Worlds to choose from.** Continent, islands, two lands or highlands, the age you start in, how rivals and raiders behave, and the pace.
 - **Make your own.** A map editor and a scenario editor in the game, and mods made of plain text files that add buildings, soldiers and stories.
   They cannot run anything. Friends who join get what they need from the server. [How it works](docs/MODDING.md).
+- **In your language.** English, German, French, Spanish, Portuguese, Polish, Russian, Chinese and Japanese, and friends in one world may each choose
+  their own. All but English were translated by a machine, and no native speaker has checked them yet. The game says so too, next to the choice of the
+  language. Corrections are very welcome, as an issue or a pull request: [how to](docs/TRANSLATING.md).
 - **Neighbours.** Computer-led realms play by the same rules and through the same orders as you do. Raiders camp in the
   wilds, and can be turned off.
 
@@ -157,7 +160,7 @@ open and half speed.
 | `game` | The Godot project: interface, scenes and generated assets |
 | `tools` | Python scripts that draw all art and compose all sound |
 | `scripts` | Build, run and export |
-| `docs` | [Architecture](docs/ARCHITECTURE.md), [interface art](docs/ART.md), [hosting](docs/HOSTING.md), [maps, scenarios and mods](docs/MODDING.md) |
+| `docs` | [Architecture](docs/ARCHITECTURE.md), [interface art](docs/ART.md), [hosting](docs/HOSTING.md), [maps, scenarios and mods](docs/MODDING.md), [translating](docs/TRANSLATING.md) |
 
 To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 

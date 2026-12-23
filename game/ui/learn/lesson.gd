@@ -38,7 +38,7 @@ func _write() -> void:
 		_has.bind("lumber_camp"), _build.bind("lumber_camp"))
 	_step("food", Say.t("People also insist on eating. A Forager's Hut lives off bushes and woods, in every season. Same drawer as before."),
 		_has.bind("forager"), _build.bind("forager"))
-	_step("houses", Say.t("Your people only multiply when there are empty beds. Two Houses, please, from Homes. <<Hold Shift to place more than one at a time.|You keep the plan in hand until you press {back}.>>"),
+	_step("houses", Say.t("Your people only multiply when there are empty beds. Two Houses, please, from the {drawer} drawer. <<Hold Shift to place more than one at a time.|You keep the plan in hand until you press {back}.>>", {drawer = Db.label("categories", "civic")}),
 		_has.bind("house", 2), _build.bind("house"))
 	_step("workplace", Say.t("While they hammer: <<click|go and press {pad_select} on>> your Lumber Camp. Every building will tell you what is the matter with it, if you ask."),
 		func() -> bool: return _selected_workplace(), func() -> Variant: return _building_rect("lumber_camp"))
@@ -206,8 +206,9 @@ func _plan_text() -> String:
 
 func _market_text() -> String:
 	if not _known("trade") and not _has("market"):
-		return Say.t("A market would be next, but nobody here knows how to keep one. The neighbours do, and they like to show off.") + " " + (Say.t("Your scouts will find them soon.") if _exploring() else Say.t("Send your scouts exploring until they find them."))
-	return Say.t("A Market Square next, from Homes. It earns gold, and it lets you turn what you have into what you need.")
+		return Say.sentences([Say.t("A market would be next, but nobody here knows how to keep one. The neighbours do, and they like to show off."),
+			Say.t("Your scouts will find them soon.") if _exploring() else Say.t("Send your scouts exploring until they find them.")])
+	return Say.t("A Market Square next, from the {drawer} drawer. It earns gold, and it lets you turn what you have into what you need.", {drawer = Db.label("categories", "civic")})
 
 
 func _farm_text() -> String:
@@ -230,7 +231,7 @@ func _neighbour_text() -> String:
 
 func _deal_text() -> String:
 	if not _has("market"):
-		return Say.t("To sell anything we need a market first.") + " " + _market_text()
+		return Say.sentences([Say.t("To sell anything we need a market first."), _market_text()])
 	if not _built("market"):
 		return Say.t("They are putting up the stalls. Once it stands, open the market and sell something you have too much of.")
 	return Say.t("The market is open. Sell a little of something you have plenty of, or buy what you lack. Every deal moves the price, so do not be greedy all at once.")

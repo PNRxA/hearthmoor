@@ -26,7 +26,7 @@ func _init(place: Dictionary) -> void:
 func build() -> void:
 	var q := Db.entry("quests", str(_place["quest"]))
 	var need := Rich.new().wrap()
-	need.set_rich(Say.t("What counts for most there: {crafts}", {crafts = ", ".join((q["crafts"] as Array).map(func(c: String) -> String: return "[i craft/%s] %s" % [c, Db.label("crafts", c)]))}))
+	need.set_rich(Say.t("What counts for most there: {crafts}", {crafts = Say.many((q["crafts"] as Array).map(func(c: String) -> String: return "[i craft/%s] %s" % [c, Db.label("crafts", c)]))}))
 	var facts := Ui.hbox(8, [Life.studs(int(_place["depth"]), 3), Ui.para(Heroes.depth(int(_place["depth"])))])
 	var words := Ui.vbox(2, [Ui.para(str(q["desc"]), ""), facts, need])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL

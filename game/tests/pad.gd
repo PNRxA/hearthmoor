@@ -382,6 +382,7 @@ func _title() -> void:
 	_check(line.text == "Qw ", "it writes: '%s'" % line.text)
 	await _press("start")
 	_check(nav.scope() == main._menu._win and nav.current == line, "and gives the focus back")
+	await _other_letters(line)
 	await _press("east")
 	# The mouse comes back.
 	var move := InputEventMouseButton.new()
@@ -394,6 +395,55 @@ func _title() -> void:
 	_check(not pad.on and nav.current == null, "a click ends the time of the gamepad")
 	_check(root.get_node("Ui").keyed("<<Click|Press>> {panel_realm}") == "Click R", "and prompts show keys again")
 	_check(root.gui_get_focus_owner() == null, "nothing keeps the focus")
+
+
+## The letters of other languages, on the smallest screen too.
+func _other_letters(line: LineEdit) -> void:
+	var board: GDScript = load("res://ui/pad/on_screen_keyboard.gd")
+	var say: GDScript = load("res://ui/core/say.gd")
+	_check(board.letters_of("pt-BR") == "pt" and board.letters_of("en") == "" and board.letters_of("ja") == "", "a layout belongs to a language")
+	var was := root.size
+	for pair: Array in [["de", "größe über äcker"], ["fr", "ça gêne où l'œuvre naît"], ["es", "¿qué año, pingüino?"], ["pt", "ação, avó e pão"], ["pl", "zażółć gęślą jaźń"], ["ru", "съешь ещё этих булок"]]:
+		var code: String = pair[0]
+		if not (say.languages() as Dictionary).has(code):
+			ClassDB.class_call_static("Words", "learn", 'msgid ""\nmsgstr ""\n"Language: %s\\n"\n"X-Name: Test\\n"\n"Plural-Forms: nplurals=1; plural=0;\\n"\n' % code)
+		ClassDB.class_call_static("Words", "speak", code)
+		_check(say.language() == code, "%s is spoken" % code)
+		for r: String in board.LAYOUTS[code]:
+			_check(r.length() <= 12, "a row for %s is not too wide" % code)
+		line.text = ""
+		nav.focus(line)
+		await _press("south")
+		await _write(pair[1])
+		_check(line.text.to_lower() == pair[1], "%s is written on the screen: '%s'" % [code, line.text])
+		var keys: Control = nav.scope()
+		root.size = Vector2i(960, 540)
+		await _frames(3)
+		_check(Rect2(Vector2.ZERO, root.get_node("Ui").screen()).encloses(keys.get_global_rect()), "all letters for %s are on a small screen: %s" % [code, keys.get_global_rect()])
+		root.size = was
+		await _frames(3)
+		if code == "ru":
+			_check(keys._keys[1][0].text == "й", "Russian begins with its own letters")
+			keys._keys[-1][1].pressed.emit()
+			await _frames(3)
+			_check(keys._keys[1][0].text == "q" and keys._keys[-1][1].text == "АБВ", "and can change to Latin ones")
+			await _write("q7")
+			_check(line.text.ends_with("q7"), "which write too")
+			await _press("down")
+			await _press("up")
+			keys._keys[-1][1].pressed.emit()
+			await _frames(3)
+			_check(keys._keys[1][0].text == "й", "and back")
+		await _press("east")
+		_check(nav.scope() == main._menu._win, "the letters for %s go away" % code)
+	ClassDB.class_call_static("Words", "speak", "ru")
+	var code_line := LineEdit.new()
+	code_line.set_meta("latin", true)
+	var for_code: Control = board.new(code_line)
+	_check(for_code._letters == "", "codes are typed with Latin letters")
+	for_code.free()
+	code_line.free()
+	ClassDB.class_call_static("Words", "speak", "en")
 
 
 ## Changing what the buttons do, with the buttons themselves. Nobody may end up without a way to undo it.
@@ -524,7 +574,7 @@ func _hosting() -> void:
 	_check(await _until(func() -> bool: return game.online().status == "retrying"), "nobody answers, and it goes on trying: %s" % [game.online()])
 	_check(await _until(func() -> bool: return str(win._state.text).begins_with(game.online().reason) and str(win._state.text).contains("keeps trying by itself")), "which the window says: %s" % win._state.text)
 	_held("hosting, once it has begun")
-	var guests := [{"id": "a", "players": [{"name": "Agnes", "realm": "Oakhearth"}], "route": "direct", "ping_ms": 23}, {"id": "b", "players": [], "route": "relayed", "ping_ms": 140}]
+	var guests := [{"id": "a", "players": [{"name": "Agnes", "realm": "Oakhearth"}], "route": "direct", "ping_ms": 23, "gone": false}, {"id": "b", "players": [], "route": "relayed", "ping_ms": 140, "gone": false}]
 	win.ask = func() -> Dictionary: return {"status": "online", "code": "7K3M-QX9D", "reason": "", "open": true, "hidden": false, "guests": guests}
 	win._refresh()
 	await _all_reachable("hosting")

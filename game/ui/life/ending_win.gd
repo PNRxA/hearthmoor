@@ -35,7 +35,7 @@ func build() -> void:
 	var sub := Say.t("Your name is on it. People will argue about the spelling for centuries.") if ours else \
 		Say.t("{realm} has given the age its name. Somebody has to do the next one.", {realm = era["winner_name"]})
 	var years := (until - from) / 10800
-	var words := Ui.vbox(0, [title, Ui.para("%s. %s" % [Say.n(years, "{date}, after {n} year", "{date}, after {n} years", {date = Timeline.when(until)}), sub], "")])
+	var words := Ui.vbox(0, [title, Ui.para(Say.sentences([Say.stop(Say.n(years, "{date}, after {n} year", "{date}, after {n} years", {date = Timeline.when(until)})), sub]), "")])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	body.add_child(Ui.hbox(14, [Ui.img(Ui.icon("laurel"), 64), crest, Ui.img(Ui.icon("laurel"), 64), words]))

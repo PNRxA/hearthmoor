@@ -8,7 +8,7 @@ use crate::folk::{Office, Volunteer};
 use crate::mods::TempKind;
 use crate::*;
 use CommandError as Er;
-use hm_words::{known, mark, say};
+use hm_words::{known, mark, say, sentences};
 
 const SECOND: u64 = TICKS_PER_SECOND as u64;
 const MINUTE: u64 = 60 * SECOND;
@@ -600,12 +600,7 @@ impl Sim {
         } else {
             say!("Nobody saw a thing. An agent of your own standing guard would help.")
         };
-        self.tell(
-            e.owner,
-            NoticeKind::Warning,
-            say!("{news} {who}", news = theirs, who),
-            at,
-        );
+        self.tell(e.owner, NoticeKind::Warning, sentences(&[theirs, who]), at);
         if seen {
             self.expose(c, e, Some(Caught::Leaving));
         }

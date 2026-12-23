@@ -17,6 +17,8 @@ pub struct Catalog {
     pub code: String,
     /// What it calls itself.
     pub name: String,
+    /// Whether somebody who grew up with it has read it. A file says so with `X-Checked: yes`.
+    pub checked: bool,
     pub plural: Plural,
     pub style: Style,
     texts: HashMap<String, Vec<String>>,
@@ -34,6 +36,7 @@ impl Catalog {
         Self {
             code: SOURCE.into(),
             name: "English".into(),
+            checked: true,
             ..Self::default()
         }
     }
@@ -57,6 +60,7 @@ impl Catalog {
         let mut this = Self {
             code: head("Language").ok_or("the header has no Language")?.replace('_', "-"),
             name: head("X-Name").ok_or("the header has no X-Name")?.to_string(),
+            checked: head("X-Checked").is_some_and(|v| v.eq_ignore_ascii_case("yes")),
             plural: Plural::parse(plural).ok_or("Plural-Forms cannot be understood")?,
             style: Style {
                 decimal: head("X-Decimal").unwrap_or(".").to_string(),

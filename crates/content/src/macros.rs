@@ -2,26 +2,31 @@
 macro_rules! words {
     ($context:literal) => {
         pub const CONTEXT: &'static str = $context;
-        /// Between the words of a sentence, where English has no capital letters.
-        pub const CONTEXT_INSIDE: &'static str = concat!($context, ", in a sentence");
-
         /// Its name, for players to read.
         pub fn word(self) -> String {
             hm_words::known_in(Self::CONTEXT, self.name(), &[])
         }
-        /// The same within a sentence: "granary".
-        pub fn inside(self) -> String {
-            hm_words::known_in(Self::CONTEXT_INSIDE, &self.name().to_lowercase(), &[])
-        }
-        /// The same for what has a name of its own: "the Grey Stag".
-        pub fn inside_title(self) -> String {
-            hm_words::known_in(
-                Self::CONTEXT_INSIDE,
-                &crate::texts::title_inside(self.name()),
-                &[],
-            )
-        }
     };
+}
+
+/// What a kind is called within a sentence, for those that are mentioned in one: "granary", but "the Grey Stag". Only these have
+/// `inside()`, and whoever has it is among the texts for translators: the compiler warns if [`crate::texts::all`] leaves one out.
+macro_rules! insides {
+    ($($name:ident $context:literal $note:literal $english:path;)+) => {$(
+        impl $name {
+            const CONTEXT_INSIDE: &'static str = concat!($context, ", in a sentence");
+            /// Its name within a sentence, for players to read.
+            pub fn inside(self) -> String {
+                hm_words::known_in(Self::CONTEXT_INSIDE, &$english(self), &[])
+            }
+            fn put_insides(p: &mut Pen) {
+                assert_eq!(Self::CONTEXT_INSIDE, format!("{}, in a sentence", Self::CONTEXT));
+                for k in Self::ALL {
+                    p.put(Some(Self::CONTEXT_INSIDE), &$english(*k), $note);
+                }
+            }
+        }
+    )+};
 }
 
 /// Declares a field-less enum with a stable `snake_case` id, display name and `ALL` list.

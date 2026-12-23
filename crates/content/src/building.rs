@@ -867,10 +867,6 @@ impl BuildingKind {
             self.name().to_lowercase()
         }
     }
-    /// Its name within a sentence, for players to read. Unlike [`Self::inside`], this knows about wonders.
-    pub fn mentioned(self) -> String {
-        hm_words::known_in(Self::CONTEXT_INSIDE, &self.within_text(), &[])
-    }
     pub const fn is_wonder(self) -> bool {
         matches!(self.usual().category, BuildCategory::Wonder)
     }

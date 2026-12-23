@@ -15,7 +15,7 @@ pub use font::Font;
 
 use hm_words::po::{Entry, File};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -77,6 +77,7 @@ pub fn collect() -> (File, Vec<String>) {
         walk(&root.join(folder), &mut files);
     }
     files.sort();
+    let mut asked = Vec::new();
     for path in files {
         let name = path.strip_prefix(&root).expect("it was found there");
         let name = name.to_string_lossy().replace('\\', "/");
@@ -92,11 +93,20 @@ pub fn collect() -> (File, Vec<String>) {
         }
         let (found, trouble) = match path.extension().and_then(|e| e.to_str()) {
             Some("rs") => rust::texts(&source),
-            _ => gd::texts(&source),
+            _ => {
+                asked.extend(gd::contexts(&source).into_iter().map(|c| (name.clone(), c)));
+                gd::texts(&source)
+            }
         };
         all.trouble.extend(trouble.into_iter().map(|t| format!("{name}:{t}")));
         for f in found {
             all.add(f, &name);
+        }
+    }
+    for (name, (line, context)) in asked {
+        if !all.entries.iter().any(|e| e.context.as_ref() == Some(&context)) {
+            all.trouble
+                .push(format!("{name}:{line}: no text has the context {context:?}"));
         }
     }
     examples(&root, &mut all);
@@ -207,20 +217,45 @@ impl Gather {
     }
 }
 
+/// How much two texts have in common, in percent of their words.
+fn alike(a: &str, b: &str) -> usize {
+    let (a, mut b): (Vec<_>, Vec<_>) = (a.split_whitespace().collect(), b.split_whitespace().collect());
+    let all = a.len() + b.len();
+    let same = a
+        .iter()
+        .filter(|w| b.iter().position(|x| x == *w).map(|i| b.swap_remove(i)).is_some());
+    same.count() * 200 / all.max(1)
+}
+
 /// Brings a language up to date with the template. What it says already stays, also for texts that are gone, in case they come back.
 pub fn merge(template: &File, old: &File) -> File {
-    let head = old
+    let mut head = old
         .entries
         .iter()
         .find(|e| e.text.is_empty() && e.context.is_none())
         .cloned()
         .unwrap_or_default();
+    // Nobody has checked a language that does not say so.
+    if let Some(h) = head.said.first_mut().filter(|_| old.header("X-Checked").is_none()) {
+        if !h.is_empty() && !h.ends_with('\n') {
+            h.push('\n');
+        }
+        h.push_str("X-Checked: no\n");
+    }
     let forms = check::forms(old).unwrap_or(1);
     let known: BTreeMap<_, _> = old
         .entries
         .iter()
         .filter(|e| !e.text.is_empty())
         .map(|e| (e.key(), e))
+        .collect();
+    let there: BTreeSet<_> = template.entries.iter().map(Entry::key).collect();
+    let mut gone: Vec<&Entry> = old
+        .entries
+        .iter()
+        .filter(|e| {
+            !e.text.is_empty() && !there.contains(&e.key()) && !e.is_fuzzy() && e.said.iter().all(|s| !s.is_empty())
+        })
         .collect();
     let mut entries = vec![head];
     for t in &template.entries {
@@ -232,6 +267,7 @@ pub fn merge(template: &File, old: &File) -> File {
         if let Some(k) = known.get(&t.key()) {
             e.remarks.clone_from(&k.remarks);
             e.flags.clone_from(&k.flags);
+            e.before.clone_from(&k.before);
             if k.many.is_some() == t.many.is_some() && k.said.len() == e.said.len() {
                 e.said.clone_from(&k.said);
                 if k.many != t.many && k.is_done() {
@@ -239,9 +275,23 @@ pub fn merge(template: &File, old: &File) -> File {
                 }
             }
         }
+        // A text that is new, or only changed a little: then the old translation is a good start.
+        if e.said.iter().all(String::is_empty) {
+            let fits = |k: &&Entry| k.many.is_some() == t.many.is_some() && k.said.len() == e.said.len();
+            let like = gone.iter().enumerate().filter(|(_, k)| fits(k));
+            let best = like
+                .map(|(i, k)| (alike(&k.text, &t.text), i))
+                .filter(|b| b.0 >= 70)
+                .max_by_key(|b| b.0);
+            if let Some((_, i)) = best {
+                let k = gone.swap_remove(i);
+                e.said.clone_from(&k.said);
+                e.before = k.as_before();
+                e.flags = vec!["fuzzy".into()];
+            }
+        }
         entries.push(e);
     }
-    let there: std::collections::BTreeSet<_> = template.entries.iter().map(Entry::key).collect();
     for k in &old.entries {
         if !k.text.is_empty() && !there.contains(&k.key()) && k.said.iter().any(|s| !s.is_empty()) {
             entries.push(Entry {
@@ -298,7 +348,7 @@ pub fn begin(code: &str) -> Option<File> {
         ""
     };
     let head = format!(
-        "Project-Id-Version: Hearthmoor\nLanguage: {code}\nX-Name: {name}\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: {plural}\nX-Decimal: {decimal}\nX-Thousands: {thousands}\n{first}"
+        "Project-Id-Version: Hearthmoor\nLanguage: {code}\nX-Name: {name}\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: {plural}\nX-Decimal: {decimal}\nX-Thousands: {thousands}\n{first}X-Checked: no\n"
     );
     Some(File {
         entries: vec![Entry {

@@ -4,7 +4,7 @@
 use futures_util::{SinkExt, StreamExt};
 use hm_content::Culture;
 use hm_protocol::*;
-use hm_server::{proof::Watchword, *};
+use hm_server::{patient::Patient, proof::Watchword, *};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -20,7 +20,7 @@ use tokio_tungstenite::{
 const PATIENCE: Duration = Duration::from_secs(20);
 
 pub struct Client {
-    pub ws: WebSocketStream<TcpStream>,
+    pub ws: WebSocketStream<Patient<TcpStream>>,
     pub me: PlayerId,
     pub civ: CivId,
     pub size: (u16, u16),
@@ -99,13 +99,18 @@ impl Client {
 
     /// The same, claiming to come from another address, as a proxy would. `None` if the server hangs up.
     pub async fn connect_as(addr: SocketAddr, forwarded_for: Option<&str>) -> Option<Self> {
-        let stream = TcpStream::connect(addr).await.ok()?;
+        Self::over(TcpStream::connect(addr).await.ok()?, addr, forwarded_for).await
+    }
+
+    pub async fn over(stream: TcpStream, addr: SocketAddr, forwarded_for: Option<&str>) -> Option<Self> {
         stream.set_nodelay(true).unwrap();
         let mut request = format!("ws://{addr}/").into_client_request().unwrap();
         if let Some(ip) = forwarded_for {
             request.headers_mut().insert("X-Forwarded-For", ip.parse().unwrap());
         }
-        let (ws, _) = client_async_with_config(request, stream, None).await.ok()?;
+        let (ws, _) = client_async_with_config(request, Patient::new(stream), None)
+            .await
+            .ok()?;
         Some(Self {
             ws,
             me: PlayerId(0),

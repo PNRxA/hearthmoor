@@ -52,7 +52,7 @@ func show_tile(sel: Dictionary) -> void:
 	lines.append(Ui.colored(str(Db.entry("terrain", terrain).get("desc", "")), Ui.MUTED))
 	var cover := str(info.get("cover", "none"))
 	if not cover in ["none", ""]:
-		lines.append("[i cover/%s] %s. %s" % [cover, Db.label("covers", cover), Db.entry("covers", cover)["desc"]])
+		lines.append("[i cover/%s] %s" % [cover, Say.sentences([Say.stop(Db.label("covers", cover)), Db.entry("covers", cover)["desc"]])])
 	if bool(info.get("road", false)):
 		lines.append("[i road] " + Say.t("A road runs here. Everyone moves faster on it."))
 	var owner_id: Variant = info.get("owner")
@@ -83,7 +83,7 @@ func _show_site(s: Dictionary) -> void:
 	if bool(s["spent"]):
 		lines.append(Ui.colored(Say.t("Somebody has been here. There is nothing left to find."), Ui.MUTED))
 	else:
-		lines.append(Ui.colored(Heroes.depth(int(s["depth"])) + " " + Say.t("A party needs {time} to get here.", {time = Ui.ticks(float(s["way"]))}), Ui.MUTED))
+		lines.append(Ui.colored(Say.sentences([Say.stop(Heroes.depth(int(s["depth"]))), Say.t("A party needs {time} to get here.", {time = Ui.ticks(float(s["way"]))})]), Ui.MUTED))
 		if not str(s["needs"]).is_empty():
 			lines.append(Ui.colored(str(s["needs"]), Ui.BAD))
 	_plan.visible = not bool(s["spent"])

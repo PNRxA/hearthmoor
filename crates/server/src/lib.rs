@@ -10,6 +10,7 @@ mod game;
 mod kept;
 mod net;
 pub mod online;
+pub mod patient;
 pub mod proof;
 mod save;
 mod text;
@@ -19,6 +20,7 @@ pub use hm_mods::{Library, Loadout};
 pub use hm_sim::{Rules, SimConfig};
 
 use anyhow::{Context, Result};
+use hm_protocol::PlayerId;
 use hm_words::say;
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
@@ -29,7 +31,7 @@ use std::{
         mpsc as std_mpsc,
     },
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -98,7 +100,8 @@ pub struct Tuning {
     pub connections_per_ip: u32,
     /// Realms one address may found or take over per ten minutes. Does not apply to the machine that runs a solo game.
     pub claims_per_ip: usize,
-    /// How long somebody may hold a place among those who came with a code without coming on to the game.
+    /// How long somebody may hold a place among those who came with a code without coming on to the game. Much less when it is
+    /// crowded, see [`online`].
     pub guest_patience: Duration,
     /// Believe `X-Forwarded-For`. Only for servers reachable solely through a reverse proxy.
     pub trust_proxy: bool,
@@ -127,6 +130,9 @@ impl Default for Tuning {
 
 /// As many as one address has connections by default. With the wait before a refusal that makes about ten guesses a second.
 const GUESSES: usize = 8;
+
+/// How long somebody who is not welcome is remembered if nobody asks. They may have gone by themselves.
+const UNWELCOME: Duration = Duration::from_secs(60);
 
 /// Live numbers, also served at `/healthz`.
 #[derive(Default)]
@@ -182,7 +188,7 @@ struct Shared {
     /// Those who came in with a code and are here now.
     guests: Mutex<Vec<Visitor>>,
     /// Stand-in addresses of guests who are to be shown out by whoever let them in.
-    unwelcome: Mutex<Vec<IpAddr>>,
+    unwelcome: Mutex<Vec<(IpAddr, Instant)>>,
 }
 
 /// Somebody who came through [`Door::open_for`].
@@ -192,8 +198,14 @@ pub struct Visitor {
     pub ip: IpAddr,
     /// Nobody else in the game or at the door has the same.
     pub name: String,
+    /// The same for the same player, wherever they come from.
+    pub who: PlayerId,
     /// The realm they rule. `None` while they are only at the door.
     pub realm: Option<String>,
+    /// They have lost their connection to the game, and their seat waits for them.
+    pub away: bool,
+    /// They wait for the rulers of a realm to let them in.
+    pub asking: bool,
 }
 
 /// Turns the address that a connection seems to come from into the one for limits and trust.
@@ -252,15 +264,32 @@ impl Door {
         self.runtime.spawn(async move { game.send(msg).await });
     }
 
+    /// Tells whoever came from this stand-in address and does not play that their place is needed.
+    pub fn show_out(&self, ip: IpAddr) {
+        let (game, msg) = (self.game.clone(), net::ToGame::ShowOut(ip));
+        self.runtime.spawn(async move { game.send(msg).await });
+    }
+
     /// Says goodbye to everybody who came through [`Door::open_for`].
     pub fn dismiss_guests(&self, reason: &str) {
         let (game, msg) = (self.game.clone(), net::ToGame::Dismiss(reason.into()));
         self.runtime.spawn(async move { game.send(msg).await });
     }
 
-    /// Stand-in addresses where somebody has shown up who is banished. Each is told once.
-    pub fn unwelcome(&self) -> Vec<IpAddr> {
-        std::mem::take(&mut *self.shared.unwelcome.lock().unwrap_or_else(|e| e.into_inner()))
+    /// Those of these stand-in addresses where somebody has shown up who is banished. Each is told once, and only to whoever knows it:
+    /// for a moment there may be two who let guests in.
+    pub fn unwelcome(&self, of: &[IpAddr]) -> Vec<IpAddr> {
+        let mut all = self.shared.unwelcome.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|(_, at)| at.elapsed() < UNWELCOME);
+        let (told, kept) = all.drain(..).partition(|(ip, _)| of.contains(ip));
+        *all = kept;
+        let told: Vec<_> = told;
+        told.into_iter().map(|(ip, _)| ip).collect()
+    }
+
+    /// Whether anybody from this address has a connection to the game, even if they have not said hello yet.
+    pub fn is_connected(&self, ip: IpAddr) -> bool {
+        self.shared.ips.has(ip)
     }
 
     fn listen(&self, bind: SocketAddr, max_players: u32, entrance: net::Entrance) -> Result<SocketAddr> {

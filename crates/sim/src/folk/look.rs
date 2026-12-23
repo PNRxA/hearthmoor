@@ -26,7 +26,7 @@ pub(super) fn page_text(p: &Person, page: usize) -> String {
         FellOut | MadeFriends | MadeUp => ("name", Name(t.with).family_name().to_string()),
         TookWork | HelpsOut => (
             "place",
-            BuildingKind::from_index(at).map_or_else(String::new, |k| k.mentioned()),
+            BuildingKind::from_index(at).map_or_else(String::new, |k| k.inside()),
         ),
         MovedUp => ("place", HOUSE_TIERS[at.clamp(1, HOUSE_TIERS.len()) - 1].inside()),
         Enlisted => (

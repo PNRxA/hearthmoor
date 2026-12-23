@@ -53,20 +53,25 @@ static func made() -> Array[Dictionary]:
 			out.append({"id": e["id"], "name": e["name"], "map": e.get("map"), "sample": e["sample"]})
 	for m: Dictionary in Workshop.list("mod"):
 		for s: Dictionary in m.get("scenarios", []):
-			out.append({"id": s["id"], "name": s["name"], "map": null})
+			out.append({"id": s["id"], "name": s["name"], "map": null, "sample": m["sample"]})
 	return out
 
 
-## A scenario as it is written in its file, in the words of the catalogue, so that the same screens can show it.
-static func from_file(f: Dictionary) -> Dictionary:
+## Whether this one came with the game.
+static func is_sample(id: String) -> bool:
+	return made().any(func(e: Dictionary) -> bool: return str(e["id"]) == id and bool(e["sample"]))
+
+
+## A scenario as it is written in its file, in the words of the catalogue, so that the same screens can show it. A `sample` that came
+## with the game is translated like the rest of it. What players write stays as it is.
+static func from_file(f: Dictionary, sample := false) -> Dictionary:
 	# Somebody wrote it by hand, perhaps, so nothing is certain to be what it should be.
 	var part := func(key: String) -> Dictionary:
 		var v: Variant = f.get(key)
 		return v if v is Dictionary else {}
 	var number := func(v: Variant) -> int:
 		return int(v) if v is int or v is float else 0
-	# The examples that come with the game are translated like the rest of it.
-	var say := func(from: Dictionary, key: String) -> String: return Say.known(str(from.get(key, "")))
+	var say := func(from: Dictionary, key: String) -> String: return Say.known(str(from.get(key, ""))) if sample else str(from.get(key, ""))
 	var endings: Dictionary = part.call("endings")
 	var contest: Dictionary = part.call("contest")
 	var race := str(contest.get("kind", "")) == "race"

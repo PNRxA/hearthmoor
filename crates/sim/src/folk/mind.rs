@@ -243,7 +243,7 @@ impl Sim {
                 k if k.is_wonder() => Cue::NewWonder,
                 _ => continue,
             };
-            let what = kind.mentioned();
+            let what = kind.inside();
             h.about(cue, if kind.is_wonder() { 16.0 } else { 10.0 }, thing(what));
         }
         if let Some(o) = r.seen.wars.first() {
@@ -277,13 +277,13 @@ impl Sim {
             let kept = self.faiths.kept_in(town);
             match (self.belief(p), kept) {
                 (Some(f), Some(k)) if f != k => {
-                    let with = vec![("faith", f.inside_title()), ("other", k.inside_title())];
+                    let with = vec![("faith", f.inside()), ("other", k.inside())];
                     h.about(Cue::OddOneOut, 6.0, with);
                 }
                 (Some(f), _) => {
-                    h.about(Cue::Faithful, 5.0, vec![("faith", f.inside_title())]);
+                    h.about(Cue::Faithful, 5.0, vec![("faith", f.inside())]);
                     if self.fervent(c) {
-                        h.about(Cue::Fervour, 3.0, vec![("faith", f.inside_title())]);
+                        h.about(Cue::Fervour, 3.0, vec![("faith", f.inside())]);
                     }
                 }
                 (None, Some(_)) => h.on(Cue::Faithless, 3.0),

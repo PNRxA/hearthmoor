@@ -158,6 +158,21 @@ pub fn many<T: AsRef<str>>(all: &[T]) -> String {
     )
 }
 
+/// Several sentences in a row, whatever the language puts between them. Empty ones are left out.
+pub fn sentences<T: AsRef<str>>(all: &[T]) -> String {
+    let some = all
+        .iter()
+        .map(AsRef::as_ref)
+        .filter(|s| !s.is_empty())
+        .take(DEEPEST - 8);
+    some.map(String::from)
+        .reduce(|before, next| {
+            // translators: two sentences, one after the other. Leave out the space if your language has none there.
+            crate::say!(in "sentences"; "{before} {next}", before, next)
+        })
+        .unwrap_or_default()
+}
+
 fn row<T: AsRef<str>>(all: &[T], end: impl Fn(&str, &str) -> String) -> String {
     // What is beyond any sensible list would not be read by anybody, and nobody may be sent more than they can open.
     let all = &all[..all.len().min(DEEPEST - 8)];

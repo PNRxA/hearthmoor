@@ -273,7 +273,7 @@ func _finding(f: Dictionary) -> Control:
 	var icon := Ui.img(Ui.icon("cross" if bool(f["fatal"]) else "info"), 16)
 	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var row := Ui.hbox(6, [icon, text])
-	b.accessibility_name = "%s %s" % [Say.t("Has to be put right.") if bool(f["fatal"]) else Say.t("Advice."), f["text"]]
+	b.accessibility_name = Say.sentences([Say.t("Has to be put right.") if bool(f["fatal"]) else Say.t("Advice."), f["text"]])
 	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 5)
 	b.add_child(row)
 	TownsPage._grow(b, row)

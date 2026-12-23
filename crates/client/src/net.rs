@@ -8,7 +8,7 @@ use crate::{
 };
 use futures_util::{SinkExt, StreamExt};
 use hm_protocol::*;
-use hm_server::{Door, ServerConfig, ServerHandle, Tuning, online::Error};
+use hm_server::{Door, ServerConfig, ServerHandle, Tuning, online::Error, patient::Patient};
 use hm_words::{known, mark, say};
 use lilypad::JoinStatus;
 use std::{
@@ -232,7 +232,7 @@ enum Way {
     Code(Arc<Invitation>),
 }
 
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+type Socket = WebSocketStream<MaybeTlsStream<Patient<TcpStream>>>;
 
 enum End {
     /// We hung up.
@@ -330,8 +330,7 @@ impl Connection {
                 false
             }
             End::Lost(_) => !self.expected,
-            // The host may have thrown us out, and then that is what counts.
-            End::Dismissed(_) => true,
+            // Whoever is dismissed has heard why.
             _ => false,
         };
         if !ask {
@@ -341,19 +340,17 @@ impl Connection {
             r = timeout(REASON_TIME, invitation.ended()) => r,
             _ = hung_up(&mut self.outgoing) => return End::Left,
         };
-        match (over, &end) {
-            (Err(_), _) => end,
-            (Ok(Error::Kicked), _) => End::Final(said(&Error::Kicked)),
-            (Ok(_), End::Dismissed(_)) => end,
+        match over {
+            Err(_) => end,
             // A line that was down for longer than Lilypad waits, or a server that was killed.
-            (Ok(why), _) if self.auto_join || self.playing => {
+            Ok(why) if self.auto_join || self.playing => {
                 if is_final(&why) {
                     return End::Final(said(&why));
                 }
                 self.expected = true;
                 End::Lost(said(&why))
             }
-            (Ok(why), _) => End::Final(said(&why)),
+            Ok(why) => End::Final(said(&why)),
         }
     }
 
@@ -618,7 +615,7 @@ async fn dial(address: &Address) -> Result<Socket, String> {
         .max_message_size(Some(MAX_SERVER_FRAME))
         .max_frame_size(Some(MAX_SERVER_FRAME));
     let connector = if address.secure { tls()? } else { Connector::Plain };
-    let ws = client_async_tls_with_config(address.url(), tcp, Some(config), Some(connector)).await;
+    let ws = client_async_tls_with_config(address.url(), Patient::new(tcp), Some(config), Some(connector)).await;
     ws.map(|(socket, _)| socket).map_err(|e| match e {
         tungstenite::Error::Url(_) | tungstenite::Error::HttpFormat(_) => {
             say!("{address} is not a server address", address = address.to_string())

@@ -208,7 +208,7 @@ func _creed(c: Dictionary) -> Control:
 	_counts[id] = count
 	var name := Ui.para(Db.label("faiths", id), "")
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var by := Ui.label(Say.t("Ours") if mine else Creed.who(_hud, c["founder"]), "Good" if mine else "Muted")
+	var by := Ui.label(Say.c("a faith", "Ours") if mine else Creed.who(_hud, c["founder"]), "Good" if mine else "Muted")
 	by.clip_text = true
 	by.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var icons := Ui.hbox(2)

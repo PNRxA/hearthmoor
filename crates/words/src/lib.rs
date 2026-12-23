@@ -18,7 +18,7 @@ pub mod po;
 mod pseudo;
 
 pub use catalog::{Catalog, PSEUDO, SOURCE, in_use, strangers, use_catalog, watch};
-pub use message::{Say, Value, known, known_in, many, places, read, which, words};
+pub use message::{Say, Value, known, known_in, many, places, read, sentences, which, words};
 pub use number::{Num, Style, num, signed};
 pub use plural::Plural;
 pub use pseudo::dress_up;

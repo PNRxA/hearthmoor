@@ -101,6 +101,12 @@ impl Words {
         shown(&hm_words::many(&texts(&all)))
     }
 
+    /// One sentence after another.
+    #[func]
+    fn sentences(all: PackedStringArray) -> GString {
+        shown(&hm_words::sentences(&texts(&all)))
+    }
+
     /// A number with this many decimals.
     #[func]
     fn num(value: f64, decimals: i64) -> GString {
@@ -165,6 +171,12 @@ impl Words {
     #[func]
     fn language() -> GString {
         GString::from(&hm_words::in_use().code)
+    }
+
+    /// Whether a native speaker has checked the language in use.
+    #[func]
+    fn checked() -> bool {
+        hm_words::in_use().checked
     }
 
     /// For tests: from now on, texts that are not in this template are noted down for `strangers`.

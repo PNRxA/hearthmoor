@@ -179,8 +179,8 @@ func _refresh_crest() -> void:
 
 func _crest_tip() -> String:
 	var me := _hud.civ(Game.my_civ())
-	return "" if me.is_empty() else "%s\n%s, %s\n%s" % [Ui.plain(str(me["name"])), Db.label("cultures", str(me["culture"])),
-		Db.label("ages", str(me["age"])), Ui.colored(Ui.keyed(Say.t("Open the realm ({panel_realm})")), Ui.MUTED)]
+	return "" if me.is_empty() else "%s\n%s\n%s" % [Ui.plain(str(me["name"])), Say.many([Db.label("cultures", str(me["culture"])),
+		Db.label("ages", str(me["age"]))]), Ui.colored(Ui.keyed(Say.t("Open the realm ({panel_realm})")), Ui.MUTED)]
 
 
 func _people_tip() -> String:

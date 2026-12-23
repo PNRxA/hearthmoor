@@ -570,8 +570,8 @@ func _hosting() -> void:
 	var mine: Array = [settings.num("ui_scale"), settings.num("text_size")]
 	var guest := func(id: String, names: Array, route: String, ping: int) -> Dictionary:
 		var players := names.map(func(n: String) -> Dictionary: return {"name": n, "realm": "" if n == "Cuthbert" else "Saint Bartholomew under the Hill"})
-		return {"id": id, "players": players, "route": route, "ping_ms": ping}
-	var guests: Array = [guest.call("a", ["Agnes"], "direct", 23), guest.call("b", ["Bartholomew the Third", "Cuthbert"], "relayed", 1234), guest.call("c", [], "direct", 0)]
+		return {"id": id, "players": players, "route": route, "ping_ms": ping, "gone": id == "d"}
+	var guests: Array = [guest.call("a", ["Agnes"], "direct", 23), guest.call("b", ["Bartholomew the Third", "Cuthbert"], "relayed", 1234), guest.call("c", [], "direct", 0), guest.call("d", ["Dorothea", "Cuthbert"], "direct", 9)]
 	var old := "The online server is too old to give out a new code."
 	var gone := "The online server can't be reached at the moment."
 	# Windows would still be on their way to their places.
@@ -617,8 +617,8 @@ func _hosting() -> void:
 ## A code that nobody else should see, and what the window says over time.
 func _covered() -> void:
 	var settings: Node = root.get_node("Settings")
-	var bob := {"id": "b", "players": [{"name": "Bob", "realm": "Thornwick"}], "route": "direct", "ping_ms": 9}
-	var eve := {"id": "e", "players": [{"name": "Bob 2", "realm": ""}], "route": "direct", "ping_ms": 9}
+	var bob := {"id": "b", "players": [{"name": "Bob", "realm": "Thornwick"}], "route": "direct", "ping_ms": 9, "gone": false}
+	var eve := {"id": "e", "players": [{"name": "Bob 2", "realm": ""}], "route": "direct", "ping_ms": 9, "gone": false}
 	var state := {"status": "online", "code": "7K3M-QX9D", "reason": "", "open": true, "hidden": false, "guests": []}
 	var open := func() -> Control:
 		var w: Control = load("res://ui/hud/online_win.gd").new()
@@ -636,6 +636,16 @@ func _covered() -> void:
 	win._refresh()
 	await _frames(2)
 	_check(win._rows["b"][1].text == "Bob, ruler of Thornwick" and win._rows["e"][1].text == "Bob 2, at the door", "two of the same name can be told apart")
+	bob.gone = true
+	eve.gone = true
+	win._refresh()
+	_check(win._rows["b"][1].text == "Bob, ruler of Thornwick" and win._rows["e"][1].text == "Bob 2" and win._rows["b"][2].text.begins_with("Has left") and not win._rows["b"][3].disabled, "whoever has left is still there to be removed")
+	win._removed({"removed": false, "trouble": "Nobody was removed."})
+	_check(win._message.text == "Nobody was removed." and not win._shut.visible, "it is said if nobody was removed")
+	win._removed({"removed": true, "trouble": "The code stays."})
+	_check(win._message.text.contains("The code stays.") and win._message.text.contains("still the same") and win._shut.visible, "and if the code is the old one")
+	win._removed({"removed": true, "trouble": ""})
+	_check(not win._message.visible, "and nothing if all is well")
 	state.guests = []
 	win._refresh()
 	await _frames(2)
@@ -1238,6 +1248,9 @@ func _another_language() -> void:
 	var file := 'msgid ""\nmsgstr ""\n"Language: qt-AB\\n"\n"X-Name: Testish\\n"\n"Plural-Forms: nplurals=2; plural=(n != 1);\\n"\n"X-Decimal: ,\\n"\n"X-Thousands: .\\n"\n\n'
 	for pair: Array in [["Settings", "Zettinks"], ["Back to the realm", "Pack to ze realm"], ["Language", "Lankwitch"]]:
 		file += 'msgid "%s"\nmsgstr "%s"\n\n' % pair
+	file += 'msgctxt "building"\nmsgid "House"\nmsgstr "Hauz"\n\n'
+	var db: Node = root.get_node("Db")
+	_check(db.label("buildings", "house") == "House", "a house is a house")
 	_check(str(ClassDB.class_call_static("Words", "learn", file)).is_empty(), "a language is read from its file")
 	_check((say.languages() as Dictionary).get("qt-AB") == "Testish" and (say.languages() as Dictionary).keys()[0] == "en", "it is among the languages")
 	for pair: Array in [["qt_AB", "qt-AB"], ["qt_AB.UTF-8", "qt-AB"], ["qt", "qt-AB"], ["qt_Latn_CD", "qt-AB"], ["xx_YY", "en"], ["en_GB", "en"]]:
@@ -1251,6 +1264,18 @@ func _another_language() -> void:
 			b.pressed.emit()
 	await _frames(5)
 	_check(say.language() == "qt-AB" and main._hud._windows[0].title == "Zettinks", "the settings speak it at once")
+	_check(db.label("buildings", "house") == "Hauz", "and so does everything that has a name: %s" % db.label("buildings", "house"))
+	var remark := func(win: Node) -> bool:
+		return win.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text.contains("github.com/PNRxA/hearthmoor"))
+	_check(remark.call(main._hud._windows[0]), "they say that nobody has checked it")
+	var choice: Control = load("res://ui/menu/language_win.gd").new()
+	main._hud.open_window(choice)
+	await _frames(3)
+	_check(remark.call(choice), "and so does the window for the language")
+	_whole(choice, "an unchecked language")
+	ClassDB.class_call_static("Words", "learn", file.replace('"Language:', '"X-Checked: yes\\n"\n"Language:'))
+	ClassDB.class_call_static("Words", "speak", "qt-AB")
+	_check(say.checked() and load("res://ui/menu/language_picker.gd").remark() == null, "but not once somebody has")
 	main._hud._close_all()
 	await _frames(10)
 	main._hud.open_menu()
@@ -1262,6 +1287,8 @@ func _another_language() -> void:
 	settings.put("language", "en")
 	await _frames(10)
 	_check(say.t("Settings") == "Settings", "and back")
+	_check(say.checked(), "English needs no such remark")
+	_check(db.label("buildings", "house") == "House", "houses are called that again")
 
 
 ## Large letters: nothing may be cut, or lie where nobody can see or press it.
@@ -1684,6 +1711,9 @@ func _made_here(text: String) -> bool:
 		var all := RegEx.create_from_string("[A-Za-z]{3,}")
 		for m in all.search_all(_repository(["crates/content/src/folk/names.rs", "crates/content/src/civ.rs"]) + BRANDS):
 			names[m.get_string()] = true
+		# Languages are listed by the names they have for themselves.
+		for language: String in ((load("res://ui/core/say.gd") as GDScript).languages() as Dictionary).values():
+			tests += "\n" + language.to_lower()
 	text = text.trim_prefix("“").trim_suffix("”")
 	if tests.contains(text.to_lower().replace("\"", "\\\"")) or tests.contains(text.to_lower()):
 		return true

@@ -157,7 +157,7 @@ func _wonder(b: Dictionary) -> Control:
 	if not ours.is_empty():
 		var st: Dictionary = Game.building(ours[0]).get("state", {})
 		var going := str(st.get("type", "")) == "constructing"
-		state = Say.t("Rising, {n}%", {n = int(float(st["value"]) * 100.0)}) if going else Say.t("Ours")
+		state = Say.t("Rising, {n}%", {n = int(float(st["value"]) * 100.0)}) if going else Say.c("a wonder", "Ours")
 		look = "Amber" if going else "Good"
 	else:
 		var why: String = Game.building_locked_reason(id)

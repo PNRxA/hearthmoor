@@ -64,7 +64,7 @@ fn building(b: BuildingKind) -> VarDictionary {
         "id": b.id(),
         "name": b.word(),
         "source": b.name(),
-        "inside": known_in(BuildingKind::CONTEXT_INSIDE, &b.within_text(), &[]),
+        "inside": b.inside(),
         "desc": known(d.desc, &[]),
         "category": d.category.id(),
         "size": d.size,
@@ -221,7 +221,7 @@ fn terrain_desc(t: Terrain) -> String {
         f if f > 0.0 => say!("Fertility: {n}%", n = percent(f)),
         _ => say!("Nothing grows here."),
     };
-    format!("{walk} {soil}")
+    hm_words::sentences(&[walk, soil])
 }
 
 fn feature_desc(f: Feature) -> String {

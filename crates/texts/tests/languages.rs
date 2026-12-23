@@ -140,3 +140,94 @@ fn notices_with_a_sound_are_still_called_that() {
     }
     assert!(seen > 5);
 }
+
+/// Translators save with other programs, and the English changes under their hands.
+#[test]
+fn an_update_loses_nothing() {
+    let text = |body: &str| {
+        File::read(&format!(
+            "msgid \"\"\nmsgstr \"\"\n\"Language: de\\n\"\n\"Plural-Forms: nplurals=2; plural=(n != 1);\\n\"\n{body}"
+        ))
+        .unwrap()
+    };
+    let template = text(
+        r#"
+#. a new note
+msgctxt "building"
+msgid "Market"
+msgstr ""
+
+msgid "Remove this guest at once and for ever"
+msgstr ""
+
+msgid "{n} ship"
+msgid_plural "{n} ships"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Something new"
+msgstr ""
+"#,
+    );
+    let old = text(
+        r#"
+# asked the author
+msgid "Remove this guest at once for ever"
+msgstr "Diesen Gast sofort entfernen"
+
+msgid "{n} ship"
+msgid_plural "{n} ships"
+msgstr[0] "{n} "
+"Schiff"
+msgstr[1] "{n} Schiffe"
+
+#: game/x.gd
+msgctxt "building"
+msgid "Market"
+msgstr "Markt"
+
+#~ msgid "Long gone"
+#~ msgstr "Lange weg"
+"#,
+    );
+    let new = hm_texts::merge(&template, &old);
+    let find = |t: &str| new.entries.iter().find(|e| e.text == t).unwrap();
+    assert_eq!(
+        new.header("X-Checked"),
+        Some("no"),
+        "nobody has said that it was checked"
+    );
+    assert!(find("Market").is_done() && find("Market").said == ["Markt"] && find("Market").notes == ["a new note"]);
+    assert_eq!(find("{n} ship").said, ["{n} Schiff", "{n} Schiffe"]);
+    assert!(find("Something new").said == [""] && find("Something new").flags.is_empty());
+    let changed = find("Remove this guest at once and for ever");
+    assert!(
+        changed.is_fuzzy() && changed.said == ["Diesen Gast sofort entfernen"],
+        "a guess, which the game does not use"
+    );
+    assert_eq!(changed.before, ["msgid \"Remove this guest at once for ever\""]);
+    assert!(
+        ["Remove this guest at once for ever", "Long gone"]
+            .iter()
+            .all(|t| find(t).obsolete)
+    );
+    // Once more, from what was written.
+    let again = hm_texts::merge(&template, &File::read(&new.write()).unwrap());
+    assert_eq!(again.write(), new.write());
+
+    let checked = File::read(
+        &old.write()
+            .replace("\"Language: de", "\"X-Checked: yes\\n\"\n\"Language: de"),
+    )
+    .unwrap();
+    assert_eq!(hm_texts::merge(&template, &checked).header("X-Checked"), Some("yes"));
+}
+
+#[test]
+fn a_new_language_is_not_checked_yet() {
+    for (code, ..) in hm_texts::RULES {
+        let head = hm_texts::begin(code).unwrap();
+        assert_eq!(head.header("X-Checked"), Some("no"));
+        assert!(!Catalog::from_po(&head).unwrap().checked);
+    }
+}

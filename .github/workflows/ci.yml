@@ -58,7 +58,9 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --release --workspace --locked
+      # Tells which test failed in annotations, which can be read without the log.
+      - name: Test
+        run: bash .github/scripts/run.sh -t 40 -n '^test result' "Tests" cargo test --release --workspace --locked
 
   game:
     name: Game smoke test

@@ -30,7 +30,7 @@ func show_unit(unit: int) -> void:
 		var name := Ui.label(Say.t("Led by: {hero}", {hero = by["name"]}))
 		name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		add_child(name)
-		var home := Ui.button(Say.t("Take over"), "home", func() -> void: Game.command("lead_squad", {"hero": int(by["id"]), "unit": null}), "SmallButton")
+		var home := Ui.button(Say.c("a squad from its hero", "Take over"), "home", func() -> void: Game.command("lead_squad", {"hero": int(by["id"]), "unit": null}), "SmallButton")
 		Ui.tip(home, Say.t("Take over\n{hero} goes home, and the squad goes on without a hero.", {hero = by["name"]}))
 		add_child(home)
 		return

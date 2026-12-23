@@ -79,6 +79,7 @@ func _code_page() -> Control:
 	# Empty, or what is pasted would be stuck to what is there. Old codes are in the list below. There is room for the whole message in
 	# which a friend has sent theirs.
 	_code = Form.line(_first_code, Say.t("Like 7K3M-QX9D"), 1000)
+	_code.set_meta("latin", true)
 	_code.secret = Settings.on("hide_codes")
 	_code.text_changed.connect(_on_code_typed)
 	v.add_child(Form.row(Say.t("Code"), _code, LABEL))
@@ -107,6 +108,7 @@ func _address_page(trouble: String) -> Control:
 		v.add_child(Ui.para(trouble))
 	var last := _recent(false)
 	_address = Form.line("" if last.is_empty() else str(last[0]["address"]), Say.t("host or host:port"))
+	_address.set_meta("latin", true)
 	v.add_child(Form.row(Say.t("Address"), _address, LABEL))
 	_list(v, last)
 	return v

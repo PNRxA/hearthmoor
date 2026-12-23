@@ -4,6 +4,18 @@ extends PanelContainer
 ## A field with the meta "lines" takes several lines, and says with it which sign stands for a new one.
 
 const ROWS: Array[String] = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-", ":/_!?&@#()"]
+## The same for languages with more letters, in the order of their real keyboards. At most 12 keys in a row and 6 rows, for small screens.
+const LAYOUTS: Dictionary[String, Array] = {
+	"de": ["1234567890'", "qwertzuiopü", "asdfghjklöä", "yxcvbnmß,.-", ":/_!?&@#()"],
+	"es": ["1234567890'", "qwertyuiop", "asdfghjklñ", "zxcvbnm,.-", "áéíóúü¿¡ªº", ":/_!?&@#()"],
+	"fr": ["1234567890'-", "azertyuiopéè", "qsdfghjklmùà", "wxcvbnçœæ,.", "âêëîïôûüÿ", ":/_!?&@#()"],
+	"pl": ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-", "ąćęłńóśźż", ":/_!?&@#()"],
+	"pt": ["1234567890'", "qwertyuiop", "asdfghjklç", "zxcvbnm,.-", "áâãàéêíóôõúü", ":/_!?&@#()"],
+	"ru": ["1234567890'-", "йцукенгшщзхъ", "фывапролджэё", "ячсмитьбю,.", ":/_!?&@#()"],
+}
+## Languages with an alphabet of their own, by its first letters. A key changes to `ROWS` and back, for codes and addresses.
+const ALPHABETS := {"ru": "АБВ"}
+const LATIN := "ABC"
 # translate "key on the keyboard on screen"
 const WIDE: Array[Array] = [["Shift", 2], ["Space", 4], ["Delete", 2], ["Done", 2]]
 ## With a field that takes several lines.
@@ -13,10 +25,13 @@ const CELL := Vector2(44, 38)
 
 var _line: LineEdit
 var _root: Control
+var _box: VBoxContainer
 var _shown: Label
 var _keys: Array[Array] = []
 var _at := Vector2i(0, 1)
 var _shift := false
+## The language whose letters these are, or "" for plain Latin ones.
+var _letters := ""
 ## What the field said before, for those who change their mind.
 var _was := ""
 
@@ -33,39 +48,34 @@ static func open(line: LineEdit) -> void:
 	k._root.add_child(k)
 
 
+## The language of the layout for this one, or "" if plain letters are all it has. "pt-BR" may have its own or share that of "pt".
+static func letters_of(code: String) -> String:
+	for c: String in [code, code.get_slice("-", 0)]:
+		if LAYOUTS.has(c):
+			return c
+	return ""
+
+
 func _init(line: LineEdit) -> void:
 	_line = line
 	_was = line.text
+	_letters = letters_of(Say.language())
+	# Codes, addresses and numbers have no other letters.
+	if ALPHABETS.has(_letters) and (line.has_meta("latin") or line.max_length in [8, 18]):
+		_letters = ""
 
 
 func _ready() -> void:
 	theme_type_variation = "TipPanel"
 	add_to_group(Navigator.SCOPE)
 	set_meta("nav_own", true)
-	var v := Ui.vbox(4)
-	add_child(v)
+	_box = Ui.vbox(4)
+	add_child(_box)
 	_shown = Ui.label("", "Ink")
 	_shown.clip_text = true
 	_shown.custom_minimum_size = Vector2(CELL.x * 10.0, 20)
-	v.add_child(Ui.box("CardOnPanel", _shown))
-	for r in ROWS:
-		var row := Ui.hbox(2)
-		var cells: Array[Button] = []
-		for ch in r:
-			var b := _key(ch, 1)
-			row.add_child(b)
-			cells.append(b)
-		_keys.append(cells)
-		v.add_child(row)
-	var last := Ui.hbox(2)
-	var cells: Array[Button] = []
-	for w in WIDE_LINES if _line.has_meta("lines") else WIDE:
-		var b := _key(str(w[0]), int(w[1]))
-		b.text = Say.known(b.text, {}, "key on the keyboard on screen")
-		last.add_child(b)
-		cells.append(b)
-	_keys.append(cells)
-	v.add_child(last)
+	_box.add_child(Ui.box("CardOnPanel", _shown))
+	_build()
 	_line.tree_exiting.connect(_end.bind(false))
 	Pad.changed.connect(_on_pad)
 	if _line.text.is_empty():
@@ -75,6 +85,57 @@ func _ready() -> void:
 	_place()
 	_refresh()
 	Sound.play("ui_open")
+
+
+## All keys, for the letters that are chosen.
+func _build() -> void:
+	for row in _box.get_children().slice(1):
+		_box.remove_child(row)
+		row.queue_free()
+	_keys.clear()
+	var rows: Array = LAYOUTS.get(_letters, ROWS)
+	var columns := 0
+	for r: String in rows:
+		columns = maxi(columns, r.length())
+	for r: String in rows:
+		var row := Ui.hbox(2)
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		var cells: Array[Button] = []
+		for ch in r:
+			var b := _key(ch, 1)
+			row.add_child(b)
+			cells.append(b)
+		_keys.append(cells)
+		_box.add_child(row)
+	var last := Ui.hbox(2)
+	last.alignment = BoxContainer.ALIGNMENT_CENTER
+	var cells: Array[Button] = []
+	var other: String = ALPHABETS.get(letters_of(Say.language()), "")
+	for w in WIDE_LINES if _line.has_meta("lines") else WIDE:
+		# The bar for spaces takes what is left of the width.
+		var more := maxi(columns - 10, 0) - (2 if not other.is_empty() else 0) if str(w[0]) == "Space" else 0
+		var b := _key(str(w[0]), maxi(int(w[1]) + more, 2))
+		b.text = Say.known(b.text, {}, "key on the keyboard on screen")
+		last.add_child(b)
+		cells.append(b)
+		if not other.is_empty() and str(w[0]) == "Shift":
+			var turn := Ui.button(other if _letters.is_empty() else LATIN, "", _turn, "SlotButton")
+			turn.custom_minimum_size = Vector2(CELL.x * 2 + 2.0, CELL.y)
+			last.add_child(turn)
+			cells.append(turn)
+	_keys.append(cells)
+	_box.add_child(last)
+
+
+## The other alphabet.
+func _turn() -> void:
+	Sound.play("ui_click")
+	_letters = letters_of(Say.language()) if _letters.is_empty() else ""
+	_build()
+	# On the same key, to turn back at once.
+	_at = Vector2i(1, _keys.size() - 1)
+	_place()
+	_refresh()
 
 
 func _key(text: String, span: int) -> Button:
@@ -120,9 +181,10 @@ func pad_action(action: String, pressed: bool) -> bool:
 		return true
 	match action:
 		"nav_up", "nav_down":
-			var x := (_at.x + 0.5) / _keys[_at.y].size()
+			var from: Button = _keys[_at.y][_at.x]
+			var x := from.position.x + from.size.x * 0.5
 			_at.y = posmod(_at.y + (1 if action == "nav_down" else -1), _keys.size())
-			# The wide keys at the bottom are not a tenth each.
+			# The rows are not all alike.
 			_at.x = _nearest(x)
 		"nav_left":
 			_at.x = posmod(_at.x - 1, _keys[_at.y].size())
@@ -155,12 +217,12 @@ func pad_action(action: String, pressed: bool) -> bool:
 	return true
 
 
+## The key of this row that is there, `x` from the left.
 func _nearest(x: float) -> int:
 	var row := _keys[_at.y]
-	var want := x * CELL.x * 10.0
 	for i in row.size():
 		var b: Button = row[i]
-		if want < b.position.x + b.size.x + 2.0:
+		if x < b.position.x + b.size.x + 2.0:
 			return i
 	return row.size() - 1
 
@@ -190,7 +252,7 @@ func _press_key(text: String) -> void:
 func _refresh() -> void:
 	if not is_instance_valid(_line):
 		return
-	for row in _keys.slice(0, ROWS.size()):
+	for row in _keys.slice(0, -1):
 		for b: Button in row:
 			b.text = b.text.to_upper() if _shift else b.text.to_lower()
 	var t := _line.text
@@ -204,7 +266,7 @@ func _refresh() -> void:
 		for x in _keys[y].size():
 			var b: Button = _keys[y][x]
 			var here := Vector2i(x, y) == _at
-			b.theme_type_variation = "PickedButton" if here else ("ToggledButton" if _shift and y == ROWS.size() and x == 0 else "SlotButton")
+			b.theme_type_variation = "PickedButton" if here else ("ToggledButton" if _shift and y == _keys.size() - 1 and x == 0 else "SlotButton")
 
 
 ## `done` sends the text off, where the field does something with that.

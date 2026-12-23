@@ -130,7 +130,7 @@ func _fill(p: Dictionary) -> void:
 		_blank()
 		_portrait.add_child(Folk.portrait(int(p["face"]), 64.0))
 		var civ := _hud.civ(int(p["civ"]))
-		_job.text = "%s, %s. %s" % [civ.get("name", Say.t("Another realm")), Folk.aged(int(p["age"])), Say.t("Nods politely, and says nothing about the neighbours.")]
+		_job.text = Say.sentences([Say.stop(Say.many([civ.get("name", Say.t("Another realm")), Folk.aged(int(p["age"]))])), Say.t("Nods politely, and says nothing about the neighbours.")])
 		return
 	_job.text = Say.many([d["job"], Folk.aged(int(p["age"]))])
 	_fame.visible = not (d["fame"] as Array).is_empty()

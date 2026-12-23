@@ -68,7 +68,7 @@ impl Kept {
         if !missing.is_empty() {
             bail!(say!(
                 "{missing} The save was left untouched.",
-                missing = missing.join(" ")
+                missing = hm_words::sentences(&missing)
             ));
         }
         let mut scenario = None;

@@ -32,6 +32,22 @@ impl Entry {
     pub fn is_fuzzy(&self) -> bool {
         self.flags.iter().any(|f| f == "fuzzy")
     }
+    /// Its English as `before` has it.
+    pub fn as_before(&self) -> Vec<String> {
+        let mut out = String::new();
+        let texts = [
+            ("msgctxt", &self.context),
+            ("msgid", &Some(self.text.clone())),
+            ("msgid_plural", &self.many),
+        ];
+        for (word, text) in texts {
+            if let Some(t) = text {
+                let _ = write!(out, "{word} ");
+                quote(t, "", &mut out);
+            }
+        }
+        out.lines().map(String::from).collect()
+    }
     /// Whether the game can use it.
     pub fn is_done(&self) -> bool {
         !self.obsolete && !self.is_fuzzy() && !self.said.is_empty() && self.said.iter().all(|s| !s.is_empty())

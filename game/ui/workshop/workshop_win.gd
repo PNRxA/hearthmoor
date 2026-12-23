@@ -188,7 +188,7 @@ func _about_map(e: Dictionary) -> void:
 
 
 func _about_scenario(e: Dictionary) -> void:
-	var d := Trials.from_file(Workshop.scenario(_chosen))
+	var d := Trials.from_file(Workshop.scenario(_chosen), bool(e["sample"]))
 	if not str(d["goal"]).is_empty():
 		_about.add_child(ScenarioWin._point("objectives", str(d["goal"])))
 	_about.add_child(ScenarioWin.medals(d, -1))
@@ -198,7 +198,7 @@ func _about_scenario(e: Dictionary) -> void:
 	for m: Variant in e.get("mods", []):
 		mods.append(str(Workshop.entry("mod", str(m))["name"]))
 	if not mods.is_empty():
-		_about.add_child(Ui.para(Say.t("It needs these mods: {names}.", {names = ", ".join(mods)})))
+		_about.add_child(Ui.para(Say.t("It needs these mods: {names}.", {names = Say.many(mods)})))
 
 
 func _about_mod(e: Dictionary) -> void:
@@ -304,12 +304,12 @@ func _delete() -> void:
 	var after := Say.t("Worlds that were made with this mod will not open without it.") if _kind == "mod" else Say.t("Worlds that were made with it are not affected.")
 	var users: PackedStringArray = Workshop.played_on(id) if _kind == "map" else PackedStringArray()
 	if users.size() == 1:
-		after = Say.t("The scenario \"{name}\" is played on it and cannot be played without it.", {name = users[0]}) + " " + after
+		after = Say.sentences([Say.t("The scenario \"{name}\" is played on it and cannot be played without it.", {name = users[0]}), after])
 	elif users.size() > 3:
-		after = Say.n(users.size(), "{n} scenario is played on it and cannot be played without it.", "{n} scenarios are played on it and cannot be played without it.") + " " + after
+		after = Say.sentences([Say.n(users.size(), "{n} scenario is played on it and cannot be played without it.", "{n} scenarios are played on it and cannot be played without it."), after])
 	elif not users.is_empty():
-		after = Say.t("These scenarios are played on it and cannot be played without it: {names}.", {names = ", ".join(users)}) + " " + after
-	SubWin.put_over(self, NoticeWin.new(Say.t("Delete it?"), "%s\n%s %s" % [_entry()["name"], Say.t("It will be gone for good."), after],
+		after = Say.sentences([Say.t("These scenarios are played on it and cannot be played without it: {names}.", {names = Say.many(users)}), after])
+	SubWin.put_over(self, NoticeWin.new(Say.t("Delete it?"), "%s\n%s" % [_entry()["name"], Say.sentences([Say.t("It will be gone for good."), after])],
 		[[Say.t("Keep it"), Callable(), true], [Say.t("Delete"), sure, false]] as Array[Array]))
 
 
@@ -319,7 +319,7 @@ func _give_away() -> void:
 		_tell(Say.t("It cannot be shared yet"), str(made["error"]))
 		return
 	var path := str(made["path"])
-	var actions: Array[Array] = [["Good", Callable(), true]]
+	var actions: Array[Array] = [[Say.t("Good"), Callable(), true]]
 	if DisplayServer.get_name() != "headless":
 		actions.push_front([Say.t("Show the file"), func() -> void: OS.shell_show_in_file_manager(path), false])
 	SubWin.put_over(self, NoticeWin.new(Say.t("Ready to share"), Say.t("Everything is in this one file:\n{path}", {path = path}), actions))

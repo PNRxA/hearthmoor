@@ -81,7 +81,7 @@ func _made() -> String:
 	if _info.get("map") != null:
 		out.append(Say.t("Map: {map}", {map = _info["map"]}))
 	if not mods.is_empty():
-		out.append(Say.t("Mods: {names}", {names = ", ".join(mods)}))
+		out.append(Say.t("Mods: {names}", {names = Say.many(mods)}))
 	return "\n".join(out)
 
 
@@ -122,7 +122,7 @@ func _prospects(d: Dictionary) -> String:
 	var two := _for_two(d)
 	match str(_info["stage"]):
 		"waiting":
-			return Say.t("The clock starts when you found a realm.") + (" " + Say.t("The next player gets the other town.") if two else " " + Say.t("Others can take part if they come within two minutes."))
+			return Say.sentences([Say.t("The clock starts when you found a realm."), Say.t("The next player gets the other town.") if two else Say.t("Others can take part if they come within two minutes.")])
 		"open":
 			return Say.t("The other town is waiting for you. Its medal will be yours too.") if two else Say.t("It has only just begun. Found a realm now and you take part.")
 		"running":
@@ -161,7 +161,7 @@ func _row(c: Dictionary) -> Control:
 	names.add_child(title)
 	var kind := str(c["ruler"])
 	var who: Array = c.get("rulers", [])
-	names.add_child(Ui.label(Db.label("cultures", str(c["culture"])) if who.is_empty() else Say.t("Ruled by: {names}", {names = ", ".join(who)}), "Muted"))
+	names.add_child(Ui.label(Db.label("cultures", str(c["culture"])) if who.is_empty() else Say.t("Ruled by: {names}", {names = Say.many(who)}), "Muted"))
 	h.add_child(names)
 	var ruler := Ui.img(Ui.icon(kind))
 	ruler.tooltip_text = ""
@@ -184,9 +184,9 @@ func _row(c: Dictionary) -> Control:
 		action = Ui.label(Say.t("Not yet"), "Muted")
 		Ui.tip(action, Say.t("The scenario begins with a new realm. Found one to start it."))
 	elif kind == "ai":
-		var b := Ui.button(Say.t("Take over"), "", _choose.bind("take_over", int(c["id"])), "SmallButton")
+		var b := Ui.button(Say.c("a realm of the computer", "Take over"), "", _choose.bind("take_over", int(c["id"])), "SmallButton")
 		var rival: bool = _info.get("stage") in ["open", "running"] and not _for_two(Db.entry("scenarios", str(_info["scenario"])))
-		Ui.tip(b, Say.t("Take over this realm\nStep in for its AI ruler, with everything it has built.") + (" " + Say.t("It stays a rival in the scenario, so there is no medal in it for you.") if rival else ""))
+		Ui.tip(b, Say.sentences([Say.t("Take over this realm\nStep in for its AI ruler, with everything it has built."), Say.t("It stays a rival in the scenario, so there is no medal in it for you.") if rival else ""]))
 		action = _track(b)
 	else:
 		action = Ui.label(Say.t("Owner away"), "Muted")

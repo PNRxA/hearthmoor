@@ -53,6 +53,17 @@ static func many(all: PackedStringArray) -> String:
 	return Words.many(all)
 
 
+## Sentences one after the other, with a space between them where the language has one. Empty ones are left out.
+static func sentences(all: PackedStringArray) -> String:
+	return Words.sentences(all)
+
+
+## Makes a few words a sentence of their own: "Quite far.".
+static func stop(what: String) -> String:
+	# translators: a list as a sentence of its own.
+	return Words.t("{things}.", {things = what})
+
+
 ## What something is, and what there is to say about it: "Weather: rain".
 static func pair(what: Variant, value: Variant) -> String:
 	# translators: Any two things. Change the sign, or the space before it, if your language does.
@@ -92,6 +103,11 @@ static func languages() -> Dictionary:
 
 static func language() -> String:
 	return Words.language()
+
+
+## Whether somebody who grew up with the language in use has checked it, as its file says.
+static func checked() -> bool:
+	return Words.checked()
 
 
 ## Speaks what the settings say. True if that is another language than before.

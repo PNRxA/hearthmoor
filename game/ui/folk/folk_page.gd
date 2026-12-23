@@ -38,8 +38,8 @@ func refresh() -> void:
 	if key == _key:
 		return
 	_key = key
-	_count.text = "%s, %s, %s, %s. %s" % [Say.n(int(f["children"]), "{n} child", "{n} children"), Say.n(int(f["elders"]), "{n} elder", "{n} elders"), Say.n(int(f["couples"]), "{n} couple", "{n} couples"),
-		Say.n(int(f["away"]), "{n} away with the squads", "{n} away with the squads"), Say.t("Everyone here has a birthday every season, which makes for a good deal of cake.")]
+	_count.text = Say.sentences([Say.stop(Say.many([Say.n(int(f["children"]), "{n} child", "{n} children"), Say.n(int(f["elders"]), "{n} elder", "{n} elders"), Say.n(int(f["couples"]), "{n} couple", "{n} couples"),
+		Say.n(int(f["away"]), "{n} away with the squads", "{n} away with the squads")])), Say.t("Everyone here has a birthday every season, which makes for a good deal of cake.")])
 	HudWin.clear(_famous)
 	for n: Dictionary in f["notables"]:
 		_famous.add_child(_card(n))

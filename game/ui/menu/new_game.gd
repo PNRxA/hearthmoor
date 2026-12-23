@@ -80,7 +80,7 @@ func build() -> void:
 		var b := _land.add(str(d["id"]), "", "map/" + str(d["id"]), "%s\n%s" % [d["name"], d["desc"]])
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_land.select("continent")
-	var land_row := Form.row(Say.t("Land"), _land)
+	var land_row := Form.row(Say.c("what kind of land a world has", "Land"), _land)
 	world.add_child(land_row)
 	# A map made by hand has both already.
 	_extras.map_picked.connect(func(id: String) -> void:

@@ -115,10 +115,8 @@ func _check() -> void:
 
 func _say() -> void:
 	var text := Say.t("Not saved yet.") if not saved else (Say.t("Saved.") if not id.is_empty() else Say.t("Nothing has been changed yet."))
-	if _problems.size() == 1:
-		text += " " + Say.n(1, "{n} thing has to be put right before it can be played.", "{n} things have to be put right before it can be played.")
-	elif _problems.size() > 1:
-		text += " " + Say.n(_problems.size(), "{n} thing has to be put right before it can be played.", "{n} things have to be put right before it can be played.")
+	if not _problems.is_empty():
+		text = Say.sentences([text, Say.n(_problems.size(), "{n} thing has to be put right before it can be played.", "{n} things have to be put right before it can be played.")])
 	_state.text = text
 
 
@@ -233,7 +231,7 @@ func _world() -> void:
 		_changed()
 		_rebuild.call_deferred()), Ui.em(170.0)))
 	if map.is_empty():
-		_choice(w, "lie", Say.t("Land"), "maps", "continent")
+		_choice(w, "lie", Say.c("what kind of land a world has", "Land"), "maps", "continent")
 		var sizes: Array[Array] = []
 		for n in SIZES:
 			sizes.append([str(n), Say.t("{width} by {height} tiles", {width = int(n), height = int(n)}), ""])
@@ -250,7 +248,7 @@ func _world() -> void:
 	_head(Say.t("Rules"))
 	_number(w, "rivals", Say.t("Other realms"), 0, REALMS, 0)
 	_choice(w, "temperament", Say.t("They are"), "temperaments", "mixed")
-	_choice(w, "raiders", Say.t("Raiders"), "raider_mights", "usual", Say.t("None"))
+	_choice(w, "raiders", Say.t("Raiders"), "raider_mights", "usual", Say.c("raiders", "None"))
 	_choice(w, "age", Say.t("Everybody starts in"), "ages", "hearth")
 	# translators: how fast a world goes
 	_choice(w, "pace", Say.t("Pace"), "paces", "normal")

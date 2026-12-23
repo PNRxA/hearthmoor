@@ -893,6 +893,197 @@ async fn shared_servers_ask_everyone_to_come_back() {
     assert!(matches!(bye, ServerMsg::Goodbye { back_soon: true, .. }));
 }
 
+/// Says a few things to a server that has hung up long ago, as somebody whose game was stuck for a moment.
+async fn chatter(c: &mut Client) {
+    for n in 0..3 {
+        c.send(ClientMsg::Ping { nonce: n }).await;
+        sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_was_not_listening_hears_that_the_server_stops() {
+    let s = server();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    sleep(Duration::from_millis(500)).await;
+    tokio::task::spawn_blocking(move || s.stop()).await.unwrap();
+    chatter(&mut ana).await;
+    let bye = ana.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+    assert!(matches!(bye, ServerMsg::Goodbye { back_soon: true, .. }));
+}
+
+/// The server goes on without them, and their line has not delivered everything yet.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_is_behind_hears_the_goodbye() {
+    let s = server();
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(4096).unwrap();
+    let slow = socket.connect(s.addr).await.unwrap();
+    let mut old = Client::over(slow, s.addr, None).await.unwrap();
+    old.send(ClientMsg::Hello(hello(1, "Ana"))).await;
+    old.until(|c, _| c.lobby.is_some()).await;
+    old.send(ClientMsg::Join(JoinMode::Auto)).await;
+    sleep(Duration::from_millis(500)).await;
+    let _new = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    sleep(Duration::from_millis(1500)).await;
+    chatter(&mut old).await;
+    let bye = old.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+    assert!(matches!(bye, ServerMsg::Goodbye { back_soon: false, reason } if reason.contains("somewhere else")));
+}
+
+/// They went on talking, and the server did not listen any more.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_is_refused_hears_why() {
+    let s = server();
+    let mut bob = Client::connect(s.addr).await;
+    let old_version = Hello {
+        version: 1,
+        ..hello(2, "Bob")
+    };
+    bob.send(ClientMsg::Hello(old_version)).await;
+    chatter(&mut bob).await;
+    sleep(Duration::from_millis(500)).await;
+    chatter(&mut bob).await;
+    bob.refused().await;
+}
+
+/// Nobody who quits their own game wants to wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_is_quick() {
+    let s = server();
+    let mut all = vec![
+        Client::play(s.addr, 1, "Ana", JoinMode::Auto).await,
+        Client::play(s.addr, 2, "Bob", JoinMode::Auto).await,
+    ];
+    let listening = all.drain(..).map(|mut c| {
+        tokio::spawn(async move {
+            c.until(|_, m| matches!(m, ServerMsg::Goodbye { .. })).await;
+        })
+    });
+    let listening: Vec<_> = listening.collect();
+    sleep(Duration::from_millis(300)).await;
+    let start = Instant::now();
+    tokio::task::spawn_blocking(move || s.stop()).await.unwrap();
+    assert!(start.elapsed() < Duration::from_millis(1000), "{:?}", start.elapsed());
+    for l in listening {
+        l.await.unwrap();
+    }
+    // Even if somebody has gone to sleep.
+    let s = server();
+    let _stuck = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    let start = Instant::now();
+    tokio::task::spawn_blocking(move || s.stop()).await.unwrap();
+    assert!(start.elapsed() < Duration::from_millis(3000), "{:?}", start.elapsed());
+}
+
+type Delay = fn(Duration) -> Duration;
+
+/// Passes everything on, but only after a while that `delay` gives, from the time since the beginning.
+async fn detour(to: std::net::SocketAddr, delay: Delay) -> std::net::SocketAddr {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let start = Instant::now();
+    tokio::spawn(async move {
+        let (near, _) = listener.accept().await.unwrap();
+        let far = TcpStream::connect(to).await.unwrap();
+        let ((near_in, near_out), (far_in, far_out)) = (near.into_split(), far.into_split());
+        for (mut from, mut to) in [(near_in, far_out), (far_in, near_out)] {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(Instant, Vec<u8>)>();
+            tokio::spawn(async move {
+                loop {
+                    let mut part = vec![0; 16 * 1024];
+                    let Ok(n @ 1..) = from.read(&mut part).await else {
+                        return;
+                    };
+                    part.truncate(n);
+                    let now = Instant::now();
+                    let _ = tx.send((now + delay(now - start), part));
+                }
+            });
+            tokio::spawn(async move {
+                while let Some((at, part)) = rx.recv().await {
+                    tokio::time::sleep_until(at.into()).await;
+                    if to.write_all(&part).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    addr
+}
+
+/// Somebody plays over a line that gets longer or stumbles, and gives orders all the time. Their world must not stand still.
+/// Takes a minute, because the server does not doubt a line earlier. The unit tests of `flow` play the same in no time.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "takes a minute"]
+async fn the_world_goes_on_over_long_lines() {
+    let ms = Duration::from_millis;
+    let lines: [(&str, Delay); 3] = [
+        ("stumbles", |t| {
+            Duration::from_millis(if t.as_secs() == 35 { 750 } else { 150 })
+        }),
+        ("longer", |t| {
+            Duration::from_millis(if t.as_secs() < 35 { 5 } else { 200 })
+        }),
+        ("much longer", |t| {
+            Duration::from_millis(if t.as_secs() < 35 { 5 } else { 500 })
+        }),
+    ];
+    let mut all = Vec::new();
+    for (name, delay) in lines {
+        all.push(tokio::spawn(async move {
+            let s = server();
+            let addr = detour(s.addr, delay).await;
+            let mut ana = Client::play(addr, 1, "Ana", JoinMode::Auto).await;
+            let (start, mut news, mut pause, mut count, mut seq) = (Instant::now(), Instant::now(), ms(0), 0, 0);
+            let mut orders = tokio::time::interval(ms(300));
+            while start.elapsed() < Duration::from_secs(65) {
+                tokio::select! {
+                    _ = orders.tick() => {
+                        seq += 1;
+                        ana.send(ClientMsg::Command { seq, command: Command::Follow { person: PersonId(9_999_999), on: true } }).await;
+                    }
+                    m = ana.recv() => if matches!(m, ServerMsg::World(_)) {
+                        pause = pause.max(news.elapsed());
+                        news = Instant::now();
+                        count += (start.elapsed() > Duration::from_secs(40)) as u32;
+                    }
+                }
+            }
+            println!("{name}: {count} updates in the last 25 seconds, longest pause {pause:?}");
+            (name, count, pause.max(news.elapsed()))
+        }));
+    }
+    for one in all {
+        let (name, count, pause) = one.await.unwrap();
+        assert!(pause < Duration::from_secs(5), "{name}: {pause:?}");
+        // One each second, if nothing is left out.
+        assert!(count > 20, "{name}: {count}");
+    }
+}
+
+/// Questions of somebody who is behind wait for them to catch up.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_question_is_forgotten() {
+    let s = server();
+    let mut ana = Client::play(s.addr, 1, "Ana", JoinMode::Auto).await;
+    let hall = ana.buildings.values().find(|b| b.kind == BuildingKind::TownCenter);
+    let hall = hall.expect("everybody starts with one").id;
+    let who = ana.who_is_at(hall).await[0].id;
+    sleep(Duration::from_millis(1500)).await;
+    ana.send(ClientMsg::Folk(FolkQuery::Places(vec![hall]))).await;
+    ana.send(ClientMsg::Folk(FolkQuery::Person(who))).await;
+    sleep(Duration::from_millis(200)).await;
+    let (mut places, mut person) = (false, false);
+    ana.until(|_, m| {
+        places |= matches!(m, ServerMsg::Places(_));
+        person |= matches!(m, ServerMsg::Person { .. });
+        places && person
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn joining_twice_enters_once() {
     let s = server();

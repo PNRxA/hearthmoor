@@ -2,7 +2,7 @@
 //! anybody either: a scene that nobody decides always ends in the careful way, whatever friends have advised.
 
 use super::*;
-use hm_words::{known, many, num, say, signed};
+use hm_words::{known, many, num, say, sentences, signed};
 
 /// How long allies have to join.
 const GATHER: u64 = MINUTE;
@@ -925,18 +925,11 @@ impl Sim {
                 Find::Wound => notes.push(self.wound(i, who, mortal)),
             }
         }
-        let mut text = String::new();
         if !words.is_empty() {
             // translators: a list as a sentence of its own.
-            text = say!("{things}.", things = many(&words));
+            notes.insert(0, say!("{things}.", things = many(&words)));
         }
-        for n in notes {
-            if !text.is_empty() {
-                text.push(' ');
-            }
-            text.push_str(&n);
-        }
-        (text, delay)
+        (sentences(&notes), delay)
     }
 
     fn find_piece(&mut self, civ: CivId, words: &mut Vec<String>) {
@@ -1135,7 +1128,7 @@ impl Sim {
             } else {
                 fill(BROUGHT, &[("things", &haul)])
             };
-            self.tell(civ, NoticeKind::Good, format!("{text} {bag}"), self.capital(civ));
+            self.tell(civ, NoticeKind::Good, sentences(&[&text, &bag]), self.capital(civ));
             if !t.pages.is_empty() {
                 self.hero_entry(c, text);
             }

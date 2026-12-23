@@ -75,12 +75,26 @@ macro_rules! names {
         for k in $kind::ALL { $pen.put(Some($kind::CONTEXT), k.name(), ""); }
     )*};
 }
-/// Those that are also needed within a sentence, where English has small letters.
-macro_rules! inside {
-    ($pen:ident, $($kind:ident)*) => {$(
-        for k in $kind::ALL { $pen.put(Some($kind::CONTEXT_INSIDE), &k.name().to_lowercase(), ""); }
-    )*};
+/// "granary", or "the Grey Stag" for what has a name of its own.
+macro_rules! small {
+    ($($small:ident $kind:ident)+) => {$(
+        fn $small(k: $kind) -> String { k.name().to_lowercase() }
+    )+};
 }
+small!(goods Resource season Season unit UnitKind calling Calling danger Hazard);
+fn faith(f: Faith) -> String {
+    title_inside(f.name())
+}
+insides! {
+    Resource "goods" "" goods;
+    Season "season" "" season;
+    BuildingKind "building" "" BuildingKind::within_text;
+    UnitKind "unit" "" unit;
+    Calling "calling of a hero" "A kind of hero, of any gender." calling;
+    Faith "faith" "" faith;
+    Hazard "danger" "" danger;
+}
+
 /// All of them, in the order in which a translator would like to meet them. Some are there twice. The book must be closed.
 pub fn all() -> Vec<Text> {
     let mut pen = Pen(Vec::new());
@@ -97,26 +111,26 @@ pub fn all() -> Vec<Text> {
 
 fn things(p: &mut Pen) {
     names!(p, Resource);
-    inside!(p, Resource);
+    Resource::put_insides(p);
     for r in Resource::ALL {
         p.text(r.desc(), format!("About the goods \"{}\".", r.name()));
     }
+    BuildingKind::put_insides(p);
     for b in BuildingKind::ALL {
         p.put(Some(BuildingKind::CONTEXT), b.name(), "");
-        p.put(Some(BuildingKind::CONTEXT_INSIDE), &b.within_text(), "");
         p.text(b.def().desc, format!("About the building \"{}\".", b.name()));
     }
     for t in HOUSE_TIERS {
         p.put(Some(HOUSE), t.name, "");
         p.put(Some(HOUSE_INSIDE), &t.name.to_lowercase(), "");
     }
+    UnitKind::put_insides(p);
     for u in UnitKind::ALL {
         p.put(Some(UnitKind::CONTEXT), u.name(), "");
-        p.put(Some(UnitKind::CONTEXT_INSIDE), &u.name().to_lowercase(), "");
         p.text(u.def().desc, format!("About the unit \"{}\".", u.name()));
     }
     names!(p, BuildCategory UnitClass Service Terrain Feature Season Weather PoiKind);
-    inside!(p, Season);
+    Season::put_insides(p);
 }
 
 fn realms(p: &mut Pen) {
@@ -158,11 +172,6 @@ fn realms(p: &mut Pen) {
     }
     for k in Focus::ALL {
         p.put(Some(Focus::CONTEXT), k.name(), "What a town is known for.");
-        p.put(
-            Some(Focus::CONTEXT_INSIDE),
-            &k.name().to_lowercase(),
-            "What a town is known for.",
-        );
         p.text(k.def().desc, format!("About towns known for \"{}\".", k.name()));
         p.text(
             k.def().wants,
@@ -183,11 +192,6 @@ fn realms(p: &mut Pen) {
     }
     for k in Plea::ALL {
         p.put(Some(Plea::CONTEXT), k.name(), "What a governor asks the ruler for.");
-        p.put(
-            Some(Plea::CONTEXT_INSIDE),
-            &k.name().to_lowercase(),
-            "What a governor asks the ruler for.",
-        );
         p.text(k.def().text, format!("A governor says why they want \"{}\".", k.name()));
     }
     p.lines(GOVERNOR_QUIRKS, "About a governor, of any gender. Has no subject.");
@@ -207,9 +211,9 @@ fn realms(p: &mut Pen) {
         p.put(Some(CHAPTER), s.title, "");
         p.text(s.desc, format!("What to do for the chapter \"{}\".", s.title));
     }
+    Faith::put_insides(p);
     for k in Faith::ALL {
         p.put(Some(Faith::CONTEXT), k.name(), "");
-        p.put(Some(Faith::CONTEXT_INSIDE), &title_inside(k.name()), "");
         p.text(k.def().desc, format!("About the faith \"{}\".", k.name()));
         p.text(k.def().saying, format!("What followers of \"{}\" say.", k.name()));
     }
@@ -273,6 +277,7 @@ fn wild(p: &mut Pen) {
         p.put(Some(Cover::CONTEXT), k.name(), "");
         p.text(k.desc(), format!("About the ground: {}.", k.name()));
     }
+    Hazard::put_insides(p);
     for k in Hazard::ALL {
         let (d, name) = (k.def(), k.name());
         p.put(Some(Hazard::CONTEXT), name, "");
@@ -292,7 +297,6 @@ fn wild(p: &mut Pen) {
     }
     for k in Legend::ALL {
         p.put(Some(Legend::CONTEXT), k.name(), "");
-        p.put(Some(Legend::CONTEXT_INSIDE), &title_inside(k.name()), "");
         p.text(k.def().desc, format!("About the legendary beast \"{}\".", k.name()));
         p.lines(
             &k.def().sightings,
@@ -307,13 +311,9 @@ fn heroes(p: &mut Pen) {
         p.put(Some(Craft::CONTEXT), k.name(), "Something a hero can be good at.");
         p.text(k.desc(), format!("About the craft \"{}\".", k.name()));
     }
+    Calling::put_insides(p);
     for k in Calling::ALL {
         p.put(Some(Calling::CONTEXT), k.name(), "A kind of hero, of any gender.");
-        p.put(
-            Some(Calling::CONTEXT_INSIDE),
-            &k.name().to_lowercase(),
-            "A kind of hero, of any gender.",
-        );
         p.text(
             k.def().desc,
             format!("About the calling \"{}\". Has no subject.", k.name()),

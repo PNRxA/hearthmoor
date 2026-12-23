@@ -2,6 +2,8 @@ class_name LanguagePicker
 extends GridContainer
 ## One button for each language, with the name it gives itself, so that everybody can read their own.
 
+const PROJECT := "github.com/PNRxA/hearthmoor"
+
 
 func _init() -> void:
 	columns = 3 if Settings.num("text_size") < 1.4 else 2
@@ -17,6 +19,14 @@ func _init() -> void:
 ## The title over it. The globe is for whoever cannot read the word.
 static func heading() -> Control:
 	return Ui.hbox(8, [Ui.img(Ui.icon("language"), 32), Ui.label(Say.t("Language"), "Head")])
+
+
+## What to know about the language in use, or null if there is nothing: most are a machine's work until somebody has read them.
+static func remark() -> Control:
+	if Say.checked():
+		return null
+	# translators: {address} is that of the project's page
+	return Ui.para(Say.t("A machine has translated this language, and nobody who grew up with it has checked it yet. Corrections are very welcome: {address}", {address = PROJECT}))
 
 
 func _choice(code: String, name: String, tip: String) -> void:

@@ -20,10 +20,15 @@ It knows the plural rules and number signs of `de fr es pt-BR it nl pl cs ru zh-
 "X-Decimal: ,\n"
 "X-Thousands: space\n"
 "X-First-Group: 2\n"
+"X-Checked: no\n"
 ```
 
 `X-Name` is what the language calls itself, for the list in the game. `X-Decimal` and `X-Thousands` are the signs in numbers (`space` is one
 that does not break, `none` leaves them out). `X-First-Group: 2` is for languages that write 1000 but 10 000.
+
+`X-Checked` says whether somebody who grew up with the language has read all of it. While it is `no` or missing, the game says under the list of
+languages that a machine has translated this one, and asks for corrections at <https://github.com/PNRxA/hearthmoor>. If you have read a language
+from beginning to end and would stand up for it, write `yes`.
 
 The language appears in the game as soon as the file is there. Nothing else has to be registered.
 
@@ -47,7 +52,7 @@ msgstr[2] ""
 - **Plurals**: write one line for each form your language has. A form that means exactly one thing may leave out `{n}`.
 - **`[i resource/gold]`** is a picture and **`[color=...]`**, **`[b]`** and the like are formatting. Keep them unchanged.
 - **`<<Click|Pick>>`** has the words for the mouse first and for the gamepad second. Keep the signs and translate both sides. The two sides may be longer
-  or shorter than in English, for example `<<Klicke auf|Zeige auf>> die Halle`.
+  or shorter than in English, for example `<<Klicke auf|Zeige auf>> die Halle`. If the words come in another order, use it twice: `<<点击|对着>>伐木营地<<|按下{pad_select}>>`.
 - **`{panel_realm}`, `{back}`** and similar places in hints become the key or button that the player has set.
 - Keep line breaks (`\n`) where they are. There must be as many lines as in English.
 - `#, fuzzy` marks a translation whose English text has changed. The game shows English until you have looked at it and removed the mark.
@@ -156,7 +161,7 @@ In the game, the button with the globe on the title screen and the top of the se
 file when it starts, so for changes to it no build is needed.
 
 When the English texts have changed, `cargo run --release -p hm-texts -- update` brings all files up to date: new texts are added empty,
-changed ones are marked `fuzzy`, and translations of removed ones are kept at the end.
+changed ones get the old translation as a guess marked `fuzzy`, with the old English above it, and translations of removed ones are kept at the end. It does not matter which program has saved the file.
 
 ## Letters
 
@@ -170,9 +175,20 @@ A sign that a pixel font does not have is taken from the fonts of the computer a
 between signs by themselves, following the usual rules for punctuation, so do not add spaces. Languages written from right to left and those that
 join their letters need a font first.
 
+## Typing with a gamepad
+
+Players with a gamepad write on a keyboard on the screen. It has the letters of German, French, Spanish, Portuguese, Polish and Russian, and for all others
+those of English. For another language add its rows to `LAYOUTS` in `game/ui/pad/on_screen_keyboard.gd`, 12 keys wide and 6 rows high at most, and if it has an
+alphabet of its own a line in `ALPHABETS`, so that a key changes to Latin letters for codes and addresses.
+
+**Chinese and Japanese cannot be typed on it.** That would take a program that turns sounds into signs. Names of rulers and worlds in these languages are typed
+with a real keyboard and the input method of the computer. With a gamepad alone, players write them in Latin letters.
+
 ## For programmers
 
-Write the English where it is used, as a whole sentence with named places. Never glue sentences together.
+Write the English where it is used, as a whole sentence with named places. Never glue sentences together: whole ones are put in a row with
+`Say.sentences([a, b])` or `sentences(&[a, b])`, and lists with `many` or `words`, because Chinese and Japanese have no space there. A short word that
+means two things, such as "Land" as an order and as ground, needs a context for each.
 
 ```gdscript
 Say.t("{town} has fallen.", {town = name})
@@ -186,6 +202,7 @@ say!(n => "{n} ship", "{n} ships")
 known(def.name)                                  // a text from a table
 ```
 
-Tables in GDScript carry `# translate` above them (`# translate "context": note` for more) and are said with `Say.known`. Numbers go through `Say.num`.
+Tables in GDScript carry `# translate` above them (`# translate "context": note` for more) and are said with `Say.known`, with the same context; `hm-texts check` complains if there is no text with it. What a kind of thing is called in the middle
+of a sentence is its `inside()`, which only the kinds listed under `insides!` in `crates/content/src/texts.rs` have. Numbers go through `Say.num`.
 Then run `hm-texts update` and commit `hearthmoor.pot`; a test fails if it is out of date. The language `en-XA` is made up while the game runs: English with accents and longer
 words. `tests/ui.gd -- --language=en-XA` finds texts that are cut or that nobody can translate, and CI runs it.

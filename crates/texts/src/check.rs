@@ -105,7 +105,10 @@ fn of_entry(e: &Entry) -> Vec<String> {
         }
         match (choices(s), choices(&e.text)) {
             (None, _) => out.push("a <<mouse|gamepad>> is broken".into()),
-            (a, b) if a != b => out.push("it needs as many <<mouse|gamepad>> as the English text".into()),
+            // Another order of the words may need more or fewer of them.
+            (a, b) if (a == Some(0)) != (b == Some(0)) => {
+                out.push("it needs <<mouse|gamepad>> where the English text has it, and nowhere else".into());
+            }
             _ => {}
         }
         if s.lines().count() != e.text.lines().count() {
@@ -186,7 +189,7 @@ mod tests {
         let rest = "msgid \"Hi {name}\"\nmsgstr \"\"\n\nmsgid \"{n} ship\"\nmsgid_plural \"{n} ships\"\nmsgstr[0] \"statek\"\nmsgstr[1] \"{n} statki\"\nmsgstr[2] \"{n} statków\"\n\n";
         assert_eq!(
             of(&format!(
-                "{rest}msgid \"<<Click|Press>> [i ui/x] it\"\nmsgstr \"[i ui/x] <<a|b>>\"\n"
+                "{rest}msgid \"<<Click|Press>> [i ui/x] it\"\nmsgstr \"[i ui/x] <<a|b>> d <<|c>>\"\n"
             )),
             [""; 0]
         );
@@ -197,7 +200,7 @@ mod tests {
             ),
             (
                 "msgid \"<<Click|Press>> [i ui/x] it\"\nmsgstr \"a [i ui/x]\"\n",
-                "as many <<",
+                "it needs <<",
             ),
             (
                 "msgid \"<<Click|Press>> [i ui/x] it\"\nmsgstr \"<<a|b>> [i ui/x] {c}\"\n",

@@ -41,6 +41,8 @@ const MARKET_EVERY: Duration = Duration::from_secs(3);
 const CLAIMS_WINDOW: Duration = Duration::from_secs(600);
 /// Further behind schedule than this and the lost time is written off instead of caught up.
 const MAX_LAG: Duration = Duration::from_millis(500);
+/// How long the end may take for those who have not heard our goodbye yet.
+const FAREWELL: Duration = Duration::from_millis(1500);
 /// Messages handled between two looks at the clock.
 const MESSAGES_PER_TURN: u32 = 256;
 /// The same in time, so that costly orders cannot hold up the world.
@@ -51,13 +53,18 @@ const MAX_FX: usize = 128;
 const MAX_FAILED_STEPS: u32 = 20;
 const SERVER_FULL: &str = mark!("The server is full");
 const CODE_FULL: &str = mark!("All places for players who join with a code are taken");
-const BANISHED: &str = mark!("The host has removed you from this world.");
 /// Realms that all who come with a code may found or take over in [`CLAIMS_WINDOW`], and seats that newcomers among them may share.
 /// Whoever joins again is somebody else to us, so limits for each of them stop nobody who means it. Half their seats if that is more.
 const CLAIMS_BY_CODE: usize = 8;
+/// So many of them may be by one guest, or the first to come could have them all.
+const CLAIMS_OF_GUEST: usize = 2;
 /// Questions to the same rulers from everybody with a code, in the time in which one of them may ask once.
 const ASKED_BY_CODE: usize = 3;
-/// What is remembered of guests: keys of one, and how many guests before old ones are forgotten.
+/// How long to believe that the world has no room for another realm. Looking for some takes a while.
+const NO_ROOM: Duration = Duration::from_secs(10);
+/// How long guests are remembered at least after they have gone. Longer than the host can still remove them, see [`crate::online`].
+const REMEMBERED: Duration = Duration::from_secs(1200);
+/// How many keys one guest may show, and how many guests are remembered before old ones are forgotten.
 const KEYS_OF_GUEST: usize = 32;
 const GUESTS_KNOWN: usize = 512;
 
@@ -71,7 +78,6 @@ struct Conn {
     map_pings: Bucket,
     /// Questions about people.
     glances: Bucket,
-    /// Bytes of packs. Enough for all of them, and once more.
     packs: Bucket,
 }
 
@@ -93,7 +99,40 @@ struct Player {
     cursors_sent: usize,
     /// Came with a code.
     guest: bool,
+    from: IpAddr,
     due: Due,
+    /// Their last question about places and about a person, if they are behind and have not been answered yet.
+    curious: [Option<FolkQuery>; 2],
+}
+
+/// What is known of somebody who came with a code, by their stand-in address. Kept when they lose their connection to the game, so
+/// that a new one gets them neither fresh allowances nor out of a removal.
+struct Known {
+    keys: Vec<TokenHash>,
+    /// When they last came or went.
+    at: Instant,
+    joins: Bucket,
+    packs: Bucket,
+}
+
+impl Known {
+    fn new() -> Self {
+        Self {
+            keys: Vec::new(),
+            at: Instant::now(),
+            joins: joins(),
+            packs: packs(),
+        }
+    }
+}
+
+fn joins() -> Bucket {
+    Bucket::new(0.5, 4.0)
+}
+
+/// Bytes. Enough for all of them, and once more.
+fn packs() -> Bucket {
+    Bucket::new(PACK_PART as f32, 2.0 * MAX_PACKS as f32)
 }
 
 struct Asked {
@@ -165,11 +204,11 @@ pub struct Game {
     claims: HashMap<IpAddr, VecDeque<Instant>>,
     /// Recent requests to co-rule. Kept here because reconnecting must not reset it.
     asked: HashMap<(IpAddr, CivId), Asked>,
-    /// The same as `claims` for everybody who came with a code, and how often they all may try to join.
-    claims_by_code: VecDeque<Instant>,
-    joins_by_code: Bucket,
-    /// Who has come from which stand-in address, and when last.
-    seen: HashMap<IpAddr, (Vec<TokenHash>, Instant)>,
+    /// The same as `claims` for everybody who came with a code, and whose they were.
+    claims_by_code: VecDeque<(Instant, IpAddr)>,
+    /// When a guest last found that there is no room for another realm.
+    no_room: Option<Instant>,
+    seen: HashMap<IpAddr, Known>,
     /// Guests the host has removed, by their keys and where they came from.
     banished: HashSet<TokenHash>,
     banished_from: HashSet<IpAddr>,
@@ -192,6 +231,29 @@ pub struct Game {
 }
 
 type Market = (Vec<f32>, Vec<Vec<f32>>);
+
+/// Guests have one for all their connections, for as long as they are here. Everybody else has one for each.
+fn allowance<'a>(
+    c: &'a mut Conn,
+    seen: &'a mut HashMap<IpAddr, Known>,
+    own: fn(&mut Conn) -> &mut Bucket,
+    shared: fn(&mut Known) -> &mut Bucket,
+) -> &'a mut Bucket {
+    match seen.get_mut(&subnet(c.hello.peer.ip)).filter(|_| c.hello.peer.guest) {
+        Some(known) => shared(known),
+        None => own(c),
+    }
+}
+
+fn folk(sim: &Sim, civ: CivId, query: FolkQuery) -> ServerMsg {
+    match query {
+        FolkQuery::Places(places) => ServerMsg::Places(sim.folk_places(civ, &places)),
+        FolkQuery::Person(id) => ServerMsg::Person {
+            id,
+            person: sim.person(civ, id).map(Box::new),
+        },
+    }
+}
 
 impl Game {
     pub fn new(cfg: &ServerConfig, shared: Arc<Shared>) -> Result<Self> {
@@ -277,7 +339,7 @@ impl Game {
             claims: HashMap::new(),
             asked: HashMap::new(),
             claims_by_code: VecDeque::new(),
-            joins_by_code: Bucket::new(4.0, 40.0),
+            no_room: None,
             seen: HashMap::new(),
             banished: HashSet::new(),
             banished_from: HashSet::new(),
@@ -450,7 +512,11 @@ impl Game {
             if let (Link::Up { out, .. }, Some(view)) = (&p.link, self.views.get(&p.civ))
                 && !out.congested()
             {
+                for query in p.curious.iter_mut().filter_map(Option::take) {
+                    out.send(&folk(&self.sim, p.civ, query));
+                }
                 p.sync.send(view, tick, out);
+                out.told();
             }
         }
         self.send_cursors();
@@ -463,6 +529,7 @@ impl Game {
                 .filter(|c| c.stage == Stage::Lobby && !c.hello.out.congested())
             {
                 self.send_lobby(&lobby, c);
+                c.hello.out.told();
             }
         }
         if start >= self.next_save {
@@ -643,10 +710,28 @@ impl Game {
                 Some(Visitor {
                     ip: c.hello.peer.ip,
                     name: p.name.clone(),
+                    who: c.player,
                     realm: Some(self.civ_name(p.civ)),
+                    away: false,
+                    asking: false,
                 })
             })
             .collect();
+        let gone =
+            |id: &PlayerId, p: &Player| p.guest && p.out().is_none() && !self.conns.values().any(|c| c.player == *id);
+        guests.extend(
+            self.players
+                .iter()
+                .filter(|(id, p)| gone(id, p))
+                .map(|(id, p)| Visitor {
+                    ip: p.from,
+                    name: p.name.clone(),
+                    who: *id,
+                    realm: Some(self.civ_name(p.civ)),
+                    away: true,
+                    asking: false,
+                }),
+        );
         for (_, c) in at_door {
             // Nobody at the door goes by the name of somebody who plays, unless it is their own seat that waits for them.
             let own = self.players.get(&c.player).map(|p| p.name.clone());
@@ -655,7 +740,10 @@ impl Game {
             guests.push(Visitor {
                 ip: c.hello.peer.ip,
                 name,
+                who: c.player,
                 realm: None,
+                away: false,
+                asking: matches!(c.stage, Stage::Asking(..)),
             });
         }
         guests.sort();
@@ -726,8 +814,8 @@ impl Game {
     fn handle(&mut self, msg: ToGame) {
         match msg {
             ToGame::Hello { conn, hello } => {
-                if hello.peer.guest && !self.is_welcome(&hello) {
-                    return self.show_out(&hello);
+                if hello.peer.guest && !self.let_in(&hello) {
+                    return;
                 }
                 let player = *self.ids.entry(hello.token).or_insert_with(|| {
                     self.last_id += 1;
@@ -737,11 +825,11 @@ impl Game {
                     hello,
                     player,
                     stage: Stage::Lobby,
-                    joins: Bucket::new(0.5, 4.0),
+                    joins: joins(),
                     chat: Bucket::new(0.7, 5.0),
                     map_pings: Bucket::new(1.0, 4.0),
                     glances: Bucket::new(6.0, 24.0),
-                    packs: Bucket::new(PACK_PART as f32, 2.0 * MAX_PACKS as f32),
+                    packs: packs(),
                 };
                 self.send_lobby(&self.lobby(), &c);
                 self.conns.insert(conn, c);
@@ -749,6 +837,12 @@ impl Game {
             ToGame::Msg(conn, msg) => self.client_msg(conn, msg),
             ToGame::Gone(conn) => self.disconnected(conn),
             ToGame::Banish(ip) => self.banish(ip),
+            ToGame::ShowOut(ip) => {
+                let theirs = |c: &&Conn| c.hello.peer.guest && c.hello.peer.ip == ip && c.stage != Stage::Playing;
+                for c in self.conns.values().filter(theirs) {
+                    c.hello.out.goodbye(&known(CROWDED, &[]));
+                }
+            }
             ToGame::Dismiss(reason) => {
                 for c in self.conns.values().filter(|c| c.hello.peer.guest) {
                     c.hello.out.goodbye(&reason);
@@ -769,7 +863,8 @@ impl Game {
                     .packs
                     .get(usize::from(pack))
                     .and_then(|p| p.1.chunks(PACK_PART).nth(part.into()));
-                if let Some(bytes) = bytes.filter(|b| c.packs.take(b.len() as f32)) {
+                let allowed = allowance(c, &mut self.seen, |c| &mut c.packs, |k| &mut k.packs);
+                if let Some(bytes) = bytes.filter(|b| allowed.take(b.len() as f32)) {
                     let bytes = bytes.to_vec();
                     c.hello.out.send(&ServerMsg::PackPart { pack, part, bytes });
                 }
@@ -841,16 +936,15 @@ impl Game {
             }
             ClientMsg::Folk(query) => {
                 // Clients ask again by themselves, so whoever asks too often is simply not answered.
-                if !c.glances.take(1.0) || c.hello.out.congested() {
+                if !c.glances.take(1.0) {
                     return;
                 }
-                c.hello.out.send(&match query {
-                    FolkQuery::Places(places) => ServerMsg::Places(self.sim.folk_places(civ, &places)),
-                    FolkQuery::Person(id) => ServerMsg::Person {
-                        id,
-                        person: self.sim.person(civ, id).map(Box::new),
-                    },
-                });
+                if c.hello.out.congested() {
+                    let kind = matches!(query, FolkQuery::Person(_)) as usize;
+                    player.curious[kind] = Some(query);
+                } else {
+                    c.hello.out.send(&folk(&self.sim, civ, query));
+                }
             }
             ClientMsg::Cursor { at } => player.cursor = on_map(&self.sim, at),
             ClientMsg::AnswerCoRule { player: asker, accept } => {
@@ -911,34 +1005,45 @@ impl Game {
 
     // ---- coming and going ----
 
-    /// Remembers who it is, too.
-    fn is_welcome(&mut self, hello: &Greeting) -> bool {
+    /// Whether this guest may come to the lobby. Remembers who it is, or tells them why not.
+    fn let_in(&mut self, hello: &Greeting) -> bool {
         let ip = subnet(hello.peer.ip);
         if self.seen.len() >= GUESTS_KNOWN {
             let here: HashSet<IpAddr> = self.conns.values().map(|c| subnet(c.hello.peer.ip)).collect();
             self.seen
-                .retain(|ip, (_, at)| here.contains(ip) || at.elapsed() < CLAIMS_WINDOW);
+                .retain(|ip, k| here.contains(ip) || k.at.elapsed() < REMEMBERED);
         }
-        let (keys, at) = self.seen.entry(ip).or_insert_with(|| (Vec::new(), Instant::now()));
-        *at = Instant::now();
-        if !keys.contains(&hello.token) && keys.len() < KEYS_OF_GUEST {
-            keys.push(hello.token);
+        let known = self.seen.entry(ip).or_insert_with(Known::new);
+        known.at = Instant::now();
+        let new = !known.keys.contains(&hello.token);
+        // Nobody plays under a key that a removal would not know of.
+        let too_many = new && known.keys.len() >= KEYS_OF_GUEST;
+        if new && !too_many {
+            known.keys.push(hello.token);
         }
-        !self.banished.contains(&hello.token) && !self.banished_from.contains(&ip)
+        if self.banished.contains(&hello.token) || self.banished_from.contains(&ip) {
+            self.show_out(hello);
+            return false;
+        }
+        if too_many {
+            hello.out.goodbye(&say!(
+                "Too many different players have come from your computer. Join with the code again."
+            ));
+        }
+        !too_many
     }
 
     fn show_out(&self, hello: &Greeting) {
-        hello.out.goodbye(&known(BANISHED, &[]));
+        hello.out.goodbye(&known(REMOVED, &[]));
         let mut unwelcome = self.shared.unwelcome.lock().unwrap_or_else(|e| e.into_inner());
-        unwelcome.push(hello.peer.ip);
+        unwelcome.push((hello.peer.ip, Instant::now().into_std()));
     }
 
     /// The host has removed this guest. Holds for every key they have shown, wherever else it turns up.
     fn banish(&mut self, ip: IpAddr) {
         let ip = subnet(ip);
         self.banished_from.insert(ip);
-        let (keys, _) = self.seen.remove(&ip).unwrap_or_else(|| (Vec::new(), Instant::now()));
-        for key in keys {
+        for key in self.seen.remove(&ip).map(|k| k.keys).unwrap_or_default() {
             self.banished.insert(key);
             let theirs = |c: &Conn| c.hello.peer.guest && c.hello.token == key;
             let conns: Vec<ConnId> = self
@@ -957,10 +1062,16 @@ impl Game {
                 self.ids.remove(&key);
             }
         }
+        // What guests have used up of what they all share counts no longer, unless they are still here: whoever used it up on
+        // purpose has joined several times to do so.
+        let here: HashSet<IpAddr> = self.conns.values().map(|c| subnet(c.hello.peer.ip)).collect();
+        self.claims_by_code.retain(|(_, by)| here.contains(by));
+        self.asked.retain(|(by, _), a| !a.guest || here.contains(by));
     }
 
-    /// Ends their rule at once. What others rule as well they lose for good. A realm of their own goes to the computer, so that
-    /// somebody else can have it: they have no way back to it for now, and in a solo game nobody would ever be given it.
+    /// Ends their rule at once. What others rule as well they lose for good. Realms of their own go to the computer, also those that
+    /// they have left before, so that somebody else can have them: they have no way back for now, and in a solo game nobody would ever
+    /// be given them.
     fn take_back(&mut self, key: &TokenHash) {
         let home = self.sessions.accounts.get(key).and_then(|a| a.civ);
         let others = |civ: CivId| {
@@ -975,7 +1086,7 @@ impl Game {
             .get(key)
             .map(|a| a.ruled.clone())
             .unwrap_or_default();
-        let shared: Vec<CivId> = ruled.into_iter().chain(home).filter(|civ| others(*civ)).collect();
+        let (shared, own): (Vec<CivId>, Vec<CivId>) = ruled.into_iter().chain(home).partition(|civ| others(*civ));
         if let Some(account) = self.sessions.accounts.get_mut(key) {
             account.ruled.retain(|civ| !shared.contains(civ));
             account.civ = account.civ.filter(|civ| !shared.contains(civ));
@@ -984,12 +1095,11 @@ impl Game {
             self.dethrone(id);
             self.after_departure();
         }
-        if let Some(c) = home
-            .filter(|civ| !shared.contains(civ))
-            .and_then(|civ| self.civ_info(civ))
-            && c.ruler == Ruler::Steward
-        {
-            self.abandon(c);
+        for civ in own {
+            // The second time, if it is in there twice, no steward has it any more.
+            if let Some(c) = self.civ_info(civ).filter(|c| c.ruler == Ruler::Steward) {
+                self.abandon(c);
+            }
         }
     }
 
@@ -1013,7 +1123,7 @@ impl Game {
             }
         }
         let Some(c) = self.conns.get_mut(&conn) else { return };
-        if !c.joins.take(1.0) || c.hello.peer.guest && !self.joins_by_code.take(1.0) {
+        if !allowance(c, &mut self.seen, |c| &mut c.joins, |k| &mut k.joins).take(1.0) {
             return self.refuse_join(conn, &say!("One moment, please try again shortly"));
         }
         if let Err(reason) = self.try_join(conn, mode) {
@@ -1170,38 +1280,39 @@ impl Game {
         self.claims.retain(|_, times| times.iter().any(recent));
         let times = self.claims.entry(subnet(peer.ip)).or_default();
         times.retain(recent);
-        if times.len() >= self.shared.tuning.claims_per_ip {
+        let limit = self.shared.tuning.claims_per_ip;
+        if times.len() >= if peer.guest { limit.min(CLAIMS_OF_GUEST) } else { limit } {
             return Err(say!("You have claimed several realms already. Take a short rest first"));
         }
         if peer.guest {
-            self.claim_by_code()?;
+            self.claim_by_code(peer.ip)?;
         }
         self.claims.entry(subnet(peer.ip)).or_default().push_back(now);
         Ok(())
     }
 
     /// Counts against everybody who has come with a code.
-    fn claim_by_code(&mut self) -> Result<(), String> {
+    fn claim_by_code(&mut self, ip: IpAddr) -> Result<(), String> {
         let limit = CLAIMS_BY_CODE.max(self.guest_seats() / 2);
         let limit = limit.max(self.shared.tuning.claims_per_ip);
-        self.claims_by_code.retain(|t| t.elapsed() < CLAIMS_WINDOW);
+        self.claims_by_code.retain(|(t, _)| t.elapsed() < CLAIMS_WINDOW);
         if self.claims_by_code.len() >= limit {
             return Err(say!(
                 "Many new players have come with the code just now. Try again in a few minutes"
             ));
         }
-        self.claims_by_code.push_back(Instant::now());
+        self.claims_by_code.push_back((Instant::now(), subnet(ip)));
         Ok(())
     }
 
     /// Somebody lets a guest rule with them. Newcomers count like those who claim a realm, or one stranger who lets themselves in
     /// again and again would soon have all the seats.
     fn share(&mut self, conn: ConnId) -> Result<(), String> {
-        let new = self.conns.get(&conn).is_some_and(|c| {
+        let new = self.conns.get(&conn).filter(|c| {
             let account = self.sessions.accounts.get(&c.hello.token);
             c.hello.peer.guest && account.is_none_or(|a| a.ruled.is_empty())
         });
-        if new { self.claim_by_code() } else { Ok(()) }
+        new.map(|c| c.hello.peer).map_or(Ok(()), |peer| self.claim(peer))
     }
 
     /// The realm that a scenario keeps for the next one to come.
@@ -1213,6 +1324,9 @@ impl Game {
 
     /// `None` if the world is full, which does not count as a claim.
     fn found(&mut self, peer: Peer, culture: Culture) -> Result<Option<CivId>, String> {
+        if peer.guest && self.no_room.is_some_and(|at| at.elapsed() < NO_ROOM) {
+            return Ok(None);
+        }
         self.claim(peer)?;
         let taken: Vec<String> = self.sim.lobby().into_iter().map(|c| c.name).collect();
         let names = culture.def().town_names.iter().map(|n| n.to_string());
@@ -1236,6 +1350,7 @@ impl Game {
         if let (None, Some(times)) = (civ, self.claims.get_mut(&subnet(peer.ip))) {
             times.pop_back();
             if peer.guest {
+                self.no_room = Some(Instant::now());
                 self.claims_by_code.pop_back();
             }
         }
@@ -1282,7 +1397,7 @@ impl Game {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         c.stage = Stage::Playing;
         let (id, token, out, raw_name) = (c.player, c.hello.token, c.hello.out.clone(), c.hello.name.clone());
-        let (ping_ms, Peer { local, guest, .. }) = (c.hello.ping_ms.clone(), c.hello.peer);
+        let (ping_ms, Peer { local, guest, ip: from }) = (c.hello.ping_ms.clone(), c.hello.peer);
 
         // Reconnecting within the grace period is nobody else's business.
         let mut seamless = false;
@@ -1332,7 +1447,9 @@ impl Game {
             cursor: None,
             cursors_sent: 0,
             guest,
+            from,
             due: Due::default(),
+            curious: [None, None],
         };
         self.players.insert(id, player);
         // A solo game opened to friends is shared from the moment one shows up.
@@ -1426,6 +1543,9 @@ impl Game {
     /// Lost without a word; keep the seat warm for a while.
     fn disconnected(&mut self, conn: ConnId) {
         let Some(c) = self.conns.remove(&conn) else { return };
+        if let Some(known) = self.seen.get_mut(&subnet(c.hello.peer.ip)) {
+            known.at = Instant::now();
+        }
         if let Some(p) = self.players.get_mut(&c.player)
             && matches!(p.link, Link::Up { conn: current, .. } if current == conn)
         {
@@ -1622,7 +1742,8 @@ impl Game {
                 Err(e) => tracing::error!("saving failed: {e:#}"),
             }
         }
-        let _ = timeout(Duration::from_millis(500), async {
+        // Everybody who hears it hangs up at once, so only somebody who is behind takes any of this time.
+        let _ = timeout(FAREWELL, async {
             for c in self.conns.values() {
                 c.hello.out.closed().await;
             }

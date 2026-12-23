@@ -61,6 +61,9 @@ func _general() -> Control:
 	var v := Ui.vbox(6)
 	v.add_child(LanguagePicker.heading())
 	v.add_child(LanguagePicker.new())
+	var remark := LanguagePicker.remark()
+	if remark != null:
+		v.add_child(remark)
 	v.add_child(Ui.label(Say.t("Sound"), "Head"))
 	for pair: Array in [["vol_master", Say.t("Everything")], ["vol_music", Say.t("Music")], ["vol_ambience", Say.t("Ambience")], ["vol_sfx", Say.t("Effects")]]:
 		v.add_child(_volume(str(pair[0]), str(pair[1])))
@@ -80,7 +83,7 @@ func _general() -> Control:
 	v.add_child(Form.row(Say.t("Graphics"), quality, LABEL))
 	var limit := Segments.new()
 	for n: int in [0, 30, 60, 120, 144]:
-		limit.add(str(n), str(n) if n > 0 else Say.t("None"), "", "" if n > 0 else Say.t("No limit\nAs fast as vertical sync or your computer allows.")).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		limit.add(str(n), str(n) if n > 0 else Say.c("limit of frames", "None"), "", "" if n > 0 else Say.t("No limit\nAs fast as vertical sync or your computer allows.")).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	limit.select(str(int(Settings.num("max_fps"))))
 	limit.picked.connect(func(id: String) -> void: Settings.put("max_fps", id.to_int()))
 	v.add_child(Form.row(Say.t("Frame limit"), limit, LABEL))

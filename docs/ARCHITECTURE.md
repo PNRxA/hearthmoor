@@ -331,19 +331,50 @@ that host's world, or through them. Somebody who comes to a dedicated server by 
 
 **Limits for all guests together.** Joining with the code again gives a new stand-in, so a limit for each guest stops nobody. The door has
 limits of its own as well: seats (`Guests::seats`; a dedicated server keeps some for the ordinary port), realms that newcomers may claim
-in ten minutes, joins per second, and questions for a share in a realm. `keep_house` shows out who has been with Lilypad for 30 seconds without a
-connection to the game (`Tuning::guest_patience`), and the longest of those who are not playing when places run short. `max_guests` is well
-above the seats for that reason.
+in ten minutes, and questions for a share in a realm. `keep_house` shows out who has been with Lilypad for 30 seconds without a
+connection to the game (`Tuning::guest_patience`). When places run short that takes about 4 seconds, and those go too who have been in the
+lobby for longest, 6 seconds at least, or 15 after they first asked to share a realm. They hear `CROWDED` and may come back at once. Nobody
+goes whose seat waits for them. Whoever is cut off by Lilypad without a word reads that they can try again: only `REMOVED`, which the
+game server says itself, means that the host wanted it. `max_guests` is well above the seats for that reason.
 
 **Removing a guest** (`Door::banish`) holds for every key that has been seen from them, as long as the server runs. Their seat ends at once,
 so does any share in a realm, the host's own included, and a realm of theirs goes to the computer. Somebody with a new key and the
 current code is a new person, which is why the game changes the code each time. A dedicated server keeps its code and has `--new-code`;
 its owner talks to it through `control.rs`: a port on this computer alone, and a secret in a file beside the save.
 
+**What a guest can get hold of**, and what becomes of it. "The same guest" means one stand-in address, one line in the host's list. Lilypad
+does not tell us that somebody who joins again is the same person, so where the third column says so, a guest who keeps joining again can
+still be a nuisance until the host removes them. That changes the code of an open game. On a dedicated server it takes `--new-code`.
+
+| What | After a removal | Can one guest take it from all others? | Returning after a crash |
+| --- | --- | --- | --- |
+| Keys (`Game::seen`, 32 each) | all they have shown are banished; a 33rd is refused, so there are no others | no | same key, another address |
+| Seat | ends at once, also while it waits for them to reconnect or after they have left | if they join again for more, until all `Guests::seats` are taken; the others belong to those who come by address | kept for 30 seconds (`Tuning::grace`), then as for newcomers |
+| Realms of their own | go to the computer, for others to take, also those they left before | no more than claims allow | theirs until somebody takes it over |
+| Share in a throne | forgotten, in the save too | only if its rulers let them in | theirs while the account has it |
+| Claims (8 in ten minutes for all) | given back, with those of everybody who is not here any more | 2 for each guest, so it takes four joins | not needed |
+| Question to the rulers | withdrawn, and may be asked by others at once | one for each guest in 20 seconds, three for all, so it takes three joins; it keeps a place at Lilypad for 15 seconds, once | asks again |
+| Tries to join, bytes of mods | end with them | no, they are counted for each guest and not renewed by a new connection | a new allowance |
+| Chat, pings on the map, questions about people | end with the connection | no, counted for each connection | a new allowance |
+| Connections (3 each) | closed | no, there are enough for every place at Lilypad | not counted with the old ones |
+| Wrong passwords (8 at a time for all) | end with the connection | no, those who know it wait less than a second longer. If they join again many times it can take too long | waits like everybody |
+| Place at Lilypad | ends | not for longer than a few seconds, see above | a fifth of the places is kept free |
+
+**Who has left** stays in the list (`Book` in `online.rs`) for ten minutes and can be removed like everybody else. Their key would open
+their seat, or their share of the host's throne, whenever they come back. The last 12 are shown, those who have ruled first, and whoever
+has come back as another guest is there only once. `Online::ban` works on this list and not on connections, and says so if nobody was removed.
+
+A removal cannot reach what the same person got under another key while they were another guest, if they are not here at the time: such a realm
+stays with its steward until it counts as abandoned, and that key still opens it for whoever has the current code.
+
 **Slow lines** (`flow.rs`). Between the server and a guest sits Lilypad, which takes megabytes before a slow upload can be noticed, and the
 guest would play in the past. So a ping follows every batch of news, and the server counts what has not been answered. The window grows
 while answers come quickly and shrinks when they come late. While it is full, nothing more is queued: the next update has everything that has
-changed since the last one, so guests get fewer updates, but of the present. The first tiles come in portions for the same reason. This holds for
+changed since the last one, so guests get fewer updates, but of the present. What counts as late depends on the quickest answer so far. If
+answers stay slow, the server holds the world back twice a minute at most until an answer has next to nothing before it, because the line
+itself may have become longer. One rule stands above all of this: 1.5 seconds after the last news of the world has arrived there is more, and
+after 9 seconds in any case, whatever the answers say and whatever else is sent.
+Questions about people wait until the guest has caught up. The first tiles come in portions for the same reason. This holds for
 players at the ordinary door too.
 
 **Joining.** `Target::Code` is a stranger's server like `Target::Remote`: none of what the own server may do (`ours`), mods are
@@ -360,6 +391,12 @@ have. Set but empty, or `off`, it turns online play off; without any, menus say 
 the router for a port (UPnP, NAT-PMP, PCP), which we leave on, because it often makes the difference between a direct way and a relay.
 With "Hide my IP address" (`relay_only`) neither happens, except that the Lilypad server still knows the address. The game says so where
 it offers to host or to join.
+
+**The last word.** Whoever is removed, refused or left behind by a server that stops has to hear why, and whether to come back, even if
+their game was stuck or their line is slow. Once a socket is closed on one side, the first word from the other makes the systems throw away what
+is under way, and on Windows also what has arrived and was not read yet. So after a goodbye the server asks for no more answers, and goes on
+reading until the client has hung up, for 5 seconds at most, or 1.5 when it stops itself. The game reads through `patient.rs`, which takes everything
+that has arrived before it says anything, and goes on reading when nobody hears it any more.
 
 **Closing.** The server stops first, saves and says goodbye while the way still exists, then `Hosting` is dropped, and at the end of the
 program `Lilypad::shut_down` comes last and takes half a second at most, also if the Lilypad server hangs.
@@ -490,11 +527,12 @@ Methods
 - `host_online(hide_ip: bool) -> String` puts our running world online, "" or why not. `start_solo` does it with the opts `online:bool,
   hide_ip:bool` once the world is there. `stop_online()` cuts off the guests who came with the code
 - `online() -> Dictionary` `{status: "off|starting|online|retrying|failed", code, reason, open, hidden, guests:[{id, players: [{name, realm}],
-  route: "direct|relayed", ping_ms}]}`, cheap enough to ask often. `reason` is a sentence for players. `players` has everybody who plays on that
+  route: "direct|relayed", ping_ms, gone}]}`, cheap enough to ask often. `gone` are those who left in the last ten minutes. `reason` is a sentence for players. `players` has everybody who plays on that
   computer, or nobody yet; `realm` is "" while they are still in the lobby. `hidden` says whether guests can find out our address.
   Losing the way to the Lilypad server and finding it again also comes as a `notice`
-- `set_online_open(open: bool)` whether anybody new may come in; `remove_guest(id: String) -> String` changes the code and removes the
-  guest for as long as the world is open. If the code could not be changed they are removed all the same, and it returns why
+- `set_online_open(open: bool)` whether anybody new may come in; `remove_guest(id: String) -> Dictionary` changes the code and removes the
+  guest for as long as the world is open, also one who is `gone`. Returns `{removed: bool, trouble: String}`: if the code could not be
+  changed they are removed all the same, and `trouble` says why, as it does if nobody was removed
 - `join_code(code: String, password: String, hide_ip: bool)` looks for the world with this code. `code_state() -> String` after the
   end: "removed" by the host, "spent" if they have closed the world and get another code next time, "wrong" if it cannot be a code, or ""
 - `find_code(text: String) -> String` the code in a message that somebody has sent, or ""
@@ -590,8 +628,8 @@ arrived; `own_picture(kind)` and `look_alike(kind)` for the icons of added kinds
 
 ### `Words` (static functions, used through `Say`)
 
-`t(text, with)`, `c(context, text, with)`, `n(count, one, many, with)`, `cn(...)`, `known(text, with, context)`, `words(list)` "a, b and c", `many(list)` "a, b, c",
-`num(value, decimals)`, `signed(value, decimals)`. `languages() -> {code: own name}`, `language()`, and for tests `watch()` and `strangers()`.
+`t(text, with)`, `c(context, text, with)`, `n(count, one, many, with)`, `cn(...)`, `known(text, with, context)`, `words(list)` "a, b and c", `many(list)` "a, b, c", `sentences(list)`,
+`num(value, decimals)`, `signed(value, decimals)`. `languages() -> {code: own name}`, `language()`, `checked()` (by a native speaker), and for tests `watch()` and `strangers()`.
 
 ### `Workshop` (static functions)
 

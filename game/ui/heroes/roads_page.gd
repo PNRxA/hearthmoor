@@ -156,7 +156,7 @@ func _place(s: Dictionary, on_map: bool) -> Control:
 static func place_tip(s: Dictionary) -> String:
 	var q := Db.entry("quests", str(s["quest"]))
 	var names := (q["crafts"] as Array).map(func(c: String) -> String: return "[i craft/%s] %s" % [c, Db.label("crafts", c)])
-	return "%s\n%s\n---\n%s. %s\n%s" % [q["name"], Ui.colored(str(q["desc"]), Ui.MUTED), Heroes.depth(int(s["depth"])), Say.t("The further out, the harder it is, and the more there is to find."), Say.t("What counts for most there: {crafts}", {crafts = ", ".join(names)})]
+	return "%s\n%s\n---\n%s\n%s" % [q["name"], Ui.colored(str(q["desc"]), Ui.MUTED), Say.sentences([Say.stop(Heroes.depth(int(s["depth"]))), Say.t("The further out, the harder it is, and the more there is to find.")]), Say.t("What counts for most there: {crafts}", {crafts = Say.many(names)})]
 
 
 ## The old map, the pieces of which show the way to the first fire.

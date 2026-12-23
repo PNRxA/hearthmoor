@@ -114,5 +114,5 @@ func _tip() -> String:
 		var last: Dictionary = past[past.size() - 1]
 		t += "\n---\n[i laurel] " + Say.t("After the Era of {realm}", {realm = Ui.plain(str(last["winner_name"]))})
 	if int(w["speed"]) == 0:
-		t += "\n" + Ui.colored(Say.t("Paused"), Ui.AMBER)
+		t += "\n" + Ui.colored(Say.c("the game", "Paused"), Ui.AMBER)
 	return t

@@ -94,7 +94,7 @@ static func rank(m: Dictionary) -> String:
 
 
 static func names(party: Array) -> String:
-	return ", ".join(party.map(func(m: Dictionary) -> String: return str(m["name"])))
+	return Say.many(party.map(func(m: Dictionary) -> String: return str(m["name"])))
 
 
 ## Whether this trip of ours waits for us to say something. Friends who came along have an opinion, no more.

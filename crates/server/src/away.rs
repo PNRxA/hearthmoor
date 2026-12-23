@@ -3,7 +3,7 @@
 use hm_content::*;
 use hm_protocol::*;
 use hm_sim::Sim;
-use hm_words::{known, mark, say};
+use hm_words::{known, mark, say, sentences};
 use serde::{Deserialize, Serialize};
 
 /// Shorter absences are not worth a report, unless there was trouble.
@@ -83,7 +83,7 @@ impl Away {
                 .map(|t| t.0.as_str())
                 .collect();
             let left = self.troubles.len() - told.len();
-            let mut text = say!("Trouble while you were away: {news}", news = told.join(" "));
+            let mut text = say!("Trouble while you were away: {news}", news = sentences(&told));
             if left > 0 {
                 text = say!(left => "{news} And one more trouble.", "{news} And {n} more troubles.", news = text);
             }
