@@ -57,7 +57,7 @@ use std::collections::BTreeMap;
 use table::Table;
 
 /// Living realms at any one time; each needs its own banner colour.
-pub const MAX_CIVS: usize = 16;
+pub use hm_protocol::MAX_CIVS;
 /// Longest side of a map, in tiles.
 const MAX_SIDE: u16 = 1024;
 /// Seconds of simulation covered by one economy update, which each realm gets every `ECON_TICKS`.

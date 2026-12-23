@@ -47,12 +47,12 @@ fn shared() -> PathBuf {
     root().join("shared")
 }
 
-/// All of it, one line for each.
+/// All of it for the player to read, one line for each. Each is put into words by itself, so that the last is not cut off.
 fn words(p: &Problems) -> String {
-    p.iter().map(Problem::said).collect::<Vec<_>>().join("\n")
+    p.iter().map(|p| told(&p.said())).collect::<Vec<_>>().join("\n")
 }
 fn outcome(r: Result<(), Problems>) -> GString {
-    shown(&r.err().as_ref().map(words).unwrap_or_default())
+    GString::from(&r.err().as_ref().map(words).unwrap_or_default())
 }
 
 fn texts(v: Option<Variant>) -> Vec<String> {
@@ -277,7 +277,7 @@ impl Workshop {
     /// Whether these can be played together: "" or why not.
     #[func]
     fn try_out(opts: VarDictionary) -> GString {
-        shown(&loadout(&opts).err().unwrap_or_default())
+        GString::from(&loadout(&opts).err().unwrap_or_default())
     }
 
     // -- keeping things in order --
@@ -362,11 +362,11 @@ impl Workshop {
                 PathBuf::from(path)
             };
             let done = fs::write(&path, bytes).map(|()| path);
-            done.map_err(|e| say!("The file could not be written: {why}.", why = e.to_string()))
+            done.map_err(|e| told(&say!("The file could not be written: {why}.", why = e.to_string())))
         });
         let (path, error) = match made {
-            Ok(path) => (path.to_string_lossy().into_owned(), String::new()),
-            Err(what) => (String::new(), what),
+            Ok(path) => (path.to_string_lossy().into_owned(), GString::new()),
+            Err(what) => (String::new(), GString::from(&what)),
         };
         dict_of! { "path": path, "error": error }
     }
@@ -414,7 +414,7 @@ impl Workshop {
             Ok((kind, id)) => dict_of! { "kind": kind.id(), "id": id, "error": "", "exists": false },
             Err(p) => {
                 let exists = p.iter().any(|p| p.what == already());
-                dict_of! { "kind": "", "id": "", "error": words(&p), "exists": exists }
+                dict_of! { "kind": "", "id": "", "error": GString::from(&words(&p)), "exists": exists }
             }
         }
     }
@@ -748,7 +748,7 @@ fn free_place(dir: &Path, id: &str, bytes: &[u8]) -> PathBuf {
 fn done(made: Result<String, Problems>) -> VarDictionary {
     match made {
         Ok(id) => dict_of! { "id": id, "error": "" },
-        Err(p) => dict_of! { "id": "", "error": words(&p) },
+        Err(p) => dict_of! { "id": "", "error": GString::from(&words(&p)) },
     }
 }
 

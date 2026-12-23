@@ -6,9 +6,11 @@
 //! much is still under way, and how much the line can take without falling behind. Whoever has enough under way gets nothing new
 //! until they have caught up, and then the newest state at once.
 //!
-//! **Whatever else is sent, and whatever the answers say, there is news of the world again [`STALE`] after the last has arrived,
-//! and [`AT_LAST`] after it was sent in any case.** All of this is guessing, and a wrong guess may make the world less smooth, but must
-//! never make it stand still. [`Flow::room`] alone sees to that. Everything else in here may be wrong without breaking it.
+//! **Whatever else is sent, and whatever the answers say, there is news of the world again [`STALE`] after the last has arrived. If that
+//! takes long, there is some all the same: [`AT_LAST`] after it was sent, or twice as long as the one before was under way, and for
+//! each that is sent on top of another the wait doubles.** So a line that is too slow is never buried under news. All of this is
+//! guessing, and a wrong guess may make the world less smooth, but must never make it stand still. [`Flow::room`] alone sees to that.
+//! Everything else in here may be wrong without breaking it.
 
 use std::{
     sync::{Mutex, MutexGuard, PoisonError},
@@ -32,7 +34,8 @@ const LITTLE: u64 = 2 * 1024;
 /// How old the last news of the world may become for somebody whose line can carry more. Updates come five times a second, so it can be
 /// a fifth of a second more. Time enough to find out about the line, unless somebody talks all the while.
 const STALE: Duration = Duration::from_millis(1500);
-/// The longest without any for those whose line is still busy with the last, or who never answer. Finding out does not take longer either.
+/// The longest without any for those who never answer, or whose line is busy with the last, but see `State::wait`. Finding out does not
+/// take longer either.
 const AT_LAST: Duration = Duration::from_secs(9);
 
 pub struct Flow(Mutex<State>);
@@ -56,6 +59,9 @@ struct State {
     news: (Instant, u64),
     /// And when that had arrived.
     landed: Option<Instant>,
+    /// How long to wait for that before there is more. At least [`AT_LAST`], and longer if the line needs longer for one update: otherwise
+    /// each would wait behind the one before, and the player would live further and further in the past.
+    wait: Duration,
     /// The last word has been said.
     over: bool,
 }
@@ -75,6 +81,7 @@ impl Default for Flow {
             doubt: None,
             news: (Instant::now(), 0),
             landed: None,
+            wait: AT_LAST,
             over: false,
         }))
     }
@@ -135,6 +142,7 @@ impl Flow {
         s.arrived = written;
         if s.landed.is_none() && s.arrived >= s.news.1 {
             s.landed = Some(now);
+            s.wait = AT_LAST.max(2 * now.saturating_duration_since(s.news.0));
         }
         if s.doubt.is_some() && news <= LITTLE {
             (s.doubt, s.quickest) = (None, None);
@@ -168,13 +176,17 @@ impl Flow {
             false => s.window.saturating_sub(s.queued - s.arrived),
         };
         let since = |at| now.saturating_duration_since(at);
-        let overdue = since(s.news.0) >= AT_LAST || s.landed.is_some_and(|at| since(at) >= STALE);
+        let overdue = since(s.news.0) >= s.wait || s.landed.is_some_and(|at| since(at) >= STALE);
         (if overdue { room.max(NARROW) } else { room }) as usize
     }
 
     /// The client gets the newest state of the world.
     pub fn told(&self, now: Instant) {
         let mut s = self.lock();
+        // On top of the last. Whoever has never answered anything will not tell us when that arrives either.
+        if s.landed.is_none() && s.quickest.is_some() && now.saturating_duration_since(s.news.0) >= s.wait {
+            s.wait = s.wait.saturating_mul(2);
+        }
         s.news = (now, s.queued);
         s.landed = None;
     }
@@ -269,6 +281,18 @@ mod tests {
         }
     }
 
+    /// One update alone takes such a line longer than [`AT_LAST`], as in a large old world.
+    #[test]
+    fn a_line_that_is_much_too_slow_is_not_buried() {
+        for (rate, update) in [(4_000, 30_000), (4_000, 45_000), (8_000, 90_000), (4_000, 60_000)] {
+            let (old, came, pause) = play_over(rate, |_| Duration::from_millis(50), update, 10);
+            let one = Duration::from_secs_f64(update as f64 / rate as f64);
+            assert!(old < one * 4, "{rate} {update}: {old:?}");
+            assert!(pause < one * 4, "{rate} {update}: {pause:?}");
+            assert!(came > rate * 600 / 2, "and the line is put to use: {came}");
+        }
+    }
+
     #[test]
     fn a_line_may_get_longer() {
         let ms = Duration::from_millis;
@@ -304,8 +328,8 @@ mod tests {
         // Even if they never answer.
         let (_, _, pause) = play_over(1_000_000, |_| Duration::from_secs(3_600), 8_000, 10);
         assert!(pause < AT_LAST + UPDATE, "{pause:?}");
-        // And if the line is much too slow, what is on its way comes first.
+        // And if the line is much too slow, what is on its way comes first, and to begin with that is a whole window.
         let (_, _, pause) = play_over(4_000, |_| ms(50), 8_000, 10);
-        assert!(pause < AT_LAST + UPDATE, "{pause:?}");
+        assert!(pause < AT_LAST * 2 + UPDATE, "{pause:?}");
     }
 }

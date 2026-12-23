@@ -18,10 +18,11 @@ mod view;
 
 pub use hm_mods::{Library, Loadout};
 pub use hm_sim::{Rules, SimConfig};
+pub use text::in_english;
 
 use anyhow::{Context, Result};
-use hm_protocol::PlayerId;
 use hm_words::say;
+use save::TokenHash;
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
@@ -198,8 +199,9 @@ pub struct Visitor {
     pub ip: IpAddr,
     /// Nobody else in the game or at the door has the same.
     pub name: String,
-    /// The same for the same player, wherever they come from.
-    pub who: PlayerId,
+    /// Their key, which is the same wherever they come from. Not for showing. A [`hm_protocol::PlayerId`] would not do: those who have
+    /// never ruled get another one each time.
+    pub who: TokenHash,
     /// The realm they rule. `None` while they are only at the door.
     pub realm: Option<String>,
     /// They have lost their connection to the game, and their seat waits for them.

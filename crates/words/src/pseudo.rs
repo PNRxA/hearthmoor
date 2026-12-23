@@ -17,16 +17,21 @@ pub fn dress_up(text: &str) -> String {
     // Letters that are still owed, in tenths.
     let mut owed = 0;
     let mut rest = text;
+    // Signs that nothing closes any more. Looking again each time would take forever.
+    let mut open = ['\0'; 2];
     while let Some(c) = rest.chars().next() {
         let close = match c {
-            '{' => Some('}'),
-            '[' => Some(']'),
+            '{' => Some((0, '}')),
+            '[' => Some((1, ']')),
             _ => None,
         };
-        if let Some(end) = close.and_then(|e| rest.find(e)) {
-            out.push_str(&rest[..=end]);
-            rest = &rest[end + 1..];
-            continue;
+        if let Some((i, close)) = close.filter(|(i, _)| open[*i] != c) {
+            if let Some(end) = rest.find(close) {
+                out.push_str(&rest[..=end]);
+                rest = &rest[end + 1..];
+                continue;
+            }
+            open[i] = c;
         }
         rest = &rest[c.len_utf8()..];
         let d = accented(c);

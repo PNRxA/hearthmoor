@@ -33,6 +33,9 @@ env:
   # No test ever talks to the real server for online play, also not with the library that knows it. When the game runs, this
   # variable counts for more than what it was built with.
   LILYPAD_SERVER: "off"
+  # The server that games find each other through, for every game and dedicated server that is released. Everybody may know it. The
+  # steps that build them hand it on as LILYPAD_SERVER. A dedicated server only uses it when its owner asks for a code.
+  BUILT_IN_LILYPAD_SERVER: ${{ vars.LILYPAD_SERVER || 'lilypad.mutablegames.com:5459/jg42sclivfgl5kh2spnekuntmyk4nuqwhruy72ift5ld3fvzrmzq' }}
 
 jobs:
   version:
@@ -126,9 +129,7 @@ jobs:
 
       - name: Build
         env:
-          # The server that the game finds friends through. Everybody may know it. The dedicated server ignores this and reads the
-          # variable when it runs.
-          LILYPAD_SERVER: ${{ vars.LILYPAD_SERVER || 'lilypad.mutablegames.com:5459/jg42sclivfgl5kh2spnekuntmyk4nuqwhruy72ift5ld3fvzrmzq' }}
+          LILYPAD_SERVER: ${{ env.BUILT_IN_LILYPAD_SERVER }}
         run: |
           cargo build --release --locked -p hm-client
           cargo build --release --locked -p hm-server --bin hearthmoor-server
@@ -140,6 +141,9 @@ jobs:
             cp target/release/libhm_client.so lib/
             cp target/release/hearthmoor-server server/
           fi
+
+      - name: Game and server know the Lilypad server
+        run: bash .github/scripts/knows-lilypad.sh "$BUILT_IN_LILYPAD_SERVER" lib/* server/*
 
       - name: Pack the server
         run: |
@@ -261,13 +265,17 @@ jobs:
       # build insists on Cargo.lock as it is.
       - id: server
         name: Build the server for both kinds of Mac
+        env:
+          LILYPAD_SERVER: ${{ env.BUILT_IN_LILYPAD_SERVER }}
         run: bash .github/scripts/run.sh -t 40 "Build the server" bash .github/scripts/universal-server.sh
       - id: build
         name: Build the library for both kinds of Mac
         env:
-          # As for the others.
-          LILYPAD_SERVER: ${{ vars.LILYPAD_SERVER || 'lilypad.mutablegames.com:5459/jg42sclivfgl5kh2spnekuntmyk4nuqwhruy72ift5ld3fvzrmzq' }}
+          LILYPAD_SERVER: ${{ env.BUILT_IN_LILYPAD_SERVER }}
         run: bash .github/scripts/run.sh -t 40 "Build the library" scripts/build.sh --release --universal
+
+      - name: Game and server know the Lilypad server
+        run: bash .github/scripts/knows-lilypad.sh "$BUILT_IN_LILYPAD_SERVER" game/bin/libhm_client.dylib server/hearthmoor-server
 
       # From here on each step says what it has to say, even if another failed. The archives are only packed if none did.
       - name: Test server and client
@@ -368,10 +376,20 @@ jobs:
             type=sha
           labels: |
             org.opencontainers.image.version=${{ needs.version.outputs.version }}
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          build-args: LILYPAD_SERVER=${{ env.BUILT_IN_LILYPAD_SERVER }}
+          # The files in the image, to look into. The step that pushes finds everything built.
+          outputs: type=local,dest=${{ runner.temp }}/image
+      - name: The image knows the Lilypad server
+        run: bash .github/scripts/knows-lilypad.sh "$BUILT_IN_LILYPAD_SERVER" "$RUNNER_TEMP/image/usr/local/bin/hearthmoor-server"
       - id: push
         uses: docker/build-push-action@v7
         with:
           context: .
+          build-args: LILYPAD_SERVER=${{ env.BUILT_IN_LILYPAD_SERVER }}
           push: ${{ needs.version.outputs.publish == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

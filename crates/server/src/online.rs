@@ -5,10 +5,9 @@
 
 use crate::{
     Door, Guests, ServerHandle, Visitor,
-    save::{Lock, with_suffix},
+    save::{Lock, TokenHash, is_locked, with_suffix},
 };
 use anyhow::{Context, Result};
-use hm_protocol::PlayerId;
 use hm_words::say;
 pub use lilypad::{Code, Error, HostOptions, HostStatus, Lilypad, PeerId, Route};
 use lilypad::{Config, Hosting, Peer};
@@ -17,13 +16,15 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     net::{IpAddr, Ipv4Addr, SocketAddr},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     time::{Duration, Instant},
 };
 
 /// The word that turns online play off, for places that cannot set an empty variable.
 const OFF: &str = "off";
+/// After the whole name of the save.
+const KEY: &str = ".lilypad.key";
 
 /// How often to look for guests who only take up room.
 const SWEEP: Duration = Duration::from_millis(500);
@@ -46,6 +47,43 @@ pub fn max_guests(seats: u32) -> usize {
 /// The address of the Lilypad server out of a setting. `None` if it is empty or says "off".
 pub fn wanted(setting: &str) -> Option<&str> {
     Some(setting.trim()).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case(OFF))
+}
+
+/// The server that this program was built for. Released ones know it.
+pub fn built_in() -> Option<&'static str> {
+    option_env!("LILYPAD_SERVER").and_then(wanted)
+}
+
+/// Where a dedicated server goes for a code, if anywhere: only when its owner wants one, which they say with an address or with
+/// `asked`. An empty setting is none, as a compose file may pass it on, and "off" always means no.
+pub fn address<'a>(asked: bool, setting: Option<&'a str>, built_in: Option<&'a str>) -> Result<Option<&'a str>> {
+    match setting.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(set) => Ok(wanted(set)),
+        None if !asked => Ok(None),
+        None => built_in.map(Some).context(
+            "This server was built without the address of a Lilypad server, so it cannot offer a code to join with. Set --lilypad-server or LILYPAD_SERVER to an address of the form host:port/key, or leave out --join-code and HEARTHMOOR_JOIN_CODE.",
+        ),
+    }
+}
+
+/// The file with the key behind the code of a world. Each has its own, also when several are saved in one folder.
+pub fn key_file(save: &Path) -> PathBuf {
+    with_suffix(save, KEY)
+}
+
+/// Another file beside this one that has the same key and is in use.
+fn twin(identity: &Path) -> Option<PathBuf> {
+    let key = fs::read(identity).ok()?;
+    let folder = identity.parent().filter(|d| !d.as_os_str().is_empty());
+    let files = fs::read_dir(folder.unwrap_or(Path::new("."))).ok()?;
+    let mut others = files
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| p.file_name() != identity.file_name());
+    others.find(|p| {
+        let is_key = p.extension().is_some_and(|e| e == "key");
+        is_key && fs::read(p).is_ok_and(|other| other == key) && is_locked(p)
+    })
 }
 
 /// Starts Lilypad's threads. Asks nobody anything yet. From then on our library stays in memory until the program ends, so this must
@@ -236,7 +274,7 @@ struct Book {
     guests: HashMap<PeerId, Entry>,
     removed: HashSet<PeerId>,
     /// The players that these were.
-    banished: HashSet<PlayerId>,
+    banished: HashSet<TokenHash>,
 }
 
 struct Entry {
@@ -306,7 +344,7 @@ impl Book {
             })
             .collect();
         listed.sort_by_cached_key(|g| g.id.to_string());
-        let mut known: HashSet<PlayerId> = self.banished.clone();
+        let mut known: HashSet<TokenHash> = self.banished.clone();
         known.extend(listed.iter().flat_map(|g| &g.players).map(|p| p.who));
         // Those who have ruled first, or somebody could hide behind many others who only looked in.
         gone.sort_by_key(|(_, e)| (e.players.iter().all(|p| p.realm.is_none()), Reverse(e.seen)));
@@ -424,6 +462,13 @@ impl Dedicated {
         let lock = Lock::new(&identity).context(
             "every server needs a key of its own, or friends would end up in either; set LILYPAD_IDENTITY to another file",
         )?;
+        if let Some(other) = twin(&identity) {
+            anyhow::bail!(
+                "{} is a copy of {}, which is in use by another server, so friends would end up in either; delete the copy, and this world gets a code of its own",
+                identity.display(),
+                other.display()
+            );
+        }
         let door = GuestDoor::open(server.door(), lily.clone(), max_players, seats, true)?;
         let online = door.host(false, Some(identity.clone()));
         Ok(Arc::new(Self {
@@ -489,6 +534,37 @@ impl Dedicated {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_code_is_only_for_those_who_ask() {
+        let known = Some("known:1/key");
+        let at = |asked, setting| address(asked, setting, known).unwrap();
+        assert_eq!(at(false, None), None);
+        assert_eq!(at(false, Some("")), None);
+        assert_eq!(at(true, None), known);
+        assert_eq!(at(true, Some(" ")), known);
+        for asked in [false, true] {
+            assert_eq!(at(asked, Some("other:1/key")), Some("other:1/key"));
+            assert_eq!(at(asked, Some("Off")), None);
+        }
+        assert_eq!(address(true, Some("off"), None).unwrap(), None);
+        assert!(
+            address(true, None, None)
+                .unwrap_err()
+                .to_string()
+                .contains("LILYPAD_SERVER")
+        );
+    }
+
+    #[test]
+    fn every_world_has_a_key_of_its_own() {
+        let of = |save: &str| key_file(Path::new(save));
+        assert_eq!(
+            of("saves/World 1.2.hearth"),
+            Path::new("saves/World 1.2.hearth.lilypad.key")
+        );
+        assert_ne!(of("World 1.2"), of("World 1.3"));
+    }
 
     #[test]
     fn online_play_can_be_turned_off() {

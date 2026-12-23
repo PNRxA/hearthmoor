@@ -4,8 +4,6 @@ use crate::*;
 use hm_words::say;
 
 const MINUTE: u64 = 60 * TICKS_PER_SECOND as u64;
-const MAX_POINTS: usize = 160;
-const MAX_EVENTS: usize = 400;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct Annals {

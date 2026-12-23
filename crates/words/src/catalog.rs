@@ -78,11 +78,13 @@ impl Catalog {
         Ok(this)
     }
 
-    /// Adds texts, such as those of a mod. What is there already stays.
+    /// Adds texts, such as those of a mod. What is there already stays. A translation that is far longer than its text is none: a server
+    /// could say something short very often.
     pub fn add(&mut self, file: &po::File) {
         for e in file.entries.iter().filter(|e| e.is_done() && !e.text.is_empty()) {
             let forms = if e.many.is_some() { self.plural.forms } else { 1 };
-            if e.said.len() == forms {
+            let fits = |s: &String| s.len() <= 100 + 4 * e.text.len();
+            if e.said.len() == forms && e.said.iter().all(fits) {
                 self.texts
                     .entry(key(e.context.as_deref(), &e.text))
                     .or_insert_with(|| e.said.clone());

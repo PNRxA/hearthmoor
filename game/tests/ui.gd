@@ -1230,6 +1230,13 @@ func _news(hud: Node, at: String) -> void:
 	strip.free()
 	hud.banner._busy = false
 	hud._close_all()
+	# A stranger's server may send news without end. What there is no room for goes at once, not when the frame ends.
+	for i in 200:
+		hud.notices.push("info", "News from somewhere %d" % i, Vector2i(-1, -1))
+	_check(hud.notices.get_child_count() <= hud.notices.limit, "a flood of news leaves only %d notices%s" % [hud.notices.limit, at])
+	_check(str(hud.notices.get_child(0).get_meta("text")).ends_with("199"), "and the latest of them on top" + at)
+	for c: Node in hud.notices.get_children():
+		c.free()
 
 
 ## Opens all there is about heroes, and hands each to `look`.

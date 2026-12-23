@@ -58,6 +58,8 @@ func _prune() -> void:
 	var older := rows.slice(1)
 	var by_worth := rows.slice(0, 1) + older.filter(_is_long) + older.filter(func(c: Node) -> bool: return not _is_long(c))
 	for c: Node in by_worth.slice(limit):
+		# At once, or a flood of news would look through all of them each time until the frame ends.
+		remove_child(c)
 		c.queue_free()
 
 

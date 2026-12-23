@@ -4,6 +4,7 @@ use hm_content::{Age, MapKind, Pace, RaiderMight, Scenario, TICKS_PER_SECOND, Te
 use hm_server::{
     Library, Loadout, Rules, ServerConfig, SimConfig, Tuning, check_health,
     control::{self, Control, Question},
+    in_english,
     online::{self, Dedicated},
     spawn_with,
 };
@@ -25,7 +26,7 @@ struct Args {
     /// Password needed to join
     #[arg(long, env = "HEARTHMOOR_PASSWORD", hide_env_values = true)]
     password: Option<String>,
-    #[arg(long, env = "HEARTHMOOR_MAX_PLAYERS", default_value_t = 32, value_parser = clap::value_parser!(u32).range(1..=1000))]
+    #[arg(long, env = "HEARTHMOOR_MAX_PLAYERS", default_value_t = 32, value_parser = clap::value_parser!(u32).range(1..=hm_protocol::MAX_PLAYERS as i64))]
     max_players: u32,
     /// World save file; created if missing
     #[arg(long, env = "HEARTHMOOR_SAVE", default_value = "saves/world.hearth")]
@@ -45,10 +46,16 @@ struct Args {
     /// Take player addresses from X-Forwarded-For. Only enable behind a reverse proxy
     #[arg(long, env = "HEARTHMOOR_TRUST_PROXY")]
     trust_proxy: bool,
-    /// Address of a Lilypad server. Friends can then join with a code, and no port has to be forwarded. Empty or "off" means no
+    /// Let friends join with a code, so that no port has to be forwarded. The code appears in the log. Uses the Lilypad server that
+    /// this program was built with, unless --lilypad-server names another
+    #[arg(long, env = "HEARTHMOOR_JOIN_CODE")]
+    join_code: bool,
+    /// Address of a Lilypad server of your own, of the form host:port/key. Friends can then join with a code through it. "off" means no
+    /// code, also with --join-code
     #[arg(long, env = "LILYPAD_SERVER")]
     lilypad_server: Option<String>,
-    /// File with the key behind that code, created if missing [default: lilypad.key beside the save]
+    /// File with the key behind that code, created if missing [default: the name of the save
+    /// with .lilypad.key after it]
     // Not a path, which could not be empty as it is in a compose file.
     #[arg(long, env = "LILYPAD_IDENTITY")]
     lilypad_identity: Option<OsString>,
@@ -209,7 +216,9 @@ fn main() -> Result<()> {
     };
     let (loadout, trouble) = made_by_players(&args)?;
     let identity = args.lilypad_identity.filter(|p| !p.is_empty()).map(PathBuf::from);
-    let identity = identity.unwrap_or_else(|| args.save.with_file_name("lilypad.key"));
+    let identity = identity.unwrap_or_else(|| online::key_file(&args.save));
+    let lilypad =
+        online::address(args.join_code, args.lilypad_server.as_deref(), online::built_in())?.map(String::from);
     let max_players = args.max_players;
     let guest_seats = match args.lilypad_seats.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(n) => n
@@ -249,12 +258,13 @@ fn main() -> Result<()> {
     // Listen for signals before the world is generated, so that an early one is not lost.
     let signal = rt.spawn(shutdown_signal());
     // The game shows these errors to players, so they are messages.
-    let server = spawn_with(cfg, tuning).map_err(|e| anyhow::anyhow!(hm_words::english(&format!("{e:#}"))))?;
+    let server = spawn_with(cfg, tuning).map_err(|e| anyhow::anyhow!(in_english(&e)))?;
     // Whatever becomes of this, the ordinary port is open.
-    let lilypad = args.lilypad_server.as_deref().and_then(online::wanted);
-    let dedicated = lilypad.and_then(|address| {
+    let dedicated = lilypad.as_deref().and_then(|address| {
         Dedicated::start(&server, address, identity, max_players, guest_seats)
-            .inspect_err(|e| tracing::error!(target: "hm_server::online", "cannot offer a code to join with: {e:#}"))
+            .inspect_err(
+                |e| tracing::error!(target: "hm_server::online", "cannot offer a code to join with: {}", in_english(e)),
+            )
             .ok()
     });
     if let Some(d) = dedicated.clone() {
@@ -262,7 +272,7 @@ fn main() -> Result<()> {
         rt.spawn(async move {
             match Control::open(&save).await {
                 Ok(control) => control.serve(d).await,
-                Err(e) => tracing::warn!(target: "hm_server::online", "guests cannot be listed or removed: {e:#}"),
+                Err(e) => tracing::warn!(target: "hm_server::online", "guests cannot be listed or removed: {}", in_english(&e)),
             }
         });
     }

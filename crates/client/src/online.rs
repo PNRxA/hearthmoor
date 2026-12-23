@@ -5,7 +5,7 @@ use crate::{address::Address, files};
 use hm_protocol::{CROWDED, PROTOCOL_VERSION, REMOVED, deed, oath, watchword};
 use hm_server::{
     Door,
-    online::{Error, GuestDoor, HostStatus, Lilypad, Online, Route, lilypad, wanted},
+    online::{Error, GuestDoor, HostStatus, Lilypad, Online, Route, built_in, lilypad, wanted},
     proof::{Watchword, has_signed},
 };
 use hm_words::{say, which};
@@ -27,9 +27,10 @@ const FAREWELL: Duration = Duration::from_millis(500);
 /// Where the Lilypad server is. The variable decides when it is there, also to say that there is none: tests set it to "off" and
 /// then never go near the server that releases are built for.
 fn server_address() -> Option<String> {
-    let set = std::env::var("LILYPAD_SERVER").ok();
-    let set = set.as_deref().or(option_env!("LILYPAD_SERVER")).unwrap_or_default();
-    wanted(set).map(String::from)
+    match std::env::var("LILYPAD_SERVER") {
+        Ok(set) => wanted(&set).map(String::from),
+        Err(_) => built_in().map(String::from),
+    }
 }
 
 /// Why online play cannot be used at all, or "".
@@ -65,6 +66,9 @@ pub fn said(e: &Error) -> String {
         }
         Error::WrongGame => return say!("That code belongs to a different game."),
         Error::HostFull => return say!("That game is full."),
+        Error::NotUsed => {
+            return say!("The connection was closed because your game did not use it. You can join again.");
+        }
         Error::HostNotOpen => return say!("That game is not letting anybody new in at the moment."),
         // Whoever is removed by the host hears `REMOVED` from the game. Lilypad would say the same of those who only had no room.
         Error::Kicked => {

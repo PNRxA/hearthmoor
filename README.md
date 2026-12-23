@@ -105,7 +105,7 @@ or without Docker:
 cargo run --release -p hm-server --bin hearthmoor-server -- --name "The Old Country"
 ```
 
-Players join with `your-address:7777`, or with a code if you like. [docs/HOSTING.md](docs/HOSTING.md) covers passwords, encryption, backups and every
+Players join with `your-address:7777`, or with a code if you start a released server with `--join-code`. [docs/HOSTING.md](docs/HOSTING.md) covers passwords, encryption, backups and every
 setting.
 
 ## Controls

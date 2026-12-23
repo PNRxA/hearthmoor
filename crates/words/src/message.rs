@@ -16,8 +16,17 @@ const NUMBER: char = '\u{5}';
 
 /// Messages within messages. A list of many things is one level for each of them.
 const DEEPEST: usize = 40;
-/// Bytes that one message may turn into. The server may be a stranger's.
-const LONGEST: usize = 64 * 1024;
+/// Bytes of a text that are read, and that come of it. The server may be a stranger's, and Godot lays out a paragraph of 64 KB for
+/// seconds.
+const LONGEST: usize = 8 * 1024;
+/// Bytes that may come of a text in any case. Beyond that it is a few for each that is read.
+const SHORT: usize = 100;
+/// Bytes that may be written on the way for each that is read, and in any case, so that no text takes longer than its length allows. What
+/// stands in a message in a message is written once for each.
+const FOR_EACH: usize = 32;
+const AT_LEAST: usize = 1024;
+/// Things that may stand in one message.
+const PLACES: usize = 64;
 
 fn is_ours(c: char) -> bool {
     matches!(c, OPEN | CLOSE | PLACE | IS | MANY | CONTEXT | NUMBER)
@@ -190,13 +199,17 @@ fn row<T: AsRef<str>>(all: &[T], end: impl Fn(&str, &str) -> String) -> String {
     }
 }
 
+fn in_name(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
 /// The names of all places in a text, in order: `{name}`.
 pub fn places(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = text;
     while let Some(i) = rest.find('{') {
         rest = &rest[i + 1..];
-        let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
+        let end = rest.find(|c| !in_name(c));
         if let Some(end) = end.filter(|e| *e > 0 && rest[*e..].starts_with('}')) {
             out.push(&rest[..end]);
         }
@@ -204,30 +217,35 @@ pub fn places(text: &str) -> Vec<&str> {
     out
 }
 
+/// Writes as much as `left` allows.
+fn write(text: &str, out: &mut String, left: &mut usize) {
+    let text = &text[..text.floor_char_boundary(*left)];
+    out.push_str(text);
+    *left -= text.len();
+}
+
 /// Fills the places of a text. Those that nothing is given for stay as they are: the interface puts keys there later.
-fn put_in(text: &str, with: &[(&str, String)], out: &mut String) {
+fn put_in(text: &str, with: &[(&str, String)], out: &mut String, left: &mut usize) {
     let mut rest = text;
-    while let Some(i) = rest.find('{') {
-        out.push_str(&rest[..i]);
-        rest = &rest[i..];
-        let found = rest
-            .find('}')
-            .and_then(|end| Some((end, with.iter().find(|w| w.0 == &rest[1..end])?)));
-        match found {
-            Some((end, (_, value))) => {
-                // The same thing twice in every message within a message would grow without end.
-                if out.len() + value.len() <= LONGEST {
-                    out.push_str(value);
-                }
+    while *left > 0
+        && let Some(i) = rest.find('{')
+    {
+        write(&rest[..i], out, left);
+        rest = &rest[i + 1..];
+        // Never looks further than the name goes, or many open braces would each search everything behind them.
+        let end = rest.find(|c| !in_name(c)).unwrap_or(rest.len());
+        let value = with
+            .iter()
+            .find(|w| w.0 == &rest[..end] && rest[end..].starts_with('}'));
+        match value {
+            Some((_, value)) => {
+                write(value, out, left);
                 rest = &rest[end + 1..];
             }
-            None => {
-                out.push('{');
-                rest = &rest[1..];
-            }
+            None => write("{", out, left),
         }
     }
-    out.push_str(rest);
+    write(rest, out, left);
 }
 
 /// Which message this is: its English text with the places open. For whoever wants to react to some of them.
@@ -238,42 +256,50 @@ pub fn which(text: &str) -> &str {
     text.split_once(CONTEXT).map_or(text, |(_, t)| t)
 }
 
-/// Puts a message into a language. Plain text is returned as it is.
+/// Puts a message into a language. Plain text is returned as it is, unless it is longer than anybody would read.
 pub fn read(text: &str, lang: &Catalog) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    plain(&mut rest, lang, 0, &mut out, &mut |_| false);
+    let mut rest = &text[..text.floor_char_boundary(LONGEST)];
+    let mut out = String::with_capacity(rest.len());
+    let mut left = AT_LEAST + FOR_EACH * rest.len();
+    plain(&mut rest, lang, 0, &mut out, &mut left, &mut |_| false);
+    // Short messages say something short in any language.
+    out.truncate(out.floor_char_boundary(LONGEST.min(SHORT + 3 * text.len())));
     out
 }
 
 /// Copies text up to a character that ends it, with every message in it put into the language.
-fn plain(rest: &mut &str, lang: &Catalog, depth: usize, out: &mut String, ends: &mut dyn FnMut(char) -> bool) {
+fn plain(
+    rest: &mut &str,
+    lang: &Catalog,
+    depth: usize,
+    out: &mut String,
+    left: &mut usize,
+    ends: &mut dyn FnMut(char) -> bool,
+) {
     while let Some(c) = rest.chars().next() {
-        if ends(c) {
+        if ends(c) || depth == 0 && out.len() >= LONGEST {
             return;
         }
         *rest = &rest[c.len_utf8()..];
         match c {
-            OPEN if depth < DEEPEST => message(rest, lang, depth + 1, out),
+            OPEN if depth < DEEPEST => message(rest, lang, depth + 1, out, left),
             NUMBER => {
                 let end = rest
                     .find(|c: char| !matches!(c, '0'..='9' | '.' | '+' | '-'))
                     .unwrap_or(rest.len());
+                let before = out.len();
                 lang.style.write(&rest[..end], out);
+                *left = left.saturating_sub(out.len() - before);
                 *rest = &rest[end..];
             }
             c if is_ours(c) => {}
-            c => {
-                if out.len() < LONGEST {
-                    out.push(c);
-                }
-            }
+            c => write(c.encode_utf8(&mut [0; 4]), out, left),
         }
     }
 }
 
 /// Everything after [`OPEN`], its [`CLOSE`] included.
-fn message(rest: &mut &str, lang: &Catalog, depth: usize, out: &mut String) {
+fn message(rest: &mut &str, lang: &Catalog, depth: usize, out: &mut String, left: &mut usize) {
     let end = rest.find([PLACE, CLOSE]).unwrap_or(rest.len());
     let head = &rest[..end];
     *rest = &rest[end..];
@@ -294,11 +320,10 @@ fn message(rest: &mut &str, lang: &Catalog, depth: usize, out: &mut String) {
             n = Style::number(rest);
         }
         let mut value = String::new();
-        plain(rest, lang, depth, &mut value, &mut |c| c == PLACE || c == CLOSE);
-        with.push((place, value));
-    }
-    if out.len() >= LONGEST {
-        return;
+        plain(rest, lang, depth, &mut value, left, &mut |c| c == PLACE || c == CLOSE);
+        if with.len() < PLACES {
+            with.push((place, value));
+        }
     }
     let (context, text) = match head.split_once(CONTEXT) {
         Some((c, t)) => (Some(c), t),
@@ -310,8 +335,8 @@ fn message(rest: &mut &str, lang: &Catalog, depth: usize, out: &mut String) {
     };
     if text.contains(is_ours) {
         // Damaged on the way.
-        put_in(&text.replace(is_ours, ""), &with, out);
+        put_in(&text.replace(is_ours, ""), &with, out, left);
     } else {
-        put_in(&text, &with, out);
+        put_in(&text, &with, out, left);
     }
 }
