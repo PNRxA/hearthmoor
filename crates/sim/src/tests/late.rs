@@ -330,7 +330,7 @@ fn the_hearth_tree_ends_an_era_and_the_world_goes_on() {
     sim.civs[1].protected_until = u64::MAX;
     sim.civs[0].met.clear();
     sim.civs[1].met.clear();
-    sim.chronicle(Some(A), ChronicleKind::Feast, "Ash held a feast.");
+    sim.chronicle(Some(A), ChronicleKind::Feast, "Ash held a feast.".into());
     run(&mut sim, 125);
     assert_eq!(
         sim.chronicle_for(Z).lines.len(),
@@ -399,9 +399,9 @@ fn the_chronicle_stays_small() {
         sim.tick = n * 2 * MINUTE;
         sim.civs[0].pop = n as u32;
         sim.chronicle_step();
-        sim.chronicle(Some(A), ChronicleKind::Governor, "Somebody arrived.");
+        sim.chronicle(Some(A), ChronicleKind::Governor, "Somebody arrived.".into());
     }
-    sim.chronicle(Some(A), ChronicleKind::Era, "It ended.");
+    sim.chronicle(Some(A), ChronicleKind::Era, "It ended.".into());
     let told = sim.chronicle_for(A);
     assert!(told.events.len() <= 400 && told.events.last().unwrap().kind == ChronicleKind::Era);
     let line = &told.lines[0];

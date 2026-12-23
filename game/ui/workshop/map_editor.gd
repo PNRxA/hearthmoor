@@ -102,8 +102,7 @@ func _build_bar() -> void:
 	var menu := Ui.button("", "menu", open_menu, "IconButton")
 	Ui.tip(menu, Ui.keyed.bind(Say.t("Menu ({back})\nSave, share, change the name, or go back to the Workshop.")))
 	_name = Ui.label("", "Head")
-	_name.clip_text = true
-	_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	Ui.clip(_name)
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_undo = Ui.button("", "workshop/undo", undo, "IconButton")
 	Ui.tip(_undo, Say.t("Undo (Ctrl + Z)"))
@@ -126,8 +125,7 @@ func _build_right() -> void:
 	_root.add_child(small)
 	_checks_head = Ui.button("...", "check", _toggle_checks, "SmallButton")
 	_checks_head.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_checks_head.clip_text = true
-	_checks_head.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	Ui.clip(_checks_head)
 	# Where there is little room, the land comes first.
 	_checks_open = Ui.screen().x >= Ui.em(760.0)
 	_checks_head.add_theme_constant_override("icon_max_width", 16)

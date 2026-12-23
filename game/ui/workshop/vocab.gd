@@ -175,7 +175,7 @@ static func field(spec: Array, box: Dictionary, change: Callable) -> Control:
 static func option(all: Array[Array], now: String, done: Callable) -> OptionButton:
 	var o := OptionButton.new()
 	o.focus_mode = Control.FOCUS_ACCESSIBILITY
-	o.clip_text = true
+	Ui.clip(o)
 	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	o.add_theme_constant_override("icon_max_width", 16)
 	Ui.sounds(o)

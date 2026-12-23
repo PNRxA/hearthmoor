@@ -46,14 +46,14 @@ func _fill() -> void:
 				realm = str(c["name"])
 		h.add_child(crest)
 		var name := Ui.label(str(p["name"]))
-		name.clip_text = true
+		Ui.clip(name)
 		name.custom_minimum_size.x = 130
 		h.add_child(name)
 		var host := Ui.img(Ui.icon("host"), 16)
 		host.modulate.a = 1.0 if bool(p["host"]) else 0.0
 		h.add_child(host)
 		var r := Ui.label(realm, "Muted")
-		r.clip_text = true
+		Ui.clip(r)
 		r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(r)
 		var ms := int(p["ping_ms"])

@@ -350,18 +350,12 @@ impl Sim {
         Season::ALL[(self.tick / TICKS_PER_SEASON % 4) as usize]
     }
 
-    fn tell(&mut self, civ: CivId, kind: NoticeKind, text: impl Into<String>, at: Option<TilePos>) {
+    fn tell(&mut self, civ: CivId, kind: NoticeKind, text: String, at: Option<TilePos>) {
         self.notice(Audience::Civ(civ), kind, text, at);
     }
-    fn notice(&mut self, who: Audience, kind: NoticeKind, text: impl Into<String>, at: Option<TilePos>) {
-        self.push_event(SimEvent::Notice(
-            who,
-            Notice {
-                kind,
-                text: text.into(),
-                at,
-            },
-        ));
+    /// The text is a `String` and not a `&str`, so that nobody passes a bare `mark!`: players would read it in English. See [`known`].
+    fn notice(&mut self, who: Audience, kind: NoticeKind, text: String, at: Option<TilePos>) {
+        self.push_event(SimEvent::Notice(who, Notice { kind, text, at }));
     }
     /// Like [`Self::tell`], but at most once per `secs` for each kind of nag.
     fn nag(&mut self, civ: CivId, nag: Nag, secs: u64, kind: NoticeKind, text: String, at: Option<TilePos>) {

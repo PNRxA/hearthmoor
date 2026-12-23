@@ -12,6 +12,11 @@ const CATEGORIES := {
 ## Walls are drawn as a line with their own tool; towns are founded by settlers.
 const NOT_CARDS: Array[String] = ["wall", "town_center"]
 
+## On a card: its picture, the space beside that and the one all around.
+const PICTURE := 32
+const GAP := 4
+const MARGIN := 6
+
 var open_category := ""
 var _hud: Hud
 var _tray: PanelContainer
@@ -210,52 +215,73 @@ func _fit() -> void:
 		return
 	var s := Ui.screen()
 	var card := _size()
+	for b: Button in _cards.values():
+		b.custom_minimum_size = card
 	var columns := clampi(int((_hud.free_width() - 12.0) / (card.x + 4.0)), 2, 6)
 	columns = mini(columns, maxi(2, _cards.size()))
 	var rows := ceili(float(_cards.size()) / columns)
 	var h := rows * (card.y + 4.0) - 4.0
 	var room := s.y - 190.0 - HintBar.room()
 	var bar := 24.0 if h > room else 0.0
+	# Left to itself, the scroll bar of a drawer that is only just growing takes the room of a column, and then stays for want of it.
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if h > room else ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	_scroll.custom_minimum_size = Vector2(columns * (card.x + 4.0) - 4.0 + bar, minf(h, room))
 	_tray.reset_size()
 
 
-static func _size() -> Vector2:
-	return Vector2(Ui.em(167.0), Ui.em(50.0))
+## Of every card: wide enough for the longest text on one of them, as long as two fit side by side. What is needed counts even once it is
+## known, or the cards would jump about.
+func _size() -> Vector2:
+	var wide := 0.0
+	for id: String in _cards:
+		var name: Label = (_cards[id] as Button).get_meta("name")
+		var row := name.get_parent() as Control
+		var tech := str(Db.tech(str(Db.building(id).get("tech"))).get("name", ""))
+		wide = maxf(wide, maxf(_width(name, name.text) + row.get_combined_minimum_size().x - name.get_combined_minimum_size().x, _width(name, tech)))
+	var most := floorf((_hud.free_width() - 12.0) / 2.0) - 4.0
+	return Vector2(maxf(Ui.em(167.0), minf(ceilf(wide) + PICTURE + GAP + 2.0 * MARGIN + 1.0, most)), Ui.em(50.0))
+
+
+static func _width(label: Label, text: String) -> float:
+	return label.get_theme_font("font").get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
 
 
 func _card(d: Dictionary, key: String) -> Button:
 	var id := str(d["id"])
 	var b := Ui.button("", "", _place.bind(id), "CardButton")
-	b.custom_minimum_size = _size()
 	var name := Ui.label(str(d["name"]).trim_prefix("The "), "Ink")
-	name.clip_text = true
-	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	Ui.clip(name)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var cost := Tokens.new(true).compact()
 	cost.size_flags_horizontal = Control.SIZE_FILL
 	cost.clip_contents = true
 	var why := Ui.label("", "Ink")
-	why.clip_text = true
-	why.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	Ui.clip(why)
 	var top := Ui.hbox(2, [name])
 	if not key.is_empty() and Settings.on("hints") and not Pad.on:
 		top.add_child(Ui.label(key, "InkMuted"))
-	var locked := Ui.hbox(4, [Ui.img(Ui.icon("lock"), 16), why])
 	why.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var v := Ui.vbox(-1, [top, cost, locked])
+	var v := Ui.vbox(-1, [top, cost, why])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var pic := Ui.img(Ui.icon("building/" + id), 32)
-	var h := Ui.hbox(5, [pic, v])
-	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 7)
+	var pic := Ui.img(Ui.icon("building/" + id), PICTURE)
+	# On the picture, where it leaves the words their room.
+	var lock := Ui.img(Ui.icon("lock"), 16)
+	lock.set_anchors_preset(Control.PRESET_CENTER)
+	lock.offset_left = 2.0
+	lock.offset_right = 18.0
+	lock.offset_top = 2.0
+	lock.offset_bottom = 18.0
+	pic.add_child(lock)
+	var h := Ui.hbox(GAP, [pic, v])
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, MARGIN)
 	b.add_child(h)
 	b.set_meta("cost", cost)
 	b.set_meta("why", why)
-	b.set_meta("locked", locked)
+	b.set_meta("lock", lock)
+	b.set_meta("name", name)
 	b.set_meta("pic", pic)
 	b.accessibility_name = str(d["name"])
-	b.accessibility_description = Ui.spoken(str(d.get("desc", "")))
 	Ui.tip(b, Tips.building.bind(id))
 	return b
 
@@ -271,17 +297,22 @@ func _refresh() -> void:
 		var cost: Tokens = b.get_meta("cost")
 		var why: Label = b.get_meta("why")
 		cost.visible = reason.is_empty()
-		(b.get_meta("locked") as Control).visible = not reason.is_empty()
+		why.visible = not reason.is_empty()
+		(b.get_meta("lock") as Control).visible = why.visible
 		if reason.is_empty():
 			cost.set_cost(d["cost"] as Dictionary)
 			cost.custom_minimum_size.x = 0.0
 		else:
-			why.text = reason
+			# The padlock says that it is needed, and there is little room.
+			var tech: String = Game.building_missing_tech(id)
+			why.text = reason if tech.is_empty() else Db.label("techs", tech)
 		var state := reason + str(afford)
 		if _last.get(id) != state:
 			_last[id] = state
 			b.disabled = not reason.is_empty()
-			(b.get_meta("pic") as TextureRect).modulate = Color(0.55, 0.52, 0.6, 0.8) if b.disabled else Color.WHITE
+			var about := Ui.spoken(str(d.get("desc", "")))
+			b.accessibility_description = about if reason.is_empty() else Say.sentences([Say.stop(reason), about])
+			(b.get_meta("pic") as TextureRect).self_modulate = Color(0.55, 0.52, 0.6, 0.8) if b.disabled else Color.WHITE
 
 
 func _place(id: String) -> void:

@@ -31,7 +31,7 @@ func _fill() -> void:
 	for s in saves:
 		var id := str(s["name"])
 		var name := Ui.label(id)
-		name.clip_text = true
+		Ui.clip(name)
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var play := Ui.button(Say.t("Play"), "", func() -> void: _menu.start_solo.emit(id, {"online": _online.is_on()}), "SmallButton")
 		var sure := _confirm == id

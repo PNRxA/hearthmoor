@@ -7,6 +7,7 @@ var _id := -1
 var _focus: Button
 var _studs: HBoxContainer
 var _bar: Meter
+var _idle: Label
 var _rank := -1
 
 
@@ -21,6 +22,8 @@ func _init(hud: Hud) -> void:
 	_bar = Meter.new(16, "gold")
 	add_child(Ui.hbox(8, [_focus, _studs]))
 	add_child(_bar)
+	_idle = Ui.para(Say.t("The hall has time for a project"), "")
+	add_child(_idle)
 
 
 func show_town(id: int) -> void:
@@ -38,8 +41,12 @@ func show_town(id: int) -> void:
 		_studs.add_child(Life.studs(_rank, 5))
 	_studs.visible = known
 	var busy: Variant = t["work"]
-	_bar.set_value(float((busy as Dictionary)["progress"]) if busy != null else 0.0)
-	_bar.caption = Life.work_name(str((busy as Dictionary)["id"]), id) if busy != null else Say.t("The hall has time for a project")
+	_bar.visible = busy != null
+	# With large letters on a small screen, the tip says it.
+	_idle.visible = busy == null and Ui.screen().y >= Ui.em(400.0)
+	if busy != null:
+		_bar.set_value(float((busy as Dictionary)["progress"]))
+		_bar.caption = Life.work_name(str((busy as Dictionary)["id"]), id)
 
 
 func _open() -> void:
@@ -49,5 +56,7 @@ func _open() -> void:
 
 func _tip() -> String:
 	var g := Life.governor_of(_id)
-	var t := Say.t("Town affairs\nIts focus, its hall and its works.")
+	var t: String = Say.t("Town affairs\nIts focus, its hall and its works.")
+	if (Life.town(_id) as Dictionary).get("work") == null:
+		t += "\n---\n" + Say.t("The hall has time for a project")
 	return t + ("" if g.is_empty() else "\n---\n[i governor] " + Say.t("{name} governs here.", {name = g["name"]}))

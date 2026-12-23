@@ -36,8 +36,7 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 6)
 	_portrait = Ui.hbox(0)
 	_name = Ui.label("", "Head")
-	_name.clip_text = true
-	_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	Ui.clip(_name)
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var close := Ui.button("", "close", func() -> void: _hud.view.clear_selection(), "SmallButton")
 	close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -171,7 +170,7 @@ func _fill_facts(d: Dictionary) -> void:
 		var names := Say.many(bonds.map(func(b: Dictionary) -> String: return str((b["families"] as Array)[1])))
 		var line := _fact("feud" if feud else "friends", Say.t("Not speaking to: {names}", {names = names}) if feud else Say.t("Close to: {names}", {names = names}),
 			"%s\n%s" % [Say.t("Feuds") if feud else Say.t("Friends"), "\n".join(bonds.map(Folk.bond_line))])
-		(line.get_child(1) as Label).clip_text = true
+		Ui.clip((line.get_child(1) as Label))
 		(line.get_child(1) as Label).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_facts.add_child(line)
 

@@ -30,11 +30,11 @@ impl Head {
     }
 }
 
-fn name(n: impl Into<String>) -> Fills {
-    vec![("name", n.into())]
+fn name(n: String) -> Fills {
+    vec![("name", n)]
 }
-fn thing(n: impl Into<String>) -> Fills {
-    vec![("thing", n.into())]
+fn thing(n: String) -> Fills {
+    vec![("thing", n)]
 }
 
 impl Sim {
@@ -267,7 +267,7 @@ impl Sim {
             let town = b.town;
             match civ.life.governors.iter().find(|g| g.town == Some(town)) {
                 Some(g) if g.own.as_ref().is_none_or(|o| o.id != p.id) => {
-                    h.about(Cue::Governor, 5.0, name(g.name()));
+                    h.about(Cue::Governor, 5.0, name(g.name().into()));
                 }
                 None if civ.age >= Age::Bronze => {
                     h.about(Cue::NoGovernor, 2.0, vec![("town", self.hall_name(town))]);

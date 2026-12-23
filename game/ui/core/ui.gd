@@ -326,6 +326,9 @@ func key(action: String) -> String:
 	return Bindings.key_name(keys[0]) if not keys.is_empty() else ""
 
 
+## Nobody sees this sign. `plain` puts it into what players have written, and there `keyed` finds nothing to fill in.
+const NOT_A_KEY := "\u2060"
+
 var _either := RegEx.create_from_string("(?s)<<(.*?)\\|(.*?)>>")
 var _action := RegEx.create_from_string("\\{([a-z_0-9]+)\\}")
 
@@ -336,7 +339,7 @@ func keyed(text: String) -> String:
 	if text.contains("<<"):
 		text = _either.sub(text, "$2" if Pad.on else "$1", true)
 	if not text.contains("{"):
-		return text
+		return text.replace(NOT_A_KEY, "")
 	var out := ""
 	var at := 0
 	for m in _action.search_all(text):
@@ -345,7 +348,7 @@ func keyed(text: String) -> String:
 		out += Pad.mark(id) if InputMap.has_action(id) or id == "cam" else m.get_string()
 		at = m.get_end()
 	# An action without a button leaves an empty pair of brackets behind.
-	return (out + text.substr(at)).replace(" ()", "")
+	return (out + text.substr(at)).replace(" ()", "").replace(NOT_A_KEY, "")
 
 
 # --- Builders -------------------------------------------------------------
@@ -356,6 +359,12 @@ func label(text: String, variation := "") -> Label:
 	l.theme_type_variation = variation
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
+
+
+## Text that may be cut where there is no room for it, and shows that it is.
+func clip(c: Control) -> void:
+	c.set("clip_text", true)
+	c.set("text_overrun_behavior", TextServer.OVERRUN_TRIM_ELLIPSIS)
 
 
 ## A label that wraps to the width it is given.
@@ -611,6 +620,6 @@ func known_lines(text: String) -> String:
 	return "\n".join(out)
 
 
-## Player text is shown inside BBCode, so brackets must be made harmless.
+## Player text is shown inside BBCode, so brackets must be made harmless, and what looks like the name of a key as well.
 func plain(text: String) -> String:
-	return text.replace("[", "[lb]")
+	return text.replace("[", "[lb]").replace("{", "{" + NOT_A_KEY).replace("<<", "<%s<" % NOT_A_KEY).replace(">>", ">%s>" % NOT_A_KEY)

@@ -112,7 +112,7 @@ impl Mod {
                 Err(p) => problems.extend(p),
             }
         }
-        speech::keep_own(&mut m.speech, m.tables.values());
+        speech::keep_own(&mut m.speech, &m.tables);
         if problems.is_empty() {
             // By itself, to see whether everything in it makes sense.
             problems = compile(&[&m], None, &Pen::dry()).err().unwrap_or_default();

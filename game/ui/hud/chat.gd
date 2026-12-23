@@ -144,7 +144,7 @@ func _render() -> void:
 		var l := _log[i]
 		if not is_open and now - int(l["at"]) > LINGER * 1000.0:
 			continue
-		var tag := "" if str(l["channel"]) == "world" else "(%s) " % NAMES.get(l["channel"], "")
+		var tag := "" if str(l["channel"]) == "world" else "(%s) " % _heard_by(CHANNELS.find(str(l["channel"])))
 		out.append("%s %s" % [Ui.colored(tag + Ui.plain(str(l["from"])) + ":", Ui.banner(int(l["color"]), 3)),
 			Ui.colored(Ui.plain(str(l["text"])), COLORS.get(l["channel"], Ui.CREAM) as Color)])
 	_panel.visible = not out.is_empty() or is_open

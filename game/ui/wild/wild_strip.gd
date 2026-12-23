@@ -43,7 +43,7 @@ func _build() -> void:
 	for i in _list.size():
 		var icon := Ui.img(null, 32)
 		var name := Ui.label("", "Gold")
-		name.clip_text = true
+		Ui.clip(name)
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var clock := Ui.label("")
 		var note := Ui.para("")

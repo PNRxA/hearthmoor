@@ -73,7 +73,7 @@ func _card(n: Dictionary) -> Control:
 	b.set_meta("nav_id", "person %d" % int(n["id"]))
 	var titles := Say.many((n["fame"] as Array).map(func(f: String) -> String: return Db.label("fame", f)))
 	var name := Ui.label(Say.many([n["name"], int(n["age"])]), "Head")
-	name.clip_text = true
+	Ui.clip(name)
 	var words := Ui.vbox(0, [name])
 	if not titles.is_empty():
 		words.add_child(Ui.para(titles, "Amber"))

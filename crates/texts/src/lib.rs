@@ -77,7 +77,8 @@ pub fn collect() -> (File, Vec<String>) {
         walk(&root.join(folder), &mut files);
     }
     files.sort();
-    let mut asked = Vec::new();
+    let (mut asked, mut bare) = (Vec::new(), Vec::new());
+    let looks = gd::looks(&fs::read_to_string(root.join("game/ui/core/theme_builder.gd")).unwrap_or_default());
     for path in files {
         let name = path.strip_prefix(&root).expect("it was found there");
         let name = name.to_string_lossy().replace('\\', "/");
@@ -92,8 +93,22 @@ pub fn collect() -> (File, Vec<String>) {
             continue;
         }
         let (found, trouble) = match path.extension().and_then(|e| e.to_str()) {
-            Some("rs") => rust::texts(&source),
+            Some("rs") => {
+                // Everything that the world says to players comes from here. Elsewhere there are logs and errors for developers.
+                if name.starts_with("crates/sim/") {
+                    bare.extend(rust::bare(&source).into_iter().map(|b| (name.clone(), b)));
+                }
+                rust::texts(&source)
+            }
             _ => {
+                if !name.ends_with("theme_builder.gd") {
+                    bare.extend(gd::bare(&source, &looks).into_iter().map(|b| (name.clone(), b)));
+                }
+                if !name.ends_with("core/ui.gd") {
+                    let clipped = gd::clipped(&source).into_iter();
+                    let how = "clip_text cuts a text without a sign. Use Ui.clip";
+                    all.trouble.extend(clipped.map(|line| format!("{name}:{line}: {how}")));
+                }
                 asked.extend(gd::contexts(&source).into_iter().map(|c| (name.clone(), c)));
                 gd::texts(&source)
             }
@@ -109,6 +124,26 @@ pub fn collect() -> (File, Vec<String>) {
                 .push(format!("{name}:{line}: no text has the context {context:?}"));
         }
     }
+    // Lines of a table are texts of their own.
+    let mut known: BTreeSet<&str> = BTreeSet::new();
+    for e in &all.entries {
+        known.extend(
+            [e.text.as_str()]
+                .into_iter()
+                .chain(e.many.as_deref())
+                .chain(e.context.as_deref()),
+        );
+    }
+    let forgotten = bare.into_iter().filter(|(_, (_, text))| {
+        let lines = text.contains('\n') && text.split('\n').all(|l| l == "---" || known.contains(l));
+        !lines && !known.contains(text.as_str())
+    });
+    let forgotten: Vec<String> = forgotten
+        .map(|(name, (line, text))| {
+            format!("{name}:{line}: players would read {text:?} in English. Use Say, or say! in Rust")
+        })
+        .collect();
+    all.trouble.extend(forgotten);
     examples(&root, &mut all);
     let mut entries = vec![Entry {
         said: vec![

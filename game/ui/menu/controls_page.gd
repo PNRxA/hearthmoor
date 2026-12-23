@@ -101,7 +101,7 @@ func _add(id: String) -> void:
 	cells.append(pad)
 	for b in cells:
 		b.custom_minimum_size = Vector2(_cell(), Ui.em(30.0))
-		b.clip_text = true
+		Ui.clip(b)
 	var undo := Ui.button("", "repair", func() -> void:
 		Bindings.reset(id)
 		refresh(), "SmallButton")

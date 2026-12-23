@@ -1015,7 +1015,7 @@ msgstr "Herdbaum"
 #. About the building "The Hearth Tree".
 #: crates/content
 msgid "The oldest dream of the first settlers, grown at last. Completing it wins the age for its people."
-msgstr "Der älteste Traum der ersten Siedler, endlich gewachsen. Wer ihn vollendet, gewinnt das Zeitalter für sein Volk."
+msgstr "Der älteste Traum der ersten Siedler, endlich gewachsen. Wer ihn vollendet, gewinnt die Ära für sein Volk."
 
 #: crates/content
 msgctxt "house"
@@ -3894,7 +3894,7 @@ msgstr "der Geduldige Stein"
 #: crates/content
 msgctxt "faith, in a sentence"
 msgid "the Wider Sky"
-msgstr "der Weitere Himmel"
+msgstr "der Weite Himmel"
 
 #: crates/content
 msgctxt "faith"
@@ -3974,7 +3974,7 @@ msgstr "Der Hügel ist auch unterwegs."
 #: crates/content
 msgctxt "faith"
 msgid "The Wider Sky"
-msgstr "Der Weitere Himmel"
+msgstr "Der Weite Himmel"
 
 #. About the faith "The Wider Sky".
 #: crates/content
@@ -4636,7 +4636,7 @@ msgstr "Feilsche"
 #. The story "The Merchant's Offer": what the answer "Haggle" does.
 #: crates/content
 msgid "Even odds: a bargain or a slammed door"
-msgstr "Halbe-halbe: ein Schnäppchen oder eine zugeschlagene Tür"
+msgstr "Fünfzig zu fünfzig: ein Schnäppchen oder eine zugeschlagene Tür"
 
 #. The story "The Merchant's Offer": a button.
 #: crates/content
@@ -4869,7 +4869,7 @@ msgstr "Gib dem Lauten recht"
 #. The story "Two Inventors, One Idea": what the answer "Back the loud one" does.
 #: crates/content
 msgid "Even odds: 25 tools, or a hole in a roof"
-msgstr "Halbe-halbe: 25 Werkzeug oder ein Loch im Dach"
+msgstr "Fünfzig zu fünfzig: 25 Werkzeug oder ein Loch im Dach"
 
 #. The story "Two Inventors, One Idea": a button.
 #: crates/content
@@ -5273,7 +5273,7 @@ msgstr "Lass die Ziege entscheiden"
 #. The story "A Goat Crosses the Border": what the answer "Let the goat decide" does.
 #: crates/content
 msgid "Even odds"
-msgstr "Halbe-halbe"
+msgstr "Fünfzig zu fünfzig"
 
 #: crates/content
 msgctxt "story"
@@ -5326,7 +5326,7 @@ msgstr "Gefangen im Heu"
 #. The story "The Prisoner".
 #: crates/content
 msgid "Your patrol has caught an enemy officer asleep in a hay cart. The officer has asked for breakfast."
-msgstr "Deine Patrouille hat jemanden vom feindlichen Offizierskorps schlafend in einem Heuwagen erwischt. Es wird um Frühstück gebeten."
+msgstr "Deine Patrouille hat einen feindlichen Offizier erwischt, schlafend in einem Heuwagen. Der Offizier bittet um Frühstück."
 
 #. The story "The Prisoner": a button.
 #: crates/content
@@ -5447,7 +5447,7 @@ msgstr "Setz sie an einen Tisch"
 #. The story "Two Chairs": what the answer "Seat them together at supper" does.
 #: crates/content
 msgid "Even odds: friends, or soup on the ceiling"
-msgstr "Halbe-halbe: Freundschaft oder Suppe an der Decke"
+msgstr "Fünfzig zu fünfzig: Freundschaft oder Suppe an der Decke"
 
 #: crates/content
 msgctxt "story"
@@ -5457,7 +5457,7 @@ msgstr "Das fehlende Silber"
 #. The story "The Missing Silver".
 #: crates/content
 msgid "The accounts of one of your towns are short by a small and very specific amount. The governor says it was the cat."
-msgstr "In der Kasse einer deiner Städte fehlt ein kleiner und sehr genauer Betrag. Vom Statthalter heißt es, es war die Katze."
+msgstr "In der Kasse einer deiner Städte fehlt ein kleiner und sehr genauer Betrag. Der Statthalter sagt, es war die Katze."
 
 #. The story "The Missing Silver": a button.
 #: crates/content
@@ -5581,7 +5581,7 @@ msgstr "Geh ihnen entgegen"
 #. The story "Wolves at the Treeline": what the answer "Go out and meet them" does.
 #: crates/content
 msgid "Even odds: 80 food, or two graves"
-msgstr "Halbe-halbe: 80 Nahrung oder zwei Gräber"
+msgstr "Fünfzig zu fünfzig: 80 Nahrung oder zwei Gräber"
 
 #. The story "Wolves at the Treeline": a button.
 #: crates/content
@@ -5705,7 +5705,7 @@ msgstr "Sie singen gleichzeitig"
 #. The story "Two Hymns, One Hall": what the answer "Let them sing at once" does.
 #: crates/content
 msgid "Even odds: +80 culture, or a headache"
-msgstr "Halbe-halbe: +80 Kultur oder Kopfschmerzen"
+msgstr "Fünfzig zu fünfzig: +80 Kultur oder Kopfschmerzen"
 
 #. The story "Two Hymns, One Hall": a button.
 #: crates/content
@@ -5766,7 +5766,7 @@ msgstr "Spion, aber ehrlich"
 #. The story "The Honest Spy".
 #: crates/content
 msgid "A stranger has asked to see you, sat down, and explained that they have been spying on you since spring. They feel bad about it."
-msgstr "Jemand Unbekanntes wollte dich sprechen, hat sich hingesetzt und erklärt, dich seit dem Frühling auszuspionieren. Das schlechte Gewissen ist groß."
+msgstr "Ein Fremder wollte dich sprechen, hat sich hingesetzt und erklärt, dass er dich seit dem Frühling ausspioniert. Er hat ein schlechtes Gewissen."
 
 #. The story "The Honest Spy": a button.
 #: crates/content
@@ -6031,7 +6031,7 @@ msgstr "Erst einmal durchsehen"
 #. The story "What the River Left": what the answer "Look through it first" does.
 #: crates/content
 msgid "Even odds: 70 gold, or a very old boot"
-msgstr "Halbe-halbe: 70 Gold oder ein sehr alter Stiefel"
+msgstr "Fünfzig zu fünfzig: 70 Gold oder ein sehr alter Stiefel"
 
 #. The story "What the River Left": a button.
 #: crates/content
@@ -6176,7 +6176,7 @@ msgstr "Der Laternenhirsch"
 #. The story "The Lantern Stag".
 #: crates/content
 msgid "Your scouts have followed the lights into the oldest part of the wood. The white stag is standing in a clearing, waiting to hear what you want."
-msgstr "Deine Späher sind den Lichtern in den ältesten Teil des Waldes gefolgt. Der weiße Hirsch steht auf einer Lichtung und wartet darauf, was du willst."
+msgstr "Deine Späher sind den Lichtern in den ältesten Teil des Waldes gefolgt. Der weiße Hirsch steht auf einer Lichtung und wartet ab, was du von ihm willst."
 
 #. The story "The Lantern Stag": a button.
 #. The story "The Alderman": a button.
@@ -6833,7 +6833,7 @@ msgstr "Gründe ein Dorf und halte es warm."
 #. The scenario "First Hearth": what is special.
 #: crates/content
 msgid "None. This once."
-msgstr "Keiner. Dieses eine Mal."
+msgstr "Nichts. Dieses eine Mal."
 
 #: crates/content
 #: game/ui/workshop/scenario_editor.gd
@@ -7014,7 +7014,7 @@ msgstr "Dürre"
 #. About the danger "Drought".
 #: crates/content
 msgid "No rain, low wells and farms that crackle. Woods burn easily while it lasts."
-msgstr "Kein Regen, niedrige Brunnen und Felder, die knistern. Solange sie dauert, brennen Wälder leicht."
+msgstr "Kein Regen, kaum Wasser in den Brunnen und Felder, die knistern. Solange sie dauert, brennen Wälder leicht."
 
 #. The danger "Drought" is coming.
 #: crates/content
@@ -9855,7 +9855,7 @@ msgstr "Die Erbse steckte im Ärmel, und zwar in dem von {name}. Der Mann lachte
 #. The scene "The Walking Market", after "Play the man with three cups": it went badly. {name} is a hero, of any gender.
 #: crates/content
 msgid "The pea was in {name}'s own ear, and had been for some time. His cousin had the purse. There was a scuffle."
-msgstr "Die Erbse steckte im Ohr, und zwar in dem von {name}, und das schon eine Weile. Den Geldbeutel hatte sein Vetter. Es gab ein Gerangel."
+msgstr "Die Erbse steckte im Ohr, und zwar in dem von {name}, und das schon eine Weile. Den Geldbeutel hatte der Vetter des Mannes mit den Bechern. Es gab ein Gerangel."
 
 #. The scene "The Walking Market": a button.
 #: crates/content
@@ -11767,7 +11767,7 @@ msgstr "Wir haben jetzt eine Heilerhütte. Ich war wegen des Knies da und weiß 
 #. Somebody thinks this. What it is about: new healer. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "There is a healer down the road. I feel better just knowing which door it is."
-msgstr "Die Straße hinunter wird jetzt geheilt. Mir geht es schon besser, weil ich weiß, welche Tür es ist."
+msgstr "Ein Stück die Straße hinunter gibt es jetzt eine Heilerhütte. Mir geht es schon besser, nur weil ich weiß, welche Tür es ist."
 
 #. Somebody thinks this. What it is about: new baths. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -15845,7 +15845,7 @@ msgstr "Die Debatte, ob die Brücke eine Brücke ist oder ein breites Brett, wur
 #. Small news in the newspaper.
 #: crates/content
 msgid "The largest marrow of the season has been measured by three people, with three results."
-msgstr "Der größte Kürbis der Jahreszeit wurde von drei Leuten gemessen, mit drei Ergebnissen."
+msgstr "Der größte Kürbis der Saison wurde von drei Leuten gemessen, mit drei Ergebnissen."
 
 #. Small news in the newspaper.
 #: crates/content
@@ -15870,7 +15870,7 @@ msgstr "Die Katze im Kornspeicher hat Junge bekommen. Es gibt keine Mäuse mehr 
 #. Small news in the newspaper.
 #: crates/content
 msgid "A stranger asked the way to somewhere better, and was told that there was nowhere."
-msgstr "Jemand Fremdes fragte nach dem Weg an einen besseren Ort und erfuhr, dass es keinen gibt."
+msgstr "Ein Fremder fragte nach dem Weg an einen besseren Ort und erfuhr, dass es keinen gibt."
 
 #. Small news in the newspaper.
 #: crates/content
@@ -16200,17 +16200,17 @@ msgstr "Wetter: dunkel, mit Aussicht auf Suppe."
 #. In the newspaper: births, weddings, deaths and newcomers, when there was only one.
 #: crates/content
 msgid "Born this season: one, and loud enough for several."
-msgstr "Diese Jahreszeit geboren: ein Kind, laut genug für mehrere."
+msgstr "In dieser Jahreszeit geboren: ein Kind, laut genug für mehrere."
 
 #. In the newspaper: births, weddings, deaths and newcomers, when there was only one.
 #: crates/content
 msgid "Born this season: one. Everybody has been to look."
-msgstr "Diese Jahreszeit geboren: ein Kind. Alle waren schon da, um es anzusehen."
+msgstr "In dieser Jahreszeit geboren: ein Kind. Alle waren schon da, um es anzusehen."
 
 #. In the newspaper: births, weddings, deaths and newcomers, when there was only one.
 #: crates/content
 msgid "Born this season: one. The whole street is walking on tiptoe."
-msgstr "Diese Jahreszeit geboren: ein Kind. Die ganze Straße geht auf Zehenspitzen."
+msgstr "In dieser Jahreszeit geboren: ein Kind. Die ganze Straße geht auf Zehenspitzen."
 
 #. In the newspaper: births, weddings, deaths and newcomers, when there was only one.
 #: crates/content
@@ -16225,12 +16225,12 @@ msgstr "Von uns gegangen: ein Mensch. Bitte schaut in dem Haus mit der einen Lam
 #. In the newspaper: births, weddings, deaths and newcomers, when there was only one.
 #: crates/content
 msgid "Arrived by road: one, with a bag and a good many questions."
-msgstr "Auf der Straße angekommen: ein Mensch, mit einer Tasche und vielen Fragen."
+msgstr "Neu zugezogen: ein Mensch, mit einer Tasche und vielen Fragen."
 
 #. In the newspaper: births, weddings, deaths and newcomers, when there was only one.
 #: crates/content
 msgid "Arrived by road: one. Do say hello."
-msgstr "Auf der Straße angekommen: ein Mensch. Sagt ruhig Hallo."
+msgstr "Neu zugezogen: ein Mensch. Sagt ruhig Hallo."
 
 #. In the newspaper: births, weddings, deaths and newcomers, when there was only one.
 #: crates/content
@@ -16245,27 +16245,27 @@ msgstr "Geheiratet hat: ein Paar. Der Fiedler hatte an dem Tag frei."
 #. In the newspaper: births, weddings, deaths and newcomers. {n} is 2 or more. If your language has several forms for that, find words that fit all of them.
 #: crates/content
 msgid "Born this season: {n}. All of them loud."
-msgstr "Diese Jahreszeit geboren: {n}. Alle laut."
+msgstr "In dieser Jahreszeit geboren: {n}. Alle laut."
 
 #. In the newspaper: births, weddings, deaths and newcomers. {n} is 2 or more. If your language has several forms for that, find words that fit all of them.
 #: crates/content
 msgid "Born this season: {n}. Mothers well, fathers sitting down."
-msgstr "Diese Jahreszeit geboren: {n}. Mütter wohlauf, Väter sitzen."
+msgstr "In dieser Jahreszeit geboren: {n}. Mütter wohlauf, Väter sitzen."
 
 #. In the newspaper: births, weddings, deaths and newcomers. {n} is 2 or more. If your language has several forms for that, find words that fit all of them.
 #: crates/content
 msgid "Born this season: {n}. The cradle maker has taken on help."
-msgstr "Diese Jahreszeit geboren: {n}. Die Wiegenmacherei hat Leute eingestellt."
+msgstr "In dieser Jahreszeit geboren: {n}. Die Wiegenmacherei hat Leute eingestellt."
 
 #. In the newspaper: births, weddings, deaths and newcomers. {n} is 2 or more. If your language has several forms for that, find words that fit all of them.
 #: crates/content
 msgid "Born this season: {n}. Everybody has been told whose nose it is."
-msgstr "Diese Jahreszeit geboren: {n}. Alle wissen Bescheid, wessen Nase es ist."
+msgstr "In dieser Jahreszeit geboren: {n}. Alle wissen Bescheid, wessen Nase es ist."
 
 #. In the newspaper: births, weddings, deaths and newcomers. {n} is 2 or more. If your language has several forms for that, find words that fit all of them.
 #: crates/content
 msgid "Born this season: {n}. Please walk quietly on Second Street."
-msgstr "Diese Jahreszeit geboren: {n}. Bitte geht leise durch die Zweite Straße."
+msgstr "In dieser Jahreszeit geboren: {n}. Bitte geht leise durch die Zweite Straße."
 
 #. In the newspaper: births, weddings, deaths and newcomers. {n} is 2 or more. If your language has several forms for that, find words that fit all of them.
 #: crates/content
@@ -16310,22 +16310,22 @@ msgstr "Von uns gegangen: {n}. Ihre Witze behalten wir."
 #. In the newspaper: births, weddings, deaths and newcomers. {n} is 2 or more. If your language has several forms for that, find words that fit all of them.
 #: crates/content
 msgid "Arrived by road: {n}. Do say hello."
-msgstr "Auf der Straße angekommen: {n}. Sagt ruhig Hallo."
+msgstr "Neu zugezogen: {n}. Sagt ruhig Hallo."
 
 #. In the newspaper: births, weddings, deaths and newcomers. {n} is 2 or more. If your language has several forms for that, find words that fit all of them.
 #: crates/content
 msgid "Arrived by road: {n}. They have been told about the goose."
-msgstr "Auf der Straße angekommen: {n}. Von der Gans wurde ihnen erzählt."
+msgstr "Neu zugezogen: {n}. Von der Gans wurde ihnen erzählt."
 
 #. In the newspaper: births, weddings, deaths and newcomers. {n} is 2 or more. If your language has several forms for that, find words that fit all of them.
 #: crates/content
 msgid "Arrived by road: {n}. The kettle has been moved to the big stove."
-msgstr "Auf der Straße angekommen: {n}. Der Kessel steht jetzt auf dem großen Ofen."
+msgstr "Neu zugezogen: {n}. Der Kessel steht jetzt auf dem großen Ofen."
 
 #. In the newspaper: births, weddings, deaths and newcomers. {n} is 2 or more. If your language has several forms for that, find words that fit all of them.
 #: crates/content
 msgid "Arrived by road: {n}. Some of them brought chairs, which was thoughtful."
-msgstr "Auf der Straße angekommen: {n}. Manche brachten Stühle mit, das war aufmerksam."
+msgstr "Neu zugezogen: {n}. Manche brachten Stühle mit, das war aufmerksam."
 
 #. In the newspaper.
 #: crates/content
@@ -17639,6 +17639,10 @@ msgstr "Das ist keine Datei mit Übersetzungen: {why}."
 msgid "The file has to be called like the \"Language\" in its first lines."
 msgstr "Die Datei muss so heißen wie „Language“ in ihren ersten Zeilen."
 
+#: crates/mods/src/speech.rs
+msgid "This text has to stay in one line, like the one it translates."
+msgstr "Dieser Text muss in einer Zeile bleiben, wie der, den er übersetzt."
+
 #: crates/protocol/src/command.rs
 msgid "Not enough of this: {goods}"
 msgstr "Davon ist nicht genug da: {goods}"
@@ -18171,7 +18175,7 @@ msgstr "Die Leute dort haben nichts zu klagen"
 
 #: crates/sim/src/agents.rs
 msgid "Your traders know the way in"
-msgstr "Eure Händler kennen den Weg hinein"
+msgstr "Deine Händler kennen den Weg hinein"
 
 #: crates/sim/src/agents.rs
 msgid "The town is still counting its spoons"
@@ -18247,11 +18251,11 @@ msgstr "In {place} fehlt einem Gebäude ein Bolzen: {building}. Repariere es, de
 
 #: crates/sim/src/agents.rs
 msgid "{name} has been caught in {place}. {realm} asks {ransom} gold, or will let go once the novelty wears off."
-msgstr "{name} wurde in {place} erwischt. {realm} verlangt {ransom} Gold, oder lässt los, sobald der Reiz des Neuen vorbei ist."
+msgstr "{name} wurde in {place} erwischt. {realm} verlangt {ransom} Gold. Ohne Lösegeld ist {name} erst wieder frei, wenn der Reiz des Neuen vorbei ist."
 
 #: crates/sim/src/agents.rs
 msgid "{name}, an agent of {realm}, was found behind a curtain in {place}, and is in your cells."
-msgstr "{name}, im Auftrag von {realm}, steckte in {place} hinter einem Vorhang und sitzt jetzt in euren Zellen."
+msgstr "{name}, im Auftrag von {realm}, steckte in {place} hinter einem Vorhang und sitzt jetzt in deinen Zellen."
 
 #: crates/sim/src/agents.rs
 msgid "An agent of {realm} was caught in {place}."
@@ -18381,7 +18385,7 @@ msgstr "Dein erstes seiner Art ist fertig: {building}."
 
 #: crates/sim/src/construction.rs
 msgid "The Hearth Tree is in bloom. {name} has won the age for its people!"
-msgstr "Der Herdbaum blüht. {name} hat das Zeitalter für sein Volk gewonnen!"
+msgstr "Der Herdbaum blüht. {name} hat die Ära für sein Volk gewonnen!"
 
 #: crates/sim/src/construction.rs
 msgid "{name} has completed a wonder: {wonder}!"
@@ -18417,7 +18421,7 @@ msgstr "{deed}: {news}"
 
 #: crates/sim/src/deeds.rs
 msgid "Every great deed is done. {name} has won the age for its people!"
-msgstr "Alle Großen Taten sind vollbracht. {name} hat das Zeitalter für sein Volk gewonnen!"
+msgstr "Alle Großen Taten sind vollbracht. {name} hat die Ära für sein Volk gewonnen!"
 
 #: crates/sim/src/dilemma.rs
 msgid "{story}: your people await a decision."
@@ -18782,7 +18786,7 @@ msgstr "In den Ruinen ist gutes Werkzeug versteckt: +{n} Werkzeug."
 
 #: crates/sim/src/explore.rs
 msgid "The ruins are full of usable material: {goods}."
-msgstr "Die Ruinen sind voller brauchbarem Material: {goods}."
+msgstr "In den Ruinen liegt viel brauchbares Material: {goods}."
 
 #: crates/sim/src/explore.rs
 msgid "Survivors living in the ruins join you as militia."
@@ -18982,6 +18986,7 @@ msgstr "{reason}."
 
 #. a list as a sentence of its own.
 #: crates/sim/src/heroes/trips.rs
+#: game/ui/core/say.gd
 msgid "{things}."
 msgstr "{things}."
 
@@ -19113,7 +19118,7 @@ msgstr "Wasser wird eingeteilt"
 
 #: crates/sim/src/mods.rs
 msgid "Low wells"
-msgstr "Niedrige Brunnen"
+msgstr "Wenig Wasser im Brunnen"
 
 #: crates/sim/src/mods.rs
 msgid "Families looked after"
@@ -20006,7 +20011,7 @@ msgstr "Willkommen in {town_name}. {mins} Minuten lang rühren dich kein Reich u
 
 #: crates/sim/src/stories.rs
 msgid "The clerk has been sick on, twice, and is smiling. The child stays."
-msgstr "Die Schreibstube wurde zweimal vollgespuckt und lächelt. Das Kind bleibt."
+msgstr "Der Schreiber wurde zweimal vollgespuckt und lächelt. Das Kind bleibt."
 
 #: crates/sim/src/stories.rs
 msgid "The cooper and the weaver take the child home. They bring the spoon back, to be fair."
@@ -20182,11 +20187,11 @@ msgstr "Sie zahlen sofort und hatten offenbar mit mehr gerechnet: +100 Gold."
 
 #: crates/sim/src/stories.rs
 msgid "Over the second egg the officer corrects your map, out of professional pride."
-msgstr "Beim zweiten Ei wird deine Karte verbessert, aus reinem Berufsstolz."
+msgstr "Beim zweiten Ei verbessert der Offizier deine Karte, aus reinem Berufsstolz."
 
 #: crates/sim/src/stories.rs
 msgid "The officer is seen off with a loaf. The next day the arrows fly a little higher."
-msgstr "Man verabschiedet den Gast mit einem Laib Brot. Am nächsten Tag fliegen die Pfeile etwas höher."
+msgstr "Man verabschiedet den Offizier mit einem Laib Brot. Am nächsten Tag fliegen die Pfeile etwas höher."
 
 #: crates/sim/src/stories.rs
 msgid "Every name is cut deep enough to be found by hand: +60 culture."
@@ -20322,7 +20327,7 @@ msgstr "Sie danken herzlich und brechen auf, alle vierzig, nach Norden."
 
 #: crates/sim/src/stories.rs
 msgid "They start on the archives, know where everything is already, and label it: +110 knowledge."
-msgstr "Der erste Arbeitstag beginnt im Archiv, wo alles schon bekannt ist und nun beschriftet wird: +110 Wissen."
+msgstr "Der Spion fängt im Archiv an, weiß schon, wo alles liegt, und beschriftet es: +110 Wissen."
 
 #: crates/sim/src/stories.rs
 msgid "The letter is very polite. So is the answer, which arrives with a cheese."
@@ -20946,6 +20951,11 @@ msgstr "Städte, die ihm folgen, leben nach beiden Geboten. Reiche mit demselben
 msgctxt "something and what it is"
 msgid "{what}: {value}"
 msgstr "{what}: {value}"
+
+#. What somebody says or writes. Only the quotation marks change.
+#: game/ui/core/say.gd
+msgid "“{text}”"
+msgstr "„{text}“"
 
 #: game/ui/core/say.gd
 msgctxt "menu of a text field"
@@ -22164,6 +22174,10 @@ msgstr ""
 #: game/ui/heroes/roads_page.gd
 msgid "They leave in {time}."
 msgstr "Aufbruch in {time}."
+
+#: game/ui/heroes/roads_page.gd
+msgid "A friend"
+msgstr "Jemand aus deinem Freundeskreis"
 
 #: game/ui/heroes/roads_page.gd
 msgid "{who} would be glad of company."
@@ -24246,6 +24260,11 @@ msgstr "Einsatzort"
 msgid "In waiting"
 msgstr "In Wartestellung"
 
+#. Whoever governs this town already changes places with the one who is sent there.
+#: game/ui/life/court_page.gd
+msgid "{town} (swap)"
+msgstr "{town} (Tausch)"
+
 #: game/ui/life/court_page.gd
 msgid "Grant it"
 msgstr "Gewähren"
@@ -24342,16 +24361,16 @@ msgid "Take on for {n}"
 msgstr "Für {n} einstellen"
 
 #: game/ui/life/hall_strip.gd
+msgid "The hall has time for a project"
+msgstr "Das Rathaus hat Zeit für ein Vorhaben"
+
+#: game/ui/life/hall_strip.gd
 msgid "Known for: {focus}"
 msgstr "Bekannt für: {focus}"
 
 #: game/ui/life/hall_strip.gd
 msgid "Choose a focus"
 msgstr "Schwerpunkt wählen"
-
-#: game/ui/life/hall_strip.gd
-msgid "The hall has time for a project"
-msgstr "Das Rathaus hat Zeit für ein Vorhaben"
 
 #: game/ui/life/hall_strip.gd
 msgid ""
@@ -26754,6 +26773,10 @@ msgstr "Du bekommst"
 #: game/ui/panels/diplomacy_panel.gd
 msgid "Your gift is on its way"
 msgstr "Dein Geschenk ist unterwegs"
+
+#: game/ui/panels/diplomacy_panel.gd
+msgid "10 fewer"
+msgstr "10 weniger"
 
 #: game/ui/panels/diplomacy_panel.gd
 msgid "<<Click for 10 more, right click for 10 fewer. Hold Shift for 50.|{nav_accept} for 10 more, {nav_second} for 10 fewer.>>"

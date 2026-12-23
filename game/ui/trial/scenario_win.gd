@@ -55,7 +55,8 @@ func build() -> void:
 	Ui.tip(_friends, Say.t("Open to friends\nOthers can drop in over your network. Share the address from the pause menu."))
 	var go := Ui.button(Say.t("Begin"), "", _start, "PrimaryButton")
 	go.custom_minimum_size.x = 130
-	var foot := Ui.hbox(8, [_friends, Ui.spacer(), go])
+	# With large letters on a small screen, both need a line of their own.
+	var foot: BoxContainer = Ui.hbox(8, [_friends, Ui.spacer(), go]) if Ui.screen().x >= Ui.em(700.0) else Ui.vbox(4, [_friends, go])
 	var right := Ui.vbox(6, [Ui.scroll(_about), foot])
 	right.size_flags_horizontal = Control.SIZE_FILL
 	right.custom_minimum_size.x = 384.0 if Ui.screen().x >= 1000.0 else 282.0
@@ -92,14 +93,23 @@ func _add_card(id: String, title: String, about: String, picture: Texture2D, not
 	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var name := Ui.para(title, "Ink")
-	var row := Ui.hbox(4, [name])
-	name.custom_minimum_size.x = 100
-	if medal >= 0:
-		row.add_child(Ui.img(Ui.icon("medal/" + Trials.MEDALS[medal]), 32))
-	elif not note.is_empty():
-		row.add_child(Ui.label(note, "InkMuted"))
-	row.custom_minimum_size.y = 32
-	var v := Ui.vbox(2, [pic, row])
+	name.custom_minimum_size.y = 32
+	# In a corner of the picture, so that the name has the whole width of the card.
+	if medal >= 0 or not note.is_empty():
+		var corner := PanelContainer.new()
+		corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		corner.add_theme_stylebox_override("panel", ThemeBuilder.flat(Color(Ui.INK, 0.7), 4))
+		if medal >= 0:
+			corner.add_child(Ui.img(Ui.icon("medal/" + Trials.MEDALS[medal]), 32))
+		else:
+			var length := Ui.label(note)
+			length.add_theme_color_override("font_color", Ui.CREAM)
+			corner.add_child(length)
+		corner.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		corner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		corner.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		pic.add_child(corner)
+	var v := Ui.vbox(2, [pic, name])
 	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 5)
 	b.add_child(v)
 	TownsPage._grow(b, v)
@@ -147,18 +157,19 @@ static func _point(icon_id: String, text: String) -> Control:
 	return Ui.hbox(8, [i, Ui.para(text, "")])
 
 
-## What each medal takes, side by side. `got` is the best one that was earned, or -1.
+## What each medal takes, side by side, or below each other with large letters. `got` is the best one that was earned, or -1.
 static func medals(d: Dictionary, got: int) -> Control:
 	if str(d["contest"]) == "none":
 		return Ui.para(Say.t("Nothing is counted here. The story decides how it ends."))
-	var row := Ui.hbox(4)
+	var large := Settings.num("text_size") > 1.3
+	var row: BoxContainer = Ui.vbox(4) if large else Ui.hbox(4)
 	for i in 3:
 		var text := Ui.para(Trials.mark(d, i), "")
-		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if large else HORIZONTAL_ALIGNMENT_CENTER
 		text.add_theme_constant_override("line_spacing", -3)
 		var icon := Ui.img(Ui.icon("medal/" + Trials.MEDALS[i]), 32)
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		var box := Ui.box("CardOnPanel" if got == i else "CardPanel", Ui.vbox(0, [icon, text]))
+		var box := Ui.box("CardOnPanel" if got == i else "CardPanel", Ui.hbox(8, [icon, text]) if large else Ui.vbox(0, [icon, text]))
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(box)
 	return row

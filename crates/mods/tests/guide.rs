@@ -141,7 +141,12 @@ fn a_mod_speaks_other_languages_but_only_for_itself() {
             .skip(1)
             .collect()
     };
-    assert_eq!(said(&m), ["Teehaus", "Blätter, heißes Wasser und Meinungen."]);
+    // The last is the name of the house within a sentence.
+    assert_eq!(
+        said(&m),
+        ["Teehaus", "Blätter, heißes Wasser und Meinungen.", "Teehaus"]
+    );
+    assert_eq!(m.speech[0].entries[3].text, "tea house");
 
     let with = |name: &str, more: &str| {
         let mut files = m.pack.files.clone();
@@ -152,13 +157,21 @@ fn a_mod_speaks_other_languages_but_only_for_itself() {
     };
     // What the game says is not the business of a mod.
     let other = with("lang/de.po", "\nmsgid \"Leave\"\nmsgstr \"Bleib\"\n").unwrap();
-    assert_eq!(said(&other).len(), 2);
+    assert_eq!(said(&other).len(), 3);
+    let own = with("lang/de.po", "\nmsgid \"tea house\"\nmsgstr \"Teehause\"\n").unwrap();
+    assert_eq!(said(&own)[2..], ["Teehause"]);
     for (name, more) in [
         ("lang/fr.po", ""),
         ("lang/DE.po", ""),
         ("lang/../de.po", ""),
         ("lang/de.po", "\nmsgid \"Kettle\"\nmsgstr \"[i ui/x]\"\n"),
         ("lang/de.po", "\nmsgid \"Kettle\"\nmsgstr \"a\u{e}b\"\n"),
+        ("lang/de.po", "\nmsgid \"Kettle\"\nmsgstr \"a\u{202e}b\"\n"),
+        ("lang/de.po", "\nmsgid \"Kettle\"\nmsgstr \"a\\nb\"\n"),
+        (
+            "lang/de.po",
+            &format!("\nmsgid \"Kettle\"\nmsgstr \"{}\"\n", "K".repeat(81)),
+        ),
         ("lang/de.po", "\nmsgid \"Kettle\"\nnonsense\n"),
     ] {
         assert!(with(name, more).is_err(), "{name} {more:?}");

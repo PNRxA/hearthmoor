@@ -65,8 +65,7 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 6)
 	_icon = Ui.img(null, 32)
 	_name = Ui.label("", "Head")
-	_name.clip_text = true
-	_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	Ui.clip(_name)
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rename = Ui.button("", "edit", _begin_rename, "SmallButton")
 	_rename.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -83,7 +82,7 @@ func _ready() -> void:
 	_state_icon = Ui.img(null, 16)
 	_state = Ui.label("")
 	_state.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_state.clip_text = true
+	Ui.clip(_state)
 	_hp = Meter.new(8, "green")
 	_hp.size_flags_horizontal = Control.SIZE_FILL
 	_hp.custom_minimum_size.x = 90

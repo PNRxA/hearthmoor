@@ -131,8 +131,7 @@ func _gauge(title: String, sub: String) -> Dictionary:
 	var bar := Meter.new(16, "green")
 	var list := Ui.vbox(2)
 	var name := Ui.para(title, "Head")
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var v := Ui.vbox(6, [Ui.hbox(8, [icon, name, value]), bar, Ui.para(sub), Ui.scroll(list)])
+	var v := Ui.vbox(6, [name, Ui.hbox(8, [icon, bar, value]), Ui.para(sub), Ui.scroll(list)])
 	var box := Ui.box("PageInsetPanel", v)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return {"box": box, "icon": icon, "value": value, "bar": bar, "list": list}

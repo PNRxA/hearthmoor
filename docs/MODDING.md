@@ -522,6 +522,12 @@ msgid "Leaves, hot water and opinions."
 msgstr "Blätter, heißes Wasser und Meinungen."
 ```
 
+In the middle of a sentence the game writes the names of buildings and units in small letters: "Took a job at the tea house". Without more, that
+is translated like the name itself. If your language needs another form there, add it: `msgid "tea house"`, or `msgid "the Great Kettle"` for a
+wonder called "The Great Kettle".
+
+A translation of a name or another short text has up to 80 characters, any other 1400, and it has line breaks only where your own text has some.
+
 Texts that your mod does not have itself are left out: the words of the game are translated by the game. These files are the common
 gettext format, so editors such as Poedit open them. [TRANSLATING.md](TRANSLATING.md) says more about it.
 

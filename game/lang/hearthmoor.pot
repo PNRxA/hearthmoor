@@ -17633,6 +17633,10 @@ msgstr ""
 msgid "The file has to be called like the \"Language\" in its first lines."
 msgstr ""
 
+#: crates/mods/src/speech.rs
+msgid "This text has to stay in one line, like the one it translates."
+msgstr ""
+
 #: crates/protocol/src/command.rs
 msgid "Not enough of this: {goods}"
 msgstr ""
@@ -18976,6 +18980,7 @@ msgstr ""
 
 #. a list as a sentence of its own.
 #: crates/sim/src/heroes/trips.rs
+#: game/ui/core/say.gd
 msgid "{things}."
 msgstr ""
 
@@ -20933,6 +20938,11 @@ msgctxt "something and what it is"
 msgid "{what}: {value}"
 msgstr ""
 
+#. What somebody says or writes. Only the quotation marks change.
+#: game/ui/core/say.gd
+msgid "“{text}”"
+msgstr ""
+
 #: game/ui/core/say.gd
 msgctxt "menu of a text field"
 msgid "Cut"
@@ -22123,6 +22133,10 @@ msgstr ""
 
 #: game/ui/heroes/roads_page.gd
 msgid "They leave in {time}."
+msgstr ""
+
+#: game/ui/heroes/roads_page.gd
+msgid "A friend"
 msgstr ""
 
 #: game/ui/heroes/roads_page.gd
@@ -24078,6 +24092,11 @@ msgstr ""
 msgid "In waiting"
 msgstr ""
 
+#. Whoever governs this town already changes places with the one who is sent there.
+#: game/ui/life/court_page.gd
+msgid "{town} (swap)"
+msgstr ""
+
 #: game/ui/life/court_page.gd
 msgid "Grant it"
 msgstr ""
@@ -24174,15 +24193,15 @@ msgid "Take on for {n}"
 msgstr ""
 
 #: game/ui/life/hall_strip.gd
+msgid "The hall has time for a project"
+msgstr ""
+
+#: game/ui/life/hall_strip.gd
 msgid "Known for: {focus}"
 msgstr ""
 
 #: game/ui/life/hall_strip.gd
 msgid "Choose a focus"
-msgstr ""
-
-#: game/ui/life/hall_strip.gd
-msgid "The hall has time for a project"
 msgstr ""
 
 #: game/ui/life/hall_strip.gd
@@ -26499,6 +26518,10 @@ msgstr ""
 
 #: game/ui/panels/diplomacy_panel.gd
 msgid "Your gift is on its way"
+msgstr ""
+
+#: game/ui/panels/diplomacy_panel.gd
+msgid "10 fewer"
 msgstr ""
 
 #: game/ui/panels/diplomacy_panel.gd

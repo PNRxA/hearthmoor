@@ -42,13 +42,16 @@ func build() -> void:
 	head.add_child(verdict)
 	all.add_child(head)
 
-	var cols := Ui.hbox(16)
+	var narrow := Ui.screen().x < Ui.em(800.0)
+	var cols: BoxContainer = Ui.vbox(16) if narrow else Ui.hbox(16)
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var left := Ui.vbox(6)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.add_child(Ui.label(Say.t("The reckoning"), "Head"))
 	for line: Array in _facts(d):
-		var value := Ui.label(str(line[2]))
+		var value := Ui.para(str(line[2]), "Label")
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		value.size_flags_stretch_ratio = 1.6
 		left.add_child(Ui.hbox(8, [Ui.img(Ui.icon(str(line[0])), 16), Ui.para(str(line[1])), value]))
 	left.add_child(Ui.spacer())
 	left.add_child(ScenarioWin.medals(d, got))

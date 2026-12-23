@@ -2783,7 +2783,7 @@ msgstr "Новая баллада"
 #. About the New Ballad, which a town can build.
 #: crates/content
 msgid "Forty verses about you. The second half is mostly rhymes for your name."
-msgstr "Сорок куплетов о тебе. Вторая половина в основном рифмы к твоему имени."
+msgstr "Сорок куплетов о тебе. Вторая половина состоит в основном из рифм к твоему имени."
 
 #: crates/content
 msgctxt "work of a town"
@@ -2938,7 +2938,7 @@ msgstr "Ночь откладывается."
 #: crates/content
 msgctxt "work of a town"
 msgid "Printing House"
-msgstr "Печатный дом"
+msgstr "Типография"
 
 #. About the Printing House, which a town can build.
 #: crates/content
@@ -3934,12 +3934,12 @@ msgstr "Тихий сад"
 #. About the faith "The Quiet Orchard".
 #: crates/content
 msgid "Plant a tree you will not sit under. Then sit under somebody else's, and be nice about it."
-msgstr "Посади дерево, под которым тебе не сидеть. А потом посиди под чужим и будь за это благодарен."
+msgstr "Посади дерево, под которым тебе не сидеть. А потом посиди под чужим и скажи за это спасибо."
 
 #. What followers of "The Quiet Orchard" say.
 #: crates/content
 msgid "Ripe is a kind of patience."
-msgstr "Спелость это такое терпение."
+msgstr "Спелость сродни терпению."
 
 #: crates/content
 msgctxt "faith"
@@ -3949,7 +3949,7 @@ msgstr "Дом многих дверей"
 #. About the faith "The House of Many Doors".
 #: crates/content
 msgid "There are many ways in, and all of them are open. The draught is a matter of doctrine."
-msgstr "Путей внутрь много, и все они открыты. Сквозняк здесь вопрос вероучения."
+msgstr "Путей внутрь много, и все они открыты. Сквозняк здесь считается вопросом вероучения."
 
 #. What followers of "The House of Many Doors" say.
 #: crates/content
@@ -4004,7 +4004,7 @@ msgstr "Честная мера"
 #. About the tenet "Honest Measure".
 #: crates/content
 msgid "A pound is a pound, even when nobody is looking. Traders come from far away to be amazed."
-msgstr "Фунт это фунт, даже когда никто не смотрит. Торговцы едут издалека, чтобы подивиться."
+msgstr "Фунт есть фунт, даже когда никто не смотрит. Торговцы едут издалека, чтобы подивиться."
 
 #: crates/content
 msgctxt "tenet of a faith"
@@ -4890,7 +4890,7 @@ msgstr "Законный владелец"
 #. The story "The Rightful Owner".
 #: crates/content
 msgid "A smith from three valleys over has recognised the tools in your workshops. Every one of them has her initials on it."
-msgstr "Мастерица из-за трёх долин узнала инструменты в твоих мастерских. На каждом из них её буквы."
+msgstr "Мастерица из-за трёх долин узнала инструменты в твоих мастерских. На каждом из них её инициалы."
 
 #. The story "The Rightful Owner": a button.
 #: crates/content
@@ -4918,7 +4918,7 @@ msgstr "-60 золота"
 #: crates/content
 msgctxt "answer to a story"
 msgid "\"What initials?\""
-msgstr "«Какие буквы?»"
+msgstr "«Какие инициалы?»"
 
 #: crates/content
 msgctxt "story"
@@ -7055,7 +7055,7 @@ msgstr "Лесной пожар"
 #. About the danger "Wildfire".
 #: crates/content
 msgid "It runs through woods with the wind, and thatch is only wood that has been combed."
-msgstr "Он бежит по лесам вместе с ветром, а соломенная крыша это тоже дерево, только причёсанное."
+msgstr "Он бежит по лесам вместе с ветром, а соломенная крыша, в сущности, тоже дерево, только причёсанное."
 
 #. The danger "Wildfire" is coming.
 #: crates/content
@@ -7589,7 +7589,7 @@ msgstr "Капитан"
 #. About the calling "Captain". Has no subject.
 #: crates/content
 msgid "Goes first through doors, and counts everybody out again."
-msgstr "Первым входит в дверь, а потом пересчитывает всех на выходе."
+msgstr "Входит в дверь раньше всех, а потом пересчитывает всех на выходе."
 
 #. A kind of hero, of any gender.
 #: crates/content
@@ -7682,7 +7682,7 @@ msgstr "Отряд под началом героя движется на 12% б
 #: crates/content
 msgctxt "knack of a hero"
 msgid "First Through the Door"
-msgstr "Первым в дверь"
+msgstr "В дверь раньше всех"
 
 #. About the knack "First Through the Door".
 #: crates/content
@@ -7720,7 +7720,7 @@ msgstr "Чтение местности"
 #. About the knack "Reads the Ground".
 #: crates/content
 msgid "A bent blade of grass is a whole letter."
-msgstr "Согнутая травинка это целое письмо."
+msgstr "Согнутая травинка стоит целого письма."
 
 #. What the knack "Reads the Ground" does.
 #. What the relic "The Widow's Compass" does for whoever carries it.
@@ -8558,7 +8558,7 @@ msgstr "Каждый раз, как посмотришь, наклоняется
 #. "Leaning Tower" can be visited now.
 #: crates/content
 msgid "There was a light in the old tower last night. There are no floors in the old tower."
-msgstr "Прошлой ночью в старой башне горел свет. В старой башне нет ни одного пола."
+msgstr "Прошлой ночью в старой башне горел свет. В старой башне нет ни одного этажа."
 
 #. "Leaning Tower" can no longer be visited.
 #: crates/content
@@ -8600,7 +8600,7 @@ msgstr "За последним буем, где карты оставили п�
 #. "Beyond the Horizon" can be visited now.
 #: crates/content
 msgid "A bottle has washed ashore with a letter in it, and a stamp nobody knows."
-msgstr "На берег вынесло бутылку, а в ней письмо с печатью, которой никто не знает."
+msgstr "На берег вынесло бутылку, а в ней письмо с маркой, которой никто не знает."
 
 #. "Beyond the Horizon" can no longer be visited.
 #: crates/content
@@ -8896,7 +8896,7 @@ msgstr "Сначала помочь хозяину"
 #. The scene "A Cart in the Ditch", after "See to the owner first": it went well. {name} is a hero, of any gender.
 #: crates/content
 msgid "It was the arm. {name} set it while asking about the horse. The pedlar drew them a map on the last clean bandage."
-msgstr "Это была рука. {name} вправляет её и расспрашивает про лошадь. На последнем чистом бинте коробейник нарисовал карту."
+msgstr "Сломана оказалась рука. {name} вправляет её и расспрашивает про лошадь. На последнем чистом бинте коробейник нарисовал карту."
 
 #. The scene "A Cart in the Ditch", after "See to the owner first": it went badly. {name} is a hero, of any gender.
 #: crates/content
@@ -9320,7 +9320,7 @@ msgstr "Прочесть имена на ступенях"
 #. The scene "A Hundred Steps, Swept", after "Read the names on the risers": it went well. {name} is a hero, of any gender.
 #: crates/content
 msgid "One name for each step, and a hundred lives between them. {name} read all of them out, and somebody was glad to hear it."
-msgstr "На каждой ступени имя, а вместе это сто жизней. {name} читает вслух все до одного, и кто-то был рад это слышать."
+msgstr "На каждой ступени имя, а между первой и последней сто жизней. {name} читает вслух все до одного, и кто-то был рад это слышать."
 
 #. The scene "A Hundred Steps, Swept", after "Read the names on the risers": it went badly. {name} is a hero, of any gender.
 #: crates/content
@@ -9362,7 +9362,7 @@ msgstr "{name} рассказывает, зачем они пришли на с�
 #. The scene "The Keeper", after "Tell her the truth": it went badly. {name} is a hero, of any gender.
 #: crates/content
 msgid "It took {name} until midnight to find out what the truth was. She was very patient. It hurt more than a fall."
-msgstr "{name} до полуночи выясняет, в чём же правда. Она была очень терпелива. Больнее, чем упасть."
+msgstr "{name} до полуночи выясняет, в чём же правда. Она была очень терпелива. Это было больнее, чем упасть."
 
 #. The scene "The Keeper": a button.
 #: crates/content
@@ -9696,7 +9696,7 @@ msgstr "{name} знает одиннадцать слов по-китовьи, �
 #. The scene "The Island That Moved", after "Ask it the way": it went badly. {name} is a hero, of any gender.
 #: crates/content
 msgid "{name}'s accent was a disgrace. It dived."
-msgstr "Выговор, с которым {name} говорит по-китовьи, это позор. Он нырнул."
+msgstr "{name} говорит по-китовьи с позорным выговором. Остров нырнул."
 
 #. The scene "The Island That Moved": a button.
 #: crates/content
@@ -9813,7 +9813,7 @@ msgstr "Написать ПРИВЕТ на пустой"
 #. The scene "The Last Milestone", after "Write HELLO on the blank side": it went well. {name} is a hero, of any gender.
 #: crates/content
 msgid "On the way back somebody had written HELLO under it."
-msgstr "На обратном пути под ним было кем-то написано ПРИВЕТ."
+msgstr "На обратном пути под ним нашлось ещё одно ПРИВЕТ, написанное чужой рукой."
 
 #: crates/content
 msgctxt "scene on the road"
@@ -10099,7 +10099,7 @@ msgstr "Сесть и рассказать, что с ним стало"
 #. The scene "The First Fire", after "Sit down, and tell it what became of it": it went well. {name} is a hero, of any gender.
 #: crates/content
 msgid "{name} told it about the kilns and the lamps, the bakers up at four, the candle in the window at {town}. It burned up bright, and one ember rolled out to {name}'s feet."
-msgstr "{name} рассказывает ему про печи и лампы, про пекарей, которые встают в четыре, про свечу в окне, которую видно за воротами города {town}. Он вспыхнул ярко, и один уголёк выкатился прямо к ногам."
+msgstr "{name} рассказывает ему про печи и лампы, про пекарей, которые встают в четыре, про свечу в окне, там, в городе {town}. Он вспыхнул ярко, и один уголёк выкатился прямо к ногам."
 
 #. The scene "The First Fire", after "Sit down, and tell it what became of it": it went badly. {name} is a hero, of any gender.
 #: crates/content
@@ -10623,7 +10623,7 @@ msgstr "Упрямый нрав"
 #. About a person who is "Stubborn". Has no subject.
 #: crates/content
 msgid "Has never lost an argument, only opponents."
-msgstr "Ни разу не проигрывает в споре, теряет только собеседников."
+msgstr "Ни одного проигранного спора, только потерянные собеседники."
 
 #. Somebody who is "Stubborn" thinks this.
 #: crates/content
@@ -10747,7 +10747,7 @@ msgstr "Гордый нрав"
 #. About a person who is "Proud". Has no subject.
 #: crates/content
 msgid "Has a good side, and will wait until you find it."
-msgstr "Имеет более выгодный профиль и подождёт, пока ты его найдёшь."
+msgstr "Знает свой самый удачный профиль и подождёт, пока ты его найдёшь."
 
 #. Somebody who is "Proud" thinks this.
 #: crates/content
@@ -10964,7 +10964,7 @@ msgstr "Отчаянная голова"
 #. About a person who is "Reckless". Has no subject.
 #: crates/content
 msgid "Has a scar for every good idea."
-msgstr "Имеет по шраму на каждую хорошую мысль."
+msgstr "На каждую хорошую мысль по шраму."
 
 #. Somebody who is "Reckless" thinks this.
 #: crates/content
@@ -11150,7 +11150,7 @@ msgstr "Старейшая душа в городе"
 #. How somebody became "Oldest Soul in Town". Has no subject.
 #: crates/content
 msgid "Has outlived everybody who could contradict the stories."
-msgstr "Живёт дольше всех, кто мог бы возразить против этих историй."
+msgstr "Живёт дольше всех, кто мог бы поспорить с этими историями."
 
 #. Somebody becomes "Oldest Soul in Town". {name} is the person, {n} their age, {thing} a wonder or an age.
 #: crates/content
@@ -11341,7 +11341,7 @@ msgstr "Уходит с отрядом, а возвращается в один�
 #. Somebody becomes "The One Who Came Back". {name} is the person, {n} their age, {thing} a wonder or an age.
 #: crates/content
 msgid "{name} is the only one of the squad to come home. Nobody asks. Somebody always sits down next to {name} at supper."
-msgstr "{name} возвращается домой, и больше из отряда не возвращается никто. Никто не спрашивает. За ужином кто-нибудь всегда садится рядом."
+msgstr "Из всего отряда домой возвращается только {name}. Никто ни о чём не спрашивает. За ужином кто-нибудь всегда садится рядом."
 
 #. On the gravestone of "The One Who Came Back".
 #: crates/content
@@ -11403,7 +11403,7 @@ msgstr "Переворачивает страницу, с которой нач�
 #. Somebody becomes "Scholar of the First Page". {name} is the person, {n} their age, {thing} a wonder or an age.
 #: crates/content
 msgid "The {thing} has begun, and {name} is said to have read about it first."
-msgstr "{thing} начинается, и говорят, что {name} уже успевает о нём прочесть."
+msgstr "{thing} начинается, и говорят, что {name} знает о нём из книг раньше всех."
 
 #. On the gravestone of "Scholar of the First Page".
 #: crates/content
@@ -11491,7 +11491,7 @@ msgstr "Душа пира"
 #. How somebody became "Life of the Feast". Has no subject.
 #: crates/content
 msgid "Was last to leave three festivals, and is believed to be still at one of them."
-msgstr "Уходит с трёх праздников позже всех, а с одного из них, говорят, до сих пор не ушли."
+msgstr "Уходит с трёх праздников позже всех, а один из них, говорят, не кончился до сих пор."
 
 #. Somebody becomes "Life of the Feast". {name} is the person, {n} their age, {thing} a wonder or an age.
 #: crates/content
@@ -11587,7 +11587,7 @@ msgstr "Говорят, строят дом. Я теперь очень любе
 #. Somebody thinks this. What it is about: homeless. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "My bed is a cart. If anyone needs the cart I am in trouble."
-msgstr "Моя постель это телега. Если кому-то понадобится телега, мне конец."
+msgstr "Сплю я в телеге. Если кому-то понадобится телега, мне конец."
 
 #. Somebody thinks this. What it is about: homeless. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -12167,7 +12167,7 @@ msgstr "Оставляем хлеб на крыльце, стучим и убе�
 #. Somebody thinks this. What it is about: festival. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "I danced. I would like you to hear it from me first."
-msgstr "Да, я и танцы. Лучше узнайте это от меня."
+msgstr "Да, я танцую. Лучше узнайте это от меня."
 
 #. Somebody thinks this. What it is about: festival. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -12182,7 +12182,7 @@ msgstr "Скрипач не останавливается со вчерашне
 #. Somebody thinks this. What it is about: festival. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "I won a pie. I came second, but the winner is asleep."
-msgstr "Мой приз пирог. Место второе, но победитель спит."
+msgstr "Мне достался пирог. Место второе, но победитель спит."
 
 #. Somebody thinks this. What it is about: no well. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -12617,7 +12617,7 @@ msgstr "Я не теряюсь. Я точно знаю, где я. Я не зн�
 #. Somebody thinks this. What it is about: child. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "I ate a beetle for a bet. It was a small bet. It was not a small beetle."
-msgstr "Я ем жуков на спор. Спор был маленький. Жук был немаленький."
+msgstr "Съесть жука на спор? Легко. Спор был маленький. Жук был немаленький."
 
 #. Somebody thinks this. What it is about: child. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -14535,7 +14535,7 @@ msgstr "{thing}: место опустело. {name}, возраст {n}, пос
 #. A line in the chronicle. {name}, known as {thing}, has a statue in {town}.
 #: crates/content
 msgid "{name} was put up in stone in {town}, and went to look twice."
-msgstr "В городе {town} поставили статую. {name} ходит смотреть на неё дважды."
+msgstr "В городе {town} поставили статую. {name} идёт на неё посмотреть, а потом идёт ещё раз."
 
 #. A line in the chronicle. {name}, known as {thing}, has a statue in {town}.
 #: crates/content
@@ -14575,7 +14575,7 @@ msgstr "Наконец-то отдых, давно пора."
 #. On a gravestone. {name} can have any gender.
 #: crates/content
 msgid "{name} was right about the roof."
-msgstr "Насчёт крыши {name} говорит правду."
+msgstr "Насчёт крыши правда была на твоей стороне, {name}."
 
 #. On a gravestone. {name} can have any gender.
 #: crates/content
@@ -15755,7 +15755,7 @@ msgstr "Первый огонь"
 #. In the newspaper: first fire. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "{name} has been there, and sat by it, and come back. It is quite small, we are told. We are told that it was enough."
-msgstr "{name} теперь знает дорогу туда, сидит у огня и возвращается. Говорят, он совсем маленький. Говорят, этого хватило."
+msgstr "{name} возвращается от самого огня. Говорят, он совсем маленький. Говорят, этого хватило."
 
 #. Headline of a day without news.
 #: crates/content
@@ -15905,7 +15905,7 @@ msgstr "Движение игрушечных лодок на пруду при�
 #. A letter to the newspaper.
 #: crates/content
 msgid "Dear Editor, I have paid the window tax, the door tax and the tax on complaining about them. Please find my complaint enclosed, with a coin."
-msgstr "Уважаемая редакция! Налог на окна уплачен, на двери тоже, и на жалобы о них. Прилагаю свою жалобу и монету."
+msgstr "Уважаемая редакция! Налог на окна уплачен, на двери тоже, и налог на жалобы на эти налоги. Прилагаю свою жалобу и монету."
 
 #. A letter to the newspaper.
 #: crates/content
@@ -15980,7 +15980,7 @@ msgstr "Уважаемая редакция! В прошлом номере дв
 #. A letter to the newspaper.
 #: crates/content
 msgid "Dear Editor, somebody in this house says that a tomato is a berry. Please print something to make it stop."
-msgstr "Уважаемая редакция! У нас в доме говорят, что помидор это ягода. Напечатайте что-нибудь, чтобы это прекратилось."
+msgstr "Уважаемая редакция! У нас в доме говорят, что помидор относится к ягодам. Напечатайте что-нибудь, чтобы это прекратилось."
 
 #. A letter to the newspaper.
 #: crates/content
@@ -16150,7 +16150,7 @@ msgstr "Погода: тепло. Пальто долой, пальто обра
 #. Weather forecast in the newspaper, for Spring.
 #: crates/content
 msgid "Weather: blossom, heavy at times."
-msgstr "Погода: лепестки, местами сильные."
+msgstr "Погода: лепестки, местами обильные."
 
 #. Weather forecast in the newspaper, for Summer.
 #: crates/content
@@ -16547,7 +16547,7 @@ msgstr "Сервер не прислал моды, которые нужны е�
 
 #: crates/client/src/net.rs
 msgid "This server is older than your game. Its owner has to update it before you can join."
-msgstr "Этот сервер старше твоей игры. Чтобы ты мог войти, владелец должен его обновить."
+msgstr "Этот сервер старше твоей игры. Войти можно будет, когда владелец его обновит."
 
 #: crates/client/src/net.rs
 msgid "Your game is older than this server. Update your game, then you can join."
@@ -17646,6 +17646,10 @@ msgstr "Это не файл перевода: {why}."
 msgid "The file has to be called like the \"Language\" in its first lines."
 msgstr "Файл должен называться так же, как «Language» в его первых строках."
 
+#: crates/mods/src/speech.rs
+msgid "This text has to stay in one line, like the one it translates."
+msgstr "Этот текст должен умещаться в одну строку, как и тот, который он переводит."
+
 #: crates/protocol/src/command.rs
 msgid "Not enough of this: {goods}"
 msgstr "Не хватает этого: {goods}"
@@ -17775,7 +17779,7 @@ msgstr "С союзниками так не поступают"
 
 #: crates/protocol/src/command.rs
 msgid "You are protected yourself for now. Leave others in peace as well"
-msgstr "Ты и сам пока под защитой. Оставь в покое и других"
+msgstr "Ты тоже пока под защитой. Оставь в покое и других"
 
 #: crates/protocol/src/command.rs
 msgid "Everyone there is on their guard. Try again in {n} second"
@@ -18089,7 +18093,7 @@ msgstr "Подпись здесь никто не просил"
 
 #: crates/server/src/net.rs
 msgid "This world could not make sure who you are. Check the code, and join again."
-msgstr "Этот мир не смог убедиться, что ты это ты. Проверь код и войди ещё раз."
+msgstr "Этот мир не смог убедиться, что это действительно ты. Проверь код и войди ещё раз."
 
 #: crates/server/src/online.rs
 msgid "This server has another code now. Ask its owner for it."
@@ -18262,7 +18266,7 @@ msgstr "{name} сидит в темнице города {place}. Держава
 
 #: crates/sim/src/agents.rs
 msgid "{name}, an agent of {realm}, was found behind a curtain in {place}, and is in your cells."
-msgstr "{name} служит державе {realm}. Пойман за шторой в городе {place} и сидит у тебя в темнице."
+msgstr "{name} служит державе {realm}. Агента нашли за шторой в городе {place}, и теперь он сидит у тебя в темнице."
 
 #: crates/sim/src/agents.rs
 msgid "An agent of {realm} was caught in {place}."
@@ -18994,6 +18998,7 @@ msgstr "{reason}."
 
 #. a list as a sentence of its own.
 #: crates/sim/src/heroes/trips.rs
+#: game/ui/core/say.gd
 msgid "{things}."
 msgstr "{things}."
 
@@ -19073,7 +19078,7 @@ msgstr "Осторожный маховик"
 
 #: crates/sim/src/mods.rs
 msgid "\"What initials?\""
-msgstr "«Какие буквы?»"
+msgstr "«Какие инициалы?»"
 
 #: crates/sim/src/mods.rs
 msgid "A wedding under the oak"
@@ -19527,7 +19532,7 @@ msgstr "Лампы ярко горят весь год. Корабельные �
 
 #: crates/sim/src/nature/relief.rs
 msgid "It takes the whole choir and a tuba. She answers in a third part nobody had thought of, and stays."
-msgstr "Понадобились весь хор и труба. Она отвечает третьим голосом, до которого никто не додумался, и остаётся."
+msgstr "Понадобились весь хор и туба. Она отвечает третьим голосом, до которого никто не додумался, и остаётся."
 
 #: crates/sim/src/nature/relief.rs
 msgid "She blows once, like a very large kettle, and goes. The nets are full for reasons nobody can prove."
@@ -20971,6 +20976,11 @@ msgctxt "something and what it is"
 msgid "{what}: {value}"
 msgstr "{what}: {value}"
 
+#. What somebody says or writes. Only the quotation marks change.
+#: game/ui/core/say.gd
+msgid "“{text}”"
+msgstr "«{text}»"
+
 #: game/ui/core/say.gd
 msgctxt "menu of a text field"
 msgid "Cut"
@@ -22197,6 +22207,10 @@ msgstr ""
 #: game/ui/heroes/roads_page.gd
 msgid "They leave in {time}."
 msgstr "Выходят через {time}."
+
+#: game/ui/heroes/roads_page.gd
+msgid "A friend"
+msgstr "Друг"
 
 #: game/ui/heroes/roads_page.gd
 msgid "{who} would be glad of company."
@@ -24058,7 +24072,7 @@ msgstr "Когда заблудишься, а ты заблудишься, <<э�
 
 #: game/ui/learn/lesson.gd
 msgid "Now to work. A village is a pile of wood that has been talked into something. <<Open Gathering, take the Lumber Camp|Press {pad_build} for the shelf, turn to Gathering with {pad_prev_town} and {pad_next_town}, take the Lumber Camp>> and put it down where I point. It wants trees around it."
-msgstr "Теперь за работу. Деревня это куча дров, которую уговорили чем-то стать. <<Открой раздел «Добыча», возьми стан лесорубов|Нажми {pad_build}, чтобы открыть полку, листай {pad_prev_town} и {pad_next_town} до раздела «Добыча», возьми стан лесорубов>> и поставь, где я покажу. Ему нужны деревья вокруг."
+msgstr "Теперь за работу. Деревня начинается с кучи дров, которую уговорили чем-то стать. <<Открой раздел «Добыча», возьми стан лесорубов|Нажми {pad_build}, чтобы открыть полку, листай {pad_prev_town} и {pad_next_town} до раздела «Добыча», возьми стан лесорубов>> и поставь, где я покажу. Ему нужны деревья вокруг."
 
 #: game/ui/learn/lesson.gd
 msgid "People also insist on eating. A Forager's Hut lives off bushes and woods, in every season. Same drawer as before."
@@ -24082,7 +24096,7 @@ msgstr "Прекрасно. Теперь это число стало прика
 
 #: game/ui/learn/lesson.gd
 msgid "Up here is your larder: what is in it, and what comes in or goes out each minute. A green number is a good number. Anything red here is tomorrow's shouting."
-msgstr "Здесь наверху твоя кладовая: что в ней есть и сколько прибывает или убывает за минуту. Зелёное число это хорошее число. Красное обещает завтра крики."
+msgstr "Здесь наверху твоя кладовая: что в ней есть и сколько прибывает или убывает за минуту. Зелёное число означает, что всё хорошо. Красное обещает завтра крики."
 
 #: game/ui/learn/lesson.gd
 msgid "Noted"
@@ -24283,6 +24297,11 @@ msgstr "Место службы"
 msgid "In waiting"
 msgstr "В ожидании"
 
+#. Whoever governs this town already changes places with the one who is sent there.
+#: game/ui/life/court_page.gd
+msgid "{town} (swap)"
+msgstr "{town} (обмен)"
+
 #: game/ui/life/court_page.gd
 msgid "Grant it"
 msgstr "Дать"
@@ -24380,16 +24399,16 @@ msgid "Take on for {n}"
 msgstr "Принять за {n}"
 
 #: game/ui/life/hall_strip.gd
+msgid "The hall has time for a project"
+msgstr "Ратуша готова взяться за новое дело"
+
+#: game/ui/life/hall_strip.gd
 msgid "Known for: {focus}"
 msgstr "Чем славится: {focus}"
 
 #: game/ui/life/hall_strip.gd
 msgid "Choose a focus"
 msgstr "Чем славиться"
-
-#: game/ui/life/hall_strip.gd
-msgid "The hall has time for a project"
-msgstr "Ратуша готова взяться за новое дело"
 
 #: game/ui/life/hall_strip.gd
 msgid ""
@@ -25019,7 +25038,7 @@ msgstr "{name}, версия {version}, {size}"
 
 #: game/ui/menu/lobby.gd
 msgid "Your game has already fetched all this. Mods are data only and cannot run anything on your computer."
-msgstr "Твоя игра уже всё это принесла. Моды это только данные, и запустить на твоём компьютере они ничего не могут."
+msgstr "Твоя игра уже всё это принесла. Моды состоят только из данных, и запустить на твоём компьютере они ничего не могут."
 
 #: game/ui/menu/lobby.gd
 msgid "Players here now: {players} of {max_players}"
@@ -26800,6 +26819,10 @@ msgid "Your gift is on its way"
 msgstr "Твой подарок в пути"
 
 #: game/ui/panels/diplomacy_panel.gd
+msgid "10 fewer"
+msgstr "На 10 меньше"
+
+#: game/ui/panels/diplomacy_panel.gd
 msgid "<<Click for 10 more, right click for 10 fewer. Hold Shift for 50.|{nav_accept} for 10 more, {nav_second} for 10 fewer.>>"
 msgstr "<<Щелчок: на 10 больше, правый щелчок: на 10 меньше. С Shift: по 50.|{nav_accept}: на 10 больше, {nav_second}: на 10 меньше.>>"
 
@@ -27021,7 +27044,7 @@ msgstr "Война"
 
 #: game/ui/panels/help_panel.gd
 msgid "Every squad is drawn from your people. Lost squads are lost citizens."
-msgstr "Каждый отряд набран из твоих людей. Потерянный отряд это потерянные жители."
+msgstr "Каждый отряд набран из твоих людей. Потерять отряд значит потерять жителей."
 
 #: game/ui/panels/help_panel.gd
 msgid "[i class/spear] Spears beat [i class/cavalry] cavalry"
@@ -27289,7 +27312,7 @@ msgstr "В твоей саге есть глава на каждый шаг в �
 
 #: game/ui/panels/help_panel.gd
 msgid "The great deeds are a race: only the first realm to do one is remembered for it."
-msgstr "Великие деяния это гонка: помнят только ту державу, что справилась первой."
+msgstr "За великие деяния идёт гонка: помнят только ту державу, что справилась первой."
 
 #: game/ui/panels/help_panel.gd
 msgid "Whoever brings [i building/world_tree] the Hearth Tree to bloom gives the era its name. Then the chronicle is read out, and a new era begins in the same world, with greater deeds to do."
@@ -27313,7 +27336,7 @@ msgstr "[i workshop/scenario] Сценарии: выбери карту, кто 
 
 #: game/ui/panels/help_panel.gd
 msgid "[i workshop/mod] Mods: folders of plain text files that add stories, buildings, squads and names. Open the folder from the Workshop: the guide in it, MODDING.md, explains every line. A mod is data only. It can run nothing and read nothing on your computer."
-msgstr "[i workshop/mod] Моды: папки с простыми текстовыми файлами, которые добавляют истории, здания, отряды и имена. Открой папку из Мастерской: в ней лежит руководство MODDING.md, где объяснена каждая строка. Мод это только данные. Он ничего не может запустить или прочесть на твоём компьютере."
+msgstr "[i workshop/mod] Моды: папки с простыми текстовыми файлами, которые добавляют истории, здания, отряды и имена. Открой папку из Мастерской: в ней лежит руководство MODDING.md, где объяснена каждая строка. Мод состоит только из данных. Он ничего не может запустить или прочесть на твоём компьютере."
 
 #: game/ui/panels/help_panel.gd
 msgid "[i workshop/give_away] Each of them can be shared as one file, and taken in from one."
@@ -29452,7 +29475,7 @@ msgstr "Версия {version}"
 
 #: game/ui/workshop/workshop_win.gd
 msgid "Choose it under Extras when you make a new world. Mods are data only and cannot run anything on your computer."
-msgstr "Выбери его на странице «Дополнения», когда создаёшь новый мир. Моды это только данные, и запустить на твоём компьютере они ничего не могут."
+msgstr "Выбери его на странице «Дополнения», когда создаёшь новый мир. Моды состоят только из данных, и запустить на твоём компьютере они ничего не могут."
 
 #: game/ui/workshop/workshop_win.gd
 msgid "Work on it"

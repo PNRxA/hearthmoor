@@ -49,8 +49,7 @@ func _row(id: String, all: Array[Array]) -> Control:
 			name = str(c[1])
 			icon = str(c[2])
 	var l := Ui.label(name)
-	l.clip_text = true
-	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	Ui.clip(l)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.custom_minimum_size.x = 60
 	var row := Ui.hbox(6, [Ui.img(Ui.icon(icon), 16), l])

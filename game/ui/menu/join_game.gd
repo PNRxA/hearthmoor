@@ -143,7 +143,7 @@ func _row(s: Dictionary) -> Control:
 		(_code if s.has("code") else _address).text = address
 		_join(), "CardButton")
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.clip_text = true
+	Ui.clip(b)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row := Ui.hbox(4, [b])
 	var bin := Ui.button("", "trash", func() -> void:

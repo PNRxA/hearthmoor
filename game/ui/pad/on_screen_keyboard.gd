@@ -72,7 +72,7 @@ func _ready() -> void:
 	_box = Ui.vbox(4)
 	add_child(_box)
 	_shown = Ui.label("", "Ink")
-	_shown.clip_text = true
+	Ui.clip(_shown)
 	_shown.custom_minimum_size = Vector2(CELL.x * 10.0, 20)
 	_box.add_child(Ui.box("CardOnPanel", _shown))
 	_build()

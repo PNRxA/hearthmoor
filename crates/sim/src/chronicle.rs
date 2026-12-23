@@ -46,7 +46,7 @@ fn minor(k: ChronicleKind) -> bool {
 }
 
 impl Sim {
-    pub(crate) fn chronicle(&mut self, civ: Option<CivId>, kind: ChronicleKind, text: impl Into<String>) {
+    pub(crate) fn chronicle(&mut self, civ: Option<CivId>, kind: ChronicleKind, text: String) {
         let a = &mut self.annals;
         if a.events.len() >= MAX_EVENTS {
             let i = a.events.iter().position(|e| minor(e.kind)).unwrap_or(0);
@@ -56,7 +56,7 @@ impl Sim {
             tick: self.tick,
             civ,
             kind,
-            text: text.into(),
+            text,
         });
         a.rev += 1;
     }

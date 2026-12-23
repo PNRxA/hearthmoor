@@ -23,22 +23,17 @@ func _ready() -> void:
 	size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_icon = Ui.img(null, 32)
 	_medal = Ui.img(null, 32)
-	_name = Ui.label("", "Gold")
-	_name.clip_text = true
-	_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_name = Ui.para("", "Gold")
+	_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_clock = Ui.label("", "Muted")
-	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_value = Ui.label("")
-	_value.clip_text = true
-	_value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var words := Ui.vbox(-2, [_name, Ui.hbox(4, [_value, _clock])])
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_clock.size_flags_vertical = Control.SIZE_SHRINK_END
+	_value = Ui.para("", "")
 	_bar = Control.new()
 	_bar.custom_minimum_size = Vector2(0, 24)
 	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar.draw.connect(_draw_bar)
 	_note = Ui.para("")
-	add_child(Ui.vbox(4, [Ui.hbox(8, [_icon, words, _medal]), _bar, _note]))
+	add_child(Ui.vbox(4, [Ui.hbox(8, [_icon, _name, _medal]), Ui.hbox(8, [_value, _clock]), _bar, _note]))
 	Ui.tip(self, _tip)
 	Pad.clickable(self, _open_rules)
 

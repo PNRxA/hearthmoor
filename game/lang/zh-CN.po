@@ -3284,7 +3284,7 @@ msgstr "会三种纸牌戏法，其中一种能成功。"
 #. About a governor, of any gender. Has no subject.
 #: crates/content
 msgid "Has never been seen to eat, only to have eaten."
-msgstr "从没有人见过其吃东西，只见过吃完的样子。"
+msgstr "从没被人撞见在吃东西，每次见到都是刚吃完。"
 
 #. About a governor, of any gender. Has no subject.
 #: crates/content
@@ -3349,7 +3349,7 @@ msgstr "{g}从{t}来信：猪回来了，但没有人肯说它去了哪儿。"
 #. Small news. {g} is a governor, {t} a town.
 #: crates/content
 msgid "{g} reports that {t} has voted on the colour of the pump. It is still brown."
-msgstr "{g}报告：{t}就水泵的颜色投了票。还是棕色。"
+msgstr "{g}报告：{t}就压水井的颜色投了票。还是棕色。"
 
 #. Small news. {g} is a governor, {t} a town.
 #: crates/content
@@ -3429,7 +3429,7 @@ msgstr "拥有五百位居民。"
 #. The great deed "Five Hundred Hearths" is done. {realm} is the name of a realm.
 #: crates/content
 msgid "{realm} is home to more people than anyone thought could share a pump."
-msgstr "{realm}如今人丁兴旺，没人想到这么多人能共用一台水泵。"
+msgstr "{realm}如今人丁兴旺，没人想到这么多人能共用一口压水井。"
 
 #: crates/content
 msgctxt "great deed"
@@ -5559,7 +5559,7 @@ msgstr "林边的狼"
 #. The story "Wolves at the Treeline".
 #: crates/content
 msgid "Eyes at the edge of the wood, more every night. The sheep have stopped going out in groups of fewer than forty."
-msgstr "树林边上有许多眼睛，一夜比一夜多。绵羊出门，已经从不少于四十只结伴了。"
+msgstr "树林边上有许多眼睛，一夜比一夜多。羊群如今凑不满四十只就不出门了。"
 
 #. The story "Wolves at the Treeline": a button.
 #: crates/content
@@ -5597,7 +5597,7 @@ msgstr "小册子"
 #. The story "Pamphlets".
 #: crates/content
 msgid "Somebody has been printing opinions. They are anonymous, popular, and mostly about your hat."
-msgstr "有人在到处印发观点。匿名，很受欢迎，而且大多跟你的帽子有关。"
+msgstr "有人在印发自己的高见。匿名，很受欢迎，而且大多跟你的帽子有关。"
 
 #. The story "Pamphlets": a button.
 #: crates/content
@@ -6183,7 +6183,7 @@ msgstr "你的斥候跟着灯光，走进了树林最古老的深处。白色的
 #: crates/content
 msgctxt "answer to a story"
 msgid "Hunt him"
-msgstr "猎杀它"
+msgstr "猎杀他"
 
 #. The story "The Lantern Stag": what the answer "Hunt him" does.
 #: crates/content
@@ -6194,18 +6194,18 @@ msgstr "金币+240，单位攻击永久+5%，幸福度永久-2"
 #: crates/content
 msgctxt "answer to a story"
 msgid "Win him over"
-msgstr "赢得它的心"
+msgstr "赢得他的心"
 
 #. The story "The Lantern Stag": what the answer "Win him over" does.
 #: crates/content
 msgid "-120 food, +4 happiness for good. He moves in"
-msgstr "食物-120，幸福度永久+4。它会搬来同住"
+msgstr "食物-120，幸福度永久+4。他会搬来同住"
 
 #. The story "The Lantern Stag": a button.
 #: crates/content
 msgctxt "answer to a story"
 msgid "Leave him his wood"
-msgstr "把树林留给它"
+msgstr "把树林留给他"
 
 #. The story "The Lantern Stag": what the answer "Leave him his wood" does.
 #: crates/content
@@ -6593,7 +6593,7 @@ msgstr "贸易码头和商船的航程越远，赚得越多。用第一艘船赚
 #. The scenario "The Golden Isles": the end, without a medal.
 #: crates/content
 msgid "The chest is still mostly chest. The gulls, at least, were impressed."
-msgstr "箱子里大部分还是箱子。至少海鸥们印象深刻。"
+msgstr "箱子里大部分还是箱子。至少海鸥们很佩服。"
 
 #. The scenario "The Golden Isles": the end, with bronze.
 #: crates/content
@@ -6658,7 +6658,7 @@ msgstr "强盗们开始互相讲述你这座城镇的故事。在故事里，你
 #. The scenario "High Walls": the end, with gold.
 #: crates/content
 msgid "All twelve came and all twelve went home shorter. The hills are to let."
-msgstr "十二支都来了，十二支都垂头丧气地回去了。山头现在招租。"
+msgstr "十二支都来了，十二支回去时都矮了一截。山头现在招租。"
 
 #: crates/content
 msgctxt "scenario"
@@ -7195,7 +7195,7 @@ msgstr "蝗虫走了。鹅胖得走不动路，田地也被彻底施了一遍肥
 #. What helps against the danger "Locusts".
 #: crates/content
 msgid "Woods beside a farm are full of birds, and birds eat locusts. Six trees within five tiles will do."
-msgstr "农场旁边的树林里满是鸟，而鸟吃蝗虫。五格内有六片树林就够了。"
+msgstr "农场旁边的树林里满是鸟，而鸟吃蝗虫。五格内有六棵树就够了。"
 
 #. What helps against the danger "Locusts".
 #: crates/content
@@ -8880,7 +8880,7 @@ msgstr "把车抬出来"
 #. The scene "A Cart in the Ditch", after "Lift it out": it went well. {name} is a hero, of any gender.
 #: crates/content
 msgid "{name} took one end, and the cart came out as if it had only been waiting to be asked. The owner would not hear of them leaving without a sack."
-msgstr "{name}抬住一头，马车应声而起，好像就等着有人开口。车主说什么也不让大家空手离开，硬塞了一只袋子。"
+msgstr "{name}抬住一头，马车应声而起，好像就等着有人开口。车主说什么也不让大家空手离开，硬塞来一袋东西。"
 
 #. The scene "A Cart in the Ditch", after "Lift it out": it went badly. {name} is a hero, of any gender.
 #: crates/content
@@ -9124,7 +9124,7 @@ msgstr "绕走长长的廊道"
 #. The scene "The Narrow Place", after "Take the long gallery round": it went well. {name} is a hero, of any gender.
 #: crates/content
 msgid "It was long. It had a small stream in it, and blind white fish that did not mind."
-msgstr "确实很长。里面有一条小溪，还有看不见的白鱼，它们并不介意。"
+msgstr "确实很长。里面有一条小溪，还有瞎眼的白鱼，它们也不在乎。"
 
 #: crates/content
 msgctxt "scene on the road"
@@ -12012,7 +12012,7 @@ msgstr "我跟腌菜一起躲在地窖里。出来的时候，我们俩都有点
 #. Somebody thinks this. What it is about: wild coming. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "They are talking of the {thing} at the pump. I have carried the good chair upstairs, and there is no upstairs."
-msgstr "水泵旁边都在说{thing}的事。我已经把好椅子搬上楼了，可我家没有楼上。"
+msgstr "压水井旁边都在说{thing}的事。我已经把好椅子搬上楼了，可我家没有楼上。"
 
 #. Somebody thinks this. What it is about: wild coming. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -12047,7 +12047,7 @@ msgstr "大家都在互相帮忙。要不是{thing}，还真不知道谁家有�
 #. Somebody thinks this. What it is about: wild here. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "We are sitting out the {thing} in the kitchen, singing. It is not helping, but it is louder."
-msgstr "我们坐在厨房里等{thing}过去，一边唱着歌。没什么用，但是更响。"
+msgstr "我们坐在厨房里等{thing}过去，一边唱着歌。没什么用，不过我们比它响。"
 
 #. Somebody thinks this. What it is about: governor. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -12322,7 +12322,7 @@ msgstr "我这个人不爱抱怨。这事有我表亲负责，而我们俩都在
 #. Somebody thinks this. What it is about: miserable. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "Nobody sings at the pump any more. They just pump."
-msgstr "水泵旁边再也没有人唱歌了。大家只是压水。"
+msgstr "压水井旁边再也没有人唱歌了。大家只是压水。"
 
 #. Somebody thinks this. What it is about: miserable. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -14470,12 +14470,12 @@ msgstr "{name}走了，享年{n}岁。已经有人在台阶上放了花。"
 #. News of somebody we follow. {name} can have any gender, {n} is an age, {realm} took {town}.
 #: crates/content
 msgid "{name} did not come back with the others, aged {n}."
-msgstr "{name}没有和其他人一起回来，年仅{n}岁。"
+msgstr "{name}没有和其他人一起回来，终年{n}岁。"
 
 #. News of somebody we follow. {name} can have any gender, {n} is an age, {realm} took {town}.
 #: crates/content
 msgid "{name} fell in the fighting, aged {n}. A friend has brought home the scarf."
-msgstr "{name}在战斗中倒下，年仅{n}岁。一位朋友把围巾带回了家。"
+msgstr "{name}在战斗中倒下，终年{n}岁。一位朋友把围巾带回了家。"
 
 #. News of somebody we follow. {name} can have any gender, {n} is an age, {realm} took {town}.
 #: crates/content
@@ -15245,7 +15245,7 @@ msgstr "{name}不在了"
 #. In the newspaper: famous died. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "It is quieter at the pump. The {thing} was {n}, and had just said how well the garden was doing."
-msgstr "水泵边安静了许多。“{thing}”享年{n}岁，刚刚还说过菜园长得真好。"
+msgstr "压水井边安静了许多。“{thing}”享年{n}岁，刚刚还说过菜园长得真好。"
 
 #. Headline. In the newspaper: famous died. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -15605,7 +15605,7 @@ msgstr "大自然有话要说"
 #. In the newspaper: wild. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "{thing} The bench by the pump has been seen further down the road than usual."
-msgstr "{thing}有人看见，水泵旁边的长椅跑到了比平时更远的地方。"
+msgstr "{thing}有人看见，压水井旁边的长椅跑到了比平时更远的地方。"
 
 #. Headline. In the newspaper: wild. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -15875,7 +15875,7 @@ msgstr "一位外地人打听怎么去更好的地方，得到的答复是没有
 #. Small news in the newspaper.
 #: crates/content
 msgid "The bench by the pump has been mended by the people who sit on it."
-msgstr "水泵旁边的长椅修好了，是由坐它的人修的。"
+msgstr "压水井旁边的长椅修好了，是由坐它的人修的。"
 
 #. Small news in the newspaper.
 #: crates/content
@@ -15950,7 +15950,7 @@ msgstr "编辑先生：请把这句话登给我们家老幺看，孩子在军队
 #. A letter to the newspaper.
 #: crates/content
 msgid "Dear Editor, is it just me? Yours, everybody on Pump Street."
-msgstr "编辑先生：是只有我这样吗？水泵街全体居民敬上。"
+msgstr "编辑先生：是只有我这样吗？压水井街全体居民敬上。"
 
 #. A letter to the newspaper.
 #: crates/content
@@ -16215,7 +16215,7 @@ msgstr "本季出生：一人。整条街都踮着脚走路。"
 #. In the newspaper: births, weddings, deaths and newcomers, when there was only one.
 #: crates/content
 msgid "Gone from us: one. The bench by the pump has a gap in it."
-msgstr "离我们而去：一人。水泵旁边的长椅空出了一个位子。"
+msgstr "离我们而去：一人。压水井旁边的长椅空出了一个位子。"
 
 #. In the newspaper: births, weddings, deaths and newcomers, when there was only one.
 #: crates/content
@@ -16641,11 +16641,11 @@ msgstr "朋友的游戏断开了连接。许多人同时加入时会这样。你
 
 #: crates/client/src/online.rs
 msgid "The host has closed the game or lost their connection."
-msgstr "主机关闭了游戏，或者断开了连接。"
+msgstr "房主关闭了游戏，或者断开了连接。"
 
 #: crates/client/src/online.rs
 msgid "The host could not be reached. Try again in a moment."
-msgstr "无法连接到主机。请稍后再试。"
+msgstr "无法连接到房主。请稍后再试。"
 
 #: crates/client/src/online.rs
 msgid "This server always keeps its code."
@@ -16989,7 +16989,7 @@ msgstr[0] "有{n}伙强盗来袭"
 
 #: crates/content/src/tale.rs
 msgid "Where nature is wild: {danger}"
-msgstr "野外有险情：{danger}"
+msgstr "若自然并不平静：{danger}"
 
 #: crates/content/src/tale.rs
 msgid "{n} x {unit}"
@@ -17001,7 +17001,7 @@ msgstr "你结识的王国对你更有好感"
 
 #: crates/content/src/tale.rs
 msgid "Realms you have met like you less"
-msgstr "你结识的王国对你好感下降"
+msgstr "你结识的王国对你的好感下降"
 
 #: crates/content/src/tale.rs
 msgid "This may have a sequel"
@@ -17632,6 +17632,10 @@ msgstr "这不是翻译文件：{why}。"
 msgid "The file has to be called like the \"Language\" in its first lines."
 msgstr "文件名必须与文件开头几行中的“Language”一致。"
 
+#: crates/mods/src/speech.rs
+msgid "This text has to stay in one line, like the one it translates."
+msgstr "这段文本必须和它所翻译的原文一样，只占一行。"
+
 #: crates/protocol/src/command.rs
 msgid "Not enough of this: {goods}"
 msgstr "数量不足：{goods}"
@@ -17804,7 +17808,7 @@ msgstr "那里没有地方再陈列古物了"
 
 #: crates/protocol/src/lib.rs
 msgid "The host has removed you from this world."
-msgstr "主机把你移出了这个世界。"
+msgstr "房主把你移出了这个世界。"
 
 #: crates/protocol/src/lib.rs
 msgid "This world is crowded, and others were waiting for your place. You can join again whenever you like."
@@ -18015,7 +18019,7 @@ msgstr "服务器出了问题"
 
 #: crates/server/src/game.rs
 msgid "The host has closed this world. It is saved, so you can return when they open it again."
-msgstr "主机关闭了这个世界。它已保存，等主机重新开放后你可以回来。"
+msgstr "房主关闭了这个世界。它已保存，等房主重新开放后你可以回来。"
 
 #: crates/server/src/game.rs
 msgid "The server is shutting down"
@@ -18353,7 +18357,7 @@ msgstr "{victor}从{victim}手中夺取了{town}。"
 
 #: crates/sim/src/combat.rs
 msgid "{name} has fallen. Its people take to the roads."
-msgstr "{name}灭亡了。那里的人们踏上了大路。"
+msgstr "{name}灭亡了。那里的人们背井离乡。"
 
 #: crates/sim/src/combat.rs
 msgid "{name} fell."
@@ -18970,6 +18974,7 @@ msgstr "{reason}。"
 
 #. a list as a sentence of its own.
 #: crates/sim/src/heroes/trips.rs
+#: game/ui/core/say.gd
 msgid "{things}."
 msgstr "{things}。"
 
@@ -19443,7 +19448,7 @@ msgstr "鹿角挂在议事厅里。它们不再发光，谁也不喜欢坐在下
 
 #: crates/sim/src/nature/relief.rs
 msgid "He follows the hay carts home, and at dusk he walks through the streets. The lamplighter has retired."
-msgstr "它跟着干草车回了家，黄昏时在街上走来走去。点灯人退休了。"
+msgstr "他跟着干草车回了家，黄昏时在街上走来走去。点灯人退休了。"
 
 #: crates/sim/src/nature/relief.rs
 msgid "You look at each other for a while. Then the wood is dark, and everyone walks home quietly, and writes a poem."
@@ -19455,7 +19460,7 @@ msgstr "用了一天和大半的长矛。那棵桦树种在了村中的草地上
 
 #: crates/sim/src/nature/relief.rs
 msgid "She eats the honey, then the jar. In the morning the logs are stacked, by size, by somebody with claws."
-msgstr "它吃掉了蜂蜜，然后吃掉了罐子。早上，木柴码得整整齐齐，按大小排好，是某个有爪子的家伙干的。"
+msgstr "她吃掉了蜂蜜，然后吃掉了罐子。早上，木柴码得整整齐齐，按大小排好，是某个有爪子的家伙干的。"
 
 #: crates/sim/src/nature/relief.rs
 msgid "You go backwards, all of you, and wipe your feet. Some say their knees have been better ever since."
@@ -19467,23 +19472,23 @@ msgstr "毛皮白得像书的第一页。嚎叫声一连持续了九夜。"
 
 #: crates/sim/src/nature/relief.rs
 msgid "She sleeps across the gate. Messengers have begun to arrive very fast indeed."
-msgstr "它横躺在城门口睡觉。信使们现在来得可真快。"
+msgstr "她横躺在城门口睡觉。信使们现在来得可真快。"
 
 #: crates/sim/src/nature/relief.rs
 msgid "She gets up, shakes off the snow and goes. That winter the sheep are counted twice and none is missing."
-msgstr "它站起来，抖掉身上的雪，走了。那年冬天，羊数了两遍，一只也没少。"
+msgstr "她站起来，抖掉身上的雪，走了。那年冬天，羊数了两遍，一只也没少。"
 
 #: crates/sim/src/nature/relief.rs
 msgid "He feeds the realm for a week. The hedges miss him more than one would think."
-msgstr "它让王国吃了一个星期。树篱对它的想念，比人们以为的要多。"
+msgstr "他让王国吃了一个星期。树篱对他的想念，比人们以为的要多。"
 
 #: crates/sim/src/nature/relief.rs
 msgid "He is given a chain of office and a mud bath. Foundations are now dug in an afternoon, by nose."
-msgstr "它得到了一条职位绶链和一次泥浴。如今挖地基只要一个下午，用鼻子挖。"
+msgstr "他得到了一条职位绶链和一次泥浴。如今挖地基只要一个下午，用鼻子挖。"
 
 #: crates/sim/src/nature/relief.rs
 msgid "The field is entered in the books as his. The turnips next to it have never been so large."
-msgstr "那块地在账册上记到了它的名下。旁边的萝卜从来没长得这么大过。"
+msgstr "那块地在账册上记到了他的名下。旁边的萝卜从来没长得这么大过。"
 
 #: crates/sim/src/nature/relief.rs
 msgid "The lamps burn bright all year. The ships' cats have gone ashore and will not say why."
@@ -19491,11 +19496,11 @@ msgstr "灯整年都很亮。船上的猫都上了岸，不肯说为什么。"
 
 #: crates/sim/src/nature/relief.rs
 msgid "It takes the whole choir and a tuba. She answers in a third part nobody had thought of, and stays."
-msgstr "这需要整个唱诗班和一支大号。它用谁也没想到的第三声部作答，然后留了下来。"
+msgstr "这需要整个唱诗班和一支大号。她用谁也没想到的第三声部作答，然后留了下来。"
 
 #: crates/sim/src/nature/relief.rs
 msgid "She blows once, like a very large kettle, and goes. The nets are full for reasons nobody can prove."
-msgstr "它喷了一次水，像一只巨大的水壶，然后走了。渔网满满当当，原因谁也无法证明。"
+msgstr "她喷了一次水，像一只巨大的水壶，然后走了。渔网满满当当，原因谁也无法证明。"
 
 #: crates/sim/src/naval.rs
 msgid "Could not get aboard: {unit}."
@@ -20217,7 +20222,7 @@ msgstr "罚款用小硬币支付，一枚一枚地数。面粉也磨得更慢了
 
 #: crates/sim/src/stories.rs
 msgid "A queue forms. Some are owed a pound, one is owed a loaf from before the flood."
-msgstr "大家排起了队。有些人少拿了一磅面粉，还有一位从洪水之前就少拿了一条面包。"
+msgstr "大家排起了队。有些人少拿了一斤面粉，还有一位从洪水之前就少拿了一条面包。"
 
 #: crates/sim/src/stories.rs
 msgid "It is a fine ceiling. The loaves stay small."
@@ -20922,6 +20927,11 @@ msgstr "信奉它的城镇会遵守这两条。信仰相同的王国会彼此亲
 msgctxt "something and what it is"
 msgid "{what}: {value}"
 msgstr "{what}：{value}"
+
+#. What somebody says or writes. Only the quotation marks change.
+#: game/ui/core/say.gd
+msgid "“{text}”"
+msgstr "“{text}”"
 
 #: game/ui/core/say.gd
 msgctxt "menu of a text field"
@@ -22133,6 +22143,10 @@ msgid "They leave in {time}."
 msgstr "{time}后出发。"
 
 #: game/ui/heroes/roads_page.gd
+msgid "A friend"
+msgstr "一位朋友"
+
+#: game/ui/heroes/roads_page.gd
 msgid "{who} would be glad of company."
 msgstr "{who}很希望有人同行。"
 
@@ -23062,7 +23076,7 @@ msgstr "炉火熄灭了"
 
 #: game/ui/hud/hud.gd
 msgid "Your last town is gone and your people have taken to the roads. The world remembers, and there is still room in it for a new beginning."
-msgstr "你的最后一座城镇已经失去，人们踏上了大路。世界会记得你们，这里也还容得下一个新的开始。"
+msgstr "你的最后一座城镇已经失去，人们背井离乡。世界会记得你们，这里也还容得下一个新的开始。"
 
 #: game/ui/hud/hud.gd
 msgid "Start afresh"
@@ -24209,6 +24223,11 @@ msgstr "任职地点"
 msgid "In waiting"
 msgstr "候任"
 
+#. Whoever governs this town already changes places with the one who is sent there.
+#: game/ui/life/court_page.gd
+msgid "{town} (swap)"
+msgstr "{town}（对调）"
+
 #: game/ui/life/court_page.gd
 msgid "Grant it"
 msgstr "答应"
@@ -24304,16 +24323,16 @@ msgid "Take on for {n}"
 msgstr "任用，{n}金币"
 
 #: game/ui/life/hall_strip.gd
+msgid "The hall has time for a project"
+msgstr "议事厅有空办工程了"
+
+#: game/ui/life/hall_strip.gd
 msgid "Known for: {focus}"
 msgstr "特色：{focus}"
 
 #: game/ui/life/hall_strip.gd
 msgid "Choose a focus"
 msgstr "选择特色"
-
-#: game/ui/life/hall_strip.gd
-msgid "The hall has time for a project"
-msgstr "议事厅有空办工程了"
 
 #: game/ui/life/hall_strip.gd
 msgid ""
@@ -26712,6 +26731,10 @@ msgid "Your gift is on its way"
 msgstr "你的礼物已经上路"
 
 #: game/ui/panels/diplomacy_panel.gd
+msgid "10 fewer"
+msgstr "减少10"
+
+#: game/ui/panels/diplomacy_panel.gd
 msgid "<<Click for 10 more, right click for 10 fewer. Hold Shift for 50.|{nav_accept} for 10 more, {nav_second} for 10 fewer.>>"
 msgstr "<<点击+10，右键-10。按住Shift则为50。|{nav_accept}+10，{nav_second}-10。>>"
 
@@ -27614,7 +27637,7 @@ msgstr "这次没有奖牌"
 
 #: game/ui/trial/result_win.gd
 msgid "Your last town is gone and your people have taken to the roads."
-msgstr "你的最后一座城镇已经失去，人们踏上了大路。"
+msgstr "你的最后一座城镇已经失去，人们背井离乡。"
 
 #: game/ui/trial/result_win.gd
 msgid "The reckoning"

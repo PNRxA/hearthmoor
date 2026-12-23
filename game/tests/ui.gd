@@ -48,12 +48,15 @@ var notes: Dictionary = {}
 var refusals: PackedStringArray = []
 ## The language of this run, or empty for English.
 var strange := ""
+## The names that whoever runs this has given: to themselves, to worlds and to servers.
+var own: PackedStringArray = []
 ## What has been looked at for plain English already.
 var read: Dictionary = {}
 ## Lines without any accent, and where they were seen.
 var plain: Dictionary = {}
 var latin := RegEx.create_from_string("\\[[^\\]]*\\]|[A-Za-z]{3,}")
-var accents := RegEx.create_from_string("[\u00c0-\u017f]")
+var accents := RegEx.create_from_string("[\u00c0-\u024f]")
+var far_east := RegEx.create_from_string("[\u3000-\u30ff\u4e00-\u9fff]")
 var names: Dictionary = {}
 var tests := ""
 
@@ -387,6 +390,20 @@ func _world() -> void:
 		hud._build.open(id)
 		await _frames(3)
 		_check(hud._build.open_category == id and not hud._build._cards.is_empty(), "the build bar shows %s" % id)
+		var tray: ScrollContainer = hud._build._scroll
+		_layout(tray.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO or hud._build._flow.size.y <= tray.size.y + 1.0,
+			"all of %s is in sight: %d of %d" % [id, tray.size.y, hud._build._flow.size.y])
+		for kind: String in hud._build._cards:
+			var card: Button = hud._build._cards[kind]
+			var why: Label = card.get_meta("why")
+			if not why.is_visible_in_tree():
+				continue
+			_check(not why.text.contains("Needs"), "the padlock says that something is needed: %s" % why.text)
+			_check(card.accessibility_description.begins_with(game.building_locked_reason(kind)), "a voice says why: %s" % card.accessibility_description)
+			await _frames(1)
+			var wide := why.get_theme_font("font").get_string_size(why.text, HORIZONTAL_ALIGNMENT_LEFT, -1, why.get_theme_font_size("font_size")).x
+			if not game.building_missing_tech(kind).is_empty():
+				_layout(wide <= why.size.x + 1.0, "%s: %s has room on the card: %d of %d" % [kind, why.text, wide, why.size.x])
 	hud._build.open("")
 	for what: Array in [
 		["buildings", hud.view.select_building, game.my_buildings("town_center")[0]],
@@ -440,6 +457,9 @@ func _joining(at := "") -> void:
 	# Not like the last time.
 	settings.recent_servers.clear()
 	settings.put("join_by", "")
+	main._menu._open(load("res://ui/trial/scenario_win.gd").new(main._menu))
+	await _frames(4)
+	_whole(main._menu._win, "scenarios" + at)
 	for server: String in [NOWHERE, "off", "not an address"]:
 		OS.set_environment("LILYPAD_SERVER", server)
 		var ready := server == NOWHERE
@@ -719,6 +739,8 @@ func _habits(hud: Node) -> void:
 	_check(not hud._overlays.visible, "camera keys are not hotkeys on other layouts")
 	var ui: Node = root.get_node("Ui")
 	_check(ui.keyed("Realm ({panel_realm})") == "Realm (R)", "hotkeys are named")
+	for name: String in ["{panel_realm}ton", "Oak<<ton|hearth>>", "a << b | c >> d"]:
+		_check(ui.keyed(ui.plain(name)) == name, "a name that looks like a key stays a name: %s" % ui.keyed(ui.plain(name)))
 
 	var settings: Node = root.get_node("Settings")
 	var scale: float = settings._values["ui_scale"]
@@ -1334,6 +1356,7 @@ func _letters() -> void:
 			_whole(hud._windows[0], "realm, " + id + at)
 		hud._close_all()
 		await _all_heroes(hud, at, _whole)
+		await _eventful(hud, at)
 		await _news(hud, at)
 		if not small:
 			root.size = Vector2i(1024, 768)
@@ -1365,6 +1388,76 @@ func _letters() -> void:
 	await _frames(10)
 
 
+## What is only there once something is going on: dangers, a governor who asks for something, a scenario, a town hall without work.
+func _eventful(hud: Node, at: String) -> void:
+	var wild: GDScript = load("res://ui/wild/wild.gd")
+	var life: Dictionary = root.get_node("Db").own().life
+	var before := life.duplicate()
+	var nav: GDScript = load("res://ui/pad/navigator.gd")
+	var hazards: Array = []
+	for d: Dictionary in root.get_node("Db").list("hazards"):
+		hazards.append({"id": hazards.size() + 1, "kind": d.id, "at": Vector2i(40, 40), "radius": 15.0, "stage": "raging", "ticks_left": 500, "force": 3,
+			"exposed": 4, "ready": 1, "ours": true, "aid": []})
+	_check(hazards.size() > 5, "all dangers are looked at")
+	wild.pretend = {"wildness": "normal", "wind": 0.0, "weathered": 2, "helped": 1, "herds": {"deer": 7, "wolves": 4}, "hazards": hazards,
+		"legends": ["lantern_stag", "auntie_fathom"].map(func(id: String) -> Dictionary:
+			return {"legend": id, "fate": "wild", "by": null, "seen": 2, "last": Vector2i(30, 30), "here": false})}
+	life.seats = 1
+	life.governors = [{"id": 0, "name": "Nan Copperpot", "face": 3, "trait": "dandy", "quirk": "", "level": 2, "progress": 0.5, "town": life.towns[0].town,
+		"loyalty": 60, "plea": {"plea": "roof", "ticks_left": 900}, "days_served": 4, "local": [], "realm": []}]
+	life.towns[0].work = null
+	hud.open_realm("wild")
+	await _frames(5)
+	_whole(hud._windows[0], "dangers" + at)
+	nav.tabs_of(hud._windows[0])._pick("court")
+	await _frames(5)
+	_whole(hud._windows[0], "a governor asks" + at)
+	hud._close_all()
+	hud.toggle_panel("market")
+	await _frames(5)
+	_whole(hud._windows[0], "market" + at)
+	hud._close_all()
+	wild.pretend = {}
+	hud._wild.refresh()
+	hud.view.select_building(life.towns[0].town)
+	await _frames(5)
+	_whole(hud._selection._building._hall, "an idle town hall" + at)
+	hud.view.clear_selection()
+	hud._chat._on_chat("Agnes", 0, "allies", "Good evening.")
+	hud._chat._on_chat("Agnes", 0, "civ", "Good evening.")
+	# As in the world of a scenario, but nothing is written down about it.
+	var desk: Node = load("res://ui/trial/trial_desk.gd").new(hud)
+	var strip: Control = load("res://ui/trial/trial_strip.gd").new(hud)
+	var here: Node = hud._desk
+	desk._strip = strip
+	hud._desk = desk
+	hud._left.add_child(strip)
+	hud._left.move_child(strip, 1)
+	strip.minimum_size_changed.connect(hud.layout)
+	hud._goals.hide()
+	for d: Dictionary in root.get_node("Db").list("scenarios"):
+		if d.lesson:
+			continue
+		strip.refresh({"scenario": d.id, "elapsed": 12345, "value": 3, "medal": "silver", "world": "test", "over": false, "waves": 5, "next_wave": 90,
+			"other": {"name": "Sunhaven", "value": 12}, "beaten": false})
+		await _frames(4)
+		_whole(strip, "strip, %s" % d.id + at)
+		var end: Control = load("res://ui/trial/result_win.gd").new(hud, {"scenario": d.id, "elapsed": 12345, "value": 3, "medal": "silver", "world": "test",
+			"over": true, "waves": 5, "next_wave": 90, "other": {"name": "Sunhaven", "value": 12}, "beaten": false}, false, {})
+		hud.open_window(end)
+		await _frames(4)
+		_whole(end, "result, %s" % d.id + at)
+		end.close()
+		await _frames(1)
+	hud._desk = here
+	strip.free()
+	desk.free()
+	hud._goals.show()
+	hud.layout()
+	life.merge(before, true)
+	await _frames(2)
+
+
 ## Every text within a window can be read to its end: it is on the screen, within its window and its card, and not cut.
 ## Whatever is in a list may be scrolled to, so there only the width counts.
 func _whole(what: Control, where: String) -> void:
@@ -1375,6 +1468,10 @@ func _whole(what: Control, where: String) -> void:
 	var bad: PackedStringArray = []
 	if not screen.encloses(what.get_global_rect()):
 		bad.append("the whole of it %s" % what.get_global_rect())
+	# A page that needs more room than its window has grows over the frame.
+	var body := what.get("body") as Control
+	if body != null and not what.get_global_rect().grow(1.0).encloses(body.get_global_rect()):
+		bad.append("the page %s is larger than its window %s" % [body.get_global_rect(), what.get_global_rect()])
 	for c: Control in what.find_children("*", "Control", true, false):
 		if not c.is_visible_in_tree() or not (c is Label or c is Button or c is RichTextLabel or c is ScrollContainer):
 			continue
@@ -1393,6 +1490,10 @@ func _whole(what: Control, where: String) -> void:
 			bad.append(name + " cut")
 		if l.autowrap_mode != TextServer.AUTOWRAP_OFF and l.get_visible_line_count() < l.get_line_count():
 			bad.append(name + " has lines missing")
+		if l.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART:
+			var broken := _broken(l)
+			if not broken.is_empty():
+				bad.append("%s breaks within '%s'" % [name, broken])
 		var card := l.get_parent()
 		while card != what and not card is Button:
 			card = card.get_parent()
@@ -1403,6 +1504,22 @@ func _whole(what: Control, where: String) -> void:
 		if m.is_visible_in_tree() and m.get_theme_default_font().get_string_size(m.caption, HORIZONTAL_ALIGNMENT_LEFT, -1, root.get_node("Ui").font_px(16)).x > m.size.x:
 			bad.append("Meter '%s' cut" % m.caption)
 	_layout(bad.is_empty(), "%s: %s" % [where, ", ".join(bad.slice(0, 4))])
+
+
+## The first word that is wider than its label, and so goes on in the next line. Chinese and Japanese may break nearly everywhere.
+## The made-up language stretches its words, so there it says nothing. Neither does it where both the interface and the letters are at their
+## largest: long words of some languages have no room on such a screen, and can still be read.
+func _broken(l: Label) -> String:
+	var settings: Node = root.get_node("Settings")
+	if strange == "en-XA" or settings.num("ui_scale") * settings.num("text_size") > 2.0:
+		return ""
+	var font := l.get_theme_font("font")
+	var px := l.get_theme_font_size("font_size")
+	for word in l.text.replace("\n", " ").replace("-", "- ").split(" ", false):
+		var wide := font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+		if wide > l.size.x + 1.0 and far_east.search(word) == null and not _repository(["game/tests/made_up.gd"]).contains(word):
+			return word
+	return ""
 
 
 func _belief(hud: Node) -> void:
@@ -1714,6 +1831,14 @@ func _made_here(text: String) -> bool:
 		# Languages are listed by the names they have for themselves.
 		for language: String in ((load("res://ui/core/say.gd") as GDScript).languages() as Dictionary).values():
 			tests += "\n" + language.to_lower()
+		# Whoever runs this is called something, and has worlds and servers with names. A new player is called like their computer account.
+		var settings: Node = root.get_node("Settings")
+		own.append(settings.text("name"))
+		for s: Dictionary in game.list_saves() + settings.recent_servers:
+			own.append(str(s.name))
+	for name in own:
+		if name.length() > 2:
+			text = text.replace(name, "")
 	text = text.trim_prefix("“").trim_suffix("”")
 	if tests.contains(text.to_lower().replace("\"", "\\\"")) or tests.contains(text.to_lower()):
 		return true

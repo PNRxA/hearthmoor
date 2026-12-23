@@ -3147,7 +3147,7 @@ msgstr "Półka książek"
 #. A governor says why they want "A Shelf of Books".
 #: crates/content
 msgid "I have read the one we have. Twice."
-msgstr "Tę, którą mamy, znam już na pamięć. Od dwóch stron."
+msgstr "Ta, którą mamy, jest już przeczytana. Dwa razy."
 
 #. What a governor asks the ruler for.
 #: crates/content
@@ -7015,7 +7015,7 @@ msgstr "Susza"
 #. About the danger "Drought".
 #: crates/content
 msgid "No rain, low wells and farms that crackle. Woods burn easily while it lasts."
-msgstr "Ani kropli deszczu, płytkie studnie i trzeszczące farmy. Dopóki trwa, lasy łatwo płoną."
+msgstr "Ani kropli deszczu, mało wody w studniach i trzeszczące farmy. Dopóki trwa, lasy łatwo płoną."
 
 #. The danger "Drought" is coming.
 #: crates/content
@@ -8727,7 +8727,7 @@ msgstr "{name} pyta, o co nikt nie pytał od jedenastu lat. Staruszek opowiada o
 #. The scene "A Bridge and Its Keeper", after "Ask about his day": it went badly. {name} is a hero, of any gender.
 #: crates/content
 msgid "He told {name} about his day, and then about the days before it. It was dark when they got across."
-msgstr "{name} słucha, jak minął mu dzień, a potem jak minęły wszystkie poprzednie. Na drugim brzegu są już po ciemku."
+msgstr "{name} słucha, jak strażnikowi minął dzień, a potem jak minęły wszystkie poprzednie. Na drugim brzegu są już po ciemku."
 
 #. The scene "A Bridge and Its Keeper": a button.
 #: crates/content
@@ -9856,7 +9856,7 @@ msgstr "Ziarnko grochu {name} ma we własnym rękawie. Człowiek od kubków śmi
 #. The scene "The Walking Market", after "Play the man with three cups": it went badly. {name} is a hero, of any gender.
 #: crates/content
 msgid "The pea was in {name}'s own ear, and had been for some time. His cousin had the purse. There was a scuffle."
-msgstr "Ziarnko grochu {name} ma we własnym uchu, i to od jakiegoś czasu. Sakiewkę ma jego kuzyn. Dochodzi do szarpaniny."
+msgstr "Ziarnko grochu {name} ma we własnym uchu, i to od jakiegoś czasu. Sakiewkę ma kuzyn człowieka od kubków. Dochodzi do szarpaniny."
 
 #. The scene "The Walking Market": a button.
 #: crates/content
@@ -10230,7 +10230,7 @@ msgstr "{name} od dwóch dni idzie za naszymi ludźmi, z uprzejmości, bo szli w
 #. Somebody wants to be a hero, as "Loremaster". {name} can have any gender. {town} is a town.
 #: crates/content
 msgid "{name} has read everything there is in {town}, twice, and found two mistakes in it."
-msgstr "{name} zna wszystko, co jest do czytania w mieście {town}, dwa razy, razem z dwoma błędami."
+msgstr "W mieście {town} {name} ma już wszystko przeczytane, dwa razy, i dwa błędy znalezione."
 
 #. Somebody wants to be a hero, as "Loremaster". {name} can have any gender. {town} is a town.
 #: crates/content
@@ -11688,7 +11688,7 @@ msgstr "Stoi już {thing}: wosk i świeża farba. Podoba mi się ten zapach. Sia
 #. Somebody thinks this. What it is about: new house of worship. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "The new {thing} has a step just where you do not expect it. We are all very humble by the time we sit down."
-msgstr "{thing}: jest już gotowe i ma stopień tam, gdzie nikt się go nie spodziewa. Zanim usiądziemy, wszyscy jesteśmy bardzo pokorni."
+msgstr "Jest już {thing}, a w środku stopień tam, gdzie nikt się go nie spodziewa. Zanim usiądziemy, wszyscy jesteśmy bardzo pokorni."
 
 #. Somebody thinks this. What it is about: new tavern. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -12318,7 +12318,7 @@ msgstr "Nigdzie indziej nie chcę mieszkać. Myślę o tym czasem, bardzo krótk
 #. Somebody thinks this. What it is about: miserable. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "I am not one to complain. I have a cousin for that, and we are both at it full time."
-msgstr "Narzekanie to nie dla mnie. Mam od tego kuzyna i pracujemy nad tym oboje od rana do nocy."
+msgstr "Narzekanie to nie dla mnie. Mam od tego kuzyna, a roboty nie brakuje ani jemu, ani mnie."
 
 #. Somebody thinks this. What it is about: miserable. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -12393,7 +12393,7 @@ msgstr "Odwracam się, żeby coś powiedzieć, a tu nikogo. {name}... Tak już m
 #. Somebody thinks this. What it is about: widowed. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "I still sleep on my own side. {name} would only complain."
-msgstr "Wciąż śpię po swojej stronie łóżka. Druga należy do kogoś, kto ma na imię {name}, i tak zostanie."
+msgstr "Wciąż śpię po swojej stronie łóżka. Inaczej {name} zaraz zacznie narzekać."
 
 #. Somebody thinks this. What it is about: widowed. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -14421,7 +14421,7 @@ msgstr "Idzie i widzi. Jest tak źle, jak mówią, i warto się wybrać: {place}
 #. From the story of somebody's life: found relic. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "Found something that others had been looking for since before there were roads: {thing}."
-msgstr "Znajduje coś, czego inni szukali, odkąd nie było jeszcze dróg: {thing}."
+msgstr "Znajduje coś, czego inni szukali już wtedy, gdy nie było jeszcze dróg: {thing}."
 
 #. From the story of somebody's life: found relic. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -14996,7 +14996,7 @@ msgstr "Nowe porządki w mieście {town}"
 #. In the newspaper: took town. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "The town came over to us from {realm} after some persuasion. The bakery never closed."
-msgstr "Dotychczas była to kraina {realm}. Miasto przeszło do nas po pewnych namowach. Piekarnia nie zamknęła się ani na chwilę."
+msgstr "Miasto przeszło do nas po pewnych namowach. Wcześniej należało do krainy {realm}. Piekarnia nie zamknęła się ani na chwilę."
 
 #. Headline. In the newspaper: lost town. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -17647,6 +17647,10 @@ msgstr "To nie jest plik z tłumaczeniami: {why}."
 msgid "The file has to be called like the \"Language\" in its first lines."
 msgstr "Plik musi nazywać się tak jak „Language” w jego pierwszych wierszach."
 
+#: crates/mods/src/speech.rs
+msgid "This text has to stay in one line, like the one it translates."
+msgstr "Ten tekst musi zostać w jednym wierszu, jak ten, który tłumaczy."
+
 #: crates/protocol/src/command.rs
 msgid "Not enough of this: {goods}"
 msgstr "Za mało: {goods}"
@@ -18263,7 +18267,7 @@ msgstr "{name} wpada w mieście {place}. Kraina {realm} żąda okupu: {ransom} z
 
 #: crates/sim/src/agents.rs
 msgid "{name}, an agent of {realm}, was found behind a curtain in {place}, and is in your cells."
-msgstr "{name} to agent, którego wysłała kraina {realm}. Stoi za zasłoną w mieście {place}, a teraz siedzi w twojej celi."
+msgstr "Kraina {realm} przysłała agenta: {name}. Znaleziono go w mieście {place} za zasłoną, a teraz siedzi w twojej celi."
 
 #: crates/sim/src/agents.rs
 msgid "An agent of {realm} was caught in {place}."
@@ -18951,7 +18955,7 @@ msgstr "{name} pakuje małą torbę i wielkie milczenie."
 
 #: crates/sim/src/governors.rs
 msgid "{name} is touched, and says so at length."
-msgstr "{name} jest pod wrażeniem i długo o tym mówi."
+msgstr "{name} wzrusza się i długo o tym mówi."
 
 #: crates/sim/src/governors.rs
 msgid "{name} understands completely, and repeats it several times."
@@ -18967,11 +18971,11 @@ msgstr "{name} rezygnuje z miejsca na twoim dworze, głośno, z balkonu."
 
 #: crates/sim/src/governors.rs
 msgid "{name} has died in office, in a favourite chair. All of {town} walked behind the cart."
-msgstr "{name} umiera na urzędzie, w ulubionym fotelu. Za wozem szło całe miasto {town}."
+msgstr "{name} umiera na urzędzie, w ulubionym fotelu. Za wozem idzie całe miasto {town}."
 
 #: crates/sim/src/governors.rs
 msgid "{name} has died in office, in a favourite chair. All of your court walked behind the cart."
-msgstr "{name} umiera na urzędzie, w ulubionym fotelu. Za wozem szedł cały twój dwór."
+msgstr "{name} umiera na urzędzie, w ulubionym fotelu. Za wozem idzie cały twój dwór."
 
 #: crates/sim/src/governors.rs
 msgid "{name} died in office, much missed."
@@ -18995,6 +18999,7 @@ msgstr "{reason}."
 
 #. a list as a sentence of its own.
 #: crates/sim/src/heroes/trips.rs
+#: game/ui/core/say.gd
 msgid "{things}."
 msgstr "{things}."
 
@@ -19126,7 +19131,7 @@ msgstr "Wydzielanie wody"
 
 #: crates/sim/src/mods.rs
 msgid "Low wells"
-msgstr "Płytkie studnie"
+msgstr "Mało wody w studniach"
 
 #: crates/sim/src/mods.rs
 msgid "Families looked after"
@@ -20972,6 +20977,11 @@ msgctxt "something and what it is"
 msgid "{what}: {value}"
 msgstr "{what}: {value}"
 
+#. What somebody says or writes. Only the quotation marks change.
+#: game/ui/core/say.gd
+msgid "“{text}”"
+msgstr "„{text}”"
+
 #: game/ui/core/say.gd
 msgctxt "menu of a text field"
 msgid "Cut"
@@ -22198,6 +22208,10 @@ msgstr ""
 #: game/ui/heroes/roads_page.gd
 msgid "They leave in {time}."
 msgstr "Wyruszają za {time}."
+
+#: game/ui/heroes/roads_page.gd
+msgid "A friend"
+msgstr "Ktoś znajomy"
 
 #: game/ui/heroes/roads_page.gd
 msgid "{who} would be glad of company."
@@ -24284,6 +24298,11 @@ msgstr "Gdzie służy"
 msgid "In waiting"
 msgstr "Czeka na miasto"
 
+#. Whoever governs this town already changes places with the one who is sent there.
+#: game/ui/life/court_page.gd
+msgid "{town} (swap)"
+msgstr "{town} (zamiana)"
+
 #: game/ui/life/court_page.gd
 msgid "Grant it"
 msgstr "Zgódź się"
@@ -24381,16 +24400,16 @@ msgid "Take on for {n}"
 msgstr "Przyjmij za {n}"
 
 #: game/ui/life/hall_strip.gd
+msgid "The hall has time for a project"
+msgstr "Ratusz ma czas na dzieło"
+
+#: game/ui/life/hall_strip.gd
 msgid "Known for: {focus}"
 msgstr "Słynie z: {focus}"
 
 #: game/ui/life/hall_strip.gd
 msgid "Choose a focus"
 msgstr "Wybierz specjalność"
-
-#: game/ui/life/hall_strip.gd
-msgid "The hall has time for a project"
-msgstr "Ratusz ma czas na dzieło"
 
 #: game/ui/life/hall_strip.gd
 msgid ""
@@ -26799,6 +26818,10 @@ msgstr "Dostajesz"
 #: game/ui/panels/diplomacy_panel.gd
 msgid "Your gift is on its way"
 msgstr "Twój dar jest w drodze"
+
+#: game/ui/panels/diplomacy_panel.gd
+msgid "10 fewer"
+msgstr "O 10 mniej"
 
 #: game/ui/panels/diplomacy_panel.gd
 msgid "<<Click for 10 more, right click for 10 fewer. Hold Shift for 50.|{nav_accept} for 10 more, {nav_second} for 10 fewer.>>"

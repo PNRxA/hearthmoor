@@ -107,12 +107,10 @@ func _card(e: Dictionary) -> Button:
 	var pic: Texture2D = Workshop.picture(id) if _kind == "map" else null
 	var img := Ui.img(pic if pic != null else Ui.icon("workshop/" + _kind), 48 if _kind == "map" else 32)
 	var name := Ui.label(str(e["name"]), "Ink")
-	name.clip_text = true
-	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	Ui.clip(name)
 	var line := Say.t("Cannot be used yet") if not (e["problems"] as Array).is_empty() else _by(e)
 	var under := Ui.label(line, "InkMuted")
-	under.clip_text = true
-	under.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	Ui.clip(under)
 	b.accessibility_description = line
 	var words := Ui.vbox(-2, [name, under])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL

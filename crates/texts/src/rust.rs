@@ -158,6 +158,16 @@ fn shipped(all: Vec<Token>) -> Vec<Token> {
     out
 }
 
+/// Whole sentences outside of `say!` and `mark!`, with their lines: a capital letter and at least three words.
+pub fn bare(source: &str) -> Vec<(usize, String)> {
+    let all = shipped(tokens(source));
+    let texts = all.iter().filter_map(|t| t.text().map(|s| (t.line, s)));
+    texts
+        .filter(|(_, s)| s.starts_with(char::is_uppercase) && s.split(' ').filter(|w| w.len() > 1).count() >= 3)
+        .map(|(line, s)| (line, s.to_string()))
+        .collect()
+}
+
 /// Everything in `say!` and `mark!`, and where one of them holds something else than a text.
 pub fn texts(source: &str) -> (Vec<Found>, Vec<String>) {
     let all = shipped(tokens(source));

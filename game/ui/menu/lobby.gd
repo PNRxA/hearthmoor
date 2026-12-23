@@ -157,7 +157,7 @@ func _row(c: Dictionary) -> Control:
 	var names := Ui.vbox(0)
 	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var title := Ui.label(str(c["name"]))
-	title.clip_text = true
+	Ui.clip(title)
 	names.add_child(title)
 	var kind := str(c["ruler"])
 	var who: Array = c.get("rulers", [])

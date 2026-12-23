@@ -111,7 +111,7 @@ func _invite(i: Dictionary) -> Control:
 	var id := int(i["id"])
 	var clock := Ui.para("")
 	_clocks.append([clock, i["until"], func(time: String) -> String: return Say.t("They leave in {time}.", {time = time})])
-	var who := str(_hud.civ(int(i["civ"])).get("name", "A friend"))
+	var who := str(_hud.civ(int(i["civ"])).get("name", Say.t("A friend")))
 	var words := Ui.vbox(0, [Ui.para(Db.label("quests", str(i["quest"])), "Head"), Ui.para(Say.t("{who} would be glad of company.", {who = who}), ""), clock])
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var go := _button(Say.t("Join them"), "expedition", func() -> void: _hud.open_window(PlanWin.new({"quest": i["quest"], "depth": i["depth"], "join": id, "party": i["party"]})), "join %d" % id, "PrimaryButton")

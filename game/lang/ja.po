@@ -3424,7 +3424,7 @@ msgstr "五百のかまど"
 #. How to do the great deed "Five Hundred Hearths".
 #: crates/content
 msgid "Rule over five hundred citizens."
-msgstr "五百人を超える住民を治める。"
+msgstr "五百人の住民を治める。"
 
 #. The great deed "Five Hundred Hearths" is done. {realm} is the name of a realm.
 #: crates/content
@@ -6220,7 +6220,7 @@ msgstr "苔のおばあさん"
 #. The story "Grandmother Moss".
 #: crates/content
 msgid "Under the walking birch there is a bear, and the bear is awake. She looks at your people the way one looks at children who have come in without wiping their feet."
-msgstr "歩く白樺の下には熊がいて、起きています。足をふかずに入ってきた子どもを見る目で、こちらを見ています。"
+msgstr "歩く白樺の下にはクマがいて、起きています。足をふかずに入ってきた子どもを見る目で、こちらを見ています。"
 
 #. The story "Grandmother Moss": a button.
 #. The story "Pale Winter": a button.
@@ -7100,7 +7100,7 @@ msgstr "道は消え、誰もがのろのろ進み、炉は薪を腕いっぱい
 #. The danger "Blizzard" is coming.
 #: crates/content
 msgid "The sky in the north has gone the colour of slate, and the geese left yesterday."
-msgstr "北の空が石板の色になりました。ガチョウたちはきのう旅立ちました。"
+msgstr "北の空が石板の色になりました。ガンの群れはきのう旅立ちました。"
 
 #. The danger "Blizzard" is here.
 #: crates/content
@@ -7397,7 +7397,7 @@ msgstr "苔のおばあさん"
 #. About the legendary beast "Grandmother Moss".
 #: crates/content
 msgid "A bear so old that a birch grows on her back. The birds in it have been born there."
-msgstr "あまりに年を取って、背中に白樺が生えた熊です。その木の鳥たちは、そこで生まれました。"
+msgstr "あまりに年を取って、背中に白樺が生えたクマです。その木の鳥たちは、そこで生まれました。"
 
 #. Signs of the legendary beast "Grandmother Moss".
 #: crates/content
@@ -7407,7 +7407,7 @@ msgstr "白樺の木が立ち上がって歩き去ったと、木こりが言っ
 #. Signs of the legendary beast "Grandmother Moss".
 #: crates/content
 msgid "The walking birch was seen again. There is a bear underneath it."
-msgstr "歩く白樺がまた見つかりました。下に熊がいます。"
+msgstr "歩く白樺がまた見つかりました。下にクマがいます。"
 
 #: crates/content
 msgctxt "legendary beast"
@@ -8657,7 +8657,7 @@ msgstr "川が増水"
 #. The scene "The River Is Up".
 #: crates/content
 msgid "The ford is under four feet of brown water and most of a tree. The donkey has sat down."
-msgstr "渡し場は、胸まである茶色い水と、木のほとんど一本分の下です。ロバは座りこみました。"
+msgstr "渡し場は、胸まである茶色い水と、ほぼ一本分の流木の下に沈んでいます。ロバは座りこみました。"
 
 #. The scene "The River Is Up": a button.
 #: crates/content
@@ -10505,7 +10505,7 @@ msgstr "{realm}から贈り物が届きました：{thing}。"
 #. What an expedition found. {thing} is the name of a relic, {things} a list, {realm} a realm, {name} a hero.
 #: crates/content
 msgid "A piece of the old map has been found, {n} of {most}."
-msgstr "古い地図の切れ端が見つかりました、{n}／{most}。"
+msgstr "古い地図の切れ端が見つかりました（{n}／{most}）。"
 
 #. What an expedition found. {thing} is the name of a relic, {things} a list, {realm} a realm, {name} a hero.
 #: crates/content
@@ -13544,7 +13544,7 @@ msgstr "街道は、遅かれ早かれ何でも運んでくる。たいていは
 #. Somebody thinks this. Job: "Factor".
 #: crates/content
 msgid "I keep the ledger. The ledger keeps me up."
-msgstr "帳簿をつけている。おかげで、目のほうはつぶれないままだ。"
+msgstr "帳簿の面倒を見ている。帳簿のほうは、寝かせてくれない。"
 
 #. Somebody of any gender does this.
 #: crates/content
@@ -14495,7 +14495,7 @@ msgstr "{name}は、{town}の人々とともに{realm}の旗の下で暮らす�
 #. News of somebody we follow. {name} can have any gender, {n} is an age, {realm} took {town}.
 #: crates/content
 msgid "{town} has fallen to {realm}, with {name} in it. A neighbour saw them at the window, and they waved."
-msgstr "{town}が{realm}の手に落ちました。{name}もそこにいます。お隣さんが窓辺の姿を見かけ、手を振ってくれたそうです。"
+msgstr "{town}が{realm}の手に落ちました。{name}もそこにいます。窓辺に姿が見え、お隣さんに手を振ったそうです。"
 
 #. News of somebody we follow. {name} can have any gender, {n} is an age, {realm} took {town}.
 #: crates/content
@@ -14550,7 +14550,7 @@ msgstr "{name}。夕食のたびに思い出す。"
 #. On a gravestone. {name} can have any gender.
 #: crates/content
 msgid "Gone to see about something."
-msgstr "ちょっと用事を見に行きました。"
+msgstr "ちょっと用事で出かけました。"
 
 #. On a gravestone. {name} can have any gender.
 #: crates/content
@@ -17632,6 +17632,10 @@ msgstr "翻訳のファイルではありません：{why}。"
 msgid "The file has to be called like the \"Language\" in its first lines."
 msgstr "ファイルの名前は、最初の数行にある\"Language\"と同じにしてください。"
 
+#: crates/mods/src/speech.rs
+msgid "This text has to stay in one line, like the one it translates."
+msgstr "このテキストは、訳す元と同じく1行に収めてください。"
+
 #: crates/protocol/src/command.rs
 msgid "Not enough of this: {goods}"
 msgstr "足りません：{goods}"
@@ -17739,7 +17743,7 @@ msgstr "それはほかの国が開いています"
 
 #: crates/protocol/src/command.rs
 msgid "Every faith there is has been founded"
-msgstr "信仰はすべて開かれています"
+msgstr "どの信仰も、すでに誰かが開いています"
 
 #: crates/protocol/src/command.rs
 msgid "Your shrines stand where another faith began. Build one in another town"
@@ -18798,7 +18802,7 @@ msgstr "{place}が信仰を持ちました：{faith}。{saying}"
 
 #: crates/sim/src/faith.rs
 msgid "A letter from {place}: they have taken up a new faith there, {faith}."
-msgstr "{place}からの便り：新しい信仰を持ったそうです、{faith}。"
+msgstr "{place}からの便り：新しい信仰を持ったそうです。その名は{faith}。"
 
 #: crates/sim/src/faith.rs
 msgid "A faith is no more: {faith}. The last who kept it have hung up the key. Somebody may find it."
@@ -18970,6 +18974,7 @@ msgstr "{reason}。"
 
 #. a list as a sentence of its own.
 #: crates/sim/src/heroes/trips.rs
+#: game/ui/core/say.gd
 msgid "{things}."
 msgstr "{things}。"
 
@@ -19475,7 +19480,7 @@ msgstr "立ち上がり、雪を振るって去りました。その冬、羊は
 
 #: crates/sim/src/nature/relief.rs
 msgid "He feeds the realm for a week. The hedges miss him more than one would think."
-msgstr "国じゅうが一週間食べられました。生け垣は、思ったよりもさびしそうです。"
+msgstr "国じゅうが一週間、その肉で食べていけました。生け垣は、思ったよりもさびしそうです。"
 
 #: crates/sim/src/nature/relief.rs
 msgid "He is given a chain of office and a mud bath. Foundations are now dug in an afternoon, by nose."
@@ -19944,7 +19949,7 @@ msgstr "雪どけです！どの屋根からも水がしたたっています。
 
 #: crates/sim/src/scenario.rs
 msgid "{scenario}: {name} has earned a medal, {medal}."
-msgstr "{scenario}：{name}がメダルを獲得しました、{medal}。"
+msgstr "{scenario}：{name}が獲得したメダルは{medal}。"
 
 #: crates/sim/src/scenario.rs
 msgid "{scenario}: {name} goes home without a medal."
@@ -20217,7 +20222,7 @@ msgstr "罰金は小銭で、一枚ずつ払われました。粉ひきも遅く
 
 #: crates/sim/src/stories.rs
 msgid "A queue forms. Some are owed a pound, one is owed a loaf from before the flood."
-msgstr "列ができました。小麦粉を一袋返してもらう人、洪水の前のパンを一つ返してもらう人。"
+msgstr "列ができました。小麦粉を一ポンド返してもらう人、洪水の前のパンを一つ返してもらう人。"
 
 #: crates/sim/src/stories.rs
 msgid "It is a fine ceiling. The loaves stay small."
@@ -20922,6 +20927,11 @@ msgstr "信仰を持つ町は、二つの教えに従って暮らします。同
 msgctxt "something and what it is"
 msgid "{what}: {value}"
 msgstr "{what}：{value}"
+
+#. What somebody says or writes. Only the quotation marks change.
+#: game/ui/core/say.gd
+msgid "“{text}”"
+msgstr "「{text}」"
 
 #: game/ui/core/say.gd
 msgctxt "menu of a text field"
@@ -22131,6 +22141,10 @@ msgstr ""
 #: game/ui/heroes/roads_page.gd
 msgid "They leave in {time}."
 msgstr "あと{time}で出発します。"
+
+#: game/ui/heroes/roads_page.gd
+msgid "A friend"
+msgstr "友人"
 
 #: game/ui/heroes/roads_page.gd
 msgid "{who} would be glad of company."
@@ -24209,6 +24223,11 @@ msgstr "務める町"
 msgid "In waiting"
 msgstr "控え"
 
+#. Whoever governs this town already changes places with the one who is sent there.
+#: game/ui/life/court_page.gd
+msgid "{town} (swap)"
+msgstr "{town}（交代）"
+
 #: game/ui/life/court_page.gd
 msgid "Grant it"
 msgstr "かなえる"
@@ -24304,16 +24323,16 @@ msgid "Take on for {n}"
 msgstr "雇う、金貨{n}"
 
 #: game/ui/life/hall_strip.gd
+msgid "The hall has time for a project"
+msgstr "館に普請をする余裕があります"
+
+#: game/ui/life/hall_strip.gd
 msgid "Known for: {focus}"
 msgstr "特色：{focus}"
 
 #: game/ui/life/hall_strip.gd
 msgid "Choose a focus"
 msgstr "特色を選ぶ"
-
-#: game/ui/life/hall_strip.gd
-msgid "The hall has time for a project"
-msgstr "館に普請をする余裕があります"
 
 #: game/ui/life/hall_strip.gd
 msgid ""
@@ -26710,6 +26729,10 @@ msgstr "もらうもの"
 #: game/ui/panels/diplomacy_panel.gd
 msgid "Your gift is on its way"
 msgstr "贈り物を届けています"
+
+#: game/ui/panels/diplomacy_panel.gd
+msgid "10 fewer"
+msgstr "10減らす"
 
 #: game/ui/panels/diplomacy_panel.gd
 msgid "<<Click for 10 more, right click for 10 fewer. Hold Shift for 50.|{nav_accept} for 10 more, {nav_second} for 10 fewer.>>"

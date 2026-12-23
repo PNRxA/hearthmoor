@@ -61,7 +61,7 @@ static func sentences(all: PackedStringArray) -> String:
 ## Makes a few words a sentence of their own: "Quite far.".
 static func stop(what: String) -> String:
 	# translators: a list as a sentence of its own.
-	return Words.t("{things}.", {things = what})
+	return Say.t("{things}.", {things = what})
 
 
 ## What something is, and what there is to say about it: "Weather: rain".
@@ -73,7 +73,7 @@ static func pair(what: Variant, value: Variant) -> String:
 ## What somebody says, between the quotation marks of the language.
 static func quote(words_of: String) -> String:
 	# translators: What somebody says or writes. Only the quotation marks change.
-	return t("“{text}”", {text = words_of})
+	return Say.t("“{text}”", {text = words_of})
 
 
 ## A number with this many decimals.

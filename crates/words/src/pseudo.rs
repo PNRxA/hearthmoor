@@ -1,7 +1,8 @@
-/// Letters that every font of the game has, each easy to read as the plain one.
+/// Letters that every font of the game has, each easy to read as the plain one. A letter that a font lacks is put together from two, or
+/// comes from another font: then it has another size, and Godot complains about every one it draws.
 fn accented(c: char) -> char {
-    const PLAIN: &str = "ACDEGHIJKLNORSTUWYZacdeghijklnorstuwyz";
-    const DRESSED: &str = "ÅÇĎÉĜĤÎĴĶĻÑÖŘŠŢÛŴÝŽåçďéĝĥîĵķļñöřšţûŵýž";
+    const PLAIN: &str = "ACDEGHIKLNORSTUWYZacdeghiklnorstuwyz";
+    const DRESSED: &str = "ÅÇĎÉĞĦÎĶĻÑÖŘŠȚÛŴÝŽåçďéğħîķļñöřšțûŵýž";
     PLAIN
         .chars()
         .zip(DRESSED.chars())

@@ -105,10 +105,10 @@ func _row(c: Dictionary) -> Control:
 	var crest := Crest.new(32)
 	crest.set_civ(str(c["culture"]) if met else "", int(c["color"]) if met else 15)
 	var name := Ui.label(str(c["name"]))
-	name.clip_text = true
+	Ui.clip(name)
 	var who: Array = c["rulers"]
 	var sub := Ui.label(Say.t("Not met yet") if not met else (Say.many(who) if not who.is_empty() else LobbyWin.ruler(str(c["ruler"]))), "Muted")
-	sub.clip_text = true
+	Ui.clip(sub)
 	var v := Ui.vbox(-2, [name, sub])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -147,7 +147,7 @@ func _show() -> void:
 	facts.set_rich("%s\n[i age/%s] %s   [i population] %s   [i score] %s\n[i relation/%s] %s%s" % [Say.many([Ui.plain(Say.many(who)) if not who.is_empty() else culture["leader"], culture["name"]]), c["age"], Db.label("ages", str(c["age"])),
 		Ui.num(float(c["population"])), Ui.num(float(c["score"])), relation, Ui.relation(relation), "   " + Say.t("Trade pact") if bool(c["trade_pact"]) else ""])
 	var name := Ui.label(str(c["name"]), "Head")
-	name.clip_text = true
+	Ui.clip(name)
 	var v := Ui.vbox(2, [name, facts])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var go := Ui.button("", "eye", func() -> void:
@@ -262,7 +262,7 @@ func _goods(title: String, into: Dictionary, mine: bool, update: Callable) -> Co
 			update.call()
 		b.set_meta("nav_id", "%s %s" % [title, r])
 		Pad.clickable(b, add.bind(10))
-		Pad.second(b, "10 fewer", add.bind(-10))
+		Pad.second(b, Say.t("10 fewer"), add.bind(-10))
 		b.gui_input.connect(func(e: InputEvent) -> void:
 			var m := e as InputEventMouseButton
 			if m != null and m.pressed and m.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
@@ -305,7 +305,7 @@ func _offer(o: Dictionary) -> Control:
 		crest.set_civ(str(other["culture"]), int(other["color"]))
 	# translators: stands where the name of a realm would
 	var title := Ui.label(Say.t("{realm} offers:", {realm = other.get("name", Say.t("someone"))}) if incoming else Say.t("{realm} is thinking about:", {realm = other.get("name", Say.t("someone"))}))
-	title.clip_text = true
+	Ui.clip(title)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var left := Ui.label("", "Muted")
 	_timers.append([int(o["id"]), left])

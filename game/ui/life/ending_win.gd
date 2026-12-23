@@ -131,7 +131,7 @@ func _fill_standings(box: VBoxContainer, c: Dictionary, until: int) -> void:
 		crest.custom_minimum_size = Vector2(24, 24)
 		crest.set_civ(str(civ["culture"]), int(civ["color"]), bool(r["fallen"]))
 		var name := Ui.label(str(civ["name"]), "" if int(civ["id"]) == Game.my_civ() else "Muted")
-		name.clip_text = true
+		Ui.clip(name)
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		box.add_child(Ui.hbox(8, [crest, name, Ui.img(Ui.icon("population"), 16), _number(float(r["people"])), Ui.img(Ui.icon("score"), 16), _number(float(r["score"]))]))
 

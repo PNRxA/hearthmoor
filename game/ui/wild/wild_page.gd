@@ -100,14 +100,13 @@ func _card(h: Dictionary) -> Control:
 	var d := Wild.def(str(h["kind"]))
 	var icon := Ui.img(Ui.icon("hazard/" + str(h["kind"])), 32)
 	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var name := Ui.label("%s (%s)" % [d["name"], Wild.force(h)], "Head")
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name.clip_text = true
+	var name := Ui.para("%s (%s)" % [d["name"], Wild.force(h)], "Head")
 	var clock := Ui.label("", "Bad" if str(h["stage"]) == "raging" else "Muted")
 	var show := Ui.button(Say.t("Show"), "eye", func() -> void:
 		_hud.close_panels()
 		_hud.view.focus_tile(h["at"] as Vector2i), "SmallButton")
 	show.set_meta("nav_id", "show%d" % int(h["id"]))
+	show.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var bar := Meter.new(8, "green")
 	var note := Ui.para("")
 	var v := Ui.vbox(4, [Ui.hbox(8, [name, show]), clock, note, bar])
@@ -139,7 +138,7 @@ func _aid_row(h: Dictionary, a: Dictionary, buttons: Array) -> Control:
 		crest.set_civ(str(c["culture"]), int(c["color"]))
 	var who := Ui.label(str(c.get("name", Say.t("A neighbour"))))
 	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	who.clip_text = true
+	Ui.clip(who)
 	var row := Ui.hbox(8, [crest, who])
 	if bool(a["sent"]):
 		row.add_child(Ui.label(Say.t("Help sent"), "Good"))
@@ -184,9 +183,7 @@ func _legend(l: Dictionary) -> Control:
 	var d := Db.entry("legends", str(l["legend"]))
 	var icon := Ui.img(Ui.icon("legend/" + str(l["legend"])), 32)
 	icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var name := Ui.label(str(d["name"]), "Head")
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name.clip_text = true
+	var name := Ui.para(str(d["name"]), "Head")
 	var head := Ui.hbox(8, [name])
 	var said := ""
 	var signs := Ui.hbox(4)
@@ -209,6 +206,7 @@ func _legend(l: Dictionary) -> Control:
 			_hud.close_panels()
 			_hud.view.focus_tile(l["last"] as Vector2i), "SmallButton")
 		show.set_meta("nav_id", "legend_" + str(l["legend"]))
+		show.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		Ui.tip(show, Say.t("Where it was last seen"))
 		head.add_child(show)
 	var last := Ui.para(said)

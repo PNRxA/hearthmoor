@@ -52,7 +52,7 @@ func _init(hud: Hud) -> void:
 	middle.custom_minimum_size.x = 178 if tight else 226
 	add_child(middle)
 	_where = Ui.label("", "Head")
-	_where.clip_text = true
+	Ui.clip(_where)
 	_whose = Rich.new().wrap()
 	var list := Ui.vbox(5, [_whose])
 	for m: Dictionary in Db.list("missions"):
@@ -143,10 +143,10 @@ func _card(a: Dictionary) -> Dictionary:
 	b.toggle_mode = true
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var name := Ui.label(str(a["name"]))
-	name.clip_text = true
+	Ui.clip(name)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var state := Ui.label("", "Muted")
-	state.clip_text = true
+	Ui.clip(state)
 	state.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var time := Ui.label("", "Muted")
 	var act := Ui.button("", "", _act.bind(id), "SmallButton")
@@ -227,9 +227,9 @@ func _refresh_captives(all: Array) -> void:
 func _captive(c: Dictionary) -> Control:
 	var id := int(c["agent"])
 	var name := Ui.label(str(c["name"]))
-	name.clip_text = true
+	Ui.clip(name)
 	var from := Ui.label("", "Muted")
-	from.clip_text = true
+	Ui.clip(from)
 	_clocks[id] = from
 	var v := Ui.vbox(0, [name, from])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -276,7 +276,7 @@ func _place(id: int, title: String, owner: int, shut: bool) -> Button:
 	if not who.is_empty():
 		crest.set_civ(str(who["culture"]), int(who["color"]))
 	var name := Ui.label(title)
-	name.clip_text = true
+	Ui.clip(name)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var h := Ui.hbox(6, [crest, name])
 	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
@@ -295,7 +295,7 @@ func _mission(m: Dictionary) -> Button:
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var name := Ui.label(str(m["name"]))
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name.clip_text = true
+	Ui.clip(name)
 	var odds := Ui.label("", "Head")
 	odds.visible = bool(m["abroad"])
 	var cost := Tokens.new(true)

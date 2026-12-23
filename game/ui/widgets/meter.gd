@@ -20,6 +20,8 @@ var centered := false
 ## The colour says how well things are, rather than what kind of bar this is.
 var _judges := false
 var _value := 0.0
+## The caption, with an ellipsis where it is too long.
+var _line := TextLine.new()
 
 
 func _init(height := 16.0, fill_name := "gold") -> void:
@@ -28,6 +30,8 @@ func _init(height := 16.0, fill_name := "gold") -> void:
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fill = fill_name
+	_line.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 
 func set_value(v: float) -> void:
@@ -68,9 +72,12 @@ func _draw() -> void:
 	if not caption.is_empty():
 		var f := get_theme_default_font()
 		var px := Ui.font_px(16)
-		var pos := Vector2(0, roundf(size.y * 0.5 + px * 0.32))
-		draw_string_outline(f, pos, caption, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, 4, Ui.INK)
-		draw_string(f, pos, caption, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, Ui.CREAM)
+		_line.clear()
+		_line.add_string(caption, f, px)
+		_line.width = size.x
+		var pos := Vector2(0, roundf(size.y * 0.5 + px * 0.32) - _line.get_line_ascent())
+		_line.draw_outline(get_canvas_item(), pos, 4, Ui.INK)
+		_line.draw(get_canvas_item(), pos, Ui.CREAM)
 
 
 func _draw_centered() -> void:

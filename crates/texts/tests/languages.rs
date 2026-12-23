@@ -83,6 +83,8 @@ fn the_fonts_have_the_letters_of_the_planned_languages() {
             let missing = f.missing(letters);
             assert!(missing.is_empty(), "{name} lacks {missing:?} for {language}");
         }
+        let missing = f.missing(&hm_words::dress_up(&plain));
+        assert!(missing.is_empty(), "{name} lacks {missing:?} for the made-up language");
     }
 }
 

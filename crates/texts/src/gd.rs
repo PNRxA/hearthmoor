@@ -4,6 +4,7 @@ use crate::{
     Found,
     scan::{Kind, Token, arguments, note},
 };
+use std::collections::BTreeSet;
 
 fn tokens(source: &str) -> Vec<Token> {
     let c: Vec<char> = source.chars().collect();
@@ -101,6 +102,119 @@ fn is_prose(text: &str) -> bool {
     let looks = LOOKS.contains(&text) || text.starts_with("Ink") || !text.contains(' ') && text.ends_with("Button");
     let begins = text.trim_start().chars().next();
     !looks && (begins.is_some_and(char::is_uppercase) || text.trim().contains(' '))
+}
+
+/// Names, which are the same everywhere, and words for the engine.
+const NAMES: [&str; 21] = [
+    "Hearthmoor",
+    "Perpetua Quill",
+    "godot-rust (gdext)",
+    "Jersey 10, Jersey 15, Jacquard 24",
+    "Fusion Pixel",
+    "Xbox",
+    "PlayStation",
+    "Nintendo",
+    "Steam Deck",
+    "SteamDeck",
+    "steam deck",
+    "Master",
+    "Music",
+    "Ambience",
+    "Sfx",
+    "GridContainer",
+    "Meter",
+    "Label",
+    "Button",
+    "ABC",
+    "%d ms",
+];
+
+/// Everything in quotes that looks like English for players, with its line. Whoever asks knows which of it is on the list of texts, and
+/// what is left was forgotten. `looks` are the names of the theme.
+pub fn bare(source: &str, looks: &BTreeSet<String>) -> Vec<(usize, String)> {
+    /// These want to know what a text looks like, or tell a developer something.
+    const ASIDE: [&str; 15] = [
+        "contains",
+        "begins_with",
+        "ends_with",
+        "trim_prefix",
+        "trim_suffix",
+        "get_slice",
+        "find_children",
+        "get_environment",
+        "create_from_string",
+        "push_error",
+        "push_warning",
+        "print",
+        "printerr",
+        "assert",
+        "set_meta",
+    ];
+    let code: Vec<Token> = tokens(source).into_iter().filter(|t| t.comment().is_none()).collect();
+    let mut open: Vec<Option<&str>> = Vec::new();
+    let mut out = Vec::new();
+    for (i, t) in code.iter().enumerate() {
+        match &t.kind {
+            Kind::Sign('(' | '[' | '{') => open.push(i.checked_sub(1).and_then(|b| code[b].word())),
+            Kind::Sign(')' | ']' | '}') => drop(open.pop()),
+            Kind::Str(s) => {
+                let aside = open.last().copied().flatten().is_some_and(|f| ASIDE.contains(&f));
+                // `t("...")` without its `Say` works, but nothing looks for texts there.
+                let unseen = i > 1
+                    && code[i - 1].is('(')
+                    && matches!(code[i - 2].word(), Some("t" | "n"))
+                    && (i < 4 || code[i - 4].word() != Some("Say"));
+                let named = aside || NAMES.contains(&s.as_str()) || looks.contains(s);
+                if unseen || !named && is_english(s) {
+                    out.push((t.line, s.clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A word with a capital letter, or several words of which one is longer than two letters. Places and markup do not count.
+fn is_english(text: &str) -> bool {
+    let (mut plain, mut depth) = (String::new(), 0);
+    for c in text.chars() {
+        depth += i32::from(matches!(c, '{' | '['));
+        if depth == 0 {
+            plain.push(c);
+        }
+        depth -= i32::from(matches!(c, '}' | ']') && depth > 0);
+    }
+    let words: Vec<&str> = plain
+        .split(|c: char| !c.is_alphabetic() && c != '\'' && c != '%')
+        .filter(|w| !w.is_empty() && !w.starts_with('%'))
+        .collect();
+    let small = |w: &&str| w.chars().any(char::is_lowercase);
+    let capital = plain.starts_with(char::is_uppercase) && words.first().is_some_and(|w| w.len() > 1 && small(w));
+    let several = plain.contains(' ') && words.iter().any(|w| w.len() > 2 && small(w));
+    // `hero %d` is how a window remembers where the focus was.
+    let place = text.strip_suffix(" %d").or_else(|| text.strip_suffix(' '));
+    let place = place.is_some_and(|w| w.chars().all(|c| c.is_ascii_lowercase()));
+    !place && (capital || several)
+}
+
+/// Where `clip_text` is set by hand. `Ui.clip` also sees to it that a text which is cut ends in an ellipsis.
+pub fn clipped(source: &str) -> Vec<usize> {
+    let code: Vec<Token> = tokens(source).into_iter().filter(|t| t.comment().is_none()).collect();
+    let set = code
+        .windows(3)
+        .filter(|t| t[0].word() == Some("clip_text") && t[1].is('='));
+    set.filter(|t| t[2].word() == Some("true")).map(|t| t[0].line).collect()
+}
+
+/// The names in the theme: everything in quotes there that is one word.
+pub fn looks(theme: &str) -> BTreeSet<String> {
+    let all = tokens(theme);
+    let texts = all.iter().filter_map(Token::text);
+    texts
+        .filter(|t| t.chars().all(char::is_alphanumeric))
+        .map(String::from)
+        .collect()
 }
 
 /// The contexts in which `Say.known` looks for texts, with their lines. Each must be on a table somewhere, or players read English.
@@ -250,5 +364,36 @@ func f():
             "\tvar a := Say.known(str(X[b]), {n = 1}, \"a tie\")\n\tSay.known(c)\n\t# Say.known(d, {}, \"no\")\n",
         );
         assert_eq!(asked, [(1, "a tie".to_string())]);
+    }
+
+    #[test]
+    fn english_that_nobody_can_translate_is_noticed() {
+        let look = |line: &str| -> Vec<String> {
+            let found = bare(line, &looks("x(\"Muted\")"));
+            found.into_iter().map(|f| f.1).collect()
+        };
+        for (line, text) in [
+            ("name + (\" (swap)\" if taken else \"\")", " (swap)"),
+            ("Pad.second(b, \"10 fewer\", add)", "10 fewer"),
+            ("c.get(\"name\", \"A friend\")", "A friend"),
+            ("Ui.label(\"Good\")", "Good"),
+            ("\"{n} of them\" % n", "{n} of them"),
+            ("return t(\"“{text}”\", {text = x})", "“{text}”"),
+        ] {
+            assert_eq!(look(line), [text], "{line}");
+        }
+        for line in [
+            "b.set_meta(\"nav_id\", \"to hero %d\" % id)",
+            "Ui.label(\"\", \"Muted\") # Good",
+            "\"[i ui/star] {name}: %s\" % x",
+            "if which.contains(\" has completed \"):",
+            "\"II\" + \"res://ui/x.gd\" + \"%d:%02d\"",
+        ] {
+            assert!(look(line).is_empty(), "{line}");
+        }
+        assert_eq!(
+            clipped("a.clip_text = true\nb.clip_text = false\nif c.clip_text == true:"),
+            [1]
+        );
     }
 }

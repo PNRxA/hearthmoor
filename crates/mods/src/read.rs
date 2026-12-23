@@ -226,7 +226,7 @@ pub fn is_device(s: &str) -> bool {
 }
 
 /// Marks that cannot be seen, or that turn the direction of everything after them.
-fn unseen(c: char) -> bool {
+pub(crate) fn unseen(c: char) -> bool {
     c.is_control() && c != '\n'
         || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
 }

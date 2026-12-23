@@ -224,7 +224,7 @@ static func describe(p: Dictionary, gone := false) -> String:
 func _add(id: String) -> void:
 	var name := Ui.para("")
 	var way := Ui.label("", "Muted")
-	way.clip_text = true
+	Ui.clip(way)
 	var bin := Ui.button(Say.t("Remove"), "", _remove.bind(id), "SmallButton")
 	bin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bin.set_meta("nav_id", "remove " + id)

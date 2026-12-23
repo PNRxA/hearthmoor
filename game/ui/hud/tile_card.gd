@@ -19,7 +19,7 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 4)
 	_icon = Ui.img(null, 32)
 	_name = Ui.label("", "Head")
-	_name.clip_text = true
+	Ui.clip(_name)
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var close := Ui.button("", "close", func() -> void: _hud.view.clear_selection(), "SmallButton")
 	close.size_flags_vertical = Control.SIZE_SHRINK_CENTER

@@ -232,5 +232,5 @@ fn the_pseudo_language_is_longer_and_keeps_its_places() {
         letters(&dress_up("A long sentence about the harvest."))
             >= 1.35 * letters("A long sentence about the harvest.")
     );
-    assert_eq!(read(&say!("Hi {name}", name = "Tom"), &Catalog::pseudo()), "Ĥî Tom");
+    assert_eq!(read(&say!("Hi {name}", name = "Tom"), &Catalog::pseudo()), "Ħî Tom");
 }

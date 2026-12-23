@@ -99,7 +99,10 @@ func _row(h: Dictionary) -> Control:
 	var id := int(h["id"])
 	var what := Ui.para(Db.label("callings", str(h["calling"])), "Amber")
 	what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var v := Ui.vbox(-2, [Ui.para(str(h["name"]), "Label"), Ui.hbox(6, [what, Life.studs(int(h["level"]), int(Heroes.rules()["levels"]))]),
+	var studs := Life.studs(int(h["level"]), int(Heroes.rules()["levels"]))
+	# With large letters on a small screen, a calling needs a line for itself.
+	var rank: BoxContainer = Ui.hbox(6, [what, studs]) if Ui.screen().x >= Ui.em(700.0) else Ui.vbox(0, [what, studs])
+	var v := Ui.vbox(-2, [Ui.para(str(h["name"]), "Label"), rank,
 		Ui.para(Heroes.state(h), "Bad" if Heroes.hurt(h) else "Muted")])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER

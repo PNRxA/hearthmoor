@@ -6659,7 +6659,7 @@ msgstr "Los bandidos han empezado a contarse historias sobre tu villa. No quedas
 #. The scenario "High Walls": the end, with gold.
 #: crates/content
 msgid "All twelve came and all twelve went home shorter. The hills are to let."
-msgstr "Vinieron los doce y los doce se fueron a casa con menos gente. Las colinas se alquilan."
+msgstr "Vinieron las doce y las doce se fueron a casa con menos gente. Las colinas se alquilan."
 
 #: crates/content
 msgctxt "scenario"
@@ -7096,7 +7096,7 @@ msgstr "Ventisca"
 #. About the danger "Blizzard".
 #: crates/content
 msgid "Roads vanish, everybody crawls, and hearths eat firewood by the armful."
-msgstr "Los caminos desaparecen, todos avanzan a gatas y los hogares devoran leña a brazadas."
+msgstr "Los caminos desaparecen, todos avanzan a paso de tortuga y los hogares devoran leña a brazadas."
 
 #. The danger "Blizzard" is coming.
 #: crates/content
@@ -8855,7 +8855,7 @@ msgstr "Eran marcas. A alguien ya se le había quemado el guiso antes. Para ento
 #: crates/content
 msgctxt "answer to a story"
 msgid "Leave a coin and take a bowl each"
-msgstr "Dejar moneda y servirse"
+msgstr "Una moneda por un cuenco"
 
 #. The scene "A Fire With Nobody at It", after "Leave a coin and take a bowl each": it went well. {name} is a hero, of any gender.
 #: crates/content
@@ -8939,7 +8939,7 @@ msgstr "{name} se puso en pie, y siguió poniéndose en pie. Los ojos se fueron 
 #. The scene "Eyes at Dusk", after "Stand up and be large": it went badly. {name} is a hero, of any gender.
 #: crates/content
 msgid "The wolves had seen large before. {name} kept them off till dawn and has the arm to show for it."
-msgstr "Los lobos ya habían visto bultos. {name} los mantuvo a raya hasta el alba, y tiene un brazo que lo demuestra."
+msgstr "Los lobos ya habían visto cosas más grandes. {name} los mantuvo a raya hasta el alba, y tiene un brazo que lo demuestra."
 
 #. The scene "Eyes at Dusk": a button.
 #: crates/content
@@ -9035,7 +9035,7 @@ msgstr "Cuarenta sitios, cuarenta copas y un polvo grueso como un mantel. La sil
 #: crates/content
 msgctxt "answer to a story"
 msgid "Work out who sat where"
-msgstr "Deducir quién se sentaba"
+msgstr "Ver quién se sentó dónde"
 
 #. The scene "The Table Is Still Laid", after "Work out who sat where": it went well. {name} is a hero, of any gender.
 #: crates/content
@@ -9173,7 +9173,7 @@ msgstr "Pelearon. {name} fue quien salió más lejos, y aterrizó en un árbol."
 #: crates/content
 msgctxt "answer to a story"
 msgid "Fill your pockets at the edge"
-msgstr "Llenar bolsillos en la orilla"
+msgstr "Llenarse los bolsillos"
 
 #. The scene "Something Is Breathing", after "Fill your pockets at the edge": it went well. {name} is a hero, of any gender.
 #: crates/content
@@ -9809,7 +9809,7 @@ msgstr "Se encontraron con la nieve en el puerto. No se cayeron bien."
 #: crates/content
 msgctxt "answer to a story"
 msgid "Write HELLO on the blank side"
-msgstr "Escribir HOLA en el blanco"
+msgstr "Escribir HOLA detrás"
 
 #. The scene "The Last Milestone", after "Write HELLO on the blank side": it went well. {name} is a hero, of any gender.
 #: crates/content
@@ -12033,7 +12033,7 @@ msgstr "No me preocupa lo que viene ({thing}). Estoy en este umbral solo porque 
 #. Somebody thinks this. What it is about: wild here. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "My hat went with the {thing}. I would like the hat back, but I am not going to ask."
-msgstr "Mi sombrero se fue con lo que ha caído ({thing}). Me gustaría recuperarlo, pero no pienso pedirlo."
+msgstr "Mi sombrero desapareció con todo esto ({thing}). Me gustaría recuperarlo, pero no pienso pedirlo."
 
 #. Somebody thinks this. What it is about: wild here. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -12163,7 +12163,7 @@ msgstr "He tomado la sopa, y la otra sopa, y aquello que decían que no era sopa
 #. Somebody thinks this. What it is about: sickness. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "We leave bread on the step and knock and run. I have never been so glad to be so rude."
-msgstr "Dejamos pan en el escalón, llamamos y echamos a correr. Nunca me alegré tanto de ser tan maleducados."
+msgstr "Dejamos pan en el escalón, llamamos y echamos a correr. Nunca me ha alegrado tanto la mala educación."
 
 #. Somebody thinks this. What it is about: festival. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -12563,7 +12563,7 @@ msgstr "Me desperté y no reconocí el techo. Luego recordé que era nuestro."
 #. Somebody thinks this. What it is about: old soldier. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "I was a soldier once. I still wake up early. There is nobody to tell me to, but I do."
-msgstr "Una vez fui soldado. Sigo despertándome temprano. Ya no me lo manda nadie, pero me despierto."
+msgstr "Hace años serví en el ejército. Sigo despertándome temprano. Ya no me lo manda nadie, pero me despierto."
 
 #. Somebody thinks this. What it is about: old soldier. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -12923,7 +12923,7 @@ msgstr "Casi todo se cura solo. Yo hago sopa para que se dé prisa."
 #. Somebody thinks this. Job: "Healer".
 #: crates/content
 msgid "I prescribed rest. My patient rested on a ladder."
-msgstr "Le mandé reposo. Reposó en una escalera de mano."
+msgstr "Mandé reposo. Mi paciente reposó en una escalera de mano."
 
 #. Somebody thinks this. Job: "Healer".
 #: crates/content
@@ -13011,7 +13011,7 @@ msgstr "Era así de grande. No tengo los brazos lo bastante largos para explicá
 #. Somebody thinks this. Job: "Fisher".
 #: crates/content
 msgid "You sit very still and think of nothing. I have a gift for it."
-msgstr "Te quedas muy quieto y no piensas en nada. Tengo un don para eso."
+msgstr "Se trata de no moverse y no pensar en nada. Tengo un don para eso."
 
 #. Somebody thinks this. Job: "Fisher".
 #: crates/content
@@ -14006,37 +14006,37 @@ msgstr "Boda con {name}. El discurso fue corto, por el llanto."
 #. From the story of somebody's life: had child. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "Welcomed {name}, and has not finished a hot drink since."
-msgstr "Llegó al mundo {name}. Desde entonces no ha terminado una bebida caliente."
+msgstr "Tuvo a {name}, y desde entonces no ha terminado una bebida caliente."
 
 #. From the story of somebody's life: had child. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "Welcomed {name}. Everyone was very brave, except the uncle."
-msgstr "Llegó al mundo {name}. Todos fueron muy valientes, menos el tío."
+msgstr "Tuvo a {name}. Todos fueron muy valientes, menos el tío."
 
 #. From the story of somebody's life: had child. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "Welcomed {name}, and told the whole street, twice."
-msgstr "Llegó al mundo {name}, y se lo contó a toda la calle, dos veces."
+msgstr "Tuvo a {name}, y se lo contó a toda la calle, dos veces."
 
 #. From the story of somebody's life: had child. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "Welcomed {name}, and sat up all night just looking."
-msgstr "Llegó al mundo {name}, y pasó la noche entera solo mirando."
+msgstr "Tuvo a {name}, y pasó la noche entera solo mirando."
 
 #. From the story of somebody's life: had child. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "Welcomed {name}, and has been walking very quietly ever since."
-msgstr "Llegó al mundo {name}, y desde entonces anda de puntillas."
+msgstr "Tuvo a {name}, y desde entonces anda de puntillas."
 
 #. From the story of somebody's life: had child. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "Welcomed {name}. Built a cradle. It rocks in three directions."
-msgstr "Llegó al mundo {name}. Construyó una cuna. Se mece en tres direcciones."
+msgstr "Tuvo a {name}. Construyó una cuna. Se mece en tres direcciones."
 
 #. From the story of somebody's life: had child. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "Welcomed {name}, and forgot every word of advice at once."
-msgstr "Llegó al mundo {name}, y al momento olvidó todos los consejos."
+msgstr "Tuvo a {name}, y al momento olvidó todos los consejos."
 
 #. From the story of somebody's life: lost partner. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -14921,7 +14921,7 @@ msgstr "Salieron parpadeando a anunciarlo. Cuando les preguntaron para qué sirv
 #. Headline. In the newspaper: learnt. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "{thing}, Explained"
-msgstr "{thing}, explicado para todos"
+msgstr "{thing}: explicación para todos"
 
 #. In the newspaper: learnt. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -15951,7 +15951,7 @@ msgstr "Estimado periódico: ruego que se publique esto para nuestro benjamín, 
 #. A letter to the newspaper.
 #: crates/content
 msgid "Dear Editor, is it just me? Yours, everybody on Pump Street."
-msgstr "Estimado periódico: ¿soy solo yo? Un saludo de toda la Calle de la Bomba."
+msgstr "Estimado periódico: ¿me pasa solo a mí? Un saludo de toda la Calle de la Bomba."
 
 #. A letter to the newspaper.
 #: crates/content
@@ -15961,7 +15961,7 @@ msgstr "Estimado periódico: escribiría más a menudo, pero de qué serviría."
 #. A letter to the newspaper.
 #: crates/content
 msgid "Dear Editor, I have nothing to complain about, and it is keeping me awake."
-msgstr "Estimado periódico: no tengo nada de lo que quejarme, y no me deja dormir."
+msgstr "Estimado periódico: no tengo nada de lo que quejarme, y eso no me deja dormir."
 
 #. A letter to the newspaper.
 #: crates/content
@@ -15971,7 +15971,7 @@ msgstr "Estimado periódico: mi vecino me prestó un rastrillo sin que se lo pid
 #. A letter to the newspaper.
 #: crates/content
 msgid "Dear Editor, I should like to thank whoever fixed the step. I had got used to falling, but this is better."
-msgstr "Estimado periódico: quiero dar las gracias a quien arregló el escalón. Ya le había tomado costumbre a caerme, pero esto es mejor."
+msgstr "Estimado periódico: quiero dar las gracias a quien arregló el escalón. Ya me había acostumbrado a caerme, pero esto es mejor."
 
 #. A letter to the newspaper.
 #: crates/content
@@ -16046,7 +16046,7 @@ msgstr "SE VENDE: barca. Ideal para alguien con río."
 #. An advertisement in the newspaper.
 #: crates/content
 msgid "BONES SET, boots mended. Please say which."
-msgstr "SE ARREGLAN huesos y botas. Indique cuál, por favor."
+msgstr "SE ARREGLAN huesos y botas. Indiquen cuál, por favor."
 
 #. An advertisement in the newspaper.
 #: crates/content
@@ -17640,6 +17640,10 @@ msgstr "Esto no es un archivo de traducciones: {why}."
 msgid "The file has to be called like the \"Language\" in its first lines."
 msgstr "El archivo tiene que llamarse como el «Language» de sus primeras líneas."
 
+#: crates/mods/src/speech.rs
+msgid "This text has to stay in one line, like the one it translates."
+msgstr "Este texto tiene que quedarse en una sola línea, como el que traduce."
+
 #: crates/protocol/src/command.rs
 msgid "Not enough of this: {goods}"
 msgstr "No hay bastante de esto: {goods}"
@@ -18320,17 +18324,17 @@ msgstr "Una de tus caravanas se ha perdido en el camino."
 
 #: crates/sim/src/combat.rs
 msgid "Lost at sea: {ship}."
-msgstr "Perdido en el mar: {ship}."
+msgstr "Pérdida en el mar: {ship}."
 
 #: crates/sim/src/combat.rs
 msgid "Fallen: {unit}."
-msgstr "Han caído: {unit}."
+msgstr "Baja en combate: {unit}."
 
 #: crates/sim/src/combat.rs
 msgid "Lost at sea with a squad aboard: {ship}."
 msgid_plural "Lost at sea with {n} squads aboard: {ship}."
-msgstr[0] "Perdido en el mar con una escuadra a bordo: {ship}."
-msgstr[1] "Perdido en el mar con {n} escuadras a bordo: {ship}."
+msgstr[0] "Pérdida en el mar, con una escuadra a bordo: {ship}."
+msgstr[1] "Pérdida en el mar, con {n} escuadras a bordo: {ship}."
 
 #: crates/sim/src/combat.rs
 msgid "Pirate ship sunk! You fished 40 gold out of the wreck."
@@ -18514,7 +18518,7 @@ msgstr "El camino sigue cerrado. Las caravanas dan un rodeo."
 
 #: crates/sim/src/dilemma.rs
 msgid "The street bends, the oak stays, and couples meet under it: +40 culture."
-msgstr "La calle hace una curva, el roble se queda y las parejas quedan debajo: +40 de cultura."
+msgstr "La calle hace una curva, el roble se queda y las parejas se citan debajo: +40 de cultura."
 
 #: crates/sim/src/dilemma.rs
 msgid "It takes six people two days. The valley looks bare: +120 wood."
@@ -18608,7 +18612,7 @@ msgstr "{name} te envía un regalo: {goods}."
 
 #: crates/sim/src/economy.rs
 msgid "Your newcomer's protection has ended. Raiders and rivals may now come for you."
-msgstr "Tu protección de recién llegado ha terminado. Bandidos y rivales ya pueden atacarte."
+msgstr "Tu protección inicial ha terminado. Bandidos y rivales ya pueden atacarte."
 
 #: crates/sim/src/economy.rs
 msgid "A family has moved up in the world. Your first of its kind: {house}!"
@@ -18983,6 +18987,7 @@ msgstr "{reason}."
 
 #. a list as a sentence of its own.
 #: crates/sim/src/heroes/trips.rs
+#: game/ui/core/say.gd
 msgid "{things}."
 msgstr "{things}."
 
@@ -19518,11 +19523,11 @@ msgstr "Resopla una vez, como una tetera muy grande, y se va. Las redes están l
 
 #: crates/sim/src/naval.rs
 msgid "Could not get aboard: {unit}."
-msgstr "No ha podido embarcar: {unit}."
+msgstr "Imposible embarcar: {unit}."
 
 #: crates/sim/src/naval.rs
 msgid "Your ship found no beach to land on."
-msgstr "Tu barco no ha encontrado una playa donde atracar."
+msgstr "Tu barco no ha encontrado una playa donde desembarcar."
 
 #: crates/sim/src/naval.rs
 msgid "A pirate ship has been sighted, heading for your waters. Archers on the shore or a Galley will see it off."
@@ -20435,7 +20440,7 @@ msgstr "Una caravana ya no encuentra el camino a su destino."
 
 #: crates/sim/src/units.rs
 msgid "Found no way there: {unit}."
-msgstr "No encontró camino hasta allí: {unit}."
+msgstr "No hay camino hasta allí: {unit}."
 
 #. stands where the name of a town would
 #: crates/sim/src/view.rs
@@ -20947,6 +20952,11 @@ msgstr "Las villas que la siguen viven según ambas. Los reinos que comparten fe
 msgctxt "something and what it is"
 msgid "{what}: {value}"
 msgstr "{what}: {value}"
+
+#. What somebody says or writes. Only the quotation marks change.
+#: game/ui/core/say.gd
+msgid "“{text}”"
+msgstr "«{text}»"
 
 #: game/ui/core/say.gd
 msgctxt "menu of a text field"
@@ -22165,6 +22175,10 @@ msgstr ""
 #: game/ui/heroes/roads_page.gd
 msgid "They leave in {time}."
 msgstr "Parten en {time}."
+
+#: game/ui/heroes/roads_page.gd
+msgid "A friend"
+msgstr "Un amigo"
 
 #: game/ui/heroes/roads_page.gd
 msgid "{who} would be glad of company."
@@ -24247,6 +24261,11 @@ msgstr "Dónde sirve"
 msgid "In waiting"
 msgstr "En espera"
 
+#. Whoever governs this town already changes places with the one who is sent there.
+#: game/ui/life/court_page.gd
+msgid "{town} (swap)"
+msgstr "{town} (intercambio)"
+
 #: game/ui/life/court_page.gd
 msgid "Grant it"
 msgstr "Concederlo"
@@ -24343,16 +24362,16 @@ msgid "Take on for {n}"
 msgstr "Contratar por {n}"
 
 #: game/ui/life/hall_strip.gd
+msgid "The hall has time for a project"
+msgstr "El ayuntamiento tiene tiempo para una obra"
+
+#: game/ui/life/hall_strip.gd
 msgid "Known for: {focus}"
 msgstr "Famosa por: {focus}"
 
 #: game/ui/life/hall_strip.gd
 msgid "Choose a focus"
 msgstr "Elegir especialidad"
-
-#: game/ui/life/hall_strip.gd
-msgid "The hall has time for a project"
-msgstr "El ayuntamiento tiene tiempo para una obra"
 
 #: game/ui/life/hall_strip.gd
 msgid ""
@@ -26755,6 +26774,10 @@ msgstr "Recibes"
 #: game/ui/panels/diplomacy_panel.gd
 msgid "Your gift is on its way"
 msgstr "Tu regalo está en camino"
+
+#: game/ui/panels/diplomacy_panel.gd
+msgid "10 fewer"
+msgstr "10 menos"
 
 #: game/ui/panels/diplomacy_panel.gd
 msgid "<<Click for 10 more, right click for 10 fewer. Hold Shift for 50.|{nav_accept} for 10 more, {nav_second} for 10 fewer.>>"

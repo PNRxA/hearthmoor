@@ -126,14 +126,16 @@ func _post(id: int, now: Variant) -> OptionButton:
 	post.focus_mode = Control.FOCUS_ACCESSIBILITY
 	post.accessibility_name = Say.t("Where they serve")
 	post.set_meta("nav_id", "post %d" % id)
-	post.clip_text = true
+	Ui.clip(post)
 	post.add_item(Say.t("In waiting"), 0)
 	var towns: Array = Life.own().get("towns", [])
 	for i in towns.size():
 		var town := int((towns[i] as Dictionary)["town"])
 		var other := Life.governor_of(town)
 		var taken: bool = not other.is_empty() and int(other["id"]) != id
-		post.add_item(Life.town_name(town) + (" (swap)" if taken else ""), i + 1)
+		var name := Life.town_name(town)
+		# translators: Whoever governs this town already changes places with the one who is sent there.
+		post.add_item(Say.t("{town} (swap)", {town = name}) if taken else name, i + 1)
 		if now != null and int(now) == town:
 			post.select(i + 1)
 	post.item_selected.connect(func(n: int) -> void:
@@ -144,12 +146,14 @@ func _post(id: int, now: Variant) -> OptionButton:
 func _plea(box: VBoxContainer, card: Dictionary, id: int, plea_id: String) -> void:
 	var plea := Db.entry("pleas", plea_id)
 	var text := Ui.para(Say.quote(str(plea["desc"])), "")
-	text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var price := Tokens.new(true)
 	var yes := Ui.button(Say.t("Grant it"), "check", func() -> void: Game.command("answer_plea", {"governor": id, "grant": true}), "SmallButton")
 	var no := Ui.button(Say.t("Refuse"), "cross", func() -> void: Game.command("answer_plea", {"governor": id, "grant": false}), "SmallButton")
-	var title := Ui.label(Say.t("Asks for: {what}", {what = plea["name"]}), "Amber")
-	box.add_child(Ui.box("PageInsetPanel", Ui.hbox(8, [Ui.img(Ui.icon("plea/" + plea_id), 16), title, text, price, yes, no])))
+	for b: Button in [yes, no]:
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var words := Ui.vbox(0, [Ui.para(Say.t("Asks for: {what}", {what = plea["name"]}), "Amber"), text])
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(Ui.box("PageInsetPanel", Ui.hbox(8, [Ui.img(Ui.icon("plea/" + plea_id), 16), words, price, yes, no])))
 	card["yes"] = yes
 	card["price"] = price
 	card["cost"] = plea["cost"]

@@ -65,7 +65,7 @@ func _card(g: Dictionary, fee: int, full: bool) -> Control:
 	var trait_id := str(g["trait"])
 	var about := Db.entry("governor_traits", trait_id)
 	var name := Ui.label(str(g["name"]), "Head")
-	name.clip_text = true
+	Ui.clip(name)
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var kind := Ui.hbox(6, [Ui.img(Ui.icon("trait/" + trait_id), 16), Ui.label(str(about["name"]), "Gold"), Life.studs(int(g["level"]), 5)])
 	kind.alignment = BoxContainer.ALIGNMENT_CENTER

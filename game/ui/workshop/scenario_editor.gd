@@ -323,7 +323,7 @@ func _realms() -> void:
 		var r: Dictionary = all[i]
 		var culture := str(r.get("culture", "aldermoor"))
 		var name := Ui.label(str(r.get("name", "")))
-		name.clip_text = true
+		Ui.clip(name)
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var edit := Ui.button(Say.t("Change"), "", _open_realm.bind(i), "SmallButton")
 		edit.set_meta("nav_id", "realm %d" % i)

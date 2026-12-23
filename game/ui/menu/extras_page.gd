@@ -30,7 +30,7 @@ func fill() -> void:
 			for m: Dictionary in e["maps"]:
 				_maps.append({"id": m["id"], "name": m["name"], "about": Say.t("From the mod {name}.", {name = e["name"]}), "starts": Workshop.starts_of(str(m["id"]))})
 	_list.focus_mode = Control.FOCUS_ACCESSIBILITY
-	_list.clip_text = true
+	Ui.clip(_list)
 	_list.add_item(Say.t("Made by chance"))
 	for e in _maps:
 		_list.add_item(str(e["name"]))
@@ -46,7 +46,7 @@ func fill() -> void:
 	add_child(Ui.label(Say.t("Mods"), "Head"))
 	for e in mods:
 		var box := Form.check(str(e["name"]), false)
-		box.clip_text = true
+		Ui.clip(box)
 		Ui.tip(box, "%s\n%s" % [Ui.plain(str(e["name"])), Ui.plain(str(e["about"]))])
 		_boxes[str(e["id"])] = box
 		add_child(box)

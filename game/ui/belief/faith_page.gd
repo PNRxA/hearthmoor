@@ -118,7 +118,11 @@ func _refresh_head(f: Dictionary) -> void:
 		var row := Ui.hbox(4, [Ui.img(Ui.icon("tenet/" + id), 16), Ui.label(str(tenet["name"]), "Gold")])
 		Ui.tip(row, Creed.tenet_tip(tenet))
 		asks.add_child(row)
-	var v := Ui.vbox(2, [Ui.hbox(8, [name, Ui.label(from, "Muted")]), Ui.para(Say.quote(str(faith["saying"]))), asks])
+	# Large letters need the whole width for the name.
+	var title: BoxContainer = Ui.vbox(0) if Settings.num("text_size") > 1.3 else Ui.hbox(8)
+	title.add_child(name)
+	title.add_child(Ui.label(from, "Muted"))
+	var v := Ui.vbox(2, [title, Ui.para(Say.quote(str(faith["saying"]))), asks])
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_head.add_child(icon)
 	_head.add_child(v)
@@ -154,7 +158,7 @@ func _town_row(id: int) -> Dictionary:
 	var icon := Ui.img(null, 32)
 	var name := Ui.label("")
 	name.custom_minimum_size.x = 104
-	name.clip_text = true
+	Ui.clip(name)
 	var bar := ShareBar.new()
 	var note := Ui.label("", "Muted")
 	note.custom_minimum_size.x = 34
@@ -209,13 +213,21 @@ func _creed(c: Dictionary) -> Control:
 	var name := Ui.para(Db.label("faiths", id), "")
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var by := Ui.label(Say.c("a faith", "Ours") if mine else Creed.who(_hud, c["founder"]), "Good" if mine else "Muted")
-	by.clip_text = true
+	Ui.clip(by)
 	by.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var icons := Ui.hbox(2)
 	for t: String in c["tenets"]:
 		var icon := Ui.img(Ui.icon("tenet/" + t), 16)
 		icons.add_child(icon)
-	var v := Ui.vbox(0, [Ui.hbox(6, [name, icons]), Ui.hbox(6, [by, count])])
+	# Large letters need the whole width for the name.
+	var large := Settings.num("text_size") > 1.3
+	var v := Ui.vbox(0)
+	if large:
+		v.add_child(name)
+		v.add_child(icons)
+	else:
+		v.add_child(Ui.hbox(6, [name, icons]))
+	v.add_child(Ui.hbox(6, [by, count]))
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var chip := ColorRect.new()
 	chip.color = Creed.color(id)

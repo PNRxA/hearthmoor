@@ -45,7 +45,7 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 6)
 	_icon = Ui.img(null, 32)
 	_name = Ui.label("", "Head")
-	_name.clip_text = true
+	Ui.clip(_name)
 	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_stars = Ui.hbox(0)
 	for i in 3:

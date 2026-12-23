@@ -124,7 +124,7 @@ func _rank(place: int, c: Dictionary, best: float) -> Control:
 	n.custom_minimum_size.x = 24
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var name := Ui.label(str(c["name"]))
-	name.clip_text = true
+	Ui.clip(name)
 	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var bar := Meter.new(8, "gold")
 	bar.set_value(float(c["score"]) / best)

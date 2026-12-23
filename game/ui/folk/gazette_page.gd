@@ -67,7 +67,7 @@ func _print(g: Dictionary) -> void:
 	var tight := Ui.screen().x < 1000.0
 	var name := Ui.label(str(g["name"]), "Title")
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name.clip_text = true
+	Ui.clip(name)
 	var motto := Ui.label(str(g["motto"]), "Muted")
 	motto.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sheet.add_child(name)

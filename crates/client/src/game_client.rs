@@ -850,21 +850,42 @@ impl GameClient {
             }
         }
     }
+
+    /// The technology that a building waits for, if nothing else is in its way before that. Otherwise empty.
+    #[func]
+    fn building_missing_tech(&self, kind_id: GString) -> GString {
+        BuildingKind::from_id(&kind_id.to_string())
+            .and_then(|kind| missing_tech(&self.mirror.borrow(), kind))
+            .map_or_else(GString::new, |tech| GString::from(tech.id()))
+    }
 }
 
-fn locked_reason(mirror: &Mirror, kind: BuildingKind) -> String {
-    let def = kind.def();
+/// Why a building is out of the question, whatever one knows.
+fn ruled_out(mirror: &Mirror, kind: BuildingKind) -> Option<String> {
     if kind == BuildingKind::TownCenter {
-        return say!("Send settlers to found a new town");
+        return Some(say!("Send settlers to found a new town"));
     }
     let trial = mirror.own.trial.as_ref();
     if trial.is_some_and(|t| !t.over && t.scenario.def().banned.contains(&kind)) {
-        return CommandError::Sworn.word();
+        return Some(CommandError::Sworn.word());
     }
     if kind.is_wild() && mirror.nature.wildness.is_none() {
-        return say!("There is nothing to keep out of this quiet valley");
+        return Some(say!("There is nothing to keep out of this quiet valley"));
     }
-    if let Some(tech) = def.tech.filter(|t| !mirror.own.known.contains(t)) {
+    None
+}
+
+fn missing_tech(mirror: &Mirror, kind: BuildingKind) -> Option<Tech> {
+    let unknown = kind.def().tech.filter(|t| !mirror.own.known.contains(t));
+    unknown.filter(|_| ruled_out(mirror, kind).is_none())
+}
+
+fn locked_reason(mirror: &Mirror, kind: BuildingKind) -> String {
+    if let Some(why) = ruled_out(mirror, kind) {
+        return why;
+    }
+    let def = kind.def();
+    if let Some(tech) = missing_tech(mirror, kind) {
         return say!("Needs: {what}", what = tech.word());
     }
     let mine = mirror

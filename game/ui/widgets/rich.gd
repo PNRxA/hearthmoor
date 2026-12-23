@@ -22,6 +22,7 @@ func set_rich(source: String) -> void:
 	if source == _source:
 		return
 	_source = source
+	source = source.replace(Ui.NOT_A_KEY, "")
 	clear()
 	var at := 0
 	var color := ""

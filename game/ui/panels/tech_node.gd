@@ -27,8 +27,7 @@ func _init(tech: Dictionary) -> void:
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_pic = Ui.img(Ui.icon("tech/" + id), 32)
 	_name = Ui.label(str(tech["name"]))
-	_name.clip_text = true
-	_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	Ui.clip(_name)
 	_cost = Ui.label("", "Muted")
 	_bar = Meter.new(8, "blue")
 	_bar.visible = false

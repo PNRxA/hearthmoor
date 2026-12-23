@@ -20,7 +20,7 @@ impl Sim {
                 true => (self.late_spring(), NoticeKind::Info),
                 false => (text, kind),
             };
-            self.notice(Audience::All, kind, text, None);
+            self.notice(Audience::All, kind, known(text, &[]), None);
             self.weather_until = self.tick;
         }
         if self.tick < self.weather_until {

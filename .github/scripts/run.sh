@@ -26,8 +26,8 @@ plain=$dir/plain
 touch "$log"
 
 # GitHub cuts a message off after 4096 characters and shows ten per step, so long text becomes several.
-annotate() { # kind, title, most messages
-    awk -v kind="$1" -v title="$2" -v most="$3" '
+annotate() { # kind, title, most messages, longest line
+    awk -v kind="$1" -v title="$2" -v most="$3" -v longest="${4:-600}" '
         function escape(s) { gsub(/%/, "%25", s); gsub(/\r/, "", s); return s }
         function flush() {
             if (text == "" || sent >= most) return
@@ -37,12 +37,34 @@ annotate() { # kind, title, most messages
         }
         BEGIN { heading = escape(title); gsub(/:/, "%3A", heading); gsub(/,/, "%2C", heading) }
         {
-            line = substr($0, 1, 600)
+            line = substr($0, 1, longest)
             if (size + length(line) > 3600) flush()
             text = text (text == "" ? "" : "%0A") escape(line)
             size += length(line) + 1
         }
         END { flush() }'
+}
+
+# Says a line only once, where it first stood, and how often it came. Short ones are left alone: they draw the frames of compiler errors.
+fold_lines() {
+    awk '
+        { line[NR] = $0; bare = $0; gsub(/[ \t]/, "", bare); short[NR] = length(bare) < 12; count[$0]++ }
+        END {
+            for (i = 1; i <= NR; i++) {
+                l = line[i]
+                if (short[i]) print l
+                else if (count[l] > 1) { print l " (" count[l] " times)"; count[l] = 0 }
+                else if (count[l] == 1) print l
+            }
+        }'
+}
+
+# What Godot had not cleaned up when it ended, with the line after each that says where. `leaks 1` shows it, `leaks 0` all the rest.
+leaks() {
+    awk -v wanted="$1" '
+        /(were|was) leaked|leaked at exit|resources still in use at exit/ { if (wanted) print; after = 1; next }
+        after && /^[^:]*: *at: |^ *at: / { if (wanted) print; after = 0; next }
+        { after = 0; if (!wanted) print }'
 }
 
 # Into a file and not a pipe: a process left behind would keep a pipe open and this step running.
@@ -88,9 +110,19 @@ if [ -n "$reason" ]; then
     [ -z "$forbidden" ] || pattern="$pattern|$forbidden"
     # Tests that passed are of no interest now.
     passed='^test .* \.\.\. (ok|ignored)|^test result: ok|^running [0-9]+ test|^ *(Compiling|Downloaded|Downloading) |^ *$'
-    grep -vE "$passed" "$plain" >"$dir/rest"
-    grep -E -A 10 "$pattern" "$dir/rest" | head -n 200 | annotate error "$title: $reason" 6
-    tail -n 60 "$dir/rest" | annotate error "$title: last lines" 3
+    grep -vE "$passed" "$plain" >"$dir/all"
+    leaks 0 <"$dir/all" | fold_lines >"$dir/rest"
+    # First what says which check failed, then everything that looks like an error, and what is always there at the end last.
+    worst='panicked at'
+    [ -z "$forbidden" ] || worst="$worst|$forbidden"
+    grep -v FAILED "$dir/rest" >"$dir/others"
+    {
+        grep FAILED "$dir/rest"
+        grep -E -A 4 "$worst" "$dir/others" | grep -v '^--$'
+    } | head -n 60 | annotate error "$title: $reason" 3 3000
+    grep -E -A 10 "$pattern" "$dir/others" | grep -v '^--$' | head -n 200 | annotate error "$title: $reason, errors" 4
+    tail -n 60 "$dir/rest" | annotate error "$title: last lines" 2
+    leaks 1 <"$dir/all" | fold_lines | annotate error "$title: left behind at the end" 1
     [ -s "$plain" ] || echo "no output" | annotate error "$title: $reason" 1
     exit 1
 fi

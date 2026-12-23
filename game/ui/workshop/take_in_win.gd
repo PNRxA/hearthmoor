@@ -17,7 +17,7 @@ func build() -> void:
 	for o in offers:
 		var b := Ui.button(str(o["name"]), "workshop/mod", _take.bind(str(o["path"])), "CardButton")
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.clip_text = true
+		Ui.clip(b)
 		b.add_theme_constant_override("icon_max_width", 16)
 		b.accessibility_description = Say.t("Among your downloads") if str(o["place"]) == "downloads" else Say.t("In the folder for shared files")
 		list.add_child(b)

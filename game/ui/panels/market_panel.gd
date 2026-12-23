@@ -46,11 +46,16 @@ func build() -> void:
 			list.add_child(_row(d))
 	var right := Ui.vbox(6)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.custom_minimum_size.x = 250 if Ui.screen().x >= 1000.0 else 180
-	cols.add_child(right)
-	right.add_child(Ui.label(Say.t("Trade routes"), "Head"))
+	right.custom_minimum_size.x = 250 if Ui.screen().x >= Ui.em(1000.0) else 180
+	right.add_child(Ui.para(Say.t("Trade routes"), "Head"))
 	_routes = Ui.vbox(4)
-	right.add_child(Ui.scroll(_routes))
+	if Ui.screen().x >= Ui.em(700.0):
+		cols.add_child(right)
+		right.add_child(Ui.scroll(_routes))
+	else:
+		# With large letters on a small screen there is no room beside the prices.
+		right.add_child(_routes)
+		list.add_child(right)
 	Game.market_updated.connect(refresh)
 	Game.own_updated.connect(refresh)
 	refresh()
@@ -65,7 +70,7 @@ func _row(d: Dictionary) -> Control:
 	stock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	Ui.tip(stock, Say.t("In your stores"))
 	var spark := Spark.new()
-	spark.custom_minimum_size.x = 60
+	spark.custom_minimum_size.x = 30
 	spark.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	Ui.tip(spark, func() -> String:
 		var now := float((Game.market()["prices"] as Dictionary)[id])

@@ -2938,7 +2938,7 @@ msgstr "A noite foi adiada."
 #: crates/content
 msgctxt "work of a town"
 msgid "Printing House"
-msgstr "Casa de Impressão"
+msgstr "Tipografia"
 
 #. About the Printing House, which a town can build.
 #: crates/content
@@ -4069,7 +4069,7 @@ msgstr "As armas ficam no alpendre, onde há um cabide e um menino com um sistem
 #. What the tenet "Swords at the Door" does.
 #: crates/content
 msgid "Realms that share this faith like each other twice as much"
-msgstr "Reinos que partilham esta fé gostam duas vezes mais uns dos outros"
+msgstr "Reinos que compartilham esta fé gostam duas vezes mais uns dos outros"
 
 #: crates/content
 msgctxt "tenet of a faith"
@@ -4119,7 +4119,7 @@ msgstr "+2 de felicidade por cada outra fé com seguidores aqui, até +4"
 #. What "Tolerance" towards other faiths does.
 #: crates/content
 msgid "Nobody thinks less of you for what you believe"
-msgstr "Ninguém pensa menos de você por aquilo em que acredita"
+msgstr "Ninguém desmerece você por aquilo em que acredita"
 
 #: crates/content
 msgctxt "stance on faiths"
@@ -4139,7 +4139,7 @@ msgstr "Fés estrangeiras se ouvem pela metade, e seus santuários, um terço ma
 #. What "Fervour" towards other faiths does.
 #: crates/content
 msgid "Shared faith counts for more abroad, and differing faith against you"
-msgstr "A fé partilhada conta mais no estrangeiro, e a fé diferente conta contra você"
+msgstr "A fé compartilhada conta mais em outros reinos, e a fé diferente conta contra você"
 
 #. What "Fervour" towards other faiths does.
 #: crates/content
@@ -4383,7 +4383,7 @@ msgstr "Dora das Escadas"
 #. About an agent, of any gender. Has no subject.
 #: crates/content
 msgid "Has been to every party and was never once invited."
-msgstr "Já esteve em todas as festas e nunca foi convidado para nenhuma."
+msgstr "Já foi a todas as festas, sempre sem convite."
 
 #. About an agent, of any gender. Has no subject.
 #: crates/content
@@ -4438,7 +4438,7 @@ msgstr "Se dá bem com todos os cachorros do reino."
 #. About an agent, of any gender. Has no subject.
 #: crates/content
 msgid "Cannot remember being introduced to you, and says so."
-msgstr "Não se lembra de ter sido apresentado a você, e diz isso."
+msgstr "Não se lembra de já conhecer você, e diz isso."
 
 #: crates/content
 msgctxt "story"
@@ -4890,7 +4890,7 @@ msgstr "A Dona de Direito"
 #. The story "The Rightful Owner".
 #: crates/content
 msgid "A smith from three valleys over has recognised the tools in your workshops. Every one of them has her initials on it."
-msgstr "Uma ferreira de três vales adiante reconheceu as ferramentas das suas oficinas. Todas elas trazem suas iniciais."
+msgstr "Uma ferreira de três vales adiante reconheceu as ferramentas das suas oficinas. Todas elas trazem as iniciais dela."
 
 #. The story "The Rightful Owner": a button.
 #: crates/content
@@ -5902,7 +5902,7 @@ msgstr "-60 comida, -20 ouro, a rixa acaba, +5 felicidade por um tempo"
 #: crates/content
 msgctxt "answer to a story"
 msgid "Marry them quietly at dawn"
-msgstr "Casá-los às escondidas, na aurora"
+msgstr "Casá-los em segredo, ao amanhecer"
 
 #. The story "Married Across the Fence": what the answer "Marry them quietly at dawn" does.
 #: crates/content
@@ -6291,7 +6291,7 @@ msgstr "Deixá-la ir"
 #. The story "Pale Winter": what the answer "Let her go" does.
 #: crates/content
 msgid "Wolves leave you alone, and you are readier for the worst"
-msgstr "Os lobos deixam você em paz, e você fica mais pronto para o pior"
+msgstr "Os lobos deixam você em paz, e o reino fica mais preparado para o pior"
 
 #: crates/content
 msgctxt "story"
@@ -7257,7 +7257,7 @@ msgstr "Não se faz muita coisa até a água ir embora. Um dique a teria mantido
 #: crates/content
 msgctxt "trouble of a building"
 msgid "Parched"
-msgstr "Ressecada"
+msgstr "Seca"
 
 #. A building is "Parched".
 #: crates/content
@@ -7268,7 +7268,7 @@ msgstr "O chão está rachado. Uma cisterna a até doze quadrados ajudaria."
 #: crates/content
 msgctxt "trouble of a building"
 msgid "Being eaten"
-msgstr "Sendo devorada"
+msgstr "Gafanhotos"
 
 #. A building is "Being eaten".
 #: crates/content
@@ -7279,7 +7279,7 @@ msgstr "Gafanhotos. Árvores por perto trazem pássaros, e pássaros trazem just
 #: crates/content
 msgctxt "trouble of a building"
 msgid "Snowed in"
-msgstr "Presa na neve"
+msgstr "Sob a neve"
 
 #. A building is "Snowed in".
 #: crates/content
@@ -7290,7 +7290,7 @@ msgstr "As pessoas precisam cavar o caminho até o trabalho."
 #: crates/content
 msgctxt "trouble of a building"
 msgid "Shut by the storm"
-msgstr "Fechada pela tormenta"
+msgstr "Fechado pela tormenta"
 
 #. A building is "Shut by the storm".
 #: crates/content
@@ -8637,7 +8637,7 @@ msgstr "O Primeiro Fogo"
 #. About "The First Fire", where an expedition goes.
 #: crates/content
 msgid "Every hearth was lit from another. Somewhere there is the one that was not."
-msgstr "Cada lareira foi acesa em outra. Em algum lugar está a que não foi."
+msgstr "Cada lareira foi acesa com o fogo de outra. Em algum lugar está a que não foi."
 
 #. "The First Fire" can be visited now.
 #: crates/content
@@ -9850,12 +9850,12 @@ msgstr "Jogar com o homem dos três copos"
 #. The scene "The Walking Market", after "Play the man with three cups": it went well. {name} is a hero, of any gender.
 #: crates/content
 msgid "The pea was in {name}'s own sleeve. He laughed until he had to sit down, and paid with something he said he had never liked the look of."
-msgstr "A ervilha estava na manga de {name}. Ele riu até precisar se sentar, e pagou com uma coisa de cuja cara disse nunca ter gostado."
+msgstr "A ervilha estava na manga de {name}. O homem riu até precisar se sentar, e pagou com uma coisa de cuja cara disse nunca ter gostado."
 
 #. The scene "The Walking Market", after "Play the man with three cups": it went badly. {name} is a hero, of any gender.
 #: crates/content
 msgid "The pea was in {name}'s own ear, and had been for some time. His cousin had the purse. There was a scuffle."
-msgstr "A ervilha estava na orelha de {name}, e já fazia um tempo. A bolsa estava com o primo dele. Houve um empurra-empurra."
+msgstr "A ervilha estava na orelha de {name}, e já fazia um tempo. A bolsa estava com o primo do homem dos copos. Houve um empurra-empurra."
 
 #. The scene "The Walking Market": a button.
 #: crates/content
@@ -11217,7 +11217,7 @@ msgstr "Pôs a última pedra de uma maravilha, deu um passo atrás para olhar e 
 #. Somebody becomes "Layer of the Last Stone". {name} is the person, {n} their age, {thing} a wonder or an age.
 #: crates/content
 msgid "{name} has laid the last stone of {thing}, and would like it known that it is straight."
-msgstr "{name} pôs a última pedra, {thing} está de pé, e faz questão de dizer que ficou reta."
+msgstr "A última pedra foi posta: {thing}. {name} faz questão de dizer que ficou reta."
 
 #. On the gravestone of "Layer of the Last Stone".
 #: crates/content
@@ -11752,7 +11752,7 @@ msgstr "Desde que abriram a novidade ({thing}), as crianças perguntam por quê.
 #. Somebody thinks this. What it is about: new playhouse. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "I went to see a play. Everyone died, and then they all came out and bowed. I was so relieved."
-msgstr "Fui ver uma peça. Todo mundo morreu, e depois todos saíram e se curvaram. Que alívio."
+msgstr "Fui ver uma peça. Todo mundo morreu, e depois todos voltaram para agradecer. Que alívio."
 
 #. Somebody thinks this. What it is about: new playhouse. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -12162,7 +12162,7 @@ msgstr "Já tomei a sopa, e a outra sopa, e aquilo que disseram que não era sop
 #. Somebody thinks this. What it is about: sickness. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "We leave bread on the step and knock and run. I have never been so glad to be so rude."
-msgstr "Deixamos pão no degrau, batemos e saímos correndo. Nunca foi tão bom ser mal-educado."
+msgstr "Deixamos pão no degrau, batemos e saímos correndo. Nunca foi tão bom faltar com a educação."
 
 #. Somebody thinks this. What it is about: festival. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -13092,7 +13092,7 @@ msgstr "Quarenta subiram a colina, e quarenta e uma desceram. Resolvi não pergu
 #. Somebody thinks this. Job: "Shepherd".
 #: crates/content
 msgid "You would be surprised how much a sheep can say with one ear."
-msgstr "Você ficaria surpreso com o quanto uma ovelha diz com uma orelha só."
+msgstr "Você nem imagina o quanto uma ovelha diz com uma orelha só."
 
 #. Somebody of any gender does this.
 #: crates/content
@@ -13632,7 +13632,7 @@ msgstr "Antes me chamavam pelo nome. Agora se levantam. Eu também me levantei, 
 #. Somebody thinks this. Job: "Governor".
 #: crates/content
 msgid "I fixed the step outside the hall myself. It is the only thing all week that stayed fixed."
-msgstr "Eu mesmo consertei o degrau da prefeitura. Foi a única coisa da semana que continuou consertada."
+msgstr "Consertei com as minhas mãos o degrau da prefeitura. Foi a única coisa da semana que continuou consertada."
 
 #. Somebody of any gender does this.
 #: crates/content
@@ -14140,7 +14140,7 @@ msgstr "Viu a casa velha crescer e virar {place}, e fez todo mundo limpar os pé
 #. From the story of somebody's life: moved up. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "Got a second floor and a proper door. Calls it a {place} at every opportunity."
-msgstr "Ganhou um segundo andar e uma porta de verdade. Agora é {place}, e isso é dito em toda oportunidade."
+msgstr "Ganhou um segundo andar e uma porta de verdade. Agora é {place}, e não perde uma chance de dizer isso."
 
 #. From the story of somebody's life: moved up. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -14150,7 +14150,7 @@ msgstr "Acordou e a casa era {place}. Não para de falar da escada."
 #. From the story of somebody's life: moved up. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "Watched the builders make a {place} of the old place, and kept one of the old beams."
-msgstr "Viu os construtores fazerem da casa velha {place}, e guardou uma das vigas antigas."
+msgstr "Viu a obra que fez a casa velha virar {place}, e guardou uma das vigas antigas."
 
 #. From the story of somebody's life: moved up. Has no subject. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -15505,7 +15505,7 @@ msgstr "Depois do incêndio"
 #. In the newspaper: burnt. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
 msgid "Where the {thing} stood there is a view. Nobody wanted the view."
-msgstr "Onde antes se via isto, agora se vê a paisagem: {thing}. Ninguém queria a paisagem."
+msgstr "Já não está de pé: {thing}. No lugar ficou uma bela vista. Ninguém queria a vista."
 
 #. Headline. In the newspaper: camp gone. Places: {name} and {other} are people of any gender, {family} a family, {realm} a realm, {town} a town, {faith} a faith, {thing} and {place} what it is about, {n} a number.
 #: crates/content
@@ -17639,6 +17639,10 @@ msgstr "Este não é um arquivo de traduções: {why}."
 msgid "The file has to be called like the \"Language\" in its first lines."
 msgstr "O arquivo precisa ter o mesmo nome que o \"Language\" nas suas primeiras linhas."
 
+#: crates/mods/src/speech.rs
+msgid "This text has to stay in one line, like the one it translates."
+msgstr "Este texto precisa ficar em uma só linha, como o que ele traduz."
+
 #: crates/protocol/src/command.rs
 msgid "Not enough of this: {goods}"
 msgstr "Não há o suficiente disto: {goods}"
@@ -18982,6 +18986,7 @@ msgstr "{reason}."
 
 #. a list as a sentence of its own.
 #: crates/sim/src/heroes/trips.rs
+#: game/ui/core/say.gd
 msgid "{things}."
 msgstr "{things}."
 
@@ -19307,7 +19312,7 @@ msgstr "{news} Você só tinha visto o rastro."
 
 #: crates/sim/src/nature/hazards.rs
 msgid "{omen} You are ready for it."
-msgstr "{omen} Você está pronto para isso."
+msgstr "{omen} Está tudo pronto para isso."
 
 #: crates/sim/src/nature/hazards.rs
 msgid "{omen} One ship out in it."
@@ -20046,7 +20051,7 @@ msgstr "Ela as conta, acena com a cabeça e, no caminho de casa, diz a todo mund
 
 #: crates/sim/src/stories.rs
 msgid "She bites the coins, shakes your hand and shows the smiths a better grip."
-msgstr "Ela morde as moedas, aperta sua mão e mostra aos ferreiros um cabo melhor."
+msgstr "Ela morde as moedas, aperta sua mão e ensina aos ferreiros um jeito melhor de segurar o martelo."
 
 #: crates/sim/src/stories.rs
 msgid "Files are heard late into the night. Everyone knows. Nobody says it."
@@ -20609,7 +20614,7 @@ msgstr "Não foi possível conectar"
 
 #: game/scenes/main.gd
 msgid "You were removed"
-msgstr "Você foi removido do jogo"
+msgstr "Tiraram você do jogo"
 
 #: game/scenes/main.gd
 msgid "Connection lost"
@@ -20648,7 +20653,7 @@ msgstr "Alguém esteve aqui. Ninguém mais pode nos prejudicar por {time}."
 
 #: game/ui/belief/agents_page.gd
 msgid "Discreet people for errands abroad. None of it does lasting harm, and most of it is noticed sooner or later."
-msgstr "Gente discreta para missões no estrangeiro. Nada do que fazem causa dano duradouro, e quase tudo acaba sendo notado, mais cedo ou mais tarde."
+msgstr "Gente discreta para missões em outros reinos. Nada do que fazem causa dano duradouro, e quase tudo acaba sendo notado, mais cedo ou mais tarde."
 
 #: game/ui/belief/agents_page.gd
 msgid "Guarding: {place}"
@@ -20828,7 +20833,7 @@ msgid ""
 "Pick a name for it and two things it asks of people. It spreads from your shrines by itself, along roads and trade routes, and followers abroad write home."
 msgstr ""
 "Fundar uma fé\n"
-"Escolha um nome e duas coisas que ela pede às pessoas. Ela se espalha sozinha a partir dos seus santuários, por estradas e rotas comerciais, e os fiéis no estrangeiro mandam notícias para casa."
+"Escolha um nome e duas coisas que ela pede às pessoas. Ela se espalha sozinha a partir dos seus santuários, por estradas e rotas comerciais, e os fiéis em outros reinos mandam notícias para casa."
 
 #: game/ui/belief/faith_page.gd
 msgid "People drift towards what they hear most: from their own shrines and temples, from neighbours, traders and pilgrims."
@@ -20939,13 +20944,18 @@ msgstr "Fundar por {n} de ouro"
 
 #: game/ui/belief/faith_win.gd
 msgid "Towns that keep it live by both. Realms that share a faith warm to each other, and nobody is ever made to join."
-msgstr "As cidades que a seguem vivem pelos dois preceitos. Reinos que partilham uma fé ficam mais próximos, e ninguém nunca é obrigado a aderir."
+msgstr "As cidades que a seguem vivem pelos dois preceitos. Reinos que compartilham uma fé ficam mais próximos, e ninguém nunca é obrigado a aderir."
 
 #. Any two things. Change the sign, or the space before it, if your language does.
 #: game/ui/core/say.gd
 msgctxt "something and what it is"
 msgid "{what}: {value}"
 msgstr "{what}: {value}"
+
+#. What somebody says or writes. Only the quotation marks change.
+#: game/ui/core/say.gd
+msgid "“{text}”"
+msgstr "“{text}”"
 
 #: game/ui/core/say.gd
 msgctxt "menu of a text field"
@@ -22164,6 +22174,10 @@ msgstr ""
 #: game/ui/heroes/roads_page.gd
 msgid "They leave in {time}."
 msgstr "Partem em {time}."
+
+#: game/ui/heroes/roads_page.gd
+msgid "A friend"
+msgstr "Um amigo"
 
 #: game/ui/heroes/roads_page.gd
 msgid "{who} would be glad of company."
@@ -24102,7 +24116,7 @@ msgstr "Isso é tudo o que sei que cabe numa página. A lista à esquerda sempre
 
 #: game/ui/learn/lesson.gd
 msgid "Thank you, Mistress Quill"
-msgstr "Obrigado por tudo, mestra Quill"
+msgstr "Agradeço por tudo, mestra Quill"
 
 #: game/ui/learn/lesson.gd
 msgid "Ah, one of these. People will bring you things to decide. There is no wrong answer, only consequences, and if you say nothing for long enough they will choose the cheapest one for you."
@@ -24246,6 +24260,11 @@ msgstr "Onde serve"
 msgid "In waiting"
 msgstr "À espera"
 
+#. Whoever governs this town already changes places with the one who is sent there.
+#: game/ui/life/court_page.gd
+msgid "{town} (swap)"
+msgstr "{town} (troca)"
+
 #: game/ui/life/court_page.gd
 msgid "Grant it"
 msgstr "Conceder"
@@ -24342,16 +24361,16 @@ msgid "Take on for {n}"
 msgstr "Contratar por {n}"
 
 #: game/ui/life/hall_strip.gd
+msgid "The hall has time for a project"
+msgstr "A prefeitura tem tempo para uma obra"
+
+#: game/ui/life/hall_strip.gd
 msgid "Known for: {focus}"
 msgstr "Conhecida por: {focus}"
 
 #: game/ui/life/hall_strip.gd
 msgid "Choose a focus"
 msgstr "Escolher uma vocação"
-
-#: game/ui/life/hall_strip.gd
-msgid "The hall has time for a project"
-msgstr "A prefeitura tem tempo para uma obra"
 
 #: game/ui/life/hall_strip.gd
 msgid ""
@@ -26756,6 +26775,10 @@ msgid "Your gift is on its way"
 msgstr "Seu presente está a caminho"
 
 #: game/ui/panels/diplomacy_panel.gd
+msgid "10 fewer"
+msgstr "Menos 10"
+
+#: game/ui/panels/diplomacy_panel.gd
 msgid "<<Click for 10 more, right click for 10 fewer. Hold Shift for 50.|{nav_accept} for 10 more, {nav_second} for 10 fewer.>>"
 msgstr "<<Clique para mais 10, botão direito para menos 10. Segure Shift para 50.|{nav_accept} para mais 10, {nav_second} para menos 10.>>"
 
@@ -27109,7 +27132,7 @@ msgstr "As cidades ouvem uma fé dos próprios santuários e templos, dos vizinh
 
 #: game/ui/panels/help_panel.gd
 msgid "Realms that share a faith like each other better. Followers abroad write home to whoever holds the place where it began, with a little gold and culture."
-msgstr "Reinos que partilham uma fé se dão melhor. Os fiéis no estrangeiro mandam notícias a quem ocupa o lugar onde ela começou, com um pouco de ouro e cultura."
+msgstr "Reinos que compartilham uma fé se dão melhor. Os fiéis em outros reinos mandam notícias a quem ocupa o lugar onde ela começou, com um pouco de ouro e cultura."
 
 #: game/ui/panels/help_panel.gd
 msgid "[i faith_stance/tolerance] Tolerance makes many songs a pleasure. [i faith_stance/fervour] Fervour keeps foreign faiths out, and friends of friends away."
@@ -27153,7 +27176,7 @@ msgstr "A natureza"
 
 #: game/ui/panels/help_panel.gd
 msgid "The land has moods, and it always says so first. A strip on the left and the Wild page of the Realm window ({panel_realm}) show what is coming, how long you have, and how ready you are."
-msgstr "A terra tem seus humores, e sempre avisa antes. Uma faixa à esquerda e a página Natureza da janela Reino ({panel_realm}) mostram o que vem por aí, quanto tempo você tem e quão pronto está."
+msgstr "A terra tem seus humores, e sempre avisa antes. Uma faixa à esquerda e a página Natureza da janela Reino ({panel_realm}) mostram o que vem por aí, quanto tempo você tem e o quanto o reino está preparado."
 
 #: game/ui/panels/help_panel.gd
 msgid "[i building/levee] Levees keep a flood off everything within four tiles. A few along the bank are enough, and they go up in time."
