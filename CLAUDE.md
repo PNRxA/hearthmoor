@@ -76,5 +76,7 @@ The whole game is played with a gamepad too, so every new window and card must w
 - `.json` files are not Godot resources. Anything read with `FileAccess` must be listed in the include filters of all three
   presets in `game/export_presets.cfg`, or it is missing from exported games only.
 - Images are imported as textures: load them with `ResourceLoader`, never from the `.png` path with `FileAccess`.
+- Pushes are tested on Linux and Windows only. The Mac is built and tested in runs of `release.yml`, trials included, which
+  is also where a Mac download comes from. See `CONTRIBUTING.md`.
 - "resources still in use at exit" from headless Godot is harmless.
 - The Docker build removes `crates/client`, so no other crate may depend on it.

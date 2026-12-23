@@ -9,7 +9,8 @@ name: Release
 # publishes nothing.
 #
 # Nothing waits for the Mac, whose runners can take hours to come: its files join the release when they are ready. No
-# job of the others may need `mac`, not even through a matrix.
+# job of the others may need `mac`, not even through a matrix. This is also the only workflow that uses a Mac, so `mac`
+# tests everything that platforms.yml tests on Windows. For a Mac download without a release, start a trial.
 #
 # The image is pushed first, under the name of its commit only. Then comes the release, and only then does the image get
 # its version and `latest`. So a failure on the way leaves nothing that anybody was told about.
@@ -231,39 +232,81 @@ jobs:
       run:
         shell: bash
     env:
+      # Plain text reads better in annotations.
+      CARGO_TERM_COLOR: never
       VERSION: ${{ needs.version.outputs.version }}
       MACOSX_DEPLOYMENT_TARGET: "11.0"
+      TARGET: aarch64-apple-darwin
+      PLATFORM: macos
+      DRIVER: opengl3
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: rustup toolchain install
+      - name: Install Rust
+        run: bash .github/scripts/run.sh -t 15 "Install Rust" rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - uses: ./.github/actions/setup-godot
         with:
           templates: "true"
-      - name: Build for both kinds of Mac
-        run: |
-          targets=(aarch64-apple-darwin x86_64-apple-darwin)
-          rustup target add "${targets[@]}"
-          for target in "${targets[@]}"; do
-            cargo build --release --locked --target "$target" -p hm-client
-            cargo build --release --locked --target "$target" -p hm-server --bin hearthmoor-server
-          done
-          mkdir -p game/bin server
-          lipo -create -output game/bin/libhm_client.dylib target/*-apple-darwin/release/libhm_client.dylib
-          lipo -create -output server/hearthmoor-server target/*-apple-darwin/release/hearthmoor-server
-          lipo -info game/bin/libhm_client.dylib server/hearthmoor-server
-          # Apple silicon refuses unsigned programs.
-          codesign --force --sign - game/bin/libhm_client.dylib server/hearthmoor-server
-      - name: Export
-        run: scripts/export.sh macos --no-build
-      - name: The exported game starts
+
+      # What is built here is what players get, and what the checks below use. The server goes first, because only its
+      # build insists on Cargo.lock as it is.
+      - id: server
+        name: Build the server for both kinds of Mac
+        run: bash .github/scripts/run.sh -t 40 "Build the server" bash .github/scripts/universal-server.sh
+      - id: build
+        name: Build the library for both kinds of Mac
+        run: bash .github/scripts/run.sh -t 40 "Build the library" scripts/build.sh --release --universal
+
+      # From here on each step says what it has to say, even if another failed. The archives are only packed if none did.
+      - name: Test server and client
+        if: ${{ !cancelled() }}
         env:
-          PLATFORM: macos
-        run: |
-          bash .github/scripts/run.sh -t 5 -f 'SCRIPT ERROR|Parse Error|Failed to load' -n '^exported' \
-            "The exported game starts" bash .github/scripts/exported.sh
+          # These are programs of their own, which nobody plays. There are many, and each would be optimised again.
+          CARGO_PROFILE_RELEASE_LTO: "off"
+        run: bash .github/scripts/check.sh tests -p hm-mods
+      - name: The server runs, saves and stops
+        if: ${{ !cancelled() && steps.server.outcome == 'success' }}
+        env:
+          SERVER: server/hearthmoor-server
+        run: bash .github/scripts/check.sh server
+
+      - id: import
+        name: Import
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash .github/scripts/check.sh import
+      - name: Smoke test
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: bash .github/scripts/check.sh smoke
+      - name: Every window opens
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: bash .github/scripts/check.sh ui
+      - name: Every window can be used with a gamepad
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: bash .github/scripts/check.sh pad
+      - id: draw
+        name: Draw with a real graphics driver
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: bash .github/scripts/check.sh draw
+
+      - id: export
+        name: Export
+        if: ${{ !cancelled() && steps.import.outcome == 'success' }}
+        run: bash .github/scripts/check.sh export
+      - name: The exported game starts
+        if: ${{ !cancelled() && steps.export.outcome == 'success' }}
+        run: bash .github/scripts/check.sh exported
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.draw.outcome != 'skipped' }}
+        with:
+          name: pictures-macos
+          path: pictures/
+          if-no-files-found: ignore
+          retention-days: 3
+          # For "Re-run failed jobs".
+          overwrite: true
       - name: Pack
         run: |
           mkdir packages

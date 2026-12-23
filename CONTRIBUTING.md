@@ -170,9 +170,15 @@ needs the first two.** Changing costs, names or descriptions needs none.
 
 ## Other systems
 
-`.github/workflows/platforms.yml` builds, tests, draws and exports the game on Windows and macOS, on every push to `main` that
-could matter there, or by hand. Failures are explained in the annotations of the run. The package and two pictures are kept
-for three days as artifacts; nothing is published. Things to keep in mind:
+`.github/workflows/platforms.yml` builds, tests, draws and exports the game on Windows, on every push to `main` that could
+matter there, or by hand. Failures are explained in the annotations of the run. The package and two pictures are kept for
+three days as artifacts; nothing is published.
+
+GitHub's Macs are scarce, so only the release workflow uses one. It does all of the above there with the very files that
+players get. After a change that could matter on the Mac, or to get a Mac download, start a trial of it as described
+[below](#exports-and-releases): the game and the server are in the artifact `mac-package`, if every check passed.
+
+The checks themselves are in `.github/scripts/check.sh`, for both. Things to keep in mind:
 
 - `.gitattributes` keeps line ends as they are. Scripts must run in Git Bash and in the bash 3.2 of macOS.
 - File names from players go through `files::sanitise`: Windows has reserved names, and it and macOS ignore case.
@@ -191,7 +197,7 @@ that succeeded does it publish the tag and the release `vX.Y.Z` with the files, 
 `ghcr.io/<owner>/hearthmoor-server`. It refuses at the start if that tag or release exists already.
 
 - The Mac holds nobody up, as its runners can take hours to come. Its files and their checksums are added to the same release
-  once they are built and the exported game has started. If that fails, the run shows as failed and the release stays as it is.
+  once they have passed the same tests as on Windows. If that fails, the run shows as failed and the release stays as it is.
 - Without *publish* it is a trial, on any branch: everything is built and tested, the files stay with the run for seven days,
   and nothing is published.
 - If something fails, use *Re-run failed jobs*, within those seven days. It repeats only what failed, such as the Mac, also

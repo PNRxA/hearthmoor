@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Starts the dedicated server, asks for its health and stops it the way the system would.
+# Starts the dedicated server, asks for its health and stops it the way the system would. Builds it first, unless SERVER
+# names a program that is there already.
 set -euo pipefail
 
-target_dir=${CARGO_TARGET_DIR:-target}${TARGET:+/$TARGET}
-cargo build --release --locked ${TARGET:+--target "$TARGET"} -p hm-server --bin hearthmoor-server
-program=$target_dir/release/hearthmoor-server
-[ "${RUNNER_OS:-}" != Windows ] || program=$program.exe
+program=${SERVER:-}
+if [ -z "$program" ]; then
+    target_dir=${CARGO_TARGET_DIR:-target}${TARGET:+/$TARGET}
+    cargo build --release --locked ${TARGET:+--target "$TARGET"} -p hm-server --bin hearthmoor-server
+    program=$target_dir/release/hearthmoor-server
+    [ "${RUNNER_OS:-}" != Windows ] || program=$program.exe
+fi
 
 work=$(mktemp -d)
 save=$work/saves/world.hearth

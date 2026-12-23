@@ -1,8 +1,8 @@
-name: Windows and macOS
+name: Windows
 
-# Builds, tests and exports the game on the two systems that none of the developers has. Publishes nothing: the
-# packages are artifacts of the run and go away after a few days. Every step goes through run.sh, which repeats what went
-# wrong in annotations.
+# Builds, tests and exports the game on Windows, which none of the developers has. Publishes nothing: the package is an
+# artifact of the run and goes away after a few days. Every step goes through run.sh, which repeats what went wrong in
+# annotations. The same is done for the Mac in release.yml only, as its runners are scarce.
 on:
   push:
     branches: [main]
@@ -37,38 +37,21 @@ env:
 
 jobs:
   game:
-    name: Game (${{ matrix.platform }})
-    strategy:
-      # What fails on one says little about the other.
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows
-            os: windows-2022
-            target: x86_64-pc-windows-msvc
-            build: --release
-            # No graphics card here, but ANGLE draws with Direct3D, which Windows can do in software.
-            driver: opengl3_angle
-          - platform: macos
-            os: macos-26
-            target: aarch64-apple-darwin
-            build: --release --universal
-            driver: opengl3
-    runs-on: ${{ matrix.os }}
+    name: Game
+    runs-on: windows-2022
     timeout-minutes: 120
     defaults:
       run:
-        # Git Bash on Windows.
+        # Git Bash.
         shell: bash
     env:
       # The same settings as in the release workflow, except for the slow part.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
       CARGO_PROFILE_RELEASE_LTO: "off"
-      TARGET: ${{ matrix.target }}
-      PLATFORM: ${{ matrix.platform }}
-      DRIVER: ${{ matrix.driver }}
-      BROKEN: "SCRIPT ERROR|SHADER ERROR|Parse Error|Failed to load"
+      TARGET: x86_64-pc-windows-msvc
+      PLATFORM: windows
+      # No graphics card here, but ANGLE draws with Direct3D, which Windows can do in software.
+      DRIVER: opengl3_angle
     steps:
       - uses: actions/checkout@v7
         with:
@@ -82,70 +65,53 @@ jobs:
 
       - id: build
         name: Build the library
-        run: bash .github/scripts/run.sh -t 60 "Build the library" scripts/build.sh ${{ matrix.build }}
+        run: bash .github/scripts/run.sh -t 60 "Build the library" scripts/build.sh --release
 
       # From here on each step says what it has to say, even if another failed.
       - name: Test server and client
         if: ${{ !cancelled() }}
-        run: |
-          bash .github/scripts/run.sh -t 60 -n '^test result' "Test server and client" \
-            cargo test --release --locked --target "$TARGET" -p hm-protocol -p hm-server -p hm-client
+        run: bash .github/scripts/check.sh tests -p hm-mods
       - name: The server runs, saves and stops
         if: ${{ !cancelled() }}
-        run: bash .github/scripts/run.sh -t 20 -n '^server' "The server runs" bash .github/scripts/server.sh
+        run: bash .github/scripts/check.sh server
 
       - id: import
         name: Import
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: |
-          bash .github/scripts/run.sh -t 15 -f "$BROKEN" "Import" "$GODOT" --headless --path game --import
+        run: bash .github/scripts/check.sh import
       - name: Smoke test
         if: ${{ !cancelled() && steps.import.outcome == 'success' }}
-        run: |
-          bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^smoke' "Smoke test" \
-            "$GODOT" --headless --path game --script res://tests/smoke.gd
+        run: bash .github/scripts/check.sh smoke
       - name: Every window opens
         if: ${{ !cancelled() && steps.import.outcome == 'success' }}
-        run: |
-          bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^ui' "Every window opens" \
-            "$GODOT" --headless --path game --script res://tests/ui.gd
+        run: bash .github/scripts/check.sh ui
       - name: Every window can be used with a gamepad
         if: ${{ !cancelled() && steps.import.outcome == 'success' }}
-        run: |
-          bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^pad' "Gamepad" \
-            "$GODOT" --headless --path game --script res://tests/pad.gd
+        run: bash .github/scripts/check.sh pad
       - id: draw
         name: Draw with a real graphics driver
         if: ${{ !cancelled() && steps.import.outcome == 'success' }}
-        run: |
-          mkdir -p pictures
-          pictures=$PWD/pictures
-          [ "$RUNNER_OS" != Windows ] || pictures=$(pwd -W)/pictures
-          bash .github/scripts/run.sh -t 10 -f "$BROKEN" -n '^render' "Draw" \
-            "$GODOT" --path game --audio-driver Dummy --rendering-driver "$DRIVER" \
-            --script res://tests/render.gd -- "$pictures"
+        run: bash .github/scripts/check.sh draw
 
       - id: export
         name: Export
         if: ${{ !cancelled() && steps.import.outcome == 'success' }}
-        run: bash .github/scripts/run.sh -t 20 "Export" scripts/export.sh "$PLATFORM" --no-build
+        run: bash .github/scripts/check.sh export
       - name: The exported game starts
         if: ${{ !cancelled() && steps.export.outcome == 'success' }}
-        run: |
-          bash .github/scripts/run.sh -t 5 -f "$BROKEN" -n '^exported' "The exported game starts" \
-            bash .github/scripts/exported.sh
+        run: bash .github/scripts/check.sh exported
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.export.outcome == 'success' }}
         with:
-          name: hearthmoor-${{ matrix.platform }}
-          path: dist/${{ matrix.platform }}/
+          name: hearthmoor-windows
+          path: dist/windows/
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.draw.outcome != 'skipped' }}
         with:
-          name: pictures-${{ matrix.platform }}
+          name: pictures-windows
           path: pictures/
           if-no-files-found: ignore
           retention-days: 3

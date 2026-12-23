@@ -161,7 +161,8 @@ To change something, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Version 0.1, in active development. Solo and shared worlds are playable. Balance still changes, and a new version may not
 be able to open old saves or join older servers; it says so when that happens. Exports are prepared for Linux, Windows and
-macOS. Those for Windows and macOS are built and tested automatically, but have hardly been played yet.
+macOS. Those for Windows and macOS are built and tested automatically, the one for macOS only for releases and their
+trials, but have hardly been played yet.
 
 ## Credits and licence
 
