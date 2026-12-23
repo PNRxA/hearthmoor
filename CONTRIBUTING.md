@@ -186,16 +186,21 @@ for example, `scripts/export.sh windows --no-build`.
 
 To make a release, set the same version in `Cargo.toml` and `game/project.godot`, run `cargo check` to update `Cargo.lock`,
 and get that into `main`. Then, on GitHub, choose *Actions, Release, Run workflow*, branch `main`, and tick *publish*. The
-workflow runs all checks, builds the game and the server for Linux, Windows and macOS, and only if all of that succeeded
-pushes `ghcr.io/<owner>/hearthmoor-server` and publishes the tag and the release `vX.Y.Z` with all files. It refuses at the
-start if that tag or release exists already.
+workflow runs all checks and builds the game and the server for Linux and Windows and the server's image. Only if all of
+that succeeded does it publish the tag and the release `vX.Y.Z` with the files, and the image as
+`ghcr.io/<owner>/hearthmoor-server`. It refuses at the start if that tag or release exists already.
 
+- The Mac holds nobody up, as its runners can take hours to come. Its files and their checksums are added to the same release
+  once they are built and the exported game has started. If that fails, the run shows as failed and the release stays as it is.
 - Without *publish* it is a trial, on any branch: everything is built and tested, the files stay with the run for seven days,
   and nothing is published.
-- If something fails, use *Re-run failed jobs*, within those seven days. The image is pushed before the release is made, so
-  the worst that a failure leaves behind is an image without a release, and the next attempt replaces it.
+- If something fails, use *Re-run failed jobs*, within those seven days. It repeats only what failed, such as the Mac, also
+  when the release is public. GitHub offers it once the run has ended, so cancel a run that still waits for a Mac.
+- The image gets its version and `latest` after the release is made. Until then it has only the name of its commit. A version
+  that a newer one has overtaken does not become the latest again.
 - Pushing a tag such as `v0.2.0` by hand works too. It does the same but leaves the release as a draft, so you can edit the
-  notes first. The image is public before the draft is. Versions such as `0.2.0-beta.1` can only be released this way.
+  notes first. The Mac is added to the draft, or to the release if you have published it by then. The image is public before
+  the draft is. Versions such as `0.2.0-beta.1` can only be released this way.
 
 The Mac app is signed ad hoc and not notarised, so macOS warns about it and players have to allow it in the system
 settings.

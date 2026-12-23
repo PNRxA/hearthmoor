@@ -1,15 +1,19 @@
 name: Release
 
 # Two ways to release the version in Cargo.toml:
-# - "Run workflow" on main with "publish": builds and tests everything, pushes the server image, then makes the tag and
-#   the public release. All in this run, because a tag or release made with the run's own token starts no other workflow.
+# - "Run workflow" on main with "publish": builds and tests everything, then makes the tag and the public release and
+#   pushes the server image. All in this run, because a tag or release made with the run's own token starts no other
+#   workflow.
 # - Pushing a tag such as v0.2.0: does the same, but leaves the release as a draft.
 # "Run workflow" without "publish" is a trial: it builds and tests the same, keeps the files for a few days and
 # publishes nothing.
 #
-# The image goes first and the release last. If the image fails, nothing is public. If the release fails, there is only
-# an image that nobody was told about, and it can be pushed again; a public release cannot be taken back.
-# After a failure use "Re-run failed jobs". "Re-run all jobs" refuses a tag that is there by then.
+# Nothing waits for the Mac, whose runners can take hours to come: its files join the release when they are ready. No
+# job of the others may need `mac`, not even through a matrix.
+#
+# The image is pushed first, under the name of its commit only. Then comes the release, and only then does the image get
+# its version and `latest`. So a failure on the way leaves nothing that anybody was told about.
+# After a failure use "Re-run failed jobs", once the run has ended. "Re-run all jobs" refuses a tag that is there by then.
 on:
   push:
     tags: ["v*"]
@@ -22,14 +26,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  # Whatever may publish waits its turn. So do trials on main: ci.yml cancels older checks of the same branch, which
-  # would break a release that is under way.
-  group: release-${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/main') && 'publish' || github.ref }}
-  cancel-in-progress: false
-  # Otherwise a newer run would throw out one that waits.
-  queue: max
 
 env:
   CARGO_TERM_COLOR: always
@@ -91,6 +87,12 @@ jobs:
   ci:
     name: Checks
     needs: version
+    # ci.yml cancels older checks of the same event and branch. Another run, even a trial, would break a release that is
+    # under way, so it waits here until those checks are done.
+    concurrency:
+      group: release-checks-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: false
+      queue: max
     uses: ./.github/workflows/ci.yml
 
   native:
@@ -102,7 +104,6 @@ jobs:
           # The oldest runner, because the result needs at least its version of glibc.
           - { platform: linux, name: linux-x86_64, os: ubuntu-22.04 }
           - { platform: windows, name: windows-x86_64, os: windows-2022 }
-          - { platform: macos, name: macos-universal, os: macos-26 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -112,7 +113,6 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       # Players should not need to install the Visual C++ runtime.
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -121,7 +121,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Build
-        if: matrix.platform != 'macos'
         run: |
           cargo build --release --locked -p hm-client
           cargo build --release --locked -p hm-server --bin hearthmoor-server
@@ -133,22 +132,6 @@ jobs:
             cp target/release/libhm_client.so lib/
             cp target/release/hearthmoor-server server/
           fi
-
-      - name: Build for both kinds of Mac
-        if: matrix.platform == 'macos'
-        run: |
-          targets=(aarch64-apple-darwin x86_64-apple-darwin)
-          rustup target add "${targets[@]}"
-          for target in "${targets[@]}"; do
-            cargo build --release --locked --target "$target" -p hm-client
-            cargo build --release --locked --target "$target" -p hm-server --bin hearthmoor-server
-          done
-          mkdir -p lib server
-          lipo -create -output lib/libhm_client.dylib target/*-apple-darwin/release/libhm_client.dylib
-          lipo -create -output server/hearthmoor-server target/*-apple-darwin/release/hearthmoor-server
-          lipo -info lib/libhm_client.dylib server/hearthmoor-server
-          # Apple silicon refuses unsigned programs.
-          codesign --force --sign - lib/libhm_client.dylib server/hearthmoor-server
 
       - name: Pack the server
         run: |
@@ -205,7 +188,7 @@ jobs:
           merge-multiple: true
       - name: Export
         run: |
-          for platform in linux windows macos; do
+          for platform in linux windows; do
             scripts/export.sh "$platform" --no-build
           done
       - name: The exported game starts
@@ -230,12 +213,72 @@ jobs:
           tar -czf "packages/$name-linux-x86_64.tar.gz" "$name-linux-x86_64"
           mv dist/windows "$name-windows-x86_64"
           zip -qr "packages/$name-windows-x86_64.zip" "$name-windows-x86_64"
-          # Already an archive with the app inside.
-          (cd dist/macos && zip -q hearthmoor.zip LICENSE*)
-          mv dist/macos/hearthmoor.zip "packages/$name-macos-universal.zip"
       - uses: actions/upload-artifact@v7
         with:
           name: package-game
+          path: packages/
+          if-no-files-found: error
+          retention-days: 7
+          # For "Re-run failed jobs".
+          overwrite: true
+
+  mac:
+    name: Game and server for the Mac
+    needs: version
+    runs-on: macos-26
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/setup-godot
+        with:
+          templates: "true"
+      - name: Build for both kinds of Mac
+        run: |
+          targets=(aarch64-apple-darwin x86_64-apple-darwin)
+          rustup target add "${targets[@]}"
+          for target in "${targets[@]}"; do
+            cargo build --release --locked --target "$target" -p hm-client
+            cargo build --release --locked --target "$target" -p hm-server --bin hearthmoor-server
+          done
+          mkdir -p game/bin server
+          lipo -create -output game/bin/libhm_client.dylib target/*-apple-darwin/release/libhm_client.dylib
+          lipo -create -output server/hearthmoor-server target/*-apple-darwin/release/hearthmoor-server
+          lipo -info game/bin/libhm_client.dylib server/hearthmoor-server
+          # Apple silicon refuses unsigned programs.
+          codesign --force --sign - game/bin/libhm_client.dylib server/hearthmoor-server
+      - name: Export
+        run: scripts/export.sh macos --no-build
+      - name: The exported game starts
+        env:
+          PLATFORM: macos
+        run: |
+          bash .github/scripts/run.sh -t 5 -f 'SCRIPT ERROR|Parse Error|Failed to load' -n '^exported' \
+            "The exported game starts" bash .github/scripts/exported.sh
+      - name: Pack
+        run: |
+          mkdir packages
+          cp LICENSE docs/HOSTING.md docs/MODDING.md server/
+          cp tools/licences/server.txt server/LICENSE-THIRD-PARTY.txt
+          name="hearthmoor-server-$VERSION-macos-universal"
+          mv server "$name"
+          tar -czf "packages/$name.tar.gz" "$name"
+          # Already an archive with the app inside.
+          (cd dist/macos && zip -q hearthmoor.zip LICENSE*)
+          mv dist/macos/hearthmoor.zip "packages/hearthmoor-$VERSION-macos-universal.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          # Not "package-...": the release job would take it along, if it happened to be there in time.
+          name: mac-package
           path: packages/
           if-no-files-found: error
           retention-days: 7
@@ -250,6 +293,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -267,10 +312,11 @@ jobs:
           # Lower-cased by the action, as the registry demands.
           images: ghcr.io/${{ github.repository_owner }}/hearthmoor-server
           tags: |
-            type=semver,pattern={{version}},value=v${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.publish == 'true' }}
-            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.publish == 'true' }}
-            type=sha,enable=${{ needs.version.outputs.publish != 'true' }}
-      - uses: docker/build-push-action@v7
+            type=sha
+          labels: |
+            org.opencontainers.image.version=${{ needs.version.outputs.version }}
+      - id: push
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: ${{ needs.version.outputs.publish == 'true' }}
@@ -283,6 +329,11 @@ jobs:
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Whatever changes a release or the names of the image, in any run, does so one after the other.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: write
     env:
@@ -303,6 +354,10 @@ jobs:
           # The release is there already when a failed run is repeated.
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "Hearthmoor ${GITHUB_REF_NAME#v}"
+          # Then files for the Mac may be there too. They stay, so their checksums must.
+          mac=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[]
+            | select((.name | contains("-macos-")) and .digest != null) | "\(.digest | ltrimstr("sha256:"))  \(.name)"')
+          [ -z "$mac" ] || echo "$mac" >> packages/SHA256SUMS
           gh release upload "$GITHUB_REF_NAME" packages/* --clobber
       - name: Make the tag and the public release
         if: github.event_name == 'workflow_dispatch'
@@ -328,5 +383,103 @@ jobs:
           while read -r id _; do
             [ -z "$id" ] || gh api --method DELETE "repos/$GH_REPO/releases/$id"
           done <<< "$found"
+          # A newer version may have overtaken this one, and stays the latest.
+          tags=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" \
+            --jq '.[].ref | select(test("^refs/tags/v[0-9]+[.][0-9]+[.][0-9]+$")) | ltrimstr("refs/tags/v")') ||
+            fail "Could not look up the tags"
+          latest=()
+          [ "$(printf '%s\n' "$VERSION" "$tags" | sort -V | tail -n 1)" = "$VERSION" ] || latest=(--latest=false)
           # With files, gh makes a draft, uploads them and only then publishes, which also makes the tag.
-          gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes --title "Hearthmoor $VERSION" packages/*
+          gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes --title "Hearthmoor $VERSION" "${latest[@]}" packages/*
+
+  image-names:
+    name: Name the server image
+    needs: [version, image, release]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [[ "$DIGEST" == sha256:* ]] || fail "The image has no digest"
+          # The registry demands lower case.
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hearthmoor-server"
+          names=(--tag "$image:${VERSION%%+*}")
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            # The shorter names belong to the newest version, which need not be this one.
+            tags=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" \
+              --jq '.[].ref | select(test("^refs/tags/v[0-9]+[.][0-9]+[.][0-9]+$")) | ltrimstr("refs/tags/v")') ||
+              fail "Could not look up the tags"
+            newer=$(printf '%s\n' "$VERSION" "$tags" | sort -V | awk -v v="$VERSION" 'seen && $0 != v; $0 == v { seen = 1 }')
+            minor=${VERSION%.*}
+            [[ $'\n'"$newer" == *$'\n'"$minor."* ]] || names+=(--tag "$image:$minor")
+            [ -n "$newer" ] || names+=(--tag "$image:latest")
+          fi
+          docker buildx imagetools create "${names[@]}" "$image@$DIGEST"
+
+  mac-release:
+    name: Add the Mac to the release
+    needs: [version, mac, release]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac-package
+          path: packages
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          tag="v$VERSION"
+          # Hours or days may have passed, so see that this is still the release of this commit.
+          commit=$(gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha) || fail "Could not look up the tag $tag"
+          [ "$commit" = "$GITHUB_SHA" ] || fail "The tag $tag is at another commit by now"
+          # Finds drafts as well.
+          assets=$(gh release view "$tag" --json assets --jq '.assets[] | "\(.name) \(.state) \(.digest)"') ||
+            fail "Could not find the release $tag"
+          cd packages
+          sums=$(sha256sum -- *)
+          # The other lines come from GitHub's own checksums and not from the published file, which is missing if an
+          # earlier attempt was stopped while it replaced it.
+          while read -r name _ digest; do
+            if [ -z "$name" ] || [ "$name" = SHA256SUMS ] || [ -e "$name" ]; then continue; fi
+            [[ "$digest" == sha256:* ]] || fail "GitHub has no checksum of $name"
+            sums+=$'\n'"${digest#sha256:}  $name"
+          done <<< "$assets"
+          sort -k 2 <<< "$sums" | tee SHA256SUMS
+          # The checksums first, so that nobody finds an archive without one. What is there already stays untouched.
+          for file in SHA256SUMS hearthmoor-*; do
+            sum=$(sha256sum "$file" | cut -d ' ' -f 1)
+            if grep -qxF "$file uploaded sha256:$sum" <<< "$assets"; then
+              echo "$file is there already"
+            else
+              gh release upload "$tag" "$file" --clobber
+            fi
+          done
