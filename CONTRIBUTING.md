@@ -185,9 +185,17 @@ for three days as artifacts; nothing is published. Things to keep in mind:
 for example, `scripts/export.sh windows --no-build`.
 
 To make a release, set the same version in `Cargo.toml` and `game/project.godot`, run `cargo check` to update `Cargo.lock`,
-and push a tag such as `v0.2.0`. The release workflow then runs all checks, builds the game and the server for Linux,
-Windows and macOS, pushes `ghcr.io/<owner>/hearthmoor-server` and drafts a GitHub release. The image is public before the
-draft is. Started by hand from a branch, the workflow builds everything and publishes nothing.
+and get that into `main`. Then, on GitHub, choose *Actions, Release, Run workflow*, branch `main`, and tick *publish*. The
+workflow runs all checks, builds the game and the server for Linux, Windows and macOS, and only if all of that succeeded
+pushes `ghcr.io/<owner>/hearthmoor-server` and publishes the tag and the release `vX.Y.Z` with all files. It refuses at the
+start if that tag or release exists already.
+
+- Without *publish* it is a trial, on any branch: everything is built and tested, the files stay with the run for seven days,
+  and nothing is published.
+- If something fails, use *Re-run failed jobs*, within those seven days. The image is pushed before the release is made, so
+  the worst that a failure leaves behind is an image without a release, and the next attempt replaces it.
+- Pushing a tag such as `v0.2.0` by hand works too. It does the same but leaves the release as a draft, so you can edit the
+  notes first. The image is public before the draft is. Versions such as `0.2.0-beta.1` can only be released this way.
 
 The Mac app is signed ad hoc and not notarised, so macOS warns about it and players have to allow it in the system
 settings.

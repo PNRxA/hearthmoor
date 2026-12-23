@@ -1,18 +1,35 @@
 name: Release
 
-# A tag such as v0.2.0 builds everything, pushes the server image and drafts a release.
-# Started by hand on a branch, it builds everything and publishes nothing.
+# Two ways to release the version in Cargo.toml:
+# - "Run workflow" on main with "publish": builds and tests everything, pushes the server image, then makes the tag and
+#   the public release. All in this run, because a tag or release made with the run's own token starts no other workflow.
+# - Pushing a tag such as v0.2.0: does the same, but leaves the release as a draft.
+# "Run workflow" without "publish" is a trial: it builds and tests the same, keeps the files for a few days and
+# publishes nothing.
+#
+# The image goes first and the release last. If the image fails, nothing is public. If the release fails, there is only
+# an image that nobody was told about, and it can be pushed again; a public release cannot be taken back.
+# After a failure use "Re-run failed jobs". "Re-run all jobs" refuses a tag that is there by then.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this version if everything succeeds (only on main)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  # Whatever may publish waits its turn. So do trials on main: ci.yml cancels older checks of the same branch, which
+  # would break a release that is under way.
+  group: release-${{ (github.ref_type == 'tag' || github.ref == 'refs/heads/main') && 'publish' || github.ref }}
   cancel-in-progress: false
+  # Otherwise a newer run would throw out one that waits.
+  queue: max
 
 env:
   CARGO_TERM_COLOR: always
@@ -24,6 +41,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,9 +60,37 @@ jobs:
             exit 1
           fi
           echo "version=$crates" >> "$GITHUB_OUTPUT"
+      - id: plan
+        name: See whether to publish, and whether that is possible
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          publish=false
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            publish=true
+          elif [ "$PUBLISH" = true ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || fail "Releases are made from main, not from $GITHUB_REF"
+            [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+              fail "Only versions like 1.2.3 can be published this way, not $VERSION. Push a tag instead"
+            export TAG="v$VERSION"
+            # Lists are empty if there is nothing, so every error is a real one.
+            found=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" \
+              --jq '.[] | select(.ref == "refs/tags/" + env.TAG) | .ref') || fail "Could not look up the tags"
+            [ -z "$found" ] || fail "The tag $TAG exists already. Raise the version"
+            # Drafts are missing here, as only a token that may write sees them. The last job looks again.
+            found=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '.[] | select(.tag_name == env.TAG) | .id') || fail "Could not look up the releases"
+            [ -z "$found" ] || fail "The release $TAG exists already. Raise the version"
+            publish=true
+          fi
+          echo "publish=$publish" | tee -a "$GITHUB_OUTPUT"
 
   ci:
     name: Checks
+    needs: version
     uses: ./.github/workflows/ci.yml
 
   native:
@@ -56,7 +102,7 @@ jobs:
           # The oldest runner, because the result needs at least its version of glibc.
           - { platform: linux, name: linux-x86_64, os: ubuntu-22.04 }
           - { platform: windows, name: windows-x86_64, os: windows-2022 }
-          - { platform: macos, name: macos-universal, os: macos-15 }
+          - { platform: macos, name: macos-universal, os: macos-26 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -123,12 +169,16 @@ jobs:
           path: lib/
           if-no-files-found: error
           retention-days: 7
+          # For "Re-run failed jobs".
+          overwrite: true
       - uses: actions/upload-artifact@v7
         with:
           name: package-server-${{ matrix.platform }}
           path: packages/
           if-no-files-found: error
           retention-days: 7
+          # For "Re-run failed jobs".
+          overwrite: true
 
   export:
     name: Export the game
@@ -189,10 +239,12 @@ jobs:
           path: packages/
           if-no-files-found: error
           retention-days: 7
+          # For "Re-run failed jobs".
+          overwrite: true
 
   image:
     name: Server image
-    needs: [ci, export]
+    needs: [version, ci, export]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -203,7 +255,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@v4
-      - if: github.ref_type == 'tag'
+      - if: needs.version.outputs.publish == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -215,24 +267,27 @@ jobs:
           # Lower-cased by the action, as the registry demands.
           images: ghcr.io/${{ github.repository_owner }}/hearthmoor-server
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha,enable=${{ github.ref_type != 'tag' }}
+            type=semver,pattern={{version}},value=v${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.publish == 'true' }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.publish == 'true' }}
+            type=sha,enable=${{ needs.version.outputs.publish != 'true' }}
       - uses: docker/build-push-action@v7
         with:
           context: .
-          push: ${{ github.ref_type == 'tag' }}
+          push: ${{ needs.version.outputs.publish == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
-  draft:
-    name: Draft the release
-    if: github.ref_type == 'tag'
-    needs: [ci, native, export, image]
+  release:
+    name: Release
+    needs: [version, ci, native, export, image]
+    if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -242,11 +297,36 @@ jobs:
       - run: |
           sums=$(cd packages && sha256sum -- *)
           echo "$sums" | tee packages/SHA256SUMS
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+      - name: Draft the release of a pushed tag
+        if: github.event_name == 'push'
         run: |
           # The release is there already when a failed run is repeated.
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "Hearthmoor ${GITHUB_REF_NAME#v}"
           gh release upload "$GITHUB_REF_NAME" packages/* --clobber
+      - name: Make the tag and the public release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          export TAG="v$VERSION"
+          # Look again: much time has passed, drafts can be seen now, and an earlier attempt of this run may have left
+          # something behind. That is known by its author and commit; anything else is not ours to touch.
+          found=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/$TAG" \
+            --jq '.[] | select(.ref == "refs/tags/" + env.TAG and .object.sha != env.GITHUB_SHA) | .ref') ||
+            fail "Could not look up the tags"
+          [ -z "$found" ] || fail "The tag $TAG exists already, at another commit. Raise the version"
+          found=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG)
+            | "\(.id) \(if .target_commitish != env.GITHUB_SHA or .author.login != "github-actions[bot]" then "foreign"
+              elif .draft then "draft" else "public" end)"') ||
+            fail "Could not look up the releases"
+          case $found in
+            *foreign*) fail "Somebody else made a release or draft $TAG. Delete the draft and re-run the failed jobs, or raise the version" ;;
+            *public*) echo "An earlier attempt has published $TAG already"; exit 0 ;;
+          esac
+          while read -r id _; do
+            [ -z "$id" ] || gh api --method DELETE "repos/$GH_REPO/releases/$id"
+          done <<< "$found"
+          # With files, gh makes a draft, uploads them and only then publishes, which also makes the tag.
+          gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes --title "Hearthmoor $VERSION" packages/*
