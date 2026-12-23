@@ -20,10 +20,22 @@ pub enum JoinMode {
 pub struct Hello {
     pub version: u32,
     /// Random secret the client keeps; proves identity when reconnecting. Never logged.
+    /// In answer to a [`ServerMsg::Challenge`] it is a public key instead, and `signature` is the proof.
     pub token: [u8; 32],
     pub name: String,
     pub culture: Culture,
     pub password: Option<String>,
+    /// Ed25519, of [`oath`].
+    pub signature: Option<Vec<u8>>,
+}
+
+/// What somebody who joins with a code signs to show that a seat is theirs. `host` is the public key of the host as their
+/// own computer has found it, and that is what keeps anybody in between from passing the challenge of another world on to
+/// them: be it a dishonest host or whoever hands out the codes, they have another key, so what is signed for them is worth
+/// nothing anywhere else. Every part has a fixed length, so there is only one way to read it.
+pub fn oath(world: &[u8; 16], nonce: &[u8; 32], host: &[u8; 32]) -> Vec<u8> {
+    let version = crate::PROTOCOL_VERSION.to_le_bytes();
+    [&b"hearthmoor guest seat 1\0"[..], &version, nonce, world, host].concat()
 }
 
 impl std::fmt::Debug for Hello {
@@ -35,6 +47,7 @@ impl std::fmt::Debug for Hello {
     }
 }
 
+/// Those who join with a code hear a `Challenge` before anything else, and their `Hello` answers it.
 /// Connection order: client `Hello` -> server `Lobby` (or `Refused`) -> client `Join`
 /// -> server `Welcome`, then a stream of updates.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -215,6 +228,14 @@ pub enum ServerMsg {
         reason: String,
         /// It expects to be back shortly, so keep trying. False when returning would be pointless or unwelcome.
         back_soon: bool,
+    },
+    /// Who are you? Only for those who join with a code, and before their `Hello`.
+    Challenge {
+        /// The same for as long as this world exists. Anybody who has been in it knows it, and any host can claim it.
+        world: [u8; 16],
+        nonce: [u8; 32],
+        /// The code will still be good another day.
+        lasting: bool,
     },
 }
 

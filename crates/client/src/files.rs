@@ -45,6 +45,15 @@ pub fn identity_for(root: &[u8; 32], server: &Address) -> [u8; 32] {
     mac.finalize().into_bytes().into()
 }
 
+/// Where our key in a world comes from that we join with a code. Unlike an address, its number stays the same when the world is
+/// opened again another day.
+pub fn seed_for(root: &[u8; 32], world: &[u8; 16]) -> [u8; 32] {
+    let mut mac = Hmac::<Sha256>::new_from_slice(root).expect("any key length will do");
+    mac.update(b"hearthmoor world key\0");
+    mac.update(world);
+    mac.finalize().into_bytes().into()
+}
+
 /// Turns whatever the player typed into a name that is safe as a file name everywhere.
 pub fn sanitise(name: &str) -> String {
     let clean: String = name
@@ -146,6 +155,15 @@ mod tests {
         );
         // Changing how this is derived would cost everyone their realms.
         assert_eq!(to("example.org")[..4], [238, 155, 219, 176]);
+    }
+
+    #[test]
+    fn every_world_gets_its_own_key() {
+        let root = [7; 32];
+        assert_ne!(seed_for(&root, &[1; 16]), seed_for(&root, &[2; 16]));
+        assert_ne!(seed_for(&root, &[1; 16]), seed_for(&[8; 32], &[1; 16]));
+        // Changing how this is derived would cost everyone their realms.
+        assert_eq!(seed_for(&root, &[1; 16])[..4], [107, 189, 250, 207]);
     }
 
     #[test]

@@ -72,6 +72,8 @@ Every flag has an environment variable. Flags win.
 | `--mods` | `HEARTHMOOR_MODS` | none | New worlds only. Ids of mods, with commas between them |
 | `--custom-map` | `HEARTHMOOR_CUSTOM_MAP` | none | New worlds only. Id of a map from the library |
 | `--custom-scenario` | `HEARTHMOOR_CUSTOM_SCENARIO` | none | New worlds only. Id of a scenario from the library |
+| `--lilypad-server` | `LILYPAD_SERVER` | none | Lets friends join with a code. See [Joining with a code](#joining-with-a-code) |
+| `--lilypad-identity` | `LILYPAD_IDENTITY` | `lilypad.key` beside the save | File with the key behind that code, created if missing |
 
 `RUST_LOG=hm_server=debug` shows more detail.
 
@@ -158,6 +160,44 @@ same goes for tunnels such as `ssh -R`.
 In Compose, add Caddy as a second service, use `reverse_proxy hearthmoor:7777`, put `HEARTHMOOR_TRUST_PROXY=true` in
 `.env` and remove the `ports` of the server.
 
+## Joining with a code
+
+With [Lilypad](https://github.com/PNRxA/lilypad), players can join with a short code instead of an address. No port has to be opened
+and no certificate is needed: the way is encrypted from one end to the other, and players talk to your server directly where their
+networks allow it. You need the address of a Lilypad server, of the form `host:port/key`:
+
+```sh
+hearthmoor-server --name "The Old Country" --lilypad-server lily.example.com:5459/the-key-it-prints
+```
+
+The code appears in the log, and stays the same as long as the file of `--lilypad-identity` does:
+
+```
+friends can join with the code 7K3M-QX9D
+```
+
+- Without the variable, or if it is empty or `off`, nothing of this happens and nobody is contacted.
+- The ordinary port works at the same time, and goes on working if the Lilypad server is away or its address is wrong. The log says
+  what is the matter. Players who are connected directly stay; new ones have to wait until it is back.
+- **Keep `lilypad.key` with your backups, and to yourself.** Without it there is another code, and whoever has it can pass for your
+  server. In the container it lies in the `saves` volume, beside the world.
+- The limits per address (`--connections-per-ip` and the others) count every guest apart. `--trust-proxy` has no meaning for them.
+- Players and server learn each other's IP addresses, those in their local networks included. A player can hide theirs. The Lilypad
+  server sees the address of everybody.
+- The server asks your router to open a port by itself (UPnP), if the router allows that. It helps players to connect directly, and is
+  not needed. To prevent it, turn UPnP off in the router.
+- Players must have the same Lilypad server as yours. The released game knows one. Another one is used if the game is started with the
+  variable `LILYPAD_SERVER`.
+- The program `lilypad host` is no replacement for this option. It passes players on to the ordinary port, where they all seem to
+  come from your own computer.
+
+Players who come with a code are recognised by a key of their own that they prove they have, and which belongs to your world and not
+to its address. So they find their realm again even when the code has changed. But **who comes with a code and who comes to an address
+are two different people for the server**, even if it is the same game on the same computer. Tell your players to keep to one way.
+
+The same is true for a solo world that is hosted online from the menu. It gets another code each time, and friends still find their
+realms.
+
 ## Players and addresses
 
 Each player's game has a secret that proves who they are. It is different for every server address, so nobody who runs a
@@ -186,7 +226,8 @@ file elsewhere now and then; that is safe at any time.
 If a save is damaged or comes from an incompatible version, the server refuses to start and leaves the file alone.
 To go back, stop the server and copy a backup over `world.hearth`.
 
-Saves contain who ruled what, identified by a hash of each player's secret, never the secret itself.
+Saves contain who ruled what, identified by a hash of each player's secret, never the secret itself. Of players who come with a code
+it is a hash of their key. The number by which they recognise the world is in the save too, so a copy of it is the same world to them.
 
 ## Monitoring
 

@@ -5,10 +5,12 @@ extends Win
 signal leave
 
 var _hud: Hud
+## How we are connected to a world that we joined with a code.
+var _way: Label
 
 
 func _init(hud: Hud) -> void:
-	super("Hearthmoor", Vector2(360, 420))
+	super("Hearthmoor", Vector2(360, 460))
 	_hud = hud
 
 
@@ -23,6 +25,17 @@ func build() -> void:
 		_hud.toggle_panel("help")))
 	if Game.is_hosting() and not _hud.trial_run:
 		v.add_child(_invite())
+		_offer_online(v)
+	elif str((Game.connection() as Dictionary)["way"]) == "code":
+		_way = Ui.para("", "Info")
+		_way.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		Ui.tip(_way, "The way to the host\nMost computers can talk to each other directly. Where that is not possible, or somebody hides their IP address, everything goes through a relay, which takes longer.")
+		v.add_child(_way)
+		_show_way()
+		var clock := Timer.new()
+		clock.autostart = true
+		clock.timeout.connect(_show_way)
+		add_child(clock)
 	v.add_child(_entry("Back to the workshop" if _hud.trial_run else "Leave to title", "exit", func() -> void: leave.emit()))
 	var solo: bool = Game.is_host() and Game.players().size() <= 1
 	var text := "A steward will look after your realm until you return."
@@ -57,6 +70,25 @@ func _invite() -> Button:
 		elif not str(Game.open_to_friends()).is_empty():
 			show_address.call())
 	return b
+
+
+func _offer_online(v: Control) -> void:
+	var trouble: String = Game.online_trouble()
+	var b := _entry("Host online", "players", func() -> void: _hud.open_window(OnlineWin.new()))
+	v.add_child(b)
+	if trouble.is_empty():
+		Ui.tip(b, "Host online\nFriends anywhere can join this world with a code.")
+		if str((Game.online() as Dictionary)["status"]) != "off":
+			b.text = "Code and guests"
+		return
+	b.disabled = true
+	Ui.tip(b, "Host online\n%s" % trouble)
+	v.add_child(Ui.para(trouble))
+
+
+func _show_way() -> void:
+	var c: Dictionary = Game.connection()
+	_way.text = OnlineWin.way_text(str(c["route"]), int(c["ping_ms"]))
 
 
 func _entry(text: String, icon_id: String, action: Callable, variation := "") -> Button:

@@ -34,6 +34,9 @@ env:
   # Plain text reads better in annotations.
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: "0"
+  # No test ever talks to the real server for online play, also not with the library that knows it. When the game runs, this
+  # variable counts for more than what it was built with.
+  LILYPAD_SERVER: "off"
 
 jobs:
   game:
@@ -65,6 +68,9 @@ jobs:
 
       - id: build
         name: Build the library
+        env:
+          # The server that the game finds friends through. Everybody may know it.
+          LILYPAD_SERVER: ${{ vars.LILYPAD_SERVER || 'lilypad.mutablegames.com:5459/jg42sclivfgl5kh2spnekuntmyk4nuqwhruy72ift5ld3fvzrmzq' }}
         run: bash .github/scripts/run.sh -t 60 "Build the library" scripts/build.sh --release
 
       # From here on each step says what it has to say, even if another failed.

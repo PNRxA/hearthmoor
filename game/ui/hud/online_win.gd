@@ -1,0 +1,214 @@
+class_name OnlineWin
+extends Win
+## Our world on the internet: the code that friends type, who has come in with it, and the way back out.
+
+## Seconds between two looks at how it is going.
+const EVERY := 0.5
+
+## Says how hosting is going, see `online` of the bridge. Tests put their own in its place.
+var ask := func() -> Dictionary: return Game.online()
+var _state: Label
+var _code_row: Control
+var _code: Label
+var _copy: Button
+var _open: CheckBox
+var _message: Label
+var _shut: Button
+var _guests: VBoxContainer
+var _guests_head: Label
+var _hide: CheckBox
+var _go: Button
+var _stop: Button
+## The parts of each guest's row, by id.
+var _rows: Dictionary = {}
+## Which guest the host is being asked about, before they are removed.
+var _sure := ""
+
+
+func _init() -> void:
+	super("Host online", Vector2(560, 470))
+
+
+func build() -> void:
+	var v := Ui.vbox(8)
+	_state = Ui.para("", "Ink")
+	_state.accessibility_live = AccessibilityServer.LIVE_POLITE
+	v.add_child(_state)
+	# Every letter counts, so not the one for titles.
+	_code = Ui.label("", "InkHead")
+	_code.add_theme_font_size_override("font_size", Ui.font_px(48))
+	_code.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_copy = Ui.button("Copy", "copy", _copy_code, "PrimaryButton")
+	_copy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	Ui.tip(_copy, "Copy the code\nSend it to your friends. They choose Join Game and type it.")
+	_code_row = Ui.box("CardPanel", Ui.hbox(8, [_code, _copy]))
+	v.add_child(_code_row)
+	_message = Ui.para("", "Bad")
+	_message.accessibility_live = AccessibilityServer.LIVE_POLITE
+	v.add_child(_message)
+	_shut = Ui.button("Let nobody else in", "", func() -> void:
+		Game.set_online_open(false)
+		_say("")
+		_refresh())
+	_shut.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(_shut)
+	_open = Form.check("Let new guests in", true)
+	Ui.tip(_open, "Let new guests in\nWhile this is off, the code lets nobody in. Whoever is here already stays.")
+	_open.toggled.connect(func(on: bool) -> void: Game.set_online_open(on))
+	v.add_child(_open)
+	_guests_head = Ui.label("Guests", "Head")
+	v.add_child(_guests_head)
+	_guests = Ui.vbox(4)
+	v.add_child(_guests)
+	_hide = hide_box()
+	v.add_child(_hide)
+	body.add_child(Ui.scroll(v))
+	_go = Ui.button("Host online", "players", _start, "PrimaryButton")
+	_stop = Ui.button("Stop hosting online", "", func() -> void:
+		Game.stop_online()
+		_say("")
+		_refresh())
+	Ui.tip(_stop, "Stop hosting online\nGuests who came with the code have to leave. You play on.")
+	for b: Button in [_go, _stop]:
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		body.add_child(b)
+	_say("")
+	_refresh()
+	var clock := Timer.new()
+	clock.wait_time = EVERY
+	clock.autostart = true
+	clock.timeout.connect(_refresh)
+	add_child(clock)
+
+
+## For the windows in which somebody is about to host or to join.
+static func hide_box() -> CheckBox:
+	var c := Form.check("Hide my IP address", Settings.on("hide_ip"))
+	Ui.tip(c, "Hide my IP address\nPlayers who meet with a code can find out each other's IP address, because their computers talk to each other directly. The game may also ask your router to open a port for that.\nWith this on, neither happens: everything goes through a relay instead, which is slower. The server that knows the codes sees your address in any case.")
+	c.toggled.connect(func(on: bool) -> void: Settings.put("hide_ip", on))
+	return c
+
+
+## How a guest and a host reach each other.
+static func way_text(route: String, ping: int) -> String:
+	match route:
+		"direct":
+			return "Connected directly, %d ms" % ping
+		"relayed":
+			return "Connected through a relay, %d ms" % ping
+	return "Looking for the way"
+
+
+## One letter at a time, or a screen reader would try to pronounce it.
+static func spelled(code: String) -> String:
+	return "The code is %s" % ", ".join(code.replace("-", "").split(""))
+
+
+func _start() -> void:
+	var trouble: String = Game.host_online(Settings.on("hide_ip"))
+	_say(trouble)
+	_refresh()
+
+
+func _copy_code() -> void:
+	DisplayServer.clipboard_set(_code.text)
+	_copy.text = "Copied"
+	await get_tree().create_timer(1.5).timeout
+	if is_instance_valid(_copy):
+		_copy.text = "Copy"
+
+
+## Something went wrong, or "". With `offer` there is something to be done about it.
+func _say(text: String, offer := false) -> void:
+	_message.text = text
+	_message.visible = not text.is_empty()
+	_shut.visible = offer
+
+
+func _refresh() -> void:
+	var o: Dictionary = ask.call()
+	var status := str(o["status"])
+	var code := str(o["code"])
+	var on := status != "off"
+	match status:
+		"off":
+			_state.text = "Your world is not online. Host it, and friends anywhere can join you with a code. While they are here, the world does not pause.\nGuests can find out your IP address, and the game may ask your router to open a port (UPnP), so that they can connect directly. If you do not want that, hide your address."
+		"starting":
+			_state.text = "Asking for a code for your world."
+		"online":
+			_state.text = "Your world is online. Friends choose Join Game and type this code:"
+		_:
+			_state.text = str(o["reason"])
+	_state.theme_type_variation = "Bad" if status == "failed" else ("Amber" if status == "retrying" else "Ink")
+	_code_row.visible = on and not code.is_empty()
+	if _code.text != code:
+		_code.text = code
+		_code.accessibility_name = spelled(code)
+	_open.visible = on and status != "failed"
+	_open.set_pressed_no_signal(bool(o["open"]))
+	_hide.visible = not on
+	_go.visible = not on or status == "failed"
+	_go.text = "Try again" if on else "Host online"
+	_stop.visible = on
+	_guests_head.visible = on
+	_guests.visible = on
+	_fill(o["guests"] as Array)
+
+
+## Rows stay as long as their guest does, so that nobody loses the button they are about to press.
+func _fill(guests: Array) -> void:
+	var here: Array = guests.map(func(g: Dictionary) -> String: return str(g["id"]))
+	for id: String in _rows.keys():
+		if not here.has(id):
+			(_rows[id][0] as Control).queue_free()
+			_rows.erase(id)
+	for g: Dictionary in guests:
+		var id := str(g["id"])
+		if not _rows.has(id):
+			_add(id)
+		var names: PackedStringArray = g["names"]
+		var row: Array = _rows[id]
+		var who := "Somebody who is still arriving" if names.is_empty() else ", ".join(names)
+		(row[1] as Label).text = who
+		(row[2] as Label).text = way_text(str(g["route"]), int(g["ping_ms"]))
+		var bin: Button = row[3]
+		bin.text = "Really remove?" if _sure == id else "Remove"
+		bin.accessibility_name = ("Really remove %s" if _sure == id else "Remove %s") % who
+	if here.is_empty() and _guests.get_child_count() == 0:
+		var nobody := Ui.para("Nobody has come in yet.")
+		_guests.add_child(nobody)
+		_rows["nobody"] = [nobody]
+	elif here.is_empty() and not _rows.has("nobody"):
+		_rows["nobody"] = [Ui.para("Nobody is here at the moment.")]
+		_guests.add_child(_rows["nobody"][0] as Control)
+
+
+func _add(id: String) -> void:
+	var name := Ui.label("")
+	name.clip_text = true
+	var way := Ui.label("", "Muted")
+	way.clip_text = true
+	var bin := Ui.button("Remove", "", _remove.bind(id), "SmallButton")
+	bin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bin.set_meta("nav_id", "remove " + id)
+	Ui.tip(bin, "Remove this guest\nThey have to leave, and the code changes so that they cannot come back with it. Everybody else stays.")
+	var text := Ui.vbox(0, [name, way])
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := Ui.box("CardPanel", Ui.hbox(8, [text, bin]))
+	_guests.add_child(row)
+	_rows[id] = [row, name, way, bin]
+
+
+func _remove(id: String) -> void:
+	if _sure != id:
+		_sure = id
+		_refresh()
+		return
+	_sure = ""
+	var trouble: String = Game.remove_guest(id)
+	if trouble.is_empty():
+		_say("")
+	else:
+		_say("%s\nThe guest is gone, but the code is still the same, and they could come back with it." % trouble, bool((ask.call() as Dictionary)["open"]))
+	_refresh()

@@ -7,6 +7,7 @@ mod away;
 mod game;
 mod kept;
 mod net;
+pub mod online;
 mod save;
 mod text;
 mod view;
@@ -20,7 +21,7 @@ use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
         mpsc as std_mpsc,
     },
@@ -163,6 +164,23 @@ struct Shared {
     /// host's number, and all the orders the host gives.
     last_conn: AtomicU64,
     stats: Arc<Stats>,
+    /// See [`hm_protocol::ServerMsg::Challenge`]. Known once the world is.
+    world: OnceLock<[u8; 16]>,
+    /// Addresses and names of those who came in with a code and are here now.
+    guests: Mutex<Vec<(IpAddr, String)>>,
+}
+
+/// Turns the address that a connection seems to come from into the one for limits and trust.
+pub type Who = Arc<dyn Fn(SocketAddr) -> IpAddr + Send + Sync>;
+
+/// What a door for guests has to know about them, see [`online`].
+#[derive(Clone)]
+pub struct Guests {
+    pub who: Who,
+    /// Our public key as guests see it at the moment, see [`hm_protocol::oath`]. Nobody is let in without one.
+    pub host: Arc<dyn Fn() -> Option<[u8; 32]> + Send + Sync>,
+    /// The code stays the same for ever.
+    pub lasting: bool,
 }
 
 /// Lets more people into a server that is already running. Harmless once the server is gone.
@@ -183,6 +201,22 @@ impl Door {
     /// Listens on one more address and seats up to `max_players`. Whoever is playing notices nothing.
     /// Port 0 picks a free one. Returns the address actually bound.
     pub fn open(&self, bind: SocketAddr, max_players: u32) -> Result<SocketAddr> {
+        self.listen(bind, max_players, net::Entrance::Ordinary)
+    }
+
+    /// The same for strangers whom something on this computer passes on. None of them counts as the player at this computer,
+    /// limits hold for each of them apart, and what they say about their address is not believed. Never pass guests on to a
+    /// door from [`Door::open`] or to [`ServerHandle::addr`]: there everybody from this computer is trusted.
+    pub fn open_for(&self, bind: SocketAddr, max_players: u32, guests: Guests) -> Result<SocketAddr> {
+        self.listen(bind, max_players, net::Entrance::Guests(guests))
+    }
+
+    /// Who is here through [`Door::open_for`], by the address that `who` gave them.
+    pub fn guests(&self) -> Vec<(IpAddr, String)> {
+        self.shared.guests.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn listen(&self, bind: SocketAddr, max_players: u32, entrance: net::Entrance) -> Result<SocketAddr> {
         let listener = listen(bind)?;
         let addr = listener.local_addr()?;
         let listener = {
@@ -191,8 +225,12 @@ impl Door {
         };
         self.shared.max_players.fetch_max(max_players, Relaxed);
         self.shared.stats.max_players.fetch_max(max_players, Relaxed);
-        self.runtime
-            .spawn(net::accept_loop(listener, self.shared.clone(), self.game.clone()));
+        self.runtime.spawn(net::accept_loop(
+            listener,
+            entrance,
+            self.shared.clone(),
+            self.game.clone(),
+        ));
         tracing::info!("also listening on {addr}");
         Ok(addr)
     }
@@ -266,6 +304,8 @@ pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
         ips: net::IpCounts::default(),
         last_conn: AtomicU64::new(0),
         stats: stats.clone(),
+        world: OnceLock::new(),
+        guests: Mutex::default(),
     });
 
     let (ready_tx, ready_rx) = std_mpsc::channel();
@@ -294,7 +334,8 @@ pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
                 }
             };
             let (tx, rx) = tokio::sync::mpsc::channel(4096);
-            rt.spawn(net::accept_loop(listener, shared.clone(), tx.clone()));
+            let entrance = net::Entrance::Ordinary;
+            rt.spawn(net::accept_loop(listener, entrance, shared.clone(), tx.clone()));
             let runtime = rt.handle().clone();
             let _ = ready_tx.send(Ok(Door {
                 runtime,

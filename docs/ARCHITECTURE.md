@@ -251,7 +251,8 @@ pub struct ServerConfig { pub bind: SocketAddr, pub name: String, pub password: 
 /// Runs on its own thread with its own tokio runtime. Dropping the handle stops and saves.
 pub fn spawn(cfg: ServerConfig) -> anyhow::Result<ServerHandle>;   // ServerHandle { pub addr: SocketAddr, .. ; pub fn stop(self); pub fn door(&self) -> Door }
 /// Lets more people into a running server by listening on a second address. Whoever is playing notices nothing.
-impl Door { pub fn open(&self, bind: SocketAddr, max_players: u32) -> anyhow::Result<SocketAddr>; }
+impl Door { pub fn open(&self, bind: SocketAddr, max_players: u32) -> anyhow::Result<SocketAddr>;
+            pub fn open_for(&self, bind: SocketAddr, max_players: u32, guests: Guests) -> anyhow::Result<SocketAddr>; }
 ```
 
 Join flow and message order are documented on `ClientMsg` / `ServerMsg`. Updates go out at 5 Hz and only contain what changed.
@@ -269,7 +270,64 @@ Coming and going:
 - Clients never send the same token to two servers: it is derived from `user://identity` and the address dialled
   (`files::identity_for`). Only the embedded server gets the identity itself, so solo saves do not depend on an address.
 - Only the server of a solo game knows a `host`, who may change the speed and is exempt from the limits per address.
+- That host is whoever comes from this very computer, through the ordinary door. See below for those who only seem to.
 - `Tuning::time_lapse` runs the world faster than real time, for soak tests and for ageing worlds (`examples/bots.rs`).
+
+### Online play with a code
+
+[Lilypad](https://github.com/PNRxA/lilypad) finds a way between two computers that know the same short code and pretends to both games
+that the other one is on `127.0.0.1`. `hm_server::online` is the hosting side, for the game and the dedicated server alike, and
+`crates/client/src/online.rs` the joining one. It has threads of its own, and nothing the game asks of it waits.
+
+**Hosting.** All guests seem to come from this computer, where a solo game knows its host. So they get a listener of their own
+(`GuestDoor`, `Door::open_for`), and Lilypad hears of no other. Right after accepting, their address is replaced by a stand-in
+from `PeerTable::guest_ip`, one for each guest, which all limits then count. Nobody at this door is ever local, `X-Forwarded-For` means
+nothing there, and strangers who find the port on this computer have to answer the same question as everybody:
+
+**Who is it?** A token as sent to addresses would be worthless here: a dishonest host could use it to pose as a player elsewhere, and
+derived from `127.0.0.1` it would be the same for everybody's world. Instead the server speaks first:
+
+1. `ServerMsg::Challenge { world, nonce, lasting }`: a number that belongs to the world and is kept in its save, and one for this connection.
+2. The game derives a key for this world from `user://identity` (`files::seed_for`) and answers with `Hello { token: public key, signature }`.
+   What it signs (`hm_protocol::oath`) contains both numbers and `Joining::host_id()`, the key that the host has proven to own.
+3. The server checks that with its own `Hosting::host_id()` of the moment, never with one that the guest names. Somebody in between, who
+   passes the question of another world on to a guest, gets an answer for the wrong host. That holds for whoever runs the Lilypad server too.
+   A wrong signature ends the connection and never leads to a new seat. The ordinary door in turn refuses signatures.
+
+So a friend is the same person in the same world whatever its code is today, two hosts cannot find out that they know the same player, and
+coming back works for worlds that are hosted anew each evening. Seats of keys and of tokens are hashed differently, since a key is no
+secret. The key of the host does not change with `new_code()`, so guests who stayed can lose their connection and come back. Whatever
+the client files about a host goes under `lilypad:` and that key, never under the address or the code. What this does not do is to protect
+somebody new, who has no seat yet: a player who types the code of a dishonest host plays in that host's world, or through them. Somebody who comes to a dedicated server by address and by code is two people.
+
+**Joining.** `Target::Code` is a stranger's server like `Target::Remote`: none of what the own server may do (`ours`), mods are
+checked on arrival. The address is dialled and otherwise never mentioned, not in errors either. When the connection to the game breaks,
+the client asks Lilypad why. If the way itself is gone, its reason ends the game: the host has closed it, or has removed us. Only when
+the server said that it will be back, as dedicated ones do, the client looks for the same code again. Menus remember a code only if
+the challenge said that it is `lasting`.
+
+**Which Lilypad server.** The variable `LILYPAD_SERVER` when the game runs, else the one it was built with, which only released versions
+have. Set but empty, or `off`, it turns online play off; without any, menus say that it is not set up.
+
+**Addresses and routers.** Two players who meet learn each other's addresses, and the Lilypad server sees everybody's. Lilypad also asks
+the router for a port (UPnP, NAT-PMP, PCP), which we leave on, because it often makes the difference between a direct way and a relay.
+With "Hide my IP address" (`relay_only`) neither happens, except that the Lilypad server still knows the address. The game says so where
+it offers to host or to join.
+
+**Closing.** The server stops first, saves and says goodbye while the way still exists, then `Hosting` is dropped, and at the end of the
+program `Lilypad::shut_down` comes last and takes half a second at most, also if the Lilypad server hangs.
+
+**The library stays loaded.** Once `Lilypad::new` has been called, the operating system keeps our library in memory until the process
+ends, because Lilypad's threads may still be running in it. For the game that changes nothing. The Godot editor, however, could not
+reload the extension after a build any more and would ask for a restart. So nothing that runs in the editor itself may start Lilypad:
+no `@tool` script, no class of ours with `#[class(tool)]`. A game started from the editor is a process of its own.
+
+**A full game.** The game server counts the seats and refuses whoever is one too many. Lilypad's own limit is two higher
+(`online::max_guests`), because it notices only after half a minute that somebody's game has crashed, and they should be able to
+return to their seat at once.
+
+Tests: `crates/server/tests/online.rs`, `online.rs` in the client, and `scripts/online.sh` with two real games. All start a Lilypad
+server of their own.
 
 ## Made by players: maps, scenarios and mods
 
@@ -381,6 +439,18 @@ Methods
 - `open_to_friends() -> String` opens the running solo game without interrupting it and returns the address friends type in.
   Prefers port 7777, takes any free one otherwise. "" on failure, with a warning `notice`. The pause menu shows it as "Open to
   friends" while `is_hosting() and not is_open()`, then as "Copy <address>"
+- `online_trouble() -> String` why nobody can play online in this build, or "" if everything is ready for it
+- `host_online(hide_ip: bool) -> String` puts our running world online, "" or why not. `start_solo` does it with the opts `online:bool,
+  hide_ip:bool` once the world is there. `stop_online()` cuts off the guests who came with the code
+- `online() -> Dictionary` `{status: "off|starting|online|retrying|failed", code, reason, open, guests:[{id, names, route: "direct|relayed",
+  ping_ms}]}`, cheap enough to ask often. `reason` is a sentence for players. `names` has everybody who plays on that computer, or nobody yet.
+  Losing the way to the Lilypad server and finding it again also comes as a `notice`
+- `set_online_open(open: bool)` whether anybody new may come in; `remove_guest(id: String) -> String` changes the code and removes the
+  guest. If the code could not be changed they are removed all the same, and it returns why
+- `join_code(code: String, password: String, hide_ip: bool)` looks for the world with this code. `was_removed() -> bool` whether the last
+  world ended for us because its host removed us
+- `connection() -> Dictionary` `{way: "own|address|code" or "", code, host, lasting, route: "direct|relayed" or "", ping_ms}` how we got to the world we
+  are in. The others are about codes; `host` is the public key of the host, the only thing to file anything about them under
 - `reconnect_reason() -> String` what happened to the connection, while `connecting` with a world still on screen
 - `connect_to(address: String, password: String)` accepts `host`, `host:port`, `ws://`, `wss://`
 - `set_profile(name: String, culture_id: String)` call before connecting

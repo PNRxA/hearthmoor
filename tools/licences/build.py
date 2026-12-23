@@ -39,6 +39,15 @@ Copyright (c) The Rust Project Contributors
 # The MPL asks for the place of the source, not for its own text. The crates come without a licence file.
 MPL = """These libraries are used unchanged, under the Mozilla Public License 2.0. You can get their source code from the addresses
 above, and the licence from https://mozilla.org/MPL/2.0/."""
+# Crates under the MIT licence that forgot to bring it, with the first line that it has where they are developed.
+FORGOTTEN = {
+    **dict.fromkeys(["iroh", "iroh-base", "iroh-dns", "iroh-relay"], "Copyright 2025 N0, INC."),
+    **dict.fromkeys(["netwatch", "portmapper"], "Copyright 2023 N0, INC."),
+    **dict.fromkeys(
+        ["block2", "dispatch2", "objc2", "objc2-core-foundation", "objc2-encode", "objc2-system-configuration"],
+        "Copyright 2026 Mads Marquart",
+    ),
+}
 
 
 def cargo(*args):
@@ -69,12 +78,22 @@ def notices(crate):
     return [text(p) for p in sorted(folder.rglob("*")) if p.is_file() and re.match(NOTICE, p.name) and p.suffix != ".rs"]
 
 
+def source(crate):
+    where = crate["source"]
+    if where.startswith("git+"):
+        # git+https://host/project?tag=v1#commit
+        return where.removeprefix("git+").split("?")[0] + "/tree/" + where.split("#")[1]
+    return f"https://crates.io/crates/{crate['name']}/{crate['version']}"
+
+
 def text(path):
     lines = path.read_text(encoding="utf-8").splitlines()
     return "\n".join(line.rstrip() for line in lines).strip("\n")
 
 
 def render(package, what, crates):
+    mit = next(t for c in crates.values() if c["name"] == "tokio" for t in notices(c))
+    grant = mit[mit.index("Permission is hereby granted") :]
     # Crates of one project mostly share their texts, which are then printed once.
     groups = {}
     for key in linked(package):
@@ -82,19 +101,22 @@ def render(package, what, crates):
         if crate["source"] is None:
             continue  # our own
         texts = [MPL] if crate["license"] == "MPL-2.0" else notices(crate)
+        if crate["name"] in FORGOTTEN:
+            texts.insert(0, f"{FORGOTTEN[crate['name']]}\n\n{grant}")
+        # Some bring only the licence of what they have taken over from others.
+        elif "MIT" in crate["license"] and not re.search("permission is hereby granted|apache license", " ".join(texts), re.I):
+            texts = []
         if not texts:
             sys.exit(f"{crate['name']} {crate['version']} ({crate['license']}) has no licence file, handle it in {__file__}")
         groups.setdefault(tuple(texts), []).append(crate)
 
-    mit = next(t for (t, *_), c in groups.items() if c[0]["name"] == "tokio")
-    grant = mit[mit.index("Permission is hereby granted") :]
     parts = [
         f"The Hearthmoor {what} contains the following software by others. Each part is under its own licence, given below it.\n",
         STD + "\n" + grant,
     ]
     for texts, group in groups.items():
         head = [
-            f"{c['name']} {c['version']}\nLicence: {c['license']}\nSource: https://crates.io/crates/{c['name']}/{c['version']}"
+            f"{c['name']} {c['version']}\nLicence: {c['license']}\nSource: {source(c)}"
             for c in group
         ]
         parts.append("\n\n".join([*head, *texts]))

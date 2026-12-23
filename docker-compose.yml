@@ -35,6 +35,8 @@ services:
       HEARTHMOOR_MODS:
       HEARTHMOOR_CUSTOM_MAP:
       HEARTHMOOR_CUSTOM_SCENARIO:
+      LILYPAD_SERVER:
+      LILYPAD_IDENTITY:
       RUST_LOG: ${RUST_LOG:-info}
     volumes:
       - saves:/saves
