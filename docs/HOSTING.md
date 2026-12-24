@@ -292,7 +292,7 @@ it is a hash of their key. The number by which they recognise the world is in th
 `GET /healthz` on the same port:
 
 ```json
-{"status":"ok","players":3,"max_players":32,"year":12,"version":"0.2.0","protocol":11,"ticks":52144,"tick_avg_ms":0.412}
+{"status":"ok","players":3,"max_players":32,"year":12,"version":"0.2.1","protocol":11,"ticks":52144,"tick_avg_ms":0.412}
 ```
 
 `hearthmoor-server --healthcheck` asks the server on this machine and exits with an error if it does not answer.

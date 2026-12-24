@@ -3,7 +3,7 @@ config_version=5
 [application]
 
 config/name="Hearthmoor"
-config/version="0.2.0"
+config/version="0.2.1"
 run/main_scene="res://scenes/main.tscn"
 config/icon="res://icon.png"
 boot_splash/bg_color=Color(0.121569, 0.105882, 0.180392, 1)
