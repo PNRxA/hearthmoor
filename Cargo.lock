@@ -1195,7 +1195,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hm-client"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -1225,7 +1225,7 @@ dependencies = [
 
 [[package]]
 name = "hm-content"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hm-words",
  "serde",
@@ -1233,7 +1233,7 @@ dependencies = [
 
 [[package]]
 name = "hm-mods"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hm-content",
  "hm-protocol",
@@ -1246,7 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "hm-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hm-content",
  "hm-words",
@@ -1258,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "hm-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1287,7 +1287,7 @@ dependencies = [
 
 [[package]]
 name = "hm-sim"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hm-content",
  "hm-protocol",
@@ -1299,7 +1299,7 @@ dependencies = [
 
 [[package]]
 name = "hm-texts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hm-content",
  "hm-words",
@@ -1308,7 +1308,7 @@ dependencies = [
 
 [[package]]
 name = "hm-words"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "hmac"
