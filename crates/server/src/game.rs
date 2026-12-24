@@ -1329,7 +1329,7 @@ impl Game {
             return Ok(None);
         }
         self.claim(peer)?;
-        let taken: Vec<String> = self.sim.lobby().into_iter().map(|c| c.name).collect();
+        let taken = self.sim.names_in_use();
         let names = culture.def().town_names.iter().map(|n| n.to_string());
         let more = (2..).flat_map(|n| culture.def().town_names.iter().map(move |t| format!("{t} {n}")));
         let name = names.chain(more).find(|n| !taken.contains(n)).unwrap_or_default();

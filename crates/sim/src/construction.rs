@@ -466,9 +466,18 @@ impl Sim {
         self.reassign_towns(civ);
     }
 
+    /// What realms and towns are called. Both draw on the same names, and nobody should wonder which one is meant.
+    pub fn names_in_use(&self) -> Vec<String> {
+        let realms = self.civs.iter().filter(|c| !c.fallen).map(|c| c.name.clone());
+        realms
+            .chain(self.buildings.iter().filter_map(|b| b.name.clone()))
+            .collect()
+    }
+
     /// A town name nobody uses yet.
     pub(crate) fn town_name(&mut self, culture: Culture) -> String {
-        let taken = |n: &str| self.buildings.iter().any(|b| b.name.as_deref() == Some(n));
+        let used = self.names_in_use();
+        let taken = |n: &String| used.contains(n);
         let names = culture.town_names();
         for prefix in ["", "New ", "Upper ", "Lower ", "Far "] {
             if let Some(n) = names.iter().map(|n| format!("{prefix}{n}")).find(|n| !taken(n)) {

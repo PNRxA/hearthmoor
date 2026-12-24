@@ -1247,3 +1247,29 @@ fn a_crowd_gets_through_a_narrow_pass() {
         assert!(u.pos.x > 64.0 && u.order == Order::Idle, "left behind at {:?}", u.pos);
     }
 }
+
+#[test]
+fn realms_and_towns_do_not_share_names() {
+    let mut sim = Sim::new(SimConfig {
+        width: 128,
+        height: 128,
+        ai_civs: 2,
+        ..Default::default()
+    });
+    for name in ["Oakhearth", "Wychwood"] {
+        let culture = Culture::Aldermoor;
+        let name = name.into();
+        let controller = Controller::Human;
+        sim.spawn_civ(CivSpec {
+            name,
+            culture,
+            controller,
+        })
+        .unwrap();
+    }
+    let mut names = sim.names_in_use();
+    names.sort();
+    let all = names.len();
+    names.dedup();
+    assert!(all >= 4 && names.len() == all, "{names:?}");
+}
