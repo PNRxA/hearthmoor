@@ -195,6 +195,8 @@ friends can join with the code 7K3M-QX9D
 - **One key for each world.** Several worlds in one folder have a code each. If you rename a world, rename its key with it. If you copy a
   world, leave the key out, and the copy gets a code of its own. Of two servers with the same key in one folder, the second says so in
   the log and goes on without a code. In different folders nobody notices, and friends end up in either.
+- The key may be on a disk that cannot be written to, such as a secret of a container. The server says that it cannot see then whether
+  another one uses it as well, so that is up to you.
 - Players with a code take three quarters of the seats at most, or as many as `--lilypad-seats` says. The rest is always free for those
   who come to the ordinary port. Whoever connects and then does not play makes room again after half a minute.
 - After an update, a player whose game does not fit is told who has to update: they, or you.

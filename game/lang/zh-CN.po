@@ -16442,6 +16442,10 @@ msgid "Harvests: {n}% of the usual"
 msgstr "收成：平时的{n}%"
 
 #: crates/client/src/game_client.rs
+msgid "This server sent more than any world can hold, so your game has left it."
+msgstr "这个服务器发来的内容超出了任何世界所能容纳的数量，因此游戏已离开它。"
+
+#: crates/client/src/game_client.rs
 msgid "Could not read or create your player identity: {why}"
 msgstr "无法读取或创建你的玩家身份：{why}"
 
@@ -23228,18 +23232,18 @@ msgstr ""
 "凭邀请码进来的客人必须离开。你可以继续玩。"
 
 #: game/ui/hud/online_win.gd
-msgid "Hide my IP address"
-msgstr "隐藏我的IP地址"
+msgid "Hide my IP address (slower)"
+msgstr "隐藏我的IP地址（较慢）"
 
 #: game/ui/hud/online_win.gd
 msgid ""
-"Hide my IP address\n"
+"Hide my IP address (slower)\n"
 "Players who meet with a code can find out each other's IP address, because their computers talk to each other directly. The game may also ask your router to open a port for that.\n"
-"With this on, neither happens: everything goes through a relay instead, which is slower. The server that knows the codes sees your address in any case."
+"With this on, your address stays hidden and no port is opened: everything goes through a relay instead, which is slower. The others decide for themselves. The server that knows the codes sees your address in any case."
 msgstr ""
-"隐藏我的IP地址\n"
+"隐藏我的IP地址（较慢）\n"
 "凭邀请码相聚的玩家可以查到彼此的IP地址，因为双方的电脑会直接通信。游戏也可能请你的路由器为此打开一个端口。\n"
-"开启后，这两件事都不会发生：一切都通过中继转发，速度会慢一些。保存邀请码的服务器无论如何都能看到你的地址。"
+"开启后，你的地址会被隐藏，也不会打开端口：一切都通过中继转发，速度会慢一些。其他人由他们自己决定。保存邀请码的服务器无论如何都能看到你的地址。"
 
 #: game/ui/hud/online_win.gd
 msgid "Connected directly, {ping} ms"
@@ -23300,8 +23304,8 @@ msgid "Your IP address is hidden from guests. Everything goes through a relay."
 msgstr "你的IP地址对客人隐藏。一切都通过中继转发。"
 
 #: game/ui/hud/online_win.gd
-msgid "Guests can find out your IP address. To hide it, stop hosting, choose \"Hide my IP address\" and host again."
-msgstr "客人可以查到你的IP地址。要隐藏它，请停止联机，选择“隐藏我的IP地址”，然后重新开放。"
+msgid "Guests can find out your IP address. To hide it, stop hosting, choose \"Hide my IP address (slower)\" and host again."
+msgstr "客人可以查到你的IP地址。要隐藏它，请停止联机，选择“隐藏我的IP地址（较慢）”，然后重新开放。"
 
 #: game/ui/hud/online_win.gd
 msgid "Somebody who is still arriving"
@@ -27291,8 +27295,8 @@ msgid "In the window with the code you see who has come, and can remove them. Wh
 msgstr "在显示邀请码的窗口里，可以看到谁来了，也可以移出他们。被移出的人会失去席位，而且无法再回来，因为邀请码会更换。如果别人看得到你的屏幕，就把邀请码遮住：遮住后仍可复制。设置里也有这个选项。"
 
 #: game/ui/panels/help_panel.gd
-msgid "Players who meet with a code can find out each other's IP address, and their games may ask the router to open a port (UPnP) so that they can connect directly. If you mind, choose Hide my IP address: then neither happens, and the connection is slower. The server that knows the codes sees the address of everybody who uses one."
-msgstr "凭邀请码相聚的玩家可以查到彼此的IP地址，他们的游戏也可能请路由器打开一个端口（UPnP），以便直接连接。如果介意，请选择“隐藏我的IP地址”：这样两件事都不会发生，只是连接会慢一些。保存邀请码的服务器能看到每个使用者的地址。"
+msgid "Players who meet with a code can find out each other's IP address, and their games may ask the router to open a port (UPnP) so that they can connect directly. If you mind, choose Hide my IP address when you host and when you join: then nobody finds out yours, your game asks for no port, and the connection is slower. The server that knows the codes sees the address of everybody who uses one."
+msgstr "凭邀请码相聚的玩家可以查到彼此的IP地址，他们的游戏也可能请路由器打开一个端口（UPnP），以便直接连接。如果介意，请在开放世界和加入世界时选择“隐藏我的IP地址”：这样没有人能查到你的地址，你的游戏也不会请求端口，只是连接会慢一些。保存邀请码的服务器能看到每个使用者的地址。"
 
 #: game/ui/panels/help_panel.gd
 msgid "Friends in your own network need no code: choose Open to friends and give them the address from the menu."

@@ -81,7 +81,7 @@ func build() -> void:
 	v.add_child(_guests_head)
 	_guests = Ui.vbox(4)
 	v.add_child(_guests)
-	_hide = hide_box()
+	_hide = hide_box("hide_ip_hosting")
 	v.add_child(_hide)
 	body.add_child(Ui.scroll(v))
 	_go = Ui.button(Say.t("Host online"), "players", _start, "PrimaryButton")
@@ -102,11 +102,11 @@ func build() -> void:
 	add_child(clock)
 
 
-## For the windows in which somebody is about to host or to join.
-static func hide_box() -> CheckBox:
-	var c := Form.check(Say.t("Hide my IP address"), Settings.on("hide_ip"))
-	Ui.tip(c, Say.t("Hide my IP address\nPlayers who meet with a code can find out each other's IP address, because their computers talk to each other directly. The game may also ask your router to open a port for that.\nWith this on, neither happens: everything goes through a relay instead, which is slower. The server that knows the codes sees your address in any case."))
-	c.toggled.connect(func(on: bool) -> void: Settings.put("hide_ip", on))
+## For the windows in which somebody is about to host or to join, each with a setting of its own.
+static func hide_box(setting: String) -> CheckBox:
+	var c := Form.check(Say.t("Hide my IP address (slower)"), Settings.on(setting))
+	Ui.tip(c, Say.t("Hide my IP address (slower)\nPlayers who meet with a code can find out each other's IP address, because their computers talk to each other directly. The game may also ask your router to open a port for that.\nWith this on, your address stays hidden and no port is opened: everything goes through a relay instead, which is slower. The others decide for themselves. The server that knows the codes sees your address in any case."))
+	c.toggled.connect(func(on: bool) -> void: Settings.put(setting, on))
 	return c
 
 
@@ -126,7 +126,7 @@ static func spelled(code: String) -> String:
 
 
 func _start() -> void:
-	var trouble: String = Game.host_online(Settings.on("hide_ip"))
+	var trouble: String = Game.host_online(Settings.on("hide_ip_hosting"))
 	_say(trouble)
 	_refresh()
 
@@ -172,7 +172,7 @@ func _refresh() -> void:
 	_cover.text = Say.t("Show") if _covered else Say.t("Hide")
 	_cover.accessibility_name = Say.t("Show the code") if _covered else Say.t("Hide the code")
 	_privacy.visible = on and status != "failed"
-	_privacy.text = Say.t("Your IP address is hidden from guests. Everything goes through a relay.") if bool(o["hidden"]) else Say.t("Guests can find out your IP address. To hide it, stop hosting, choose \"Hide my IP address\" and host again.")
+	_privacy.text = Say.t("Your IP address is hidden from guests. Everything goes through a relay.") if bool(o["hidden"]) else Say.t("Guests can find out your IP address. To hide it, stop hosting, choose \"Hide my IP address (slower)\" and host again.")
 	_open.visible = on and status != "failed"
 	_open.set_pressed_no_signal(bool(o["open"]))
 	_hide.visible = not on

@@ -91,6 +91,8 @@ var _faith_known := true
 var _hover: Dictionary = {}
 ## What `Game.civs()` last said, by id.
 var _civs: Dictionary = {}
+## The book of the last era opens shortly.
+var _book_due := false
 
 
 func _init(world_view: Node2D) -> void:
@@ -430,10 +432,14 @@ func open_heroes(tab: String) -> void:
 
 ## An era has closed. Everyone stops for a moment to read how it went.
 func _on_era(_era: int) -> void:
+	if _book_due:
+		return
+	_book_due = true
 	# After the banner of the last wonder, and never on top of a question.
 	await get_tree().create_timer(5.0).timeout
 	while _must_answer():
 		await get_tree().create_timer(1.0).timeout
+	_book_due = false
 	_close_all()
 	_build.open("")
 	view.cancel_mode()

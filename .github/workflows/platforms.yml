@@ -69,7 +69,7 @@ jobs:
       - id: build
         name: Build the library
         env:
-          # The server that the game finds friends through. Everybody may know it.
+          # The server that the game finds friends through. Everybody may know it. release.yml has the same address.
           LILYPAD_SERVER: ${{ vars.LILYPAD_SERVER || 'lilypad.mutablegames.com:5459/jg42sclivfgl5kh2spnekuntmyk4nuqwhruy72ift5ld3fvzrmzq' }}
         run: bash .github/scripts/run.sh -t 60 "Build the library" scripts/build.sh --release
 

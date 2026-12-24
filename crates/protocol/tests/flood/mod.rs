@@ -47,29 +47,31 @@ pub const SHAPES: &[Shape] = &[
     shape(SWELL, 8_000, 60, 8),
 ];
 
-/// How many kinds of messages there are.
-pub fn kinds() -> usize {
-    let (left, count) = (Cell::new(0), Cell::new(0));
+/// All kinds of messages there are, by name.
+pub fn kinds() -> &'static [&'static str] {
+    let (left, count, names) = (Cell::new(0), Cell::new(0), Cell::new(&[][..]));
     let probe = Flood {
         kind: None,
         shape: SHAPES[0],
         left: &left,
         count: &count,
+        names: Some(&names),
         depth: 0,
     };
     let _ = ServerMsg::deserialize(probe);
-    count.get()
+    names.get()
 }
 
-/// A message of this kind that just fits into a frame.
-pub fn flood(kind: usize, shape: Shape) -> ServerMsg {
-    // Every list and text says how long it is, which is not counted below.
-    let (left, count) = (Cell::new(MAX_SERVER_FRAME * 9 / 10), Cell::new(0));
+/// A message of this kind, of about this many bytes. With another `start`, ids and numbers are others as well. Every list and text
+/// also says how long it is, which is not counted.
+pub fn flood_from(kind: usize, shape: Shape, bytes: usize, start: usize) -> ServerMsg {
+    let (left, count) = (Cell::new(bytes), Cell::new(start));
     ServerMsg::deserialize(Flood {
         kind: Some(kind),
         shape,
         left: &left,
         count: &count,
+        names: None,
         depth: 0,
     })
     .expect("a message")
@@ -82,6 +84,8 @@ struct Flood<'a> {
     shape: Shape,
     left: &'a Cell<usize>,
     count: &'a Cell<usize>,
+    /// Where to put the names of all kinds, if that is all that is wanted.
+    names: Option<&'a Cell<&'static [&'static str]>>,
     depth: usize,
 }
 
@@ -183,9 +187,9 @@ impl<'de> de::Deserializer<'de> for Flood<'_> {
         variants: &'static [&'static str],
         v: V,
     ) -> Result<V::Value, Error> {
-        if name == "ServerMsg" && self.kind.is_none() {
-            self.count.set(variants.len());
-            return Err(de::Error::custom("only counted"));
+        if let Some(names) = self.names {
+            names.set(variants);
+            return Err(de::Error::custom("only asked for names"));
         }
         let turn = self.next(1);
         let i = if name == "ServerMsg" { self.kind.unwrap() } else { turn };

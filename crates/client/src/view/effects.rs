@@ -14,6 +14,11 @@ const T: f32 = TILE_PX as f32;
 /// Rubble lies around this long, then fades.
 const RUBBLE_SECS: f32 = 50.0;
 
+/// What there may be of each kind of effect at once. In the greatest battle nobody tells more of them apart.
+const MOST: usize = 900;
+/// The same for what has letters on it, or stays longer.
+const FEW: usize = 200;
+
 /// Attack animations let go on their third frame.
 const RELEASE: f32 = 0.24;
 
@@ -93,6 +98,10 @@ pub struct Effects {
     salt: i32,
 }
 
+fn latest<T>(all: &mut Vec<T>, most: usize) {
+    all.drain(..all.len().saturating_sub(most));
+}
+
 fn px(p: Pos) -> Vector2 {
     Vector2::new(p.x, p.y) * T
 }
@@ -123,7 +132,7 @@ impl Effects {
         life: f32,
         tint: Tint,
     ) {
-        if self.particles.len() < 900 {
+        if self.particles.len() < MOST {
             self.particles.push(Particle {
                 sprite,
                 pos,
@@ -329,6 +338,11 @@ impl Effects {
             p.z = (p.z + p.vz * dt).max(0.0);
         }
         self.particles.retain(|p| p.age < p.life);
+        latest(&mut self.shots, MOST);
+        latest(&mut self.rubble, FEW);
+        latest(&mut self.pops, FEW);
+        latest(&mut self.texts, FEW);
+        latest(&mut self.pings, FEW);
         let mut hits = Vec::new();
         self.shots.retain_mut(|s| {
             s.age += dt;

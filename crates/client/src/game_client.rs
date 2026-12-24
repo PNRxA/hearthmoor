@@ -24,7 +24,7 @@ use hm_server::{
     online::{Error, HostStatus, NotRemoved},
 };
 use hm_sim::SimConfig;
-use hm_words::say;
+use hm_words::{known, mark, say};
 use lilypad::JoinStatus;
 use std::{
     collections::{HashMap, VecDeque},
@@ -65,6 +65,7 @@ impl State {
 /// The server may be a stranger's. What comes faster than this waits for the next frame.
 const FRAME_TIME: Duration = Duration::from_millis(50);
 const FRAME_SIGNALS: usize = 256;
+const TOO_MUCH: &str = mark!("This server sent more than any world can hold, so your game has left it.");
 /// Notices, chats and the like of each kind that are shown in one frame, the latest.
 const FRAME_NEWS: usize = 40;
 
@@ -116,14 +117,21 @@ impl Out {
             Out::Person(_) => Some((5, 8)),
             Out::Lobby => Some((6, 1)),
             Out::CoRulePending(_) => Some((7, 1)),
-            Out::State(_) | Out::Failed(_) | Out::Book | Out::CommandFailed(..) => None,
-            Out::Dilemma(_) | Out::Age(_) | Out::Tech(_) | Out::Era(_) => None,
+            // Each opens a window, or has music played.
+            Out::Failed(_) => Some((8, 1)),
+            Out::Era(_) => Some((9, 1)),
+            Out::Age(_) => Some((10, 1)),
+            Out::Dilemma(_) => Some((11, 1)),
+            Out::Tech(_) => Some((12, 4)),
+            // The last one is where we are. The game makes the others itself, from what we have asked of it.
+            Out::State(_) => Some((13, 8)),
+            Out::Book | Out::CommandFailed(..) => None,
         }
     }
 
     /// Leaves out the oldest of each kind that there is too much of.
     fn thin(all: &mut VecDeque<Self>) {
-        let mut seen = [0; 8];
+        let mut seen = [0; 14];
         let mut keep = Vec::with_capacity(all.len());
         for out in all.iter().rev() {
             keep.push(out.enough().is_none_or(|(kind, most)| {
@@ -1296,6 +1304,11 @@ impl GameClient {
                 mirror.apply_buildings(buildings, buildings_gone);
                 mirror.apply_units(units, units_gone, Instant::now());
                 mirror.apply_pois(pois, pois_gone);
+                let too_much = mirror.is_overfull();
+                drop(mirror);
+                if too_much {
+                    self.fail(known(TOO_MUCH, &[]));
+                }
             }
             ServerMsg::Own(own) => {
                 self.announce(&own);
@@ -1328,8 +1341,10 @@ impl GameClient {
                 self.updated(Topic::Folk);
             }
             ServerMsg::Places(places) => {
-                let places = places.into_iter().map(|p| (p.place, p.people));
-                self.mirror.borrow_mut().casts.extend(places);
+                let fits = self.mirror.borrow_mut().apply_places(places);
+                if !fits {
+                    return self.fail(known(TOO_MUCH, &[]));
+                }
                 self.signals_out.push_back(Out::Person(PersonId(u32::MAX)));
             }
             ServerMsg::Person { id, person } => {
@@ -1580,7 +1595,19 @@ mod tests {
     #[test]
     fn a_flood_of_news_is_thinned() {
         let chat = |i: usize| Out::Chat(String::new(), 0, ChatChannel::World, i.to_string());
-        let mut all: VecDeque<Out> = (0..5000).flat_map(|i| [chat(i), Out::Era(i as u32)]).collect();
+        let mut all: VecDeque<Out> = (0..5000)
+            .flat_map(|i| {
+                [
+                    chat(i),
+                    Out::Era(i as u32),
+                    Out::Failed(i.to_string()),
+                    Out::Age(Age::Iron),
+                    Out::Dilemma(Dilemma::ALL[0]),
+                    Out::Tech(Tech::ALL[0]),
+                ]
+            })
+            .collect();
+        all.push_front(Out::Book);
         all.push_front(Out::State(State::Playing));
         Out::thin(&mut all);
         let chats = all.iter().filter_map(|o| match o {
@@ -1590,8 +1617,14 @@ mod tests {
         let latest: Vec<String> = (5000 - FRAME_NEWS..5000).map(|i| i.to_string()).collect();
         assert_eq!(chats.collect::<Vec<_>>(), latest);
         // What the interface must not miss is all there, in its place.
-        assert!(matches!(all[0], Out::State(State::Playing)));
-        assert_eq!(all.iter().filter(|o| matches!(o, Out::Era(_))).count(), 5000);
+        assert!(matches!(
+            all.make_contiguous(),
+            [Out::State(State::Playing), Out::Book, ..]
+        ));
+        // A window or a fanfare for each would freeze the game.
+        assert!(all.iter().any(|o| matches!(o, Out::Era(4999))));
+        assert!(all.iter().any(|o| matches!(o, Out::Failed(why) if why == "4999")));
+        assert_eq!(all.len(), 2 + FRAME_NEWS + 4 + 4);
     }
 
     #[test]

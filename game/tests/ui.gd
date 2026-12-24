@@ -557,6 +557,26 @@ func _codes() -> void:
 		await _frames(3)
 		_check(main._menu._win._password.text == "moss", "and the password is still there")
 
+	# Each has a choice of its own, and going back to a world does not ask again.
+	main._menu.open_join()
+	await _frames(3)
+	win = main._menu._win
+	_check(not win._hide.button_pressed, "nobody hides unasked")
+	win._hide.button_pressed = true
+	_check(settings.on("hide_ip_joining") and not settings.on("hide_ip_hosting"), "hiding from hosts says nothing about guests")
+	main._join_code("no code at all", "")
+	settings.put("hide_ip_joining", false)
+	main._join_again()
+	_check(main._hidden, "whoever has joined hidden comes back hidden")
+	main._join_code("no code at all", "")
+	_check(not main._hidden, "and the next world is another matter")
+	await _frames(3)
+	if main._notice != null:
+		_button(main._notice, "Main menu").pressed.emit()
+	await _frames(3)
+	main._menu.open_join()
+	await _frames(2)
+
 
 func _button(win: Control, text: String) -> Button:
 	for b: Button in win.find_children("*", "Button", true, false):

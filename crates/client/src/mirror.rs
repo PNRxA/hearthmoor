@@ -110,6 +110,10 @@ const TELEPORT_TILES: f32 = 4.0;
 const MAX_GLIDE_SECS: f32 = 0.6;
 /// Ids from here on belong to buildings we ordered and the server has not answered about yet.
 const PLANNED: u32 = 0x7000_0000;
+/// More units, places to discover or people in buildings than any world has: the most that one realm saw in long games were 261 units.
+const TOO_MANY: usize = 16_000;
+/// The same for buildings, of which it saw 2,036.
+const TOO_MANY_BUILDINGS: usize = 32_000;
 /// One-shot effects kept for a renderer that is not draining them.
 const MAX_FX: usize = 256;
 
@@ -311,6 +315,18 @@ impl Mirror {
         self.pois.extend(changed.into_iter().map(|p| (p.id, p)));
     }
 
+    /// Whether a server has shown us more than there can be in a world. It could go on until nothing moves any more.
+    pub fn is_overfull(&self) -> bool {
+        self.units.len() > TOO_MANY || self.pois.len() > TOO_MANY || self.buildings.len() > TOO_MANY_BUILDINGS
+    }
+
+    /// Remembers who is where. Whether that can be, see [`Self::is_overfull`].
+    #[must_use]
+    pub fn apply_places(&mut self, places: Vec<PlaceView>) -> bool {
+        self.casts.extend(places.into_iter().map(|p| (p.place, p.people)));
+        self.casts.values().map(|people| people.len() + 1).sum::<usize>() <= TOO_MANY
+    }
+
     pub fn push_fx(&mut self, fx: &[Fx]) {
         self.fx.extend_from_slice(fx);
         let excess = self.fx.len().saturating_sub(MAX_FX);
@@ -473,6 +489,43 @@ mod tests {
         m.plan(9, BuildingKind::Well, at);
         m.drop_plans();
         assert_eq!(m.buildings.len(), 1);
+    }
+
+    #[test]
+    fn no_world_is_that_full() {
+        let mut m = world();
+        let poi = |id| PoiView {
+            id: PoiId(id),
+            kind: PoiKind::Ruins,
+            at: TilePos::new(0, 0),
+            spent: false,
+        };
+        let most = TOO_MANY as u32;
+        // Again and again the same, or others while the old ones go, is what every server does.
+        for _ in 0..3 {
+            m.apply_pois((0..most).map(poi).collect(), vec![]);
+        }
+        m.apply_pois(vec![poi(most)], vec![PoiId(0)]);
+        assert!(!m.is_overfull());
+        m.apply_pois(vec![poi(most + 1)], vec![]);
+        assert!(m.is_overfull());
+
+        let place = |id, people| PlaceView {
+            place: BuildingId(id),
+            people: vec![
+                PasserBy {
+                    id: PersonId(0),
+                    name: String::new(),
+                    look: Default::default(),
+                    age: 0,
+                    work: None,
+                    home: None,
+                };
+                people
+            ],
+        };
+        assert!((0..50).all(|_| m.apply_places((0..100).map(|id| place(id, 128)).collect())));
+        assert!(!m.apply_places((100..most).map(|id| place(id, 0)).collect()));
     }
 
     #[test]

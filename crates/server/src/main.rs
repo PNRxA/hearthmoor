@@ -44,11 +44,11 @@ struct Args {
     #[arg(long, env = "HEARTHMOOR_CONNECTIONS_PER_IP", default_value_t = 8)]
     connections_per_ip: u32,
     /// Take player addresses from X-Forwarded-For. Only enable behind a reverse proxy
-    #[arg(long, env = "HEARTHMOOR_TRUST_PROXY")]
+    #[arg(long, env = "HEARTHMOOR_TRUST_PROXY", value_parser = yes_or_no)]
     trust_proxy: bool,
     /// Let friends join with a code, so that no port has to be forwarded. The code appears in the log. Uses the Lilypad server that
     /// this program was built with, unless --lilypad-server names another
-    #[arg(long, env = "HEARTHMOOR_JOIN_CODE")]
+    #[arg(long, env = "HEARTHMOOR_JOIN_CODE", value_parser = yes_or_no)]
     join_code: bool,
     /// Address of a Lilypad server of your own, of the form host:port/key. Friends can then join with a code through it. "off" means no
     /// code, also with --join-code
@@ -74,7 +74,7 @@ struct Args {
     #[arg(long, env = "HEARTHMOOR_AI_CIVS", default_value_t = 5, value_parser = clap::value_parser!(u16).range(0..=15))]
     ai_civs: u16,
     /// Turn off raiders, for new worlds
-    #[arg(long, env = "HEARTHMOOR_NO_RAIDERS")]
+    #[arg(long, env = "HEARTHMOOR_NO_RAIDERS", value_parser = yes_or_no)]
     no_raiders: bool,
     /// Lie of the land, for new worlds: continent, islands, two_lands or highlands
     #[arg(long, env = "HEARTHMOOR_MAP", default_value = "continent", value_parser = one_of(MapKind::from_id, MapKind::ALL, MapKind::id))]
@@ -149,6 +149,15 @@ fn scenario(s: &str) -> Parsed<Scenario> {
     // The guided first game needs somebody at the screen to guide.
     let hosted = |s: &str| Scenario::from_id(s).filter(|s| !s.is_lesson());
     one_of(hosted, &Scenario::ALL[..Scenario::ALL.len() - 1], Scenario::id)(s)
+}
+
+/// For a switch. A compose file may set its variable to nothing, which means no.
+fn yes_or_no(s: &str) -> Result<bool, String> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "true" | "yes" | "on" | "1" => Ok(true),
+        "" | "false" | "no" | "off" | "0" => Ok(false),
+        _ => Err("this has to be true or false".into()),
+    }
 }
 
 /// What the settings ask for from the library.

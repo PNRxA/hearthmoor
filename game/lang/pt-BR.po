@@ -16443,6 +16443,10 @@ msgid "Harvests: {n}% of the usual"
 msgstr "Colheitas: {n}% do normal"
 
 #: crates/client/src/game_client.rs
+msgid "This server sent more than any world can hold, so your game has left it."
+msgstr "Este servidor mandou mais do que cabe em qualquer mundo, então seu jogo saiu dele."
+
+#: crates/client/src/game_client.rs
 msgid "Could not read or create your player identity: {why}"
 msgstr "Não foi possível ler ou criar sua identidade de jogador: {why}"
 
@@ -23261,18 +23265,18 @@ msgstr ""
 "Os convidados que vieram pelo código têm de sair. Você continua jogando."
 
 #: game/ui/hud/online_win.gd
-msgid "Hide my IP address"
-msgstr "Esconder meu endereço IP"
+msgid "Hide my IP address (slower)"
+msgstr "Esconder meu endereço IP (mais lento)"
 
 #: game/ui/hud/online_win.gd
 msgid ""
-"Hide my IP address\n"
+"Hide my IP address (slower)\n"
 "Players who meet with a code can find out each other's IP address, because their computers talk to each other directly. The game may also ask your router to open a port for that.\n"
-"With this on, neither happens: everything goes through a relay instead, which is slower. The server that knows the codes sees your address in any case."
+"With this on, your address stays hidden and no port is opened: everything goes through a relay instead, which is slower. The others decide for themselves. The server that knows the codes sees your address in any case."
 msgstr ""
-"Esconder meu endereço IP\n"
+"Esconder meu endereço IP (mais lento)\n"
 "Jogadores que se encontram por um código podem descobrir o endereço IP uns dos outros, porque seus computadores falam diretamente entre si. O jogo também pode pedir ao seu roteador que abra uma porta para isso.\n"
-"Com esta opção ligada, nada disso acontece: tudo passa por um servidor intermediário, que é mais lento. O servidor que conhece os códigos vê seu endereço de qualquer forma."
+"Com esta opção ligada, seu endereço fica escondido e nenhuma porta é aberta: tudo passa por um servidor intermediário, que é mais lento. Os outros decidem por si mesmos. O servidor que conhece os códigos vê seu endereço de qualquer forma."
 
 #: game/ui/hud/online_win.gd
 msgid "Connected directly, {ping} ms"
@@ -23333,8 +23337,8 @@ msgid "Your IP address is hidden from guests. Everything goes through a relay."
 msgstr "Seu endereço IP está escondido dos convidados. Tudo passa por um servidor intermediário."
 
 #: game/ui/hud/online_win.gd
-msgid "Guests can find out your IP address. To hide it, stop hosting, choose \"Hide my IP address\" and host again."
-msgstr "Os convidados podem descobrir seu endereço IP. Para escondê-lo, feche o mundo on-line, escolha \"Esconder meu endereço IP\" e abra de novo."
+msgid "Guests can find out your IP address. To hide it, stop hosting, choose \"Hide my IP address (slower)\" and host again."
+msgstr "Os convidados podem descobrir seu endereço IP. Para escondê-lo, feche o mundo on-line, escolha \"Esconder meu endereço IP (mais lento)\" e abra de novo."
 
 #: game/ui/hud/online_win.gd
 msgid "Somebody who is still arriving"
@@ -27335,8 +27339,8 @@ msgid "In the window with the code you see who has come, and can remove them. Wh
 msgstr "Na janela com o código, você vê quem veio e pode remover pessoas. Quem é removido perde o lugar e não pode voltar, porque o código muda. Se outros puderem ver sua tela, cubra o código: ainda dá para copiá-lo. Nas opções também há uma escolha para isso."
 
 #: game/ui/panels/help_panel.gd
-msgid "Players who meet with a code can find out each other's IP address, and their games may ask the router to open a port (UPnP) so that they can connect directly. If you mind, choose Hide my IP address: then neither happens, and the connection is slower. The server that knows the codes sees the address of everybody who uses one."
-msgstr "Jogadores que se encontram por um código podem descobrir o endereço IP uns dos outros, e seus jogos podem pedir ao roteador que abra uma porta (UPnP) para se conectarem diretamente. Se isso incomoda você, escolha Esconder meu endereço IP: então nada disso acontece, e a conexão fica mais lenta. O servidor que conhece os códigos vê o endereço de todos que usam um."
+msgid "Players who meet with a code can find out each other's IP address, and their games may ask the router to open a port (UPnP) so that they can connect directly. If you mind, choose Hide my IP address when you host and when you join: then nobody finds out yours, your game asks for no port, and the connection is slower. The server that knows the codes sees the address of everybody who uses one."
+msgstr "Jogadores que se encontram por um código podem descobrir o endereço IP uns dos outros, e seus jogos podem pedir ao roteador que abra uma porta (UPnP) para se conectarem diretamente. Se isso incomoda você, escolha Esconder meu endereço IP ao abrir um mundo e ao entrar em outro: então ninguém descobre o seu, seu jogo não pede nenhuma porta, e a conexão fica mais lenta. O servidor que conhece os códigos vê o endereço de todos que usam um."
 
 #: game/ui/panels/help_panel.gd
 msgid "Friends in your own network need no code: choose Open to friends and give them the address from the menu."

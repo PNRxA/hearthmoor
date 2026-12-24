@@ -147,12 +147,16 @@ func _guest() -> void:
 	_check(main._hud == null and main._menu._win != null and main._menu._win._code.text.is_empty(), "there is room for the new code")
 	_leave_note("bob_is_home", "")
 
+	# This time without telling Ana where we live.
 	var next_day: String = await _read_note("next_day")
-	await _join(next_day)
+	await _join(next_day, true)
 	_check(await _until(func() -> bool: return main._lobby != null), "there is a next day")
 	main._lobby.chosen.emit("auto", -1)
 	_check(await _until(func() -> bool: return main._hud != null and game.my_civ() == civ), "and our realm has waited")
 	_nothing_local()
+	# A direct way would have been found by now, as on the first day.
+	await create_timer(3.0).timeout
+	_check(await _until(func() -> bool: return game.connection().route == "relayed"), "through a relay, as we wanted: %s" % game.connection())
 	_leave_note("bob_is_back", "")
 
 	_check(await _until(func() -> bool: return main._notice != null), "being removed is said")
@@ -171,13 +175,22 @@ func _guest() -> void:
 	_dismiss()
 	_leave_note("bob_is_done", "")
 
+	# Hosting is another matter.
+	main._start_solo("Bob's", {"new": true, "seed": 7, "size": 128, "ai_civs": 0, "raiders": false, "open": false, "online": true})
+	_check(await _until(func() -> bool: return main._hud != null and game.online().status == "online"), "we host as well")
+	_check(not game.online().hidden, "and hide from nobody, as we were not asked")
+	main._leave()
+	await _frames(3)
+	game.delete_save("Bob's")
+
 
 ## As a player would, except for the letters: those are in pad.gd.
-func _join(code: String) -> void:
+func _join(code: String, hidden := false) -> void:
 	main._menu.open_join()
 	await _frames(3)
 	var win: Control = main._menu._win
 	win._code.text = code
+	win._hide.button_pressed = hidden
 	var began := Time.get_ticks_usec()
 	win._join()
 	# Only the first time, when Lilypad starts, there is anything to do.

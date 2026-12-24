@@ -24,10 +24,11 @@ use anyhow::{Context, Result};
 use hm_words::say;
 use save::TokenHash;
 use std::{
+    collections::HashSet,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
         atomic::{AtomicU32, AtomicU64, Ordering::Relaxed},
         mpsc as std_mpsc,
     },
@@ -190,6 +191,12 @@ struct Shared {
     guests: Mutex<Vec<Visitor>>,
     /// Stand-in addresses of guests who are to be shown out by whoever let them in.
     unwelcome: Mutex<Vec<(IpAddr, Instant)>>,
+    /// Keys of guests whom the host has removed.
+    banished: Mutex<HashSet<TokenHash>>,
+}
+
+fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Somebody who came through [`Door::open_for`].
@@ -256,7 +263,12 @@ impl Door {
 
     /// Who is here through [`Door::open_for`].
     pub fn guests(&self) -> Vec<Visitor> {
-        self.shared.guests.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        locked(&self.shared.guests).clone()
+    }
+
+    /// The keys of everybody who has been removed, see [`Door::banish`].
+    fn banished(&self) -> HashSet<TokenHash> {
+        locked(&self.shared.banished).clone()
     }
 
     /// Ends the game of everybody who came from this stand-in address, takes back what others have shared with them, and lets none
@@ -281,7 +293,7 @@ impl Door {
     /// Those of these stand-in addresses where somebody has shown up who is banished. Each is told once, and only to whoever knows it:
     /// for a moment there may be two who let guests in.
     pub fn unwelcome(&self, of: &[IpAddr]) -> Vec<IpAddr> {
-        let mut all = self.shared.unwelcome.lock().unwrap_or_else(|e| e.into_inner());
+        let mut all = locked(&self.shared.unwelcome);
         all.retain(|(_, at)| at.elapsed() < UNWELCOME);
         let (told, kept) = all.drain(..).partition(|(ip, _)| of.contains(ip));
         *all = kept;
@@ -388,6 +400,7 @@ pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
         guest_seats: AtomicU32::new(0),
         guests: Mutex::default(),
         unwelcome: Mutex::default(),
+        banished: Mutex::default(),
     });
 
     let (ready_tx, ready_rx) = std_mpsc::channel();

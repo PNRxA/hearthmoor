@@ -4,7 +4,7 @@
 //! ([`Door::open_for`]) and why Lilypad hears of no other.
 
 use crate::{
-    Door, Guests, ServerHandle, Visitor,
+    Door, Guests, ServerHandle, Visitor, locked,
     save::{Lock, TokenHash, is_locked, with_suffix},
 };
 use anyhow::{Context, Result};
@@ -286,10 +286,6 @@ struct Entry {
     seen: Instant,
 }
 
-fn locked(book: &Mutex<Book>) -> MutexGuard<'_, Book> {
-    book.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 impl Book {
     fn note(&mut self, peers: &[Peer], visitors: &[Visitor]) {
         self.guests.retain(|_, e| e.seen.elapsed() < REMOVABLE);
@@ -392,6 +388,8 @@ impl Online {
         let mut book = locked(&self.book);
         // Whoever is listed can be removed, even if they go before anybody has looked again.
         book.note(&peers, &visitors);
+        // Somebody may be removed before we have heard which player they are. The game knows by the time that they hear of it.
+        book.banished.extend(self.door.banished());
         book.list(&peers, &visitors)
     }
 
@@ -443,7 +441,7 @@ pub struct Dedicated {
     door: GuestDoor,
     identity: PathBuf,
     /// Two servers with one key would have one code, and friends would end up in either.
-    _lock: Lock,
+    _lock: Option<Lock>,
     now: Mutex<Option<Arc<Online>>>,
 }
 
@@ -459,12 +457,25 @@ impl Dedicated {
         if let Some(dir) = identity.parent().filter(|d| !d.as_os_str().is_empty()) {
             fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
-        let lock = Lock::new(&identity).context(
-            "every server needs a key of its own, or friends would end up in either; set LILYPAD_IDENTITY to another file",
-        )?;
+        let lock = match Lock::new(&identity) {
+            Ok(lock) => Some(lock),
+            // As with a secret that a container is given. Then it is for their owner to see that no other server has it.
+            Err(e) if e.is::<std::io::Error>() && fs::File::open(&identity).is_ok() => {
+                tracing::warn!(
+                    "cannot see whether another server uses {} as well: {e:#}",
+                    identity.display()
+                );
+                None
+            }
+            Err(e) => {
+                return Err(e.context(
+                    "every server needs a key of its own, or friends would end up in either; set LILYPAD_IDENTITY to another file",
+                ));
+            }
+        };
         if let Some(other) = twin(&identity) {
             anyhow::bail!(
-                "{} is a copy of {}, which is in use by another server, so friends would end up in either; delete the copy, and this world gets a code of its own",
+                "{} and {} hold the same key, and another server is using the second one, so friends would end up in either; if you have copied a world, delete the key of the copy, and it gets a code of its own",
                 identity.display(),
                 other.display()
             );

@@ -13,7 +13,7 @@ func _init() -> void:
 	Ui.tip(_box, "%s\n%s" % [Say.t("Host online"), (trouble if _box.disabled else Say.t("Friends anywhere can join you with a code. You get it as soon as the world is there."))])
 	add_child(_box)
 	# The same words and the same choice as in the window for hosting, before anybody can have learned anything.
-	var more := Ui.vbox(4, [Ui.para(Say.known(OnlineWin.PRIVACY)), OnlineWin.hide_box()])
+	var more := Ui.vbox(4, [Ui.para(Say.known(OnlineWin.PRIVACY)), OnlineWin.hide_box("hide_ip_hosting")])
 	more.visible = false
 	add_child(more)
 	_box.toggled.connect(func(on: bool) -> void:

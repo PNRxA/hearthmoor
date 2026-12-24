@@ -29,6 +29,10 @@ func refresh() -> void:
 		_strip.minimum_size_changed.connect(func() -> void: _hud.layout.call_deferred())
 		_strip.visibility_changed.connect(func() -> void: _hud.layout.call_deferred())
 	var list := Wild.pressing()
+	var there := (Wild.own().get("hazards", []) as Array).map(func(h: Dictionary) -> int: return int(h["id"]))
+	for id: int in _rung.keys():
+		if not there.has(id):
+			_rung.erase(id)
 	_strip.show_list(list)
 	for h: Dictionary in list:
 		var id := int(h["id"])

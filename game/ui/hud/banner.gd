@@ -3,6 +3,9 @@ extends Control
 ## Big moments, one at a time: new ages, wonders, epic news. In front of any window, and beside the notices, which say the same
 ## for longer.
 
+## Each takes some seconds, and the notices have them all. With more than this many waiting, the oldest is left out.
+const WAITING := 5
+
 var _queue: Array[PackedStringArray] = []
 var _busy := false
 
@@ -18,6 +21,8 @@ func _ready() -> void:
 ## `title` in blackletter when short, `sub` beneath it.
 func show_event(title: String, sub: String, icon_id := "") -> void:
 	_queue.append(PackedStringArray([title, sub, icon_id]))
+	if _queue.size() > WAITING:
+		_queue.remove_at(0)
 	_next()
 
 

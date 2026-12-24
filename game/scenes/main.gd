@@ -17,6 +17,8 @@ var _hud: Hud
 var _address := ""
 var _code := ""
 var _password := ""
+## Whether our address is hidden from the friend whose code that is.
+var _hidden := false
 var _leaving := false
 ## The solo world being played: its name and options.
 var _solo: Array = []
@@ -195,7 +197,7 @@ func _start_solo(save_name: String, opts: Dictionary) -> void:
 	_code = ""
 	_leaving = false
 	if bool(opts.get("online", false)):
-		opts["hide_ip"] = Settings.on("hide_ip")
+		opts["hide_ip"] = Settings.on("hide_ip_hosting")
 	# Starting afresh returns to this world, which exists by then.
 	var again := opts.duplicate()
 	again.erase("new")
@@ -222,15 +224,16 @@ func _join_server(address: String, password: String) -> void:
 
 ## To a friend's world. The address that the code leads to is only a door in this computer, and nothing is ever kept or shown under
 ## that name.
-func _join_code(code: String, password: String) -> void:
+func _join_code(code: String, password: String, hidden: bool = Settings.on("hide_ip_joining")) -> void:
 	_address = ""
 	_code = code
 	_password = password
+	_hidden = hidden
 	_bench = ""
 	Trials.enter("lilypad", false)
 	_leaving = false
 	Game.set_profile(Settings.text("name"), Settings.text("culture"))
-	Game.join_code(code, password, Settings.on("hide_ip"))
+	Game.join_code(code, password, hidden)
 
 
 ## Whether we play in a world of our own.
@@ -352,11 +355,12 @@ func _ask_for_code(code: String) -> void:
 		_menu.open_join(code, _password)
 
 
+## As before, whatever has been chosen for others since.
 func _join_again() -> void:
 	if _code.is_empty():
 		_join_server(_address, _password)
 	else:
-		_join_code(_code, _password)
+		_join_code(_code, _password, _hidden)
 
 
 func _enter_game() -> void:

@@ -280,7 +280,12 @@ impl Door { pub fn open(&self, bind: SocketAddr, max_players: u32) -> anyhow::Re
 The server a client talks to may be a stranger's. So `bound` (`crates/protocol/src/bounds.rs`) goes over every message as soon as it is decoded,
 and cuts names, texts and lists that are longer than our own server would ever send them. It names every field there is, so a new one does not
 compile until somebody has decided about it. The tests of the server check that nothing honest is cut. `GameClient` then takes on no more in a frame
-than it can show, and of a flood of notices, chats, pings and effects only the latest.
+than it can show, and of a flood of notices, chats, pings and effects only the latest. Whatever opens a window or plays a fanfare comes once.
+A handler that builds something, starts a timer or adds to a list for each signal needs a limit across frames as well, as `EventBanner` has.
+A server that shows more units, buildings, places or people than any world has (`Mirror::is_overfull`) is left for good.
+What has to wait for the main thread is limited by `BACKLOG` in `net.rs`: from there on the game stops listening, and the server gets stuck
+with whatever else it wants to say. Silence means nothing then, orders still go out, and an honest server sees its pings unanswered and
+says less. `scripts/flood.sh` has a hostile server try all of this on the real game. Run it after changes to the protocol or to what listens to it.
 
 Join flow and message order are documented on `ClientMsg` / `ServerMsg`. Updates go out at 5 Hz and only contain what changed.
 Solo games may pause; shared games never do. A scenario stands still until its first player founds a realm.
@@ -343,10 +348,11 @@ lobby for longest, 6 seconds at least, or 15 after they first asked to share a r
 goes whose seat waits for them. Whoever is cut off by Lilypad without a word reads that they can try again: only `REMOVED`, which the
 game server says itself, means that the host wanted it. `max_guests` is well above the seats for that reason.
 
-**Removing a guest** (`Door::banish`) holds for every key that has been seen from them, as long as the server runs. Their seat ends at once,
-so does any share in a realm, the host's own included, and a realm of theirs goes to the computer. Somebody with a new key and the
-current code is a new person, which is why the game changes the code each time. A dedicated server keeps its code and has `--new-code`;
-its owner talks to it through `control.rs`: a port on this computer alone, and a secret in a file beside the save.
+**Removing a guest** (`Door::banish`) holds for every key that has been seen from them, as long as the server runs. This includes a key
+that they show only afterwards, if they were removed before they had said who they are. Their seat ends at once, so does any share in a
+realm, the host's own included, and a realm of theirs goes to the computer. Somebody with a new key and the current code is a new person,
+which is why the game changes the code each time. A dedicated server keeps its code and has `--new-code`; its owner talks to it through
+`control.rs`: a port on this computer alone, and a secret in a file beside the save.
 
 **What a guest can get hold of**, and what becomes of it. "The same guest" means one stand-in address, one line in the host's list. Lilypad
 does not tell us that somebody who joins again is the same person, so where the third column says so, a guest who keeps joining again can
@@ -394,7 +400,8 @@ the challenge said that it is `lasting`.
 **Which Lilypad server.** The variable `LILYPAD_SERVER` when the game runs, else the one it was built with, which only released versions
 have. Set but empty, or `off`, it turns online play off; without any, menus say that it is not set up. A dedicated server
 is built with the same address, but goes there only with `--join-code` (`online::address`), and an empty variable counts as none there,
-because compose files pass such on. `release.yml` has the address in one place and looks for it in everything that it has built.
+because compose files pass such on. `release.yml` has the address at the top and looks for it in everything that it has built.
+`platforms.yml` has it once more, for the library that it tests.
 
 **The key of a world.** A dedicated server keeps it beside the save, as `<save>.lilypad.key` (`online::key_file`), so every world has its
 own code. A lock keeps two servers from the same file, and one that finds a copy of its key in use beside it goes on without a code. Worlds
@@ -402,8 +409,9 @@ hosted from the game have no file and get another code each time.
 
 **Addresses and routers.** Two players who meet learn each other's addresses, and the Lilypad server sees everybody's. Lilypad also asks
 the router for a port (UPnP, NAT-PMP, PCP), which we leave on, because it often makes the difference between a direct way and a relay.
-With "Hide my IP address" (`relay_only`) neither happens, except that the Lilypad server still knows the address. The game says so where
-it offers to host or to join.
+With "Hide my IP address" (`relay_only`) nobody but the Lilypad server learns our address, and no router is asked. It does nothing for the
+address of the other side, whose game goes on sending it. Hosting and joining have a setting each (`hide_ip_hosting`, `hide_ip_joining`),
+in the window where one does it (`OnlineWin.hide_box`). Whoever goes back to a world does so as they joined it.
 
 **The last word.** Whoever is removed, refused or left behind by a server that stops has to hear why, and whether to come back, even if
 their game was stuck or their line is slow. Once a socket is closed on one side, the first word from the other makes the systems throw away what

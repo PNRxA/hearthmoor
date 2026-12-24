@@ -810,6 +810,55 @@ async fn whoever_has_just_left_can_be_removed() {
     assert!(matches!(bye, ServerMsg::Goodbye { reason, .. } if reason.contains("removed you")));
 }
 
+/// The host may be quicker than anything we know of a guest: they have said nothing yet, or it has not got around.
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_is_removed_in_the_first_moment_stays_out() {
+    let at = lily_server().await;
+    let (world, mut code) = Hosted::new(&at, solo(), quick(), 9).await;
+    let removed = |m: &ServerMsg| match m {
+        ServerMsg::Goodbye { reason, .. } => hm_words::which(reason) == REMOVED,
+        ServerMsg::Lobby(_) => panic!("let in"),
+        _ => false,
+    };
+    // Bob has been here before, so his key is known from then as well.
+    let home = friend(&at, code).await;
+    let bob = home.enter(2, "Bob").await;
+    until("Bob on the list", || {
+        world.online.guests().iter().any(|g| g.names() == ["Bob"])
+    })
+    .await;
+    drop((bob, home));
+    until("Bob gone", || world.online.guests().iter().any(|g| g.gone)).await;
+
+    for (n, name, silent) in [(2, "Bob", true), (3, "Eve", false), (4, "Cleo", true)] {
+        let home = friend(&at, code).await;
+        let mut guest = Client::connect(home.addr).await;
+        if !silent {
+            guest.sign_in(n, name, &home.host()).await;
+            guest.until(|_, m| matches!(m, ServerMsg::Lobby(_))).await;
+        }
+        let here = world.online.guests().into_iter().find(|g| !g.gone).unwrap();
+        world.online.ban(here.id).unwrap();
+        if silent {
+            // They say it now, knowing nothing.
+            guest.sign_in(n, name, &home.host()).await;
+        }
+        guest.until(|_, m| removed(m)).await;
+        assert_eq!(world.online.guests(), [], "{name} cannot be removed twice");
+        drop((guest, home));
+
+        // Somebody tells them the new code.
+        code = timeout(PATIENCE, world.online.online()).await.unwrap().unwrap();
+        let home = friend(&at, code).await;
+        let mut guest = Client::connect(home.addr).await;
+        guest.sign_in(n, name, &home.host()).await;
+        guest.until(|_, m| removed(m)).await;
+        until("nobody", || world.online.guests().iter().all(|g| g.names().is_empty())).await;
+        drop((guest, home));
+        until("nobody at all", || world.online.guests().is_empty()).await;
+    }
+}
+
 /// Somebody who only looked in has no realm that they would be known by.
 #[tokio::test(flavor = "multi_thread")]
 async fn whoever_looks_in_twice_is_one_guest() {
@@ -1295,7 +1344,10 @@ async fn every_world_has_a_code_of_its_own() {
         (server, why)
     };
     let (copy, why) = refused("Copy", "");
-    assert!(why.contains("Copy.lilypad.key is a copy of"), "{why}");
+    assert!(
+        why.contains("Copy.lilypad.key and ") && why.contains("hold the same key"),
+        "{why}"
+    );
     Client::lobby((LOCAL, copy.port).into(), hello(1, "Ana")).await;
     drop(copy);
     let same = file("Rivers 1.3.lilypad.key");
@@ -1314,6 +1366,24 @@ async fn every_world_has_a_code_of_its_own() {
         std::fs::rename(file(&format!("Rivers 1.2{part}")), file(&format!("Lakes{part}"))).unwrap();
     }
     assert_eq!(Program::start(&file("Lakes"), &address, &[]).code(), one);
+}
+
+/// Containers are given secrets that way. Nothing can be created beside them.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_need_not_be_writable() {
+    let at = lily_server().await;
+    let address = at.address("127.0.0.1").to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let (save, key) = (dir.path().join("world"), dir.path().join("world.lilypad.key"));
+    let code = Program::start(&save, &address, &[]).code();
+    // A folder in the way of the lock, as rights mean nothing to whoever runs tests as root.
+    let secret = dir.path().join("secret");
+    std::fs::copy(key, &secret).unwrap();
+    std::fs::create_dir(dir.path().join("secret.lock")).unwrap();
+    let mut server = Program::start(&save, &address, &[("LILYPAD_IDENTITY", secret.to_str().unwrap())]);
+    assert!(server.says("cannot see whether another server").contains("secret"));
+    assert_eq!(server.code(), code);
 }
 
 /// Releases are built with an address. Whoever does not ask for a code must not find their server talking to somebody.
@@ -1335,9 +1405,17 @@ async fn a_code_has_to_be_asked_for() {
     quiet("", &[("HEARTHMOOR_JOIN_CODE", "false")]).await;
     quiet("off", &[("HEARTHMOOR_JOIN_CODE", "true")]).await;
 
-    let mut server = Program::start(&save, &address, &[("HEARTHMOOR_JOIN_CODE", "true")]);
-    friend(&at, server.code()).await;
-    drop(server);
+    quiet("", &[("HEARTHMOOR_JOIN_CODE", ""), ("HEARTHMOOR_TRUST_PROXY", "")]).await;
+
+    for yes in ["true", "1", "Yes"] {
+        let mut server = Program::start(&save, &address, &[("HEARTHMOOR_JOIN_CODE", yes)]);
+        friend(&at, server.code()).await;
+    }
+    let out = program(&save, &[])
+        .env("HEARTHMOOR_JOIN_CODE", "maybe")
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "neither yes nor no");
 
     // This program was built without an address, unless somebody runs the tests like a release.
     if hm_server::online::built_in().is_none() {

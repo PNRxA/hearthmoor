@@ -3,6 +3,7 @@ extends PanelContainer
 ## The world around the camera, capitals and pings. Click or drag to move, wheel to zoom, right click to ping.
 
 const PING_TIME := 4.0
+const MOST_PINGS := 40
 const NEAR := 4
 
 var side := 190.0
@@ -125,6 +126,8 @@ func _diamond(at: Vector2, r: float, color: Color) -> void:
 
 func _on_ping(from: String, color: int, at: Vector2) -> void:
 	_pings.append({"at": at, "color": Ui.banner(color, 3), "at_time": Time.get_ticks_msec() / 1000.0})
+	if _pings.size() > MOST_PINGS:
+		_pings.pop_front()
 	Sound.play("ping")
 	_hud.notices.push("info", Say.t("{from} points here", {from = from}), Vector2i(at))
 

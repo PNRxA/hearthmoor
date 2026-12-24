@@ -31,6 +31,7 @@ godot --headless --path game --script res://tests/ui.gd      # opens every windo
 godot --headless --path game --script res://tests/pad.gd     # plays with a gamepad, and visits every window by focus alone
 
 scripts/online.sh                                            # two games meet with a code, through a server on this computer
+scripts/flood.sh                                             # a hostile server tries to freeze the game; takes half an hour, so only when it matters
 
 python3 tools/art/build.py                   # draw every atlas, or name some: build.py ui title
 python3 tools/art/check.py                   # is the committed art up to date?

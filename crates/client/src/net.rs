@@ -15,13 +15,20 @@ use std::{
     io,
     net::{Ipv4Addr, SocketAddr},
     path::PathBuf,
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering::SeqCst},
+        mpsc,
+    },
     thread::JoinHandle,
     time::Duration,
 };
 use tokio::{
     net::TcpStream,
-    sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    sync::{
+        Notify,
+        mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel},
+    },
     time::{Instant, sleep, timeout},
 };
 use tokio_tungstenite::{
@@ -54,6 +61,11 @@ const FRIEND_GIVE_UP: Duration = Duration::from_secs(if cfg!(test) { 20 } else {
 const FRIEND_MISSED: Duration = Duration::from_secs(if cfg!(test) { 4 } else { 60 });
 const GONE: &str = mark!("The connection was lost");
 const PART_TIMEOUT: Duration = Duration::from_millis(500);
+/// What may wait for the main thread, in bytes. From there on we stop listening until half of it is dealt with, and a server that never
+/// stops talking is stuck. Ours gives up on a player with 4 MB under way.
+const BACKLOG: usize = if cfg!(test) { 64 * 1024 } else { 32 * 1024 * 1024 };
+/// What a message takes up beyond its bytes on the line, at least. Millions of them may say next to nothing.
+const OVERHEAD: usize = 1024;
 
 pub enum Target {
     Remote(Address),
@@ -92,10 +104,34 @@ pub enum Event {
     Ended(String),
 }
 
+/// What the main thread has not looked at yet.
+#[derive(Default)]
+struct Backlog {
+    bytes: AtomicUsize,
+    /// Half of it is empty again.
+    room: Notify,
+}
+
+impl Backlog {
+    fn is_full(&self) -> bool {
+        self.bytes.load(SeqCst) >= BACKLOG
+    }
+    fn is_long(&self) -> bool {
+        self.bytes.load(SeqCst) >= BACKLOG / 2
+    }
+    fn done(&self, bytes: usize) {
+        let before = self.bytes.fetch_sub(bytes, SeqCst);
+        if before >= BACKLOG / 2 && before - bytes < BACKLOG / 2 {
+            self.room.notify_one();
+        }
+    }
+}
+
 /// Main-thread end of the connection. Dropping it leaves politely; for solo games that waits for the world to be saved.
 pub struct Link {
     to_server: Option<UnboundedSender<ClientMsg>>,
-    events: mpsc::Receiver<Event>,
+    events: mpsc::Receiver<(Event, usize)>,
+    backlog: Arc<Backlog>,
     thread: Option<JoinHandle<()>>,
     /// Dropping waits for the thread to finish.
     wait: bool,
@@ -106,6 +142,11 @@ impl Link {
         let solo = matches!(session.target, Target::Solo { .. });
         let (to_server, outgoing) = unbounded_channel();
         let (events_in, events) = mpsc::channel();
+        let backlog = Arc::<Backlog>::default();
+        let events_in = Events {
+            to_main: events_in,
+            backlog: backlog.clone(),
+        };
         let thread = std::thread::Builder::new()
             .name("hearthmoor-net".into())
             .spawn(move || run(session, outgoing, events_in))
@@ -113,6 +154,7 @@ impl Link {
         Self {
             to_server: Some(to_server),
             events,
+            backlog,
             thread: Some(thread),
             wait: solo,
         }
@@ -127,7 +169,10 @@ impl Link {
 
     pub fn poll(&self) -> Option<Event> {
         match self.events.try_recv() {
-            Ok(e) => Some(e),
+            Ok((e, bytes)) => {
+                self.backlog.done(bytes);
+                Some(e)
+            }
             Err(mpsc::TryRecvError::Empty) => None,
             Err(mpsc::TryRecvError::Disconnected) => Some(Event::Ended(say!("The connection stopped unexpectedly"))),
         }
@@ -148,12 +193,31 @@ impl Drop for Link {
     }
 }
 
-fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::Sender<Event>) {
+/// Where the network thread puts what it hears.
+struct Events {
+    to_main: mpsc::Sender<(Event, usize)>,
+    backlog: Arc<Backlog>,
+}
+
+impl Events {
+    fn emit(&self, event: Event) {
+        self.emit_big(event, 0);
+    }
+    /// For what was this long on the line.
+    fn emit_big(&self, event: Event, bytes: usize) {
+        let bytes = bytes + OVERHEAD;
+        self.backlog.bytes.fetch_add(bytes, SeqCst);
+        // Nobody listening means we are about to be told to stop.
+        let _ = self.to_main.send((event, bytes));
+    }
+}
+
+fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: Events) {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
     let runtime = match runtime {
         Ok(rt) => rt,
         Err(e) => {
-            let _ = events.send(Event::Ended(say!(
+            events.emit(Event::Ended(say!(
                 "Could not start networking: {why}",
                 why = e.to_string()
             )));
@@ -165,11 +229,11 @@ fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::S
         Target::Code(invitation) => (Way::Code(invitation), None),
         Target::Solo { config, open, lapse } => match host(*config, open, lapse) {
             Ok((server, open_at)) => {
-                let _ = events.send(Event::Hosting(server.door(), open_at));
+                events.emit(Event::Hosting(server.door(), open_at));
                 (Way::Address(loopback(server.addr)), Some(server))
             }
             Err(reason) => {
-                let _ = events.send(Event::Ended(reason));
+                events.emit(Event::Ended(reason));
                 return;
             }
         },
@@ -193,7 +257,7 @@ fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: mpsc::S
         server.stop();
     }
     if let Some(reason) = ended {
-        let _ = connection.events.send(Event::Ended(reason));
+        connection.events.emit(Event::Ended(reason));
     }
 }
 
@@ -258,7 +322,7 @@ struct Connection {
     expected: bool,
     hello: Hello,
     outgoing: UnboundedReceiver<ClientMsg>,
-    events: mpsc::Sender<Event>,
+    events: Events,
     /// Enter with `JoinMode::Auto` instead of showing the lobby. True for solo games and when coming back.
     auto_join: bool,
     playing: bool,
@@ -290,7 +354,7 @@ impl Connection {
             if self.playing {
                 self.auto_join = true;
                 (dropped, retry, refusals) = (Instant::now(), FIRST_RETRY, 0);
-                self.emit(Event::Reconnecting(reason));
+                self.events.emit(Event::Reconnecting(reason));
             } else if was_playing {
                 refusals += refused as u32;
                 retry = if self.expected {
@@ -310,11 +374,6 @@ impl Connection {
                 _ = hung_up(&mut self.outgoing) => return None,
             }
         }
-    }
-
-    fn emit(&self, event: Event) {
-        // Nobody listening means we are about to be told to stop.
-        let _ = self.events.send(event);
     }
 
     /// With a code the way to the host can end, and then dialling again is pointless. Lilypad knows why, usually a moment later.
@@ -381,9 +440,17 @@ impl Connection {
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut beats = 0;
         let lost = || End::Lost(known(GONE, &[]));
+        // While the main thread is behind, nothing is read, so silence says nothing about the other side.
+        let mut full = false;
         loop {
+            full |= self.events.backlog.is_full();
             tokio::select! {
-                frame = socket.next() => {
+                _ = self.events.backlog.room.notified(), if full => {
+                    full = self.events.backlog.is_long();
+                    heard = Instant::now();
+                    beats = 0;
+                }
+                frame = socket.next(), if !full => {
                     heard = Instant::now();
                     beats = 0;
                     let bytes = match frame {
@@ -391,6 +458,7 @@ impl Connection {
                         Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return lost(),
                         Some(Ok(_)) => continue,
                     };
+                    let size = bytes.len();
                     let Ok(mut msg) = decode::<ServerMsg>(&bytes) else {
                         return End::Final(say!("This server speaks a different version of Hearthmoor"));
                     };
@@ -407,16 +475,16 @@ impl Connection {
                     match next {
                         Err(reason) => return End::Final(reason),
                         Ok(Next::Ask(parts)) => {
-                            self.emit(Event::Fetching(self.luggage.progress()));
+                            self.events.emit(Event::Fetching(self.luggage.progress()));
                             for p in parts {
-                                if socket.send(Message::binary(encode(&p))).await.is_err() {
+                                if !say(socket, &p).await {
                                     return lost();
                                 }
                             }
                             continue;
                         }
                         Ok(Next::Ready(Some(cargo))) => {
-                            self.emit(Event::Cargo(cargo));
+                            self.events.emit(Event::Cargo(cargo));
                             let Some(lobby) = self.lobby.take() else { continue };
                             msg = lobby;
                         }
@@ -437,15 +505,14 @@ impl Connection {
                         ServerMsg::Lobby(_) if self.auto_join && asked => {}
                         ServerMsg::Lobby(_) if self.auto_join => {
                             asked = true;
-                            let join = encode(&ClientMsg::Join(JoinMode::Auto));
-                            if socket.send(Message::binary(join)).await.is_err() {
+                            if !say(socket, &ClientMsg::Join(JoinMode::Auto)).await {
                                 return lost();
                             }
                         }
                         msg => {
                             in_lobby |= matches!(msg, ServerMsg::Lobby(_));
                             self.playing |= matches!(msg, ServerMsg::Welcome { .. });
-                            self.emit(Event::Msg(msg));
+                            self.events.emit_big(Event::Msg(msg), size);
                         }
                     }
                 }
@@ -453,7 +520,7 @@ impl Connection {
                     // Orders given before a drop mean nothing to the new connection until we are back in.
                     Some(_) if self.auto_join && !self.playing => {}
                     Some(msg) => {
-                        if socket.send(Message::binary(encode(&msg))).await.is_err() {
+                        if !say(socket, &msg).await {
                             return lost();
                         }
                     }
@@ -471,13 +538,22 @@ impl Connection {
                         return End::Final(say!("The server did not send the mods that its world needs"));
                     }
                     let silent = if self.ours { beats > SILENT_BEATS } else { heard.elapsed() > SILENCE };
-                    if silent || socket.send(Message::Ping(Default::default())).await.is_err() {
+                    if silent && !full || !send(socket, Message::Ping(Default::default())).await {
                         return lost();
                     }
                 }
             }
         }
     }
+}
+
+async fn say(socket: &mut Socket, msg: &ClientMsg) -> bool {
+    send(socket, Message::binary(encode(msg))).await
+}
+
+/// Whether it is on its way. Somebody who takes nothing any more must not keep us from leaving.
+async fn send(socket: &mut Socket, msg: Message) -> bool {
+    matches!(timeout(SILENCE, socket.send(msg)).await, Ok(Ok(())))
 }
 
 fn is_map(w: u16, h: u16, start: TilePos) -> bool {
@@ -928,6 +1004,145 @@ pub mod tests {
                 "{refused:?}"
             );
         }
+    }
+
+    /// Its messages wait where they are, instead of in our memory. None is lost, and we can still speak and leave.
+    #[test]
+    fn a_server_that_never_stops_talking_gets_stuck() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let listener = rt.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+        let link = Link::open(session(listener.local_addr().unwrap().port()));
+        let chat = |n: usize| ServerMsg::MapPing {
+            // Cut when it arrives. The sockets are full sooner that way.
+            from: "x".repeat(4000),
+            color: 0,
+            at: Pos::new(n as f32, 0.0),
+        };
+        let talk = async move |peer: &mut Peer, mut n: usize| {
+            while timeout(Duration::from_secs(1), peer.0.feed(Message::binary(encode(&chat(n)))))
+                .await
+                .is_ok()
+            {
+                n += 1;
+                assert!(n < 10_000_000, "never stuck");
+            }
+            n
+        };
+        let (stuck, heard_it) = mpsc::channel();
+        let (go_on, went_on) = tokio::sync::oneshot::channel();
+        let server = rt.spawn(async move {
+            let mut peer = Peer::accept(&listener).await;
+            assert_eq!(peer.recv().await, ClientMsg::Join(JoinMode::Auto));
+            peer.welcome().await;
+            let n = talk(&mut peer, 0).await;
+            stuck.send(n).unwrap();
+            assert_eq!(peer.recv().await, ClientMsg::SetSpeed(1), "heard while nothing is read");
+            went_on.await.unwrap();
+            peer.0.flush().await.unwrap();
+            peer.send(ServerMsg::Pong { nonce: 7 }).await;
+            stuck.send(talk(&mut peer, n).await).unwrap();
+            // What there is left to hear, up to the end.
+            assert_eq!(peer.recv().await, ClientMsg::Leave);
+        });
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Lobby(_))));
+        link.send(ClientMsg::Join(JoinMode::Auto));
+        let most = heard_it.recv_timeout(Duration::from_secs(60)).unwrap();
+        // In between there are the sockets of the system, which hold millions of bytes.
+        let waiting = || link.backlog.bytes.load(SeqCst);
+        assert!((BACKLOG..BACKLOG + 2 * OVERHEAD).contains(&waiting()), "{}", waiting());
+        // Longer than a server may be silent.
+        std::thread::sleep(SILENCE + 2 * HEARTBEAT);
+        link.send(ClientMsg::SetSpeed(1));
+        go_on.send(()).unwrap();
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Welcome { .. })));
+        for i in 0..most {
+            match next(&link) {
+                Event::Msg(ServerMsg::MapPing { at, .. }) => assert_eq!(at.x, i as f32),
+                e => panic!("{e:?} after {i} of {most}"),
+            }
+        }
+        // The one that did not go out in time has gone out since, or not.
+        while !matches!(next(&link), Event::Msg(ServerMsg::Pong { nonce: 7 })) {}
+
+        heard_it.recv_timeout(Duration::from_secs(60)).unwrap();
+        let start = Instant::now();
+        link.close();
+        assert!(start.elapsed() < Duration::from_secs(2), "{:?}", start.elapsed());
+        rt.block_on(server).unwrap();
+    }
+
+    /// The server gives up on us at some point. We hear of it when we get there, and go back.
+    #[test]
+    fn comes_back_after_being_too_slow() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let listener = rt.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+        let link = Link::open(session(listener.local_addr().unwrap().port()));
+        let (gone, is_gone) = mpsc::channel();
+        let server = rt.spawn(async move {
+            let mut peer = Peer::accept(&listener).await;
+            peer.recv().await;
+            peer.welcome().await;
+            let no = || {
+                Message::binary(encode(&ServerMsg::Refused {
+                    reason: "No".repeat(2000),
+                }))
+            };
+            while matches!(timeout(Duration::from_secs(1), peer.0.feed(no())).await, Ok(Ok(()))) {}
+            drop(peer);
+            gone.send(()).unwrap();
+            let mut peer = Peer::accept(&listener).await;
+            assert_eq!(peer.recv().await, ClientMsg::Join(JoinMode::Auto));
+            peer.welcome().await;
+        });
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Lobby(_))));
+        link.send(ClientMsg::Join(JoinMode::NewCiv));
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Welcome { .. })));
+        is_gone.recv_timeout(Duration::from_secs(60)).unwrap();
+        loop {
+            match next(&link) {
+                Event::Msg(ServerMsg::Refused { .. }) => {}
+                Event::Reconnecting(_) => break,
+                e => panic!("{e:?}"),
+            }
+        }
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Welcome { .. })));
+        rt.block_on(server).unwrap();
+    }
+
+    /// A computer that is busy for long is no reason to lose the world. What it has missed by then is not told one by one.
+    #[test]
+    fn an_honest_server_waits_for_a_slow_game() {
+        let server = hm_server::spawn(ServerConfig {
+            bind: (Ipv4Addr::LOCALHOST, 0).into(),
+            ..Default::default()
+        })
+        .unwrap();
+        let link = Link::open(session(server.addr.port()));
+        assert!(matches!(next(&link), Event::Msg(ServerMsg::Lobby(_))));
+        link.send(ClientMsg::Join(JoinMode::Auto));
+        let start = Instant::now();
+        while !link.backlog.is_full() {
+            assert!(start.elapsed() < Duration::from_secs(60), "not much to say");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(SILENCE + 3 * HEARTBEAT);
+        assert!(link.backlog.bytes.load(SeqCst) < BACKLOG + MAX_SERVER_FRAME);
+        // Everything is there, and then it goes on as if nothing had been.
+        link.send(ClientMsg::Chat {
+            channel: ChatChannel::World,
+            text: "Back".into(),
+        });
+        let (mut welcome, mut n) = (0, 0);
+        loop {
+            match next(&link) {
+                Event::Msg(ServerMsg::Welcome { .. }) => welcome += 1,
+                Event::Msg(ServerMsg::Chat { text, .. }) if text == "Back" => break,
+                Event::Msg(_) => n += 1,
+                e => panic!("{e:?}"),
+            }
+        }
+        assert_eq!(welcome, 1);
+        assert!(n < 5_000, "{n} old messages");
     }
 
     #[test]

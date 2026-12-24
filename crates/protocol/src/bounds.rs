@@ -25,9 +25,10 @@ pub const MAX_PLAYERS: usize = 1000;
 /// Lists that have no limit in the simulation, but never come near these.
 const FEW: usize = 8;
 const DOZENS: usize = 64;
-/// As many quarrels and friendships as a realm can have, and more graves than there is room for.
+/// As many quarrels and friendships as a realm can have, and as many graves: those of its own people and of every realm whose land it
+/// has taken.
 const BONDS: usize = 24;
-const GRAVES: usize = 2 * STONES_MOST;
+const GRAVES: usize = MAX_CIVS * STONES_MOST;
 const SOME: usize = 128;
 const MANY: usize = 512;
 /// Stones of realms that have fallen stay.
@@ -55,7 +56,7 @@ pub fn bound(msg: &mut ServerMsg) {
             pack: _,
             part: _,
             bytes,
-        } => bytes.truncate(PACK_PART + 1),
+        } => few(bytes, PACK_PART + 1),
         ServerMsg::CoRulePending { civ: _ } => {}
         ServerMsg::Welcome {
             player: _,
@@ -66,9 +67,9 @@ pub fn bound(msg: &mut ServerMsg) {
             host: _,
             resumed: _,
         } => {}
-        ServerMsg::Tiles(tiles) => tiles.truncate(TILES_PER_FRAME),
+        ServerMsg::Tiles(tiles) => few(tiles, TILES_PER_FRAME),
         // At worst a byte for each tile.
-        ServerMsg::Sight(packed) => packed.truncate(usize::from(MAX_MAP_SIDE).pow(2)),
+        ServerMsg::Sight(packed) => few(packed, usize::from(MAX_MAP_SIDE).pow(2)),
         ServerMsg::Entities {
             tick: _,
             buildings,
@@ -79,11 +80,11 @@ pub fn bound(msg: &mut ServerMsg) {
             pois_gone,
         } => {
             all(buildings, ENTITIES_PER_FRAME);
-            buildings_gone.truncate(IDS);
+            few(buildings_gone, IDS);
             all(units, ENTITIES_PER_FRAME);
-            units_gone.truncate(IDS);
-            pois.truncate(ENTITIES_PER_FRAME);
-            pois_gone.truncate(IDS);
+            few(units_gone, IDS);
+            few(pois, ENTITIES_PER_FRAME);
+            few(pois_gone, IDS);
         }
         ServerMsg::Own(own) => own.bound(),
         ServerMsg::Civs(civs) => {
@@ -116,14 +117,14 @@ pub fn bound(msg: &mut ServerMsg) {
             }
         }
         ServerMsg::Market { prices, history } => {
-            prices.truncate(Resource::COUNT);
-            history.truncate(Resource::COUNT);
-            history.iter_mut().for_each(|h| h.truncate(SOME));
+            few(prices, Resource::COUNT);
+            few(history, Resource::COUNT);
+            history.iter_mut().for_each(|h| few(h, SOME));
         }
         ServerMsg::Notices(notices) => {
             all(notices, SOME);
         }
-        ServerMsg::Fx(fx) => fx.truncate(FX_PER_FRAME),
+        ServerMsg::Fx(fx) => few(fx, FX_PER_FRAME),
         ServerMsg::CommandResult { seq: _, result: _ } => {}
         ServerMsg::Chat {
             from,
@@ -137,7 +138,7 @@ pub fn bound(msg: &mut ServerMsg) {
         ServerMsg::MapPing { from, color: _, at: _ } => player(from),
         ServerMsg::CoRuleRequest { player: _, name } => player(name),
         ServerMsg::Cursors(cursors) => {
-            cursors.truncate(SOME);
+            few(cursors, SOME);
             cursors.iter_mut().for_each(|(_, name, _)| player(name));
         }
         ServerMsg::PlayerList(players) => all(players, MAX_PLAYERS),
@@ -148,7 +149,7 @@ pub fn bound(msg: &mut ServerMsg) {
             nonce: _,
             deed,
             lasting: _,
-        } => deed.truncate(SOME),
+        } => few(deed, SOME),
     }
 }
 
@@ -189,23 +190,32 @@ trait Bound {
     fn bound(&mut self);
 }
 
+/// Room for a million must not stay where only a few are left: the message may have to wait.
+fn few<T>(list: &mut Vec<T>, most: usize) {
+    if list.len() > most {
+        list.truncate(most);
+        list.shrink_to_fit();
+    }
+}
+
 fn all<T: Bound>(list: &mut Vec<T>, most: usize) {
-    list.truncate(most);
+    few(list, most);
     list.iter_mut().for_each(Bound::bound);
 }
 /// The same for lists with the oldest first.
 fn latest<T: Bound>(list: &mut Vec<T>, most: usize) {
     list.drain(..list.len().saturating_sub(most));
+    list.shrink_to_fit();
     all(list, most);
 }
 fn lines(list: &mut Vec<String>, most: usize) {
-    list.truncate(most);
+    few(list, most);
     list.iter_mut().for_each(line);
 }
 fn factors<T>(list: &mut Vec<(String, T)>) {
     // All of them stand in one window, and none has more than a few words.
     let mut left = STORY;
-    list.truncate(DOZENS);
+    few(list, DOZENS);
     for (what, _) in list {
         words(what);
         cut(what, left);
@@ -216,7 +226,7 @@ fn factors<T>(list: &mut Vec<(String, T)>) {
 fn rulers<'a>(realms: impl Iterator<Item = &'a mut Vec<String>>) {
     let mut left = MAX_PLAYERS;
     for names in realms {
-        names.truncate(left);
+        few(names, left);
         left -= names.len();
         names.iter_mut().for_each(player);
     }
@@ -267,15 +277,15 @@ bound! {
         workers: _, workers_wanted: _, priority: _, efficiency: _, progress: _, flows, residents: _, capacity: _, services, missing,
         queue, train_progress: _, rally: _, trouble: _
     } {
-        flows.truncate(Resource::COUNT);
-        services.truncate(Service::COUNT);
-        missing.truncate(Service::COUNT);
-        queue.truncate(DOZENS);
+        few(flows, Resource::COUNT);
+        few(services, Service::COUNT);
+        few(missing, Service::COUNT);
+        few(queue, DOZENS);
     }
     UnitView {
         id: _, kind: _, owner: _, pos: _, hp: _, max_hp: _, activity: _, target: _, stance: _, rank: _, cargo
     } {
-        cargo.truncate(DOZENS);
+        few(cargo, DOZENS);
     }
 
     OwnCiv {
@@ -284,13 +294,13 @@ bound! {
         known, policies, taxes: _, festival_ticks: _, festival_cooldown: _, upkeep: _, score: _, routes, offers, dilemma: _, objectives,
         protected_ticks: _, modifiers, life, faith, agents, trial
     } {
-        stock.truncate(Resource::COUNT);
-        rates.truncate(Resource::COUNT);
+        few(stock, Resource::COUNT);
+        few(rates, Resource::COUNT);
         factors(happiness_factors);
         factors(health_factors);
-        research_queue.truncate(Tech::COUNT);
-        known.truncate(Tech::COUNT);
-        policies.truncate(Policy::COUNT);
+        few(research_queue, Tech::COUNT);
+        few(known, Tech::COUNT);
+        few(policies, Policy::COUNT);
         all(routes, DOZENS);
         all(offers, DOZENS);
         all(objectives, FEW);
@@ -307,8 +317,8 @@ bound! {
         match deal {
             Deal::Peace | Deal::NonAggression | Deal::TradePact | Deal::Alliance => {}
             Deal::Exchange { give, take } => {
-                give.truncate(Resource::COUNT);
-                take.truncate(Resource::COUNT);
+                few(give, Resource::COUNT);
+                few(take, Resource::COUNT);
             }
             Deal::Relic { relic: _, gold: _ } => {}
         }
@@ -329,14 +339,14 @@ bound! {
         trade_pact: _, opinion: _, met: _, wonders, laurels: _, feast: _, faith: _, stance: _
     } {
         words(name);
-        wonders.truncate(BuildingKind::COUNT);
+        few(wonders, BuildingKind::COUNT);
     }
 
     LifeView { governors, candidates, candidates_ticks: _, seats: _, fee: _, towns, saga: _, saga_progress: _, deeds, about } {
         all(governors, DOZENS / 2);
         all(candidates, FEW);
         all(towns, SOME);
-        deeds.truncate(Deed::COUNT);
+        few(deeds, Deed::COUNT);
         words(about);
     }
     GovernorView {
@@ -349,7 +359,7 @@ bound! {
         // Looked up in tables, as are the levels of heroes.
         *rank = (*rank).min(FOCUS_RANKS as u8);
         *hall = (*hall).clamp(1, HALLS.len() as u8);
-        done.truncate(Project::COUNT);
+        few(done, Project::COUNT);
     }
 
     ChronicleView { era: _, past, every: _, lines, events } {
@@ -368,7 +378,7 @@ bound! {
         words(winner_name);
     }
     ChronicleLine { civ: _, skip: _, points } {
-        points.truncate(MAX_POINTS);
+        few(points, MAX_POINTS);
     }
     ChronicleEvent { tick: _, civ: _, kind: _, text: said } {
         story(said);
@@ -384,8 +394,8 @@ bound! {
         words(cradle);
     }
     FlockView { town: _, keeps: _, shares, voices } {
-        shares.truncate(Faith::COUNT);
-        voices.truncate(Faith::COUNT);
+        few(shares, Faith::COUNT);
+        few(voices, Faith::COUNT);
     }
     AgentsView { agents, captives, targets, most: _, fee: _, refusal: _, peace: _ } {
         all(agents, FEW);
@@ -406,14 +416,14 @@ bound! {
         town: _, name, owner: _, odds, risk, factors: why, refusal: _, harm_refusal: _, fresh: _, wait: _
     } {
         words(name);
-        odds.truncate(Mission::COUNT);
-        risk.truncate(Mission::COUNT);
+        few(odds, Mission::COUNT);
+        few(risk, Mission::COUNT);
         factors(why);
     }
 
     NatureView { wildness: _, wind: _, hazards, herds, legends, weathered: _, helped: _ } {
         all(hazards, DOZENS);
-        herds.truncate(MANY);
+        few(herds, MANY);
         all(legends, Legend::COUNT);
     }
     HazardView {
@@ -422,10 +432,10 @@ bound! {
         all(aid, MAX_CIVS);
     }
     AidView { to: _, cost, sent: _ } {
-        cost.truncate(Resource::COUNT);
+        few(cost, Resource::COUNT);
     }
     LegendView { legend: _, fate: _, by: _, seen: _, last: _, walk: _, trail } {
-        trail.truncate(SOME);
+        few(trail, SOME);
     }
 
     FolkView { notables, pins, stones, bonds, gazettes, children: _, elders: _, couples: _, away: _ } {
@@ -443,8 +453,8 @@ bound! {
     }
     NotableView { id: _, name, look: _, age: _, fame, helps, at: _, unit: _, latest, pinned: _ } {
         words(name);
-        fame.truncate(Fame::COUNT);
-        helps.truncate(Fame::COUNT);
+        few(fame, Fame::COUNT);
+        few(helps, Fame::COUNT);
         remark(latest);
     }
     StoneView { id: _, at: _, statue: _, name, look: _, title, words: said, age: _, tick: _, ours: _ } {
@@ -460,7 +470,7 @@ bound! {
     GazetteView { issue: _, tick: _, name, motto, stories, small, register, letter, ads, weather } {
         words(name);
         line(motto);
-        stories.truncate(FEW);
+        few(stories, FEW);
         for (title, story) in stories {
             line(title);
             line(story);
@@ -490,8 +500,8 @@ bound! {
         all(kin, DOZENS);
         all(bonds, DOZENS);
         latest(tale, DOZENS / 2);
-        fame.truncate(Fame::COUNT);
-        helps.truncate(Fame::COUNT);
+        few(fame, Fame::COUNT);
+        few(helps, Fame::COUNT);
     }
     KinView { id: _, name, look: _, age: _, tie: _ } {
         words(name);
@@ -505,8 +515,8 @@ bound! {
     } {
         all(heroes, FEW);
         asking.iter_mut().for_each(Bound::bound);
-        relics.truncate(SOME);
-        shelves.truncate(MANY);
+        few(relics, SOME);
+        few(shelves, MANY);
         all(sites, DOZENS);
         all(ways, DOZENS);
         all(trips, FEW);
@@ -520,7 +530,7 @@ bound! {
     } {
         words(name);
         *level = (*level).min(HERO_LEVELS as u8);
-        knacks.truncate(Knack::COUNT);
+        few(knacks, Knack::COUNT);
         line(story);
     }
     AskingView { person: _, name, look: _, age: _, calling: _, story, fee: _, until: _ } {
@@ -538,7 +548,7 @@ bound! {
         advice: _, pages, haul
     } {
         all(party, FEW);
-        kit.truncate(FEW);
+        few(kit, FEW);
         words(other);
         all(odds, FEW);
         latest(pages, 2 * FEW);
@@ -546,7 +556,7 @@ bound! {
     }
     OddsView { chance: _, who, why } {
         words(who);
-        why.truncate(2 * FEW);
+        few(why, 2 * FEW);
         why.iter_mut().for_each(words);
     }
     TripPage { scene: _, choice: _, won: _, text: said, finds } {
@@ -565,6 +575,6 @@ bound! {
         latest(pages, 2 * FEW);
     }
     PartyView { id: _, civ: _, walk: _, looks } {
-        looks.truncate(FEW);
+        few(looks, FEW);
     }
 }

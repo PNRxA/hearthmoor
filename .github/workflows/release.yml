@@ -35,6 +35,7 @@ env:
   LILYPAD_SERVER: "off"
   # The server that games find each other through, for every game and dedicated server that is released. Everybody may know it. The
   # steps that build them hand it on as LILYPAD_SERVER. A dedicated server only uses it when its owner asks for a code.
+  # platforms.yml has the same address, for the library that it tests.
   BUILT_IN_LILYPAD_SERVER: ${{ vars.LILYPAD_SERVER || 'lilypad.mutablegames.com:5459/jg42sclivfgl5kh2spnekuntmyk4nuqwhruy72ift5ld3fvzrmzq' }}
 
 jobs:

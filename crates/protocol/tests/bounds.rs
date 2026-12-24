@@ -23,9 +23,9 @@ fn no_message_takes_long() {
     let pseudo = Catalog::pseudo();
     let start = Instant::now();
     let mut slowest = (0, String::new());
-    for kind in 0..kinds() {
+    for kind in 0..kinds().len() {
         for shape in SHAPES {
-            let bytes = encode(&flood(kind, *shape));
+            let bytes = encode(&flood_from(kind, *shape, MAX_SERVER_FRAME * 9 / 10, 0));
             assert!(bytes.len() <= MAX_SERVER_FRAME, "{}", bytes.len());
             let mut msg: ServerMsg = decode(&bytes).unwrap();
             let t = Instant::now();

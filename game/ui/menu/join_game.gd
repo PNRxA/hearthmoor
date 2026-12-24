@@ -10,6 +10,7 @@ var _menu: MainMenu
 var _tabs: Segments
 var _pages: Dictionary = {}
 var _code: LineEdit
+var _hide: CheckBox
 var _address: LineEdit
 var _password: LineEdit
 var _ruler: LineEdit
@@ -83,7 +84,8 @@ func _code_page() -> Control:
 	_code.secret = Settings.on("hide_codes")
 	_code.text_changed.connect(_on_code_typed)
 	v.add_child(Form.row(Say.t("Code"), _code, LABEL))
-	v.add_child(OnlineWin.hide_box())
+	_hide = OnlineWin.hide_box("hide_ip_joining")
+	v.add_child(_hide)
 	_list(v, _recent(true))
 	return v
 

@@ -4,6 +4,7 @@ use crate::{
     ServerConfig, Shared, Visitor,
     away::Away,
     kept::{Kept, in_words},
+    locked,
     net::{self, ConnId, Greeting, Outbox, Peer, ToGame, subnet},
     proof::WorldKey,
     save::{Clock, Sessions, Store, TokenHash},
@@ -207,8 +208,7 @@ pub struct Game {
     /// When a guest last found that there is no room for another realm.
     no_room: Option<Instant>,
     seen: HashMap<IpAddr, Known>,
-    /// Guests the host has removed, by their keys and where they came from.
-    banished: HashSet<TokenHash>,
+    /// Where guests came from whom the host has removed. Their keys are in [`Shared::banished`].
     banished_from: HashSet<IpAddr>,
     /// As chosen by the player; see [`Game::speed`].
     chosen_speed: u8,
@@ -340,7 +340,6 @@ impl Game {
             claims_by_code: VecDeque::new(),
             no_room: None,
             seen: HashMap::new(),
-            banished: HashSet::new(),
             banished_from: HashSet::new(),
             chosen_speed: 1,
             players_changed: false,
@@ -744,7 +743,7 @@ impl Game {
             });
         }
         guests.sort();
-        *self.shared.guests.lock().unwrap_or_else(|e| e.into_inner()) = guests;
+        *locked(&self.shared.guests) = guests;
     }
 
     // ---- who is who ----
@@ -1018,7 +1017,13 @@ impl Game {
         if new && !too_many {
             known.keys.push(hello.token);
         }
-        if self.banished.contains(&hello.token) || self.banished_from.contains(&ip) {
+        if self.banished_from.contains(&ip) {
+            // Removed before they had said who they are, or under another key. This one gets in no more either.
+            self.banish(ip);
+            self.show_out(hello);
+            return false;
+        }
+        if locked(&self.shared.banished).contains(&hello.token) {
             self.show_out(hello);
             return false;
         }
@@ -1032,8 +1037,7 @@ impl Game {
 
     fn show_out(&self, hello: &Greeting) {
         hello.out.goodbye(&known(REMOVED, &[]));
-        let mut unwelcome = self.shared.unwelcome.lock().unwrap_or_else(|e| e.into_inner());
-        unwelcome.push((hello.peer.ip, Instant::now().into_std()));
+        locked(&self.shared.unwelcome).push((hello.peer.ip, Instant::now().into_std()));
     }
 
     /// The host has removed this guest. Holds for every key they have shown, wherever else it turns up.
@@ -1041,7 +1045,7 @@ impl Game {
         let ip = subnet(ip);
         self.banished_from.insert(ip);
         for key in self.seen.remove(&ip).map(|k| k.keys).unwrap_or_default() {
-            self.banished.insert(key);
+            locked(&self.shared.banished).insert(key);
             let theirs = |c: &Conn| c.hello.peer.guest && c.hello.token == key;
             let conns: Vec<ConnId> = self
                 .conns
@@ -1851,6 +1855,7 @@ mod tests {
             guest_seats: 4.into(),
             guests: Default::default(),
             unwelcome: Default::default(),
+            banished: Default::default(),
         };
         Game::new(&cfg, Arc::new(shared)).unwrap()
     }
