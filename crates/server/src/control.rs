@@ -7,7 +7,7 @@
 use crate::{
     in_english,
     net::random,
-    online::{Dedicated, Guest, HostStatus, NotRemoved, Online, Route},
+    online::{Dedicated, Guest, HostStatus, NotRemoved, Online, Route, why},
     save::with_suffix,
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -243,7 +243,9 @@ async fn reply(server: &Dedicated, question: &Question) -> Result<String> {
 fn list(online: &Online) -> String {
     let code = match (online.status(), online.code()) {
         (HostStatus::Online, Some(code)) => format!("Friends can join with the code {code}."),
-        (HostStatus::Retrying(e) | HostStatus::Failed(e), _) => format!("Nobody new can join with the code: {e}"),
+        (HostStatus::Retrying(e) | HostStatus::Failed(e), _) => {
+            format!("Nobody new can join with the code: {}", why(&e))
+        }
         _ => "Going online.".into(),
     };
     let guests = online.guests();

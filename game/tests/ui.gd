@@ -470,6 +470,16 @@ func _joining(at := "") -> void:
 		_check(win._tabs.selected == ("code" if ready else "address") and win._tabs.button("code").disabled != ready, "joining with a code" + at)
 		_whole(win, "join game" + at)
 		if ready:
+			# As it is behind the news about connecting, with a host who hides everybody.
+			win.set_process(false)
+			win._hidden.text = _said("This host hides everyone's IP address.")
+			win._hidden.visible = true
+			await _frames(2)
+			_whole(win, "join game, hidden" + at)
+			win.set_process(true)
+			await _frames(2)
+			_check(not win._hidden.visible and not win._hide.disabled, "without such a host the choice is ours" + at)
+		if ready:
 			win._tabs._pick("address")
 			await _frames(3)
 			_whole(win, "join game by address" + at)
@@ -486,6 +496,13 @@ func _joining(at := "") -> void:
 				await _frames(4)
 				_check(_says(win, "IP address").size() == 2 and _says(win, "UPnP").size() == 1, "%s tells what hosting gives away, with a way out" % path + at)
 				_whole(win, "%s, online" % path + at)
+				var hide: CheckBox = online.find_children("*", "CheckBox", true, false).back()
+				_check(_says(win, _said("Your friends' addresses are hidden too.")).is_empty(), "nobody is hidden unasked" + at)
+				hide.button_pressed = true
+				await _frames(4)
+				_check(_says(win, _said("Your friends' addresses are hidden too.")).size() == 1, "%s says whom the choice hides" % path + at)
+				_whole(win, "%s, hidden" % path + at)
+				hide.button_pressed = false
 	OS.set_environment("LILYPAD_SERVER", NOWHERE)
 	if at.is_empty():
 		await _codes()
@@ -614,6 +631,7 @@ func _hosting() -> void:
 	var guests: Array = [guest.call("a", ["Agnes"], "direct", 23), guest.call("b", ["Bartholomew the Third", "Cuthbert"], "relayed", 1234), guest.call("c", [], "direct", 0), guest.call("d", ["Dorothea", "Cuthbert"], "direct", 9)]
 	var old := "The online server is too old to give out a new code."
 	var gone := "The online server can't be reached at the moment."
+	var bare := "The online server needs an update before it can hide IP addresses, so nobody can join yet. It works without that: stop hosting, leave \"Hide my IP address (slower)\" out and host again."
 	# Windows would still be on their way to their places.
 	settings.put("reduced_motion", true)
 	for screen: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 768), Vector2i(960, 540)]:
@@ -636,7 +654,7 @@ func _hosting() -> void:
 			win.ask = func() -> Dictionary: return state
 			main._hud.open_window(win)
 			for s: Array in [["off", "", "", []], ["starting", "", "", []], ["online", "7K3M-QX9D", "", []], ["online", "7K3M-QX9D", "", guests],
-					["retrying", "7K3M-QX9D", gone, guests], ["retrying", "", gone, []], ["failed", "", old, []]]:
+					["retrying", "7K3M-QX9D", gone, guests], ["retrying", "", gone, []], ["retrying", "", bare, []], ["failed", "", old, []]]:
 				state.merge({"status": s[0], "code": s[1], "reason": s[2], "open": s[0] != "off", "hidden": s[3].is_empty(), "guests": s[3]}, true)
 				win._say(old if s[3].size() > 0 else "", s[3].size() > 0)
 				win._refresh()
@@ -667,7 +685,7 @@ func _covered() -> void:
 		return w
 	var win: Control = open.call()
 	await _frames(3)
-	_check(win._code.text == "7K3M-QX9D" and win._privacy.text.contains("can find out your IP address"), "the code is there to be read, and so is what guests learn")
+	_check(win._code.text == "7K3M-QX9D" and win._privacy.text.contains("can find out each other's IP address"), "the code is there to be read, and so is what guests learn")
 	var row: Control = win._rows["nobody"][0]
 	win._refresh()
 	await _frames(2)

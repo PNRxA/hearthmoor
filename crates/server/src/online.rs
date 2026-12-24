@@ -435,11 +435,21 @@ impl Online {
     }
 }
 
+/// What is wrong, for the owner of a dedicated server.
+pub(crate) fn why(e: &Error) -> String {
+    match e {
+        Error::ServerCannotHide => format!("{e} It works without --hide-addresses (HEARTHMOOR_HIDE_ADDRESSES)."),
+        e => e.to_string(),
+    }
+}
+
 /// A dedicated server that friends can join with a code. The code stays the same until its owner wants another one.
 pub struct Dedicated {
     lily: Arc<Lilypad>,
     door: GuestDoor,
     identity: PathBuf,
+    /// Nobody who comes with the code learns anybody's address, nor do we learn theirs.
+    relay_only: bool,
     /// Two servers with one key would have one code, and friends would end up in either.
     _lock: Option<Lock>,
     now: Mutex<Option<Arc<Online>>>,
@@ -452,6 +462,7 @@ impl Dedicated {
         identity: PathBuf,
         max_players: u32,
         seats: u32,
+        relay_only: bool,
     ) -> Result<Arc<Self>> {
         let lily = Arc::new(lilypad(address)?);
         if let Some(dir) = identity.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -481,11 +492,12 @@ impl Dedicated {
             );
         }
         let door = GuestDoor::open(server.door(), lily.clone(), max_players, seats, true)?;
-        let online = door.host(false, Some(identity.clone()));
+        let online = door.host(relay_only, Some(identity.clone()));
         Ok(Arc::new(Self {
             lily,
             door,
             identity,
+            relay_only,
             _lock: lock,
             now: Mutex::new(Some(Arc::new(online))),
         }))
@@ -509,7 +521,7 @@ impl Dedicated {
         if let Some(online) = now.take() {
             online.close(&say!("This server has another code now. Ask its owner for it."));
         }
-        let online = Arc::new(self.door.host(false, Some(self.identity.clone())));
+        let online = Arc::new(self.door.host(self.relay_only, Some(self.identity.clone())));
         *now = Some(online.clone());
         Ok(online)
     }
@@ -523,9 +535,9 @@ impl Dedicated {
                 match &news {
                     (HostStatus::Online, Some(code)) => tracing::info!("friends can join with the code {code}"),
                     (HostStatus::Retrying(e), _) => {
-                        tracing::warn!("nobody new can join with the code right now, trying again: {e}")
+                        tracing::warn!("nobody new can join with the code right now, trying again: {}", why(e))
                     }
-                    (HostStatus::Failed(e), _) => tracing::error!("nobody can join with a code: {e}"),
+                    (HostStatus::Failed(e), _) => tracing::error!("nobody can join with a code: {}", why(e)),
                     _ => {}
                 }
                 last = news;

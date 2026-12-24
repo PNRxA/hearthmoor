@@ -392,8 +392,9 @@ impl GameClient {
         self.desk.stop();
     }
 
-    /// How hosting online is going: `{status, code, reason, open, hidden, guests}`. `hidden` says whether our address is kept from
-    /// guests. A guest is `{id, players, route, ping_ms, gone}` with `{name, realm}` for each player, `realm` being "" at the door.
+    /// How hosting online is going: `{status, code, reason, open, hidden, guests}`. `hidden` says whether our address and those
+    /// of the guests are kept from each other. A guest is `{id, players, route, ping_ms, gone}` with `{name, realm}` for each player,
+    /// `realm` being "" at the door.
     /// `gone` is for those who have left lately and can still be removed.
     #[func]
     fn online(&self) -> VarDictionary {
@@ -404,7 +405,7 @@ impl GameClient {
             HostStatus::Starting => ("starting", String::new()),
             HostStatus::Online => ("online", String::new()),
             HostStatus::Retrying(e) => ("retrying", online::said_while_trying(&e)),
-            HostStatus::Failed(e) => ("failed", e.to_string()),
+            HostStatus::Failed(e) => ("failed", online::said(&e)),
         };
         let guests = o.guests();
         let guests = guests.iter().map(|g| {
@@ -461,7 +462,8 @@ impl GameClient {
         dict::dict_of! { "removed": removed, "trouble": done.unwrap_or_else(|e| e) }
     }
 
-    /// How we are connected to the world we are in: `{way, code, host, lasting, route, ping_ms}`. `way` is "own", "address", "code" or "".
+    /// How we are connected to the world we are in: `{way, code, host, host_hides, lasting, route, ping_ms}`. `way` is "own",
+    /// "address", "code" or "". `host_hides` says that the host hides everyone's address, which is known before we connect to them.
     /// `route` is "direct", "relayed", or "" while it is not known.
     #[func]
     fn connection(&self) -> VarDictionary {
@@ -480,6 +482,7 @@ impl GameClient {
             "way": way,
             "code": i.map(|i| i.code()).unwrap_or_default(),
             "host": i.and_then(|i| i.host()).unwrap_or_default(),
+            "host_hides": i.is_some_and(|i| i.host_hides()),
             "lasting": i.is_some_and(|i| i.is_lasting()),
             "route": route,
             "ping_ms": ping,

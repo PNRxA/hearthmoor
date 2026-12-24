@@ -1041,8 +1041,12 @@ pub mod tests {
             peer.0.flush().await.unwrap();
             peer.send(ServerMsg::Pong { nonce: 7 }).await;
             stuck.send(talk(&mut peer, n).await).unwrap();
-            // What there is left to hear, up to the end.
-            assert_eq!(peer.recv().await, ClientMsg::Leave);
+            // The goodbye, unless the system throws it away: we hang up on a line that is full of what we have not read.
+            while let Some(Ok(m)) = peer.0.next().await {
+                if let Message::Binary(b) = m {
+                    assert_eq!(decode::<ClientMsg>(&b).unwrap(), ClientMsg::Leave);
+                }
+            }
         });
         assert!(matches!(next(&link), Event::Msg(ServerMsg::Lobby(_))));
         link.send(ClientMsg::Join(JoinMode::Auto));

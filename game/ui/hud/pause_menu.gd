@@ -87,7 +87,8 @@ func _offer_online(v: Control) -> void:
 
 func _show_way() -> void:
 	var c: Dictionary = Game.connection()
-	_way.text = OnlineWin.way_text(str(c["route"]), int(c["ping_ms"]))
+	var hidden := OnlineWin.host_hides()
+	_way.text = OnlineWin.way_text(str(c["route"]), int(c["ping_ms"])) + ("" if hidden.is_empty() else "\n" + hidden)
 
 
 func _entry(text: String, icon_id: String, action: Callable, variation := "") -> Button:

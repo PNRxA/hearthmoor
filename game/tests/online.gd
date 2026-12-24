@@ -103,6 +103,35 @@ func _host() -> void:
 	_check(_players() == ["Ana"], "nobody has slipped back in")
 	main._leave()
 	await _frames(3)
+
+	# On the third day Ana hides everybody.
+	var settings: Node = root.get_node("Settings")
+	settings.put("hide_ip_hosting", true)
+	main._start_solo(SAVE, {"online": true})
+	_check(await _until(func() -> bool: return main._hud != null and game.online().status == "online"), "the world is online once more")
+	win = main._hud._windows.back()
+	_check(game.online().hidden and win._privacy.text.begins_with("You and your guests cannot find out"), "and says that it hides everybody: %s" % win._privacy.text)
+	_leave_note("third_day", str(game.online().code))
+	_check(await _until(func() -> bool: return _players() == ["Ana", "Bob"]), "Bob may come in again")
+	await _read_note("bob_was_hidden")
+	_check(game.online().guests.all(func(guest: Dictionary) -> bool: return guest.route == "relayed"), "and never had a direct way: %s" % [game.online().guests])
+	main._leave()
+	await _frames(3)
+
+	# There is no hiding with an old Lilypad server, and no code that would promise it.
+	OS.set_environment("LILYPAD_SERVER", FileAccess.get_file_as_string(dir + "/old_address").strip_edges())
+	main._start_solo(SAVE, {"online": true})
+	_check(await _until(func() -> bool: return main._hud != null and game.online().status == "retrying"), "an old server cannot hide us")
+	win = main._hud._windows.back()
+	win._refresh()
+	_check(win._state.text.contains("needs an update") and win._state.text.contains("stop hosting") and not win._code_row.visible, "which is said, with a way out: %s" % win._state.text)
+	win._stop.pressed.emit()
+	for box: CheckBox in win._hide.find_children("*", "CheckBox", true, false):
+		box.button_pressed = false
+	win._go.pressed.emit()
+	_check(await _until(func() -> bool: return game.online().status == "online" and not str(game.online().code).is_empty()), "without hiding it works: %s" % game.online())
+	main._leave()
+	await _frames(3)
 	game.delete_save(SAVE)
 
 
@@ -125,7 +154,8 @@ func _guest() -> void:
 	main._hud.open_menu()
 	await _frames(3)
 	var said: String = main._hud._windows.back()._way.text
-	_check(said.begins_with("Connected directly, "), "the menu says it: %s" % said)
+	_check(said.begins_with("Connected directly, ") and not said.contains("hides"), "the menu says it: %s" % said)
+	_check(_udp_sockets() > 0 or OS.get_name() != "Linux", "the way there has sockets of its own: %d" % _udp_sockets())
 	main._hud._close_all()
 	var civ: int = game.my_civ()
 	var heard := [false]
@@ -175,6 +205,8 @@ func _guest() -> void:
 	_dismiss()
 	_leave_note("bob_is_done", "")
 
+	await _hidden_by_host()
+
 	# Hosting is another matter.
 	main._start_solo("Bob's", {"new": true, "seed": 7, "size": 128, "ai_civs": 0, "raiders": false, "open": false, "online": true})
 	_check(await _until(func() -> bool: return main._hud != null and game.online().status == "online"), "we host as well")
@@ -182,6 +214,68 @@ func _guest() -> void:
 	main._leave()
 	await _frames(3)
 	game.delete_save("Bob's")
+
+
+## Ana hides everybody, and nobody has asked us. We must not have an address to give away at any moment.
+func _hidden_by_host() -> void:
+	var settings: Node = root.get_node("Settings")
+	var code: String = await _read_note("third_day")
+	_check(await _until(func() -> bool: return _udp_sockets() <= 0), "nothing is left of the days before")
+	await _join(code)
+	# What was seen on the way: sockets, words over the menu, and the box behind them.
+	var seen := [0, false, false]
+	var look := func() -> void:
+		seen[0] = maxi(seen[0], _udp_sockets())
+		if main._overlay.visible and main._overlay._hidden.visible:
+			seen[1] = main._overlay._hidden.text == "This host hides everyone's IP address."
+		if main._menu != null and main._menu._win != null and main._menu._win._hide.disabled:
+			seen[2] = main._menu._win._hide.button_pressed and main._menu._win._hidden.visible
+	process_frame.connect(look)
+	_check(await _until(func() -> bool: return main._lobby != null), "the third day has a lobby")
+	await _frames(3)
+	_check(main._lobby.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == "This host hides everyone's IP address."), "which says that everybody is hidden")
+	main._lobby.chosen.emit("new", -1)
+	_check(await _until(func() -> bool: return main._hud != null and game.connection().route == "relayed"), "the way is a relay")
+	await create_timer(4.0).timeout
+	_check(game.connection().route == "relayed" and game.connection().host_hides, "and stays one: %s" % game.connection())
+	process_frame.disconnect(look)
+	_check(seen[0] <= 0, "there was never a socket that has an address: %d" % seen[0])
+	_check(seen[1], "it was said while connecting")
+	_check(seen[2], "with the box ticked and locked")
+	_check(not settings.on("hide_ip_joining") and not main._hidden, "but our own choice is what it was")
+	main._hud.open_menu()
+	await _frames(3)
+	var said: String = main._hud._windows.back()._way.text
+	_check(said.begins_with("Connected through a relay, ") and said.ends_with("\nThis host hides everyone's IP address."), "the menu says it: %s" % said)
+	main._hud._close_all()
+	_leave_note("bob_was_hidden", "")
+	_check(await _until(func() -> bool: return main._notice != null), "Ana goes home")
+	_dismiss()
+	await _frames(3)
+	main._menu.open_join()
+	await _frames(3)
+	var win: Control = main._menu._win
+	_check(not win._hide.disabled and not win._hide.button_pressed and not win._hidden.visible, "and the next time it is up to us again")
+	main._menu.close_window()
+
+
+## How many UDP sockets this game has, or -1 where that cannot be seen. Without any there is no address that Lilypad could tell others.
+func _udp_sockets() -> int:
+	var fds := DirAccess.open("/proc/self/fd")
+	if fds == null:
+		return -1
+	var all := {}
+	for file: String in ["udp", "udp6"]:
+		var f := FileAccess.open("/proc/self/net/" + file, FileAccess.READ)
+		while f != null and not f.eof_reached():
+			var parts := f.get_line().split(" ", false)
+			if parts.size() > 9:
+				all["socket:[%s]" % parts[9]] = true
+	var n := 0
+	for i in 1024:
+		if all.has(fds.read_link("/proc/self/fd/%d" % i)):
+			n += 1
+	return n
 
 
 ## As a player would, except for the letters: those are in pad.gd.

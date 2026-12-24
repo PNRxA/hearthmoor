@@ -34,6 +34,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
 iroh-base = "1.7"
-lilypad-server = { git = "https://github.com/PNRxA/lilypad", tag = "v0.1.4" }
+lilypad-server = { git = "https://github.com/PNRxA/lilypad", tag = "v0.1.5" }
+# The last one that cannot hide the addresses of guests. There may still be some of them.
+lilypad-server-old = { package = "lilypad-server", git = "https://github.com/PNRxA/lilypad", tag = "v0.1.4" }
 tempfile = "3"
 rand = "0.10"

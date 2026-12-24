@@ -41,6 +41,10 @@ func build() -> void:
 		Ui.tip(with, "\n".join(facts))
 		text.add_child(with)
 	text.add_child(Ui.label(Say.t("Players here now: {players} of {max_players}", {players = int(_info.get("players", 0)), max_players = int(_info.get("max_players", 0))}), "Muted"))
+	# The first place with time to read it.
+	var hidden := OnlineWin.host_hides()
+	if not hidden.is_empty():
+		text.add_child(Ui.para(hidden, "Muted"))
 	head.add_child(text)
 	var fresh := Ui.button(Say.t("Found a new realm"), "" if not mine.is_empty() else "flag", _choose.bind("new", -1), "" if not mine.is_empty() else "PrimaryButton")
 	fresh.icon = null

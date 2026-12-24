@@ -50,6 +50,10 @@ struct Args {
     /// this program was built with, unless --lilypad-server names another
     #[arg(long, env = "HEARTHMOOR_JOIN_CODE", value_parser = yes_or_no)]
     join_code: bool,
+    /// Hide the IP addresses of this server and of everybody who joins with the code from each other. Everything goes through the
+    /// Lilypad server then, which is slower. Players who join by address are not affected
+    #[arg(long, env = "HEARTHMOOR_HIDE_ADDRESSES", value_parser = yes_or_no)]
+    hide_addresses: bool,
     /// Address of a Lilypad server of your own, of the form host:port/key. Friends can then join with a code through it. "off" means no
     /// code, also with --join-code
     #[arg(long, env = "LILYPAD_SERVER")]
@@ -270,11 +274,18 @@ fn main() -> Result<()> {
     let server = spawn_with(cfg, tuning).map_err(|e| anyhow::anyhow!(in_english(&e)))?;
     // Whatever becomes of this, the ordinary port is open.
     let dedicated = lilypad.as_deref().and_then(|address| {
-        Dedicated::start(&server, address, identity, max_players, guest_seats)
-            .inspect_err(
-                |e| tracing::error!(target: "hm_server::online", "cannot offer a code to join with: {}", in_english(e)),
-            )
-            .ok()
+        Dedicated::start(
+            &server,
+            address,
+            identity,
+            max_players,
+            guest_seats,
+            args.hide_addresses,
+        )
+        .inspect_err(
+            |e| tracing::error!(target: "hm_server::online", "cannot offer a code to join with: {}", in_english(e)),
+        )
+        .ok()
     });
     if let Some(d) = dedicated.clone() {
         rt.spawn(d.clone().report());

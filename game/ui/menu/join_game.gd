@@ -11,6 +11,8 @@ var _tabs: Segments
 var _pages: Dictionary = {}
 var _code: LineEdit
 var _hide: CheckBox
+## Under it, when it is not ours to choose.
+var _hidden: Label
 var _address: LineEdit
 var _password: LineEdit
 var _ruler: LineEdit
@@ -84,10 +86,24 @@ func _code_page() -> Control:
 	_code.secret = Settings.on("hide_codes")
 	_code.text_changed.connect(_on_code_typed)
 	v.add_child(Form.row(Say.t("Code"), _code, LABEL))
-	_hide = OnlineWin.hide_box("hide_ip_joining")
-	v.add_child(_hide)
+	_hide = OnlineWin.hide_mine()
+	_hidden = Ui.para("", "Muted")
+	_hidden.visible = false
+	v.add_child(Ui.vbox(0, [_hide, _hidden]))
 	_list(v, _recent(true))
 	return v
+
+
+## The window stays behind the news about connecting until the lobby is there. A host who hides everyone's address decides that for us as
+## well, but for this one time: our own choice stays as it is, and is back if nothing comes of it.
+func _process(_delta: float) -> void:
+	var text := OnlineWin.host_hides()
+	if text == _hidden.text:
+		return
+	_hidden.text = text
+	_hidden.visible = not text.is_empty()
+	_hide.disabled = _hidden.visible
+	_hide.set_pressed_no_signal(_hidden.visible or Settings.on("hide_ip_joining"))
 
 
 ## Finds the code in a message that has been pasted.

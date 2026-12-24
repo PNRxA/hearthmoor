@@ -1237,6 +1237,7 @@ fn program(save: &std::path::Path, args: &[&str]) -> std::process::Command {
     let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_hearthmoor-server"));
     c.args(args).arg("--save").arg(save).env("NO_COLOR", "1");
     c.env_remove("LILYPAD_SERVER").env_remove("HEARTHMOOR_JOIN_CODE");
+    c.env_remove("HEARTHMOOR_HIDE_ADDRESSES");
     c
 }
 
@@ -1306,6 +1307,104 @@ async fn a_dedicated_server_keeps_its_code() {
         server.says("listening on");
         Client::lobby((LOCAL, server.port).into(), hello(1, "Ana")).await;
     }
+}
+
+/// How many UDP sockets a program has. Without any it has no address to tell others.
+#[cfg(target_os = "linux")]
+fn udp_sockets(pid: u32) -> usize {
+    let of = |file: &str| std::fs::read_to_string(format!("/proc/{pid}/net/{file}")).unwrap_or_default();
+    let all = of("udp") + &of("udp6");
+    let all: Vec<&str> = all.lines().filter_map(|l| l.split_whitespace().nth(9)).collect();
+    let open = std::fs::read_dir(format!("/proc/{pid}/fd")).unwrap();
+    let open = open.filter_map(|fd| Some(std::fs::read_link(fd.ok()?.path()).ok()?.to_string_lossy().into_owned()));
+    open.filter(|to| {
+        let inode = to.strip_prefix("socket:[").and_then(|t| t.strip_suffix(']'));
+        inode.is_some_and(|i| all.contains(&i))
+    })
+    .count()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dedicated_server_can_hide_everybody() {
+    let at = lily_server().await;
+    let address = at.address("127.0.0.1").to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let save = dir.path().join("world.hearth");
+    for hides in [false, true] {
+        let env = [("HEARTHMOOR_HIDE_ADDRESSES", if hides { "true" } else { "" })];
+        let mut server = Program::start(&save, &address, &env);
+        let code = server.code();
+        // Bob has chosen nothing.
+        let home = friend(&at, &code).await;
+        assert_eq!(home.joining.relay_only(), Some(hides));
+        let mut bob = home.enter(2, "Bob").await;
+        bob.join(JoinMode::Auto).await;
+        let route = || match home.joining.status() {
+            JoinStatus::Connected { route, .. } => route,
+            other => panic!("{other:?}"),
+        };
+        if hides {
+            // Long enough to have found a direct way, if there were one.
+            bob.watch(Duration::from_secs(4)).await;
+            assert_eq!(route(), Route::Relayed);
+        } else {
+            until("a direct route", || route() == Route::Direct).await;
+        }
+        #[cfg(target_os = "linux")]
+        assert_eq!(udp_sockets(server.child.0.id()) == 0, hides);
+    }
+
+    // The same after a new code.
+    let mut server = Program::start(&save, &address, &[("HEARTHMOOR_HIDE_ADDRESSES", "1")]);
+    let old = server.code();
+    let done = tokio::task::block_in_place(|| program(&save, &["--new-code"]).output().unwrap());
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    let new = server.code();
+    assert_ne!(old, new);
+    assert_eq!(friend(&at, &new).await.joining.relay_only(), Some(true));
+}
+
+/// Rather no code than one that promises too much.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_lilypad_server_cannot_hide_anybody() {
+    let mut old = None;
+    for _ in 0..20 {
+        let config = lilypad_server_old::Config::new((LOCAL, 0).into(), SecretKey::from_bytes(&[5; 32]));
+        old = lilypad_server_old::Server::start(config).await.ok();
+        if old.is_some() {
+            break;
+        }
+    }
+    let at = old.expect("a free port");
+    let address = at.address("127.0.0.1").to_string();
+    let dir = tempfile::tempdir().unwrap();
+    let save = dir.path().join("world.hearth");
+    let mut server = Program::start(&save, &address, &[("HEARTHMOOR_HIDE_ADDRESSES", "true")]);
+    let why = server.says("nobody new can join");
+    assert!(
+        why.contains("needs an update") && why.contains("HEARTHMOOR_HIDE_ADDRESSES"),
+        "{why}"
+    );
+    let list = tokio::task::block_in_place(|| program(&save, &["--guests"]).output().unwrap());
+    let list = String::from_utf8_lossy(&list.stdout).into_owned();
+    assert!(
+        list.contains("needs an update") && list.contains("--hide-addresses"),
+        "{list}"
+    );
+    Client::lobby((LOCAL, server.port).into(), hello(1, "Ana")).await;
+    drop(server);
+
+    let mut server = Program::start(&save, &address, &[]);
+    let code = server.code();
+    let bob = Lilypad::new(Config {
+        server: address.parse().unwrap(),
+        game: "hearthmoor".into(),
+        version: PROTOCOL_VERSION.to_string(),
+    })
+    .unwrap();
+    let joining = bob.join(&code, JoinOptions::default()).unwrap();
+    timeout(PATIENCE, joining.connected()).await.unwrap().unwrap();
+    assert_eq!(joining.relay_only(), Some(false));
 }
 
 /// Several worlds in one folder have a code each, and friends end up in the right one.

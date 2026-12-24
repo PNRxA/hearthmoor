@@ -409,9 +409,13 @@ hosted from the game have no file and get another code each time.
 
 **Addresses and routers.** Two players who meet learn each other's addresses, and the Lilypad server sees everybody's. Lilypad also asks
 the router for a port (UPnP, NAT-PMP, PCP), which we leave on, because it often makes the difference between a direct way and a relay.
-With "Hide my IP address" (`relay_only`) nobody but the Lilypad server learns our address, and no router is asked. It does nothing for the
-address of the other side, whose game goes on sending it. Hosting and joining have a setting each (`hide_ip_hosting`, `hide_ip_joining`),
-in the window where one does it (`OnlineWin.hide_box`). Whoever goes back to a world does so as they joined it.
+With "Hide my IP address" (`relay_only`) everything goes through that server and no router is asked. If a guest chooses it, the host does
+not learn their address; the host's own goes on being sent. If the host does, or a dedicated server has `--hide-addresses`, it goes for
+everybody who joins: Lilypad tells the guest's side before it connects to anything (`Invitation::host_hides`), and guests or Lilypad
+servers from before 0.1.5 are refused. A host whose Lilypad server is that old gets no code but `Error::ServerCannotHide`. Hosting and
+joining have a setting each (`hide_ip_hosting`, `hide_ip_joining`), in the window where one does it (`OnlineWin.hide_box`). What the host has
+decided is shown while connecting, in the lobby and in the menu of the game, and never becomes the guest's own setting. Whoever goes
+back to a world does so as they joined it.
 
 **The last word.** Whoever is removed, refused or left behind by a server that stops has to hear why, and whether to come back, even if
 their game was stuck or their line is slow. Once a socket is closed on one side, the first word from the other makes the systems throw away what
@@ -549,7 +553,7 @@ Methods
   hide_ip:bool` once the world is there. `stop_online()` cuts off the guests who came with the code
 - `online() -> Dictionary` `{status: "off|starting|online|retrying|failed", code, reason, open, hidden, guests:[{id, players: [{name, realm}],
   route: "direct|relayed", ping_ms, gone}]}`, cheap enough to ask often. `gone` are those who left in the last ten minutes. `reason` is a sentence for players. `players` has everybody who plays on that
-  computer, or nobody yet; `realm` is "" while they are still in the lobby. `hidden` says whether guests can find out our address.
+  computer, or nobody yet; `realm` is "" while they are still in the lobby. `hidden` says whether we and our guests cannot find out each other's address.
   Losing the way to the Lilypad server and finding it again also comes as a `notice`
 - `set_online_open(open: bool)` whether anybody new may come in; `remove_guest(id: String) -> Dictionary` changes the code and removes the
   guest for as long as the world is open, also one who is `gone`. Returns `{removed: bool, trouble: String}`: if the code could not be
@@ -557,8 +561,9 @@ Methods
 - `join_code(code: String, password: String, hide_ip: bool)` looks for the world with this code. `code_state() -> String` after the
   end: "removed" by the host, "spent" if they have closed the world and get another code next time, "wrong" if it cannot be a code, or ""
 - `find_code(text: String) -> String` the code in a message that somebody has sent, or ""
-- `connection() -> Dictionary` `{way: "own|address|code" or "", code, host, lasting, route: "direct|relayed" or "", ping_ms}` how we got to the world we
-  are in. The others are about codes; `host` is the public key of the host, the only thing to file anything about them under
+- `connection() -> Dictionary` `{way: "own|address|code" or "", code, host, host_hides, lasting, route: "direct|relayed" or "", ping_ms}` how we got to the world we
+  are in. The others are about codes; `host` is the public key of the host, the only thing to file anything about them under;
+  `host_hides` says that they hide everyone's address, and is true as soon as the Lilypad server has told us
 - `reconnect_reason() -> String` what happened to the connection, while `connecting` with a world still on screen
 - `connect_to(address: String, password: String)` accepts `host`, `host:port`, `ws://`, `wss://`
 - `set_profile(name: String, culture_id: String)` call before connecting

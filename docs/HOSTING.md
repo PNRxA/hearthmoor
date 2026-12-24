@@ -73,6 +73,7 @@ Every flag has an environment variable. Flags win.
 | `--custom-map` | `HEARTHMOOR_CUSTOM_MAP` | none | New worlds only. Id of a map from the library |
 | `--custom-scenario` | `HEARTHMOOR_CUSTOM_SCENARIO` | none | New worlds only. Id of a scenario from the library |
 | `--join-code` | `HEARTHMOOR_JOIN_CODE` | off | Lets friends join with a code. See [Joining with a code](#joining-with-a-code) |
+| `--hide-addresses` | `HEARTHMOOR_HIDE_ADDRESSES` | off | Hides the IP addresses of the server and of all who join with the code from each other. Slower. See [Hiding IP addresses](#hiding-ip-addresses) |
 | `--lilypad-server` | `LILYPAD_SERVER` | the one it was built with | Another server for that, and then `--join-code` is not needed. `off` means no code at all |
 | `--lilypad-identity` | `LILYPAD_IDENTITY` | the save with `.lilypad.key` after its name | File with the key behind that code, created if missing. One for each world |
 | `--lilypad-seats` | `LILYPAD_SEATS` | three quarters of the seats | How many of them players with a code may take |
@@ -201,8 +202,8 @@ friends can join with the code 7K3M-QX9D
   who come to the ordinary port. Whoever connects and then does not play makes room again after half a minute.
 - After an update, a player whose game does not fit is told who has to update: they, or you.
 - The limits per address (`--connections-per-ip` and the others) count every guest apart. `--trust-proxy` has no meaning for them.
-- Players and server learn each other's IP addresses, those in their local networks included. A player can hide theirs. The Lilypad
-  server sees the address of everybody.
+- Players and server learn each other's IP addresses, those in their local networks included, unless one of them
+  [hides them](#hiding-ip-addresses).
 - The server asks your router to open a port by itself (UPnP), if the router allows that. It helps players to connect directly, and is
   not needed. To prevent it, turn UPnP off in the router.
 - Players must have the same Lilypad server as yours. If you have set another one than that of the released game, they have to start the game
@@ -215,6 +216,20 @@ to its address. So they find their realm again even when the code has changed. B
 are two different people for the server**, even if it is the same game on the same computer. Tell your players to keep to one way.
 
 A solo world that is hosted online from the menu gets another code each time, and friends still find their realms in it.
+
+### Hiding IP addresses
+
+With `--hide-addresses`, or `HEARTHMOOR_HIDE_ADDRESSES=true`, everything between the server and players with the code goes through the
+Lilypad server. Neither side learns the address of the other, and nobody's router is asked for a port. Players need not choose
+anything: their games do the same by themselves and say "This host hides everyone's IP address." It is slower, and when the Lilypad
+server is away for more than a few seconds, everybody who came with the code loses the connection.
+
+- The Lilypad server sees all addresses in any case. Players who come to the ordinary port show theirs to your server as always, and
+  know yours.
+- Without the option, a player can still hide their own address when they join.
+- The Lilypad server has to have version 0.1.5 or a newer one. With an older one nobody gets in with the code, and the log says so:
+  "The online server needs an update before it can hide everyone's IP address". Without the option it works.
+- Players whose game is older than this are not let in with the code, and are told to update.
 
 ### Removing somebody, and a new code
 

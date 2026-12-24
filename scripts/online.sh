@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Plays a real online session: two games without a screen, one hosting and one joining with its code, through a Lilypad server on
-# this computer. Nothing goes over the internet. Needs the library (scripts/build.sh) and imported assets.
+# this computer. There is an old one as well, which cannot hide the addresses of guests. Nothing goes over the internet.
+# Needs the library (scripts/build.sh) and imported assets.
 #
 #   scripts/online.sh
 set -euo pipefail
@@ -22,9 +23,11 @@ trap cleanup EXIT
 mkfifo "$dir/stay"
 "$lilypad" < "$dir/stay" > "$dir/address" &
 pids+=($!)
+"$lilypad" old < "$dir/stay" > "$dir/old_address" &
+pids+=($!)
 exec 9> "$dir/stay"
 for _ in $(seq 100); do
-	[ -s "$dir/address" ] && break
+	[ -s "$dir/address" ] && [ -s "$dir/old_address" ] && break
 	sleep 0.1
 done
 LILYPAD_SERVER="$(cat "$dir/address")"

@@ -16659,6 +16659,10 @@ msgid "The online server is too old to give out a new code."
 msgstr ""
 
 #: crates/client/src/online.rs
+msgid "The online server needs an update before it can hide IP addresses, so nobody can join yet. It works without that: stop hosting, leave \"Hide my IP address (slower)\" out and host again."
+msgstr ""
+
+#: crates/client/src/online.rs
 msgid "Something went wrong on this computer: {why}"
 msgstr ""
 
@@ -23153,14 +23157,29 @@ msgid ""
 msgstr ""
 
 #: game/ui/hud/online_win.gd
-msgid "Hide my IP address (slower)"
+msgid ""
+"Hide my IP address (slower)\n"
+"Players who meet with a code can find out each other's IP address, because their computers talk to each other directly. The game may also ask your router to open a port for that.\n"
+"With this on, you and your guests cannot find out each other's address, and no port is opened: everything goes through a relay instead, which is slower. Your friends need not do anything for that. The server that knows the codes sees all addresses in any case."
+msgstr ""
+
+#: game/ui/hud/online_win.gd
+msgid "Your friends' addresses are hidden too."
 msgstr ""
 
 #: game/ui/hud/online_win.gd
 msgid ""
 "Hide my IP address (slower)\n"
 "Players who meet with a code can find out each other's IP address, because their computers talk to each other directly. The game may also ask your router to open a port for that.\n"
-"With this on, your address stays hidden and no port is opened: everything goes through a relay instead, which is slower. The others decide for themselves. The server that knows the codes sees your address in any case."
+"With this on, the host cannot find out your address, and no port is opened: everything goes through a relay instead, which is slower. You may still find out theirs. If the host hides everyone's address, yours is hidden without this as well. The server that knows the codes sees your address in any case."
+msgstr ""
+
+#: game/ui/hud/online_win.gd
+msgid "Hide my IP address (slower)"
+msgstr ""
+
+#: game/ui/hud/online_win.gd
+msgid "This host hides everyone's IP address."
 msgstr ""
 
 #: game/ui/hud/online_win.gd
@@ -23218,11 +23237,11 @@ msgid "Hide the code"
 msgstr ""
 
 #: game/ui/hud/online_win.gd
-msgid "Your IP address is hidden from guests. Everything goes through a relay."
+msgid "You and your guests cannot find out each other's IP address. Everything goes through a relay."
 msgstr ""
 
 #: game/ui/hud/online_win.gd
-msgid "Guests can find out your IP address. To hide it, stop hosting, choose \"Hide my IP address (slower)\" and host again."
+msgid "You and your guests can find out each other's IP address. To prevent that, stop hosting, choose \"Hide my IP address (slower)\" and host again."
 msgstr ""
 
 #: game/ui/hud/online_win.gd
@@ -23276,7 +23295,7 @@ msgid "The guest is gone, but the code is still the same, and they could come ba
 msgstr ""
 
 #: game/ui/hud/online_win.gd
-msgid "Guests can find out your IP address, and the game may ask your router to open a port (UPnP), so that they can connect directly. If you do not want that, hide your address."
+msgid "You and your guests can find out each other's IP address, and the game may ask your router to open a port (UPnP), so that you can connect directly. If you do not want that, hide your address."
 msgstr ""
 
 #: game/ui/hud/overlay_menu.gd
@@ -27085,7 +27104,7 @@ msgid "In the window with the code you see who has come, and can remove them. Wh
 msgstr ""
 
 #: game/ui/panels/help_panel.gd
-msgid "Players who meet with a code can find out each other's IP address, and their games may ask the router to open a port (UPnP) so that they can connect directly. If you mind, choose Hide my IP address when you host and when you join: then nobody finds out yours, your game asks for no port, and the connection is slower. The server that knows the codes sees the address of everybody who uses one."
+msgid "Players who meet with a code can find out each other's IP address, and their games may ask the router to open a port (UPnP) so that they can connect directly. If you mind, choose Hide my IP address when you host: then nobody in your world finds out anybody's, that of your friends included. When you join, it hides your own. Your game asks for no port then, and the connection is slower. The server that knows the codes sees the address of everybody who uses one."
 msgstr ""
 
 #: game/ui/panels/help_panel.gd

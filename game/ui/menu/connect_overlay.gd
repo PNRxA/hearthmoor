@@ -28,6 +28,8 @@ const TIPS := [
 
 var _title: Label
 var _tip: Label
+## What the host has decided about addresses.
+var _hidden: Label
 var _dim: ColorRect
 var _backdrop: Backdrop
 var _cancel: Button
@@ -59,6 +61,10 @@ func _ready() -> void:
 	_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	v.add_child(_tip)
+	_hidden = Ui.para("", "Info")
+	_hidden.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hidden.visible = false
+	v.add_child(_hidden)
 	_cancel = Ui.button(Say.t("Cancel"), "", func() -> void: cancelled.emit())
 	_cancel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(_cancel)
@@ -104,10 +110,13 @@ func open(text: String, over_game: bool, reason := "") -> void:
 	set_meta("tween", t)
 
 
-## What the world is made of may have to come from the server first.
+## Whether the host hides everyone's address is known a moment after we have begun to look for them. What the world is made of may
+## have to come from the server first.
 func _process(_delta: float) -> void:
 	if not visible:
 		return
+	_hidden.text = OnlineWin.host_hides()
+	_hidden.visible = not _hidden.text.is_empty()
 	var f: Dictionary = Game.fetching()
 	if not f.is_empty():
 		_title.text = Say.t("Fetching what this world needs")

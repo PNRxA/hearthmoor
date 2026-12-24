@@ -80,6 +80,11 @@ pub fn said(e: &Error) -> String {
         Error::TimedOut => return say!("The host could not be reached. Try again in a moment."),
         Error::CodeIsPermanent => return say!("This server always keeps its code."),
         Error::ServerTooOld => return say!("The online server is too old to give out a new code."),
+        Error::ServerCannotHide => {
+            return say!(
+                "The online server needs an update before it can hide IP addresses, so nobody can join yet. It works without that: stop hosting, leave \"Hide my IP address (slower)\" out and host again."
+            );
+        }
         Error::Local(why) => return say!("Something went wrong on this computer: {why}", why),
         e => return e.to_string(),
     };
@@ -88,6 +93,10 @@ pub fn said(e: &Error) -> String {
             say!("Your friend's game is older than yours. They have to update it, then you can play together.")
         }
         Ok(host) if host > PROTOCOL_VERSION => {
+            say!("Your game is older than your friend's. Update it, then you can play together.")
+        }
+        // Lilypad puts words there for guests who are too old for a host that hides everyone's address.
+        Err(_) if host.starts_with("newer") => {
             say!("Your game is older than your friend's. Update it, then you can play together.")
         }
         _ => say!("Your friend has another version of the game. Both of you need the newest one."),
@@ -176,6 +185,12 @@ impl Invitation {
 
     pub fn code(&self) -> String {
         self.code.to_string()
+    }
+
+    /// The host hides everyone's address, ours included. Known before anything connects to them, and true whatever we have chosen
+    /// ourselves.
+    pub fn host_hides(&self) -> bool {
+        self.joining().relay_only() == Some(true)
     }
 
     /// The host has told us that the code stays good.
@@ -329,7 +344,7 @@ impl Desk {
         self.hosted.as_ref()?.online.as_ref()
     }
 
-    /// Whether guests cannot learn our address.
+    /// Whether we and our guests cannot learn each other's address.
     pub fn is_hidden(&self) -> bool {
         self.hosted.as_ref().is_some_and(|h| h.hidden)
     }
@@ -541,6 +556,30 @@ mod tests {
         assert_eq!(ended(&nobody), said(&Error::ServerUnreachable));
     }
 
+    /// A guest who has chosen nothing.
+    #[test]
+    fn a_host_can_hide_everybody() {
+        let rt = Runtime::new().unwrap();
+        let at = rt.block_on(lily_server());
+        let server = world();
+        let door = GuestDoor::open(server.door(), lily(&at), OPEN_GAME_PLAYERS, 15, false).unwrap();
+        for hides in [true, false] {
+            let online = door.host(hides, None);
+            let code = rt.block_on(async { timeout(PATIENCE, online.online()).await.unwrap().unwrap() });
+            let (guest, invitation) = link(&at, &code.to_string());
+            play(&guest);
+            assert_eq!(invitation.host_hides(), hides);
+            assert!(
+                !invitation.options.relay_only,
+                "what we have chosen ourselves is another matter"
+            );
+            if hides {
+                std::thread::sleep(Duration::from_secs(4));
+                assert!(online.guests().iter().all(|g| g.route == Route::Relayed));
+            }
+        }
+    }
+
     #[test]
     fn whoever_makes_room_for_others_hears_why() {
         let rt = Runtime::new().unwrap();
@@ -737,6 +776,7 @@ mod tests {
         assert!(said("9").contains("They have to update"));
         assert!(said("99").contains("Update it"));
         assert!(said("x").contains("Both of you"));
+        assert!(said(lilypad::wire::NEWER).contains("Update it"));
         for e in [Error::ServerUnreachable, Error::ServerFull, Error::TooManyAttempts] {
             assert!(!said_while_trying(&e).to_lowercase().contains("again"));
         }
