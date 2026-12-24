@@ -421,9 +421,20 @@ mod tests {
     const ROOT: [u8; 32] = [9; 32];
     const PATIENCE: Duration = Duration::from_secs(30);
 
+    /// Ports to try, for one that is free for both TCP and UDP. Windows hands them out in order and keeps whole blocks of either kind to
+    /// itself, so after the first they are spread.
+    fn ports() -> impl Iterator<Item = u16> {
+        use std::hash::{BuildHasher, Hasher, RandomState};
+        let spread = || 20_000 + (RandomState::new().build_hasher().finish() % 29_000) as u16;
+        std::iter::once(0).chain(std::iter::repeat_with(spread)).take(40)
+    }
+
     async fn lily_server() -> Server {
-        for _ in 0..20 {
-            let config = lilypad_server::Config::new("127.0.0.1:0".parse().unwrap(), SecretKey::from_bytes(&[5; 32]));
+        for port in ports() {
+            let config = lilypad_server::Config::new(
+                (std::net::Ipv4Addr::LOCALHOST, port).into(),
+                SecretKey::from_bytes(&[5; 32]),
+            );
             if let Ok(s) = Server::start(config).await {
                 return s;
             }

@@ -25,10 +25,17 @@ fn lily_config(port: u16) -> lilypad_server::Config {
     lilypad_server::Config::new((LOCAL, port).into(), SecretKey::from_bytes(&[5; 32]))
 }
 
-/// On a port that is free for both TCP and UDP.
+/// Ports to try, for one that is free for both TCP and UDP. Windows hands them out in order and keeps whole blocks of either kind to
+/// itself, so after the first they are spread.
+fn ports() -> impl Iterator<Item = u16> {
+    use std::hash::{BuildHasher, Hasher, RandomState};
+    let spread = || 20_000 + (RandomState::new().build_hasher().finish() % 29_000) as u16;
+    std::iter::once(0).chain(std::iter::repeat_with(spread)).take(40)
+}
+
 async fn lily_server() -> Server {
-    for _ in 0..20 {
-        if let Ok(s) = Server::start(lily_config(0)).await {
+    for port in ports() {
+        if let Ok(s) = Server::start(lily_config(port)).await {
             return s;
         }
     }
@@ -1368,8 +1375,8 @@ async fn a_dedicated_server_can_hide_everybody() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_old_lilypad_server_cannot_hide_anybody() {
     let mut old = None;
-    for _ in 0..20 {
-        let config = lilypad_server_old::Config::new((LOCAL, 0).into(), SecretKey::from_bytes(&[5; 32]));
+    for port in ports() {
+        let config = lilypad_server_old::Config::new((LOCAL, port).into(), SecretKey::from_bytes(&[5; 32]));
         old = lilypad_server_old::Server::start(config).await.ok();
         if old.is_some() {
             break;
