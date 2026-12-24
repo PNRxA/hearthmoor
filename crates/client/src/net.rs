@@ -8,7 +8,7 @@ use crate::{
 };
 use futures_util::{SinkExt, StreamExt};
 use hm_protocol::*;
-use hm_server::{Door, ServerConfig, ServerHandle, Tuning, online::Error, patient::Patient};
+use hm_server::{Door, ServerConfig, ServerHandle, Tuning, online::Error, patient::Patient, sigpipe};
 use hm_words::{known, mark, say};
 use lilypad::JoinStatus;
 use std::{
@@ -213,6 +213,8 @@ impl Events {
 }
 
 fn run(session: Session, outgoing: UnboundedReceiver<ClientMsg>, events: Events) {
+    // Everything on this connection happens in this thread and those that it starts.
+    sigpipe::block();
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
     let runtime = match runtime {
         Ok(rt) => rt,

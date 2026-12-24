@@ -13,6 +13,7 @@ pub mod online;
 pub mod patient;
 pub mod proof;
 mod save;
+pub mod sigpipe;
 mod text;
 mod view;
 
@@ -408,11 +409,14 @@ pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
     let thread = std::thread::Builder::new()
         .name("hearthmoor-server".into())
         .spawn(move || {
+            sigpipe::block();
             let start = || -> Result<_> {
                 let game = game::Game::new(&cfg, shared.clone())?;
                 let rt = tokio::runtime::Builder::new_multi_thread()
                     .worker_threads(2)
                     .thread_name("hearthmoor-io")
+                    // Others have a handle to this runtime as well.
+                    .on_thread_start(sigpipe::block)
                     .enable_all()
                     .build()?;
                 let listener = {

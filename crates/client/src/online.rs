@@ -591,6 +591,126 @@ mod tests {
         }
     }
 
+    /// Rust programs ignore SIGPIPE and do not notice what it does to Godot, so the test runs once more as a program that does not.
+    /// It hosts and joins, while its connections to the Lilypad server break at the worst moment, again and again.
+    #[cfg(unix)]
+    #[test]
+    fn a_connection_that_is_gone_does_not_end_the_game() {
+        use std::io::{BufRead, BufReader, Read};
+        const NAME: &str = "online::tests::a_connection_that_is_gone_does_not_end_the_game";
+        if let Ok(at) = std::env::var("PIPE_LILYPAD") {
+            return unlike_rust(&at);
+        }
+        let rt = Runtime::new().unwrap();
+        let at = rt.block_on(lily_server());
+        let mut address = at.address("127.0.0.1");
+        let (cut, is_cut) = tokio::sync::watch::channel(false);
+        let ended = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        address.port = rt.block_on(road(([127, 0, 0, 1], address.port).into(), is_cut, ended.clone()));
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture"])
+            .env("PIPE_LILYPAD", address.to_string())
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        while !line.contains("playing") {
+            line.clear();
+            assert_ne!(out.read_line(&mut line).unwrap(), 0, "it ended early");
+        }
+        cut.send(true).unwrap();
+        std::thread::sleep(Duration::from_secs(3));
+        assert_eq!(child.try_wait().unwrap(), None, "it ended when the connection did");
+        assert!(ended.load(Relaxed) > 0, "nothing was cut");
+        drop(child.stdin.take());
+        let mut rest = String::new();
+        out.read_to_string(&mut rest).unwrap();
+        assert!(child.wait().unwrap().success(), "{rest}");
+    }
+
+    #[cfg(unix)]
+    fn unlike_rust(at: &str) {
+        // SAFETY: only the default action is set, which needs no handler.
+        unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
+        let mine = Arc::new(lilypad(at).unwrap());
+        let server = world();
+        let door = GuestDoor::open(server.door(), mine.clone(), OPEN_GAME_PLAYERS, 15, false).unwrap();
+        let online = door.host(false, None);
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let code = rt.block_on(async { timeout(PATIENCE, online.online()).await.unwrap().unwrap() });
+        let options = JoinOptions { relay_only: true };
+        let invitation = Invitation::new(mine, &code.to_string(), options, ROOT).unwrap();
+        let guest = open(Arc::new(invitation));
+        play(&guest);
+        #[cfg(target_os = "linux")]
+        all_block_sigpipe();
+        println!("playing");
+        std::io::stdin().read_line(&mut String::new()).unwrap();
+    }
+
+    /// Not every one of them can be brought to write at the wrong moment today, but each might after the next update of a library.
+    #[cfg(target_os = "linux")]
+    fn all_block_sigpipe() {
+        let mut ours = std::collections::BTreeMap::new();
+        for task in std::fs::read_dir("/proc/self/task").unwrap() {
+            let Ok(status) = std::fs::read_to_string(task.unwrap().path().join("status")) else {
+                continue;
+            };
+            let of = |what: &str| status.lines().find_map(|l| l.strip_prefix(what)).unwrap().trim();
+            let (name, blocked) = (of("Name:"), u64::from_str_radix(of("SigBlk:"), 16).unwrap());
+            if ["hearthmoor", "lilypad", "tokio"].iter().any(|n| name.starts_with(n)) {
+                assert_ne!(blocked & 1 << (libc::SIGPIPE - 1), 0, "{name}");
+                *ours.entry(name.to_string()).or_insert(0) += 1;
+            }
+        }
+        for name in ["hearthmoor-net", "hearthmoor-serv", "hearthmoor-io", "lilypad"] {
+            assert!(ours.contains_key(name), "{name} is not among {ours:?}");
+        }
+    }
+
+    /// Passes connections on until they are cut. Whoever connects after that gets the first answer together with the end of the
+    /// connection: in TLS it is their turn then, and nobody is left to write to.
+    #[cfg(unix)]
+    async fn road(
+        to: std::net::SocketAddr,
+        cut: tokio::sync::watch::Receiver<bool>,
+        ended: Arc<std::sync::atomic::AtomicUsize>,
+    ) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut near, _)) = listener.accept().await {
+                let (mut cut, ended) = (cut.clone(), ended.clone());
+                tokio::spawn(async move {
+                    let mut far = TcpStream::connect(to).await?;
+                    if !*cut.borrow() {
+                        tokio::select! {
+                            _ = tokio::io::copy_bidirectional(&mut near, &mut far) => {}
+                            _ = cut.changed() => {}
+                        }
+                        return Ok(());
+                    }
+                    let mut part = [0; 16384];
+                    let n = near.read(&mut part).await?;
+                    far.write_all(&part[..n]).await?;
+                    let n = far.read(&mut part).await?;
+                    near.write_all(&part[..n]).await?;
+                    near.shutdown().await?;
+                    ended.fetch_add(1, Relaxed);
+                    // Closing it now is a reset.
+                    near.set_zero_linger()
+                });
+            }
+        });
+        port
+    }
+
     #[test]
     fn whoever_makes_room_for_others_hears_why() {
         let rt = Runtime::new().unwrap();

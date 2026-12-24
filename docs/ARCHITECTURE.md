@@ -426,6 +426,11 @@ that has arrived before it says anything, and goes on reading when nobody hears 
 **Closing.** The server stops first, saves and says goodbye while the way still exists, then `Hosting` is dropped, and at the end of the
 program `Lilypad::shut_down` comes last and takes half a second at most, also if the Lilypad server hangs.
 
+**A connection that is gone** must not end the game. On Linux, writing to one raises SIGPIPE, which ends a program that does not ignore it, and
+Godot does not. So every thread of ours that has to do with sockets begins with `sigpipe::block` (`crates/server/src/sigpipe.rs`), and
+Lilypad does the same in its own since 0.1.6. A new thread or runtime of that kind has to do so too, unless one of these starts it. Tests are
+Rust programs, which ignore the signal: to see what it does, set it back first, as `a_connection_that_is_gone_does_not_end_the_game` does.
+
 **The library stays loaded.** Once `Lilypad::new` has been called, the operating system keeps our library in memory until the process
 ends, because Lilypad's threads may still be running in it. For the game that changes nothing. The Godot editor, however, could not
 reload the extension after a build any more and would ask for a restart. So nothing that runs in the editor itself may start Lilypad:
