@@ -222,14 +222,20 @@ func _hidden_by_host() -> void:
 	var code: String = await _read_note("third_day")
 	_check(await _until(func() -> bool: return _udp_sockets() <= 0), "nothing is left of the days before")
 	await _join(code)
-	# What was seen on the way: sockets, words over the menu, and the box behind them.
-	var seen := [0, false, false]
+	# What was seen on the way: sockets, and for how many frames in a row the words over the menu and the box behind them were behind.
+	# The lobby may come so soon after the answer that there is no time to show either.
+	var seen := [0, 0, 0]
+	var late := [0, 0]
 	var look := func() -> void:
 		seen[0] = maxi(seen[0], _udp_sockets())
-		if main._overlay.visible and main._overlay._hidden.visible:
-			seen[1] = main._overlay._hidden.text == "This host hides everyone's IP address."
-		if main._menu != null and main._menu._win != null and main._menu._win._hide.disabled:
-			seen[2] = main._menu._win._hide.button_pressed and main._menu._win._hidden.visible
+		var hides: bool = game.connection().host_hides
+		var over: bool = main._overlay.visible and not (main._overlay._hidden.visible and main._overlay._hidden.text == "This host hides everyone's IP address.")
+		var win: Control = main._menu._win if main._menu != null else null
+		var box: bool = win != null and not (win._hide.disabled and win._hide.button_pressed and win._hidden.visible)
+		late[0] = late[0] + 1 if hides and over else 0
+		late[1] = late[1] + 1 if hides and box else 0
+		seen[1] = maxi(seen[1], late[0])
+		seen[2] = maxi(seen[2], late[1])
 	process_frame.connect(look)
 	_check(await _until(func() -> bool: return main._lobby != null), "the third day has a lobby")
 	await _frames(3)
@@ -240,8 +246,8 @@ func _hidden_by_host() -> void:
 	_check(game.connection().route == "relayed" and game.connection().host_hides, "and stays one: %s" % game.connection())
 	process_frame.disconnect(look)
 	_check(seen[0] <= 0, "there was never a socket that has an address: %d" % seen[0])
-	_check(seen[1], "it was said while connecting")
-	_check(seen[2], "with the box ticked and locked")
+	_check(seen[1] <= 2, "it was said while connecting, at once: %d frames" % seen[1])
+	_check(seen[2] <= 2, "with the box ticked and locked, at once: %d frames" % seen[2])
 	_check(not settings.on("hide_ip_joining") and not main._hidden, "but our own choice is what it was")
 	main._hud.open_menu()
 	await _frames(3)
