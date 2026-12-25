@@ -229,7 +229,7 @@ func _fill(guests: Array) -> void:
 		bin.text = Say.t("Really remove?") if _sure == id else Say.t("Remove")
 		bin.accessibility_name = Say.t("Really remove: {name}", {name = who}) if _sure == id else Say.t("Remove: {name}", {name = who})
 	if here[0] == "nobody" and not _rows.has("nobody"):
-		_rows["nobody"] = [Ui.para(Say.t("Nobody is here at the moment.") if _had_guests else Say.t("Nobody has come in yet."))]
+		_rows["nobody"] = [Ui.para(Say.t("Nobody is here at the moment.") if _had_guests else Say.t("Nobody has come in yet. If a friend cannot join, their game may be older than yours. Then they have to update it."))]
 		_guests.add_child(_rows["nobody"][0] as Control)
 
 

@@ -201,7 +201,16 @@ friends can join with the code 7K3M-QX9D
 - Players with a code take three quarters of the seats at most, or as many as `--lilypad-seats` says. The rest is always free for those
   who come to the ordinary port. Whoever connects and then does not play makes room again after half a minute.
 - After an update, a player whose game does not fit is told who has to update: they, or you.
+- **Hearthmoor 0.2.1 and older cannot join a newer server with a code**, though they can still join by address. They are told to update.
+  Newer games can join older servers. If you run a Lilypad server of your own, update that first (0.2.0 or newer): an older one lets those
+  players read only that the host could not be reached.
 - The limits per address (`--connections-per-ip` and the others) count every guest apart. `--trust-proxy` has no meaning for them.
+- With a password, players with the code have one guess each time they join, and all of them together about one per second, after 40 at
+  once. That is still up to 86,400 a day, so take a password that is no word. Whoever has a realm here or has given the right one since the
+  server started is let in without waiting. If the log says that somebody is trying many passwords, renew the code.
+- The code stays good when the Lilypad server restarts, and however long yours is online.
+- Do not publish logs made with `RUST_LOG=debug`: the code can be worked out from them. `hm_server=debug` alone does not add anything like
+  that, but the code itself is in every log.
 - Players and server learn each other's IP addresses, those in their local networks included, unless one of them
   [hides them](#hiding-ip-addresses).
 - The server asks your router to open a port by itself (UPnP), if the router allows that. It helps players to connect directly, and is

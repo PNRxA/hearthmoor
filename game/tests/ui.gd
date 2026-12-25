@@ -689,7 +689,7 @@ func _covered() -> void:
 	var row: Control = win._rows["nobody"][0]
 	win._refresh()
 	await _frames(2)
-	_check(is_instance_valid(row) and win._rows["nobody"][0] == row and row.text == "Nobody has come in yet.", "the row about nobody stays as it is")
+	_check(is_instance_valid(row) and win._rows["nobody"][0] == row and row.text.begins_with("Nobody has come in yet."), "the row about nobody stays as it is")
 	state.guests = [bob, eve]
 	win._refresh()
 	await _frames(2)

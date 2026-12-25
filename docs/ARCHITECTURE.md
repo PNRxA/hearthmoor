@@ -342,11 +342,18 @@ that host's world, or through them. Somebody who comes to a dedicated server by 
 
 **Limits for all guests together.** Joining with the code again gives a new stand-in, so a limit for each guest stops nobody. The door has
 limits of its own as well: seats (`Guests::seats`; a dedicated server keeps some for the ordinary port), realms that newcomers may claim
-in ten minutes, and questions for a share in a realm. `keep_house` shows out who has been with Lilypad for 30 seconds without a
+in ten minutes, questions for a share in a realm, and wrong passwords. `keep_house` shows out who has been with Lilypad for 30 seconds without a
 connection to the game (`Tuning::guest_patience`). When places run short that takes about 4 seconds, and those go too who have been in the
 lobby for longest, 6 seconds at least, or 15 after they first asked to share a realm. They hear `CROWDED` and may come back at once. Nobody
 goes whose seat waits for them. Whoever is cut off by Lilypad without a word reads that they can try again: only `REMOVED`, which the
 game server says itself, means that the host wanted it. `max_guests` is well above the seats for that reason.
+
+**Guessing the password** (`guesses.rs`). A stand-in has one guess. The game joins anew for every try, so players do not notice. All guests
+together have 40, and one more each second; beyond that they wait for 5 seconds at most and are then told to come back later. A Lilypad server
+since 0.2.0 lets one address join 30 times and then every other second, so one address never uses this up. Somebody with many can keep
+newcomers out for as long as they go on, but not those whose key has an account in the save or has already shown the right password: they
+have one free guess, which they get back if it was right. Right ones cost nothing. There is no other secret to guess at this door: seats open
+to signatures.
 
 **Removing a guest** (`Door::banish`) holds for every key that has been seen from them, as long as the server runs. This includes a key
 that they show only afterwards, if they were removed before they had said who they are. Their seat ends at once, so does any share in a
@@ -369,7 +376,7 @@ still be a nuisance until the host removes them. That changes the code of an ope
 | Tries to join, bytes of mods | end with them | no, they are counted for each guest and not renewed by a new connection | a new allowance |
 | Chat, pings on the map, questions about people | end with the connection | no, counted for each connection | a new allowance |
 | Connections (3 each) | closed | no, there are enough for every place at Lilypad | not counted with the old ones |
-| Wrong passwords (8 at a time for all) | end with the connection | no, those who know it wait less than a second longer. If they join again many times it can take too long | waits like everybody |
+| Wrong passwords (one each, one a second for all) | end with the connection | no. With many addresses they can keep newcomers out, see above | does not wait |
 | Place at Lilypad | ends | not for longer than a few seconds, see above | a fifth of the places is kept free |
 
 **Who has left** stays in the list (`Book` in `online.rs`) for ten minutes and can be removed like everybody else. Their key would open
@@ -394,8 +401,20 @@ players at the ordinary door too.
 checked on arrival. The address is dialled and otherwise never mentioned, not in errors either. When the connection to the game breaks,
 the client asks Lilypad why. If the host has removed us or has closed the world, that ends the game. In all other cases it looks
 for the same code again: for ten minutes if the server said that it will be back, as dedicated ones do, and else for two, or one if nobody
-has that code any more. `code_state()` tells the menus whether the code is of any use after the end. Menus remember a code only if
+has that code any more. `Error::CodeNotFound` can also mean that the host has another code since a moment ago, or hides addresses now and did
+not before. In the second case the next attempt works, as it asks the Lilypad server anew. In the first none does, and the text says so. `code_state()` tells the menus whether the code is of any use after the end. Menus remember a code only if
 the challenge said that it is `lasting`.
+
+**Versions.** What the games say to each other has `PROTOCOL_VERSION`, which Lilypad compares before anything else. Lilypad has versions of
+its own: since 0.2.0 a guest shows in the first handshake that they know the code, or gets no address of the host. So Hearthmoor up to
+0.2.1 (Lilypad 0.1) cannot join a newer host with a code. The Lilypad server tells them so with `NEWER` in place of a version, which they
+show as "Your game is older than your friend's." Lilypad servers before 0.2.0 do not know that, and those guests read that the host could not
+be reached. The host hears of neither, so its window says what to do if a friend cannot join. Newer games can join older hosts. Joining by
+address has nothing to do with it.
+
+**Long games.** A Lilypad server lets a host or guest use it for 48 hours at a time. `Hosting` gets a new leave by itself, also after the
+server has started again or has another key, and the code stays. A guest gets one only by joining: if theirs has run out when they lose the
+relay, their game looks for the host again as described above, which joins anew (`a_long_game_outlives_the_lilypad_server`).
 
 **Which Lilypad server.** The variable `LILYPAD_SERVER` when the game runs, else the one it was built with, which only released versions
 have. Set but empty, or `off`, it turns online play off; without any, menus say that it is not set up. A dedicated server

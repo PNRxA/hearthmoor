@@ -61,7 +61,7 @@ pub fn said(e: &Error) -> String {
         Error::BadCode => return say!("That is not a valid code. Codes look like {code}.", code = "7K3M-QX9D"),
         Error::CodeNotFound => {
             return say!(
-                "No game with that code is online. Check the code, and that your friend's game is still open."
+                "No game with that code is online. Check the code, and ask your friend whether their game is still open and still has the same code."
             );
         }
         Error::WrongGame => return say!("That code belongs to a different game."),
@@ -95,12 +95,17 @@ pub fn said(e: &Error) -> String {
         Ok(host) if host > PROTOCOL_VERSION => {
             say!("Your game is older than your friend's. Update it, then you can play together.")
         }
-        // Lilypad puts words there for guests who are too old for a host that hides everyone's address.
+        // Lilypad puts words there for guests whose Lilypad is too old for the host's.
         Err(_) if host.starts_with("newer") => {
             say!("Your game is older than your friend's. Update it, then you can play together.")
         }
         _ => say!("Your friend has another version of the game. Both of you need the newest one."),
     }
+}
+
+/// For guests whose friend is gone, and does not come back with the code that we know.
+pub fn said_when_missed() -> String {
+    say!("Your friend's game cannot be found any more. They have closed it, lost their connection or changed the code.")
 }
 
 /// The same for a host whose game keeps trying by itself. Lilypad would ask them to try again, for which there is no button.
@@ -429,13 +434,14 @@ mod tests {
         std::iter::once(0).chain(std::iter::repeat_with(spread)).take(40)
     }
 
+    fn lily_config(port: u16) -> lilypad_server::Config {
+        let bind = (std::net::Ipv4Addr::LOCALHOST, port).into();
+        lilypad_server::Config::new(bind, SecretKey::from_bytes(&[5; 32]))
+    }
+
     async fn lily_server() -> Server {
         for port in ports() {
-            let config = lilypad_server::Config::new(
-                (std::net::Ipv4Addr::LOCALHOST, port).into(),
-                SecretKey::from_bytes(&[5; 32]),
-            );
-            if let Ok(s) = Server::start(config).await {
+            if let Ok(s) = Server::start(lily_config(port)).await {
                 return s;
             }
         }
@@ -555,7 +561,7 @@ mod tests {
         let (guest, _) = link(&at, &code.to_string());
         play(&guest);
         drop(online);
-        assert_eq!(ended(&guest), said(&Error::HostGone));
+        assert_eq!(ended(&guest), said_when_missed());
 
         let (nobody, _) = link(&at, &code.to_string());
         assert_eq!(ended(&nobody), said(&Error::CodeNotFound));
@@ -589,6 +595,60 @@ mod tests {
                 assert!(online.guests().iter().all(|g| g.route == Route::Relayed));
             }
         }
+    }
+
+    /// A Lilypad server gives out leave to use it for 48 hours. Here that is over after a second, and then the server starts again.
+    #[test]
+    fn a_long_game_outlives_the_lilypad_server() {
+        let rt = Runtime::new().unwrap();
+        let brief = |port| {
+            let mut config = lily_config(port);
+            config.limits.token_time = Duration::from_secs(1);
+            config
+        };
+        let (mut at, port) = rt.block_on(async {
+            for port in ports() {
+                if let Ok(s) = Server::start(brief(port)).await {
+                    let port = s.address("127.0.0.1").port;
+                    return (s, port);
+                }
+            }
+            panic!("no port is free")
+        });
+        let server = world();
+        let door = GuestDoor::open(server.door(), lily(&at), OPEN_GAME_PLAYERS, 15, true).unwrap();
+        // Everything goes through the server, so that it is felt when it is gone.
+        let online = door.host(true, None);
+        let code = rt.block_on(async { timeout(PATIENCE, online.online()).await.unwrap().unwrap() });
+        let (guest, _) = link(&at, &code.to_string());
+        play(&guest);
+        std::thread::sleep(Duration::from_secs(3));
+
+        // It takes a while until both sides give up the old way.
+        let hears = |what: &str, wanted: fn(&Event) -> bool| {
+            let since = Instant::now();
+            while !guest.poll().is_some_and(|e| wanted(&e)) {
+                assert!(since.elapsed() < PATIENCE * 2, "{what}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        rt.block_on(at.shut_down());
+        hears("they notice", |e| matches!(e, Event::Reconnecting(_)));
+        assert!(matches!(online.status(), HostStatus::Retrying(_)));
+        let since = Instant::now();
+        at = rt.block_on(async {
+            loop {
+                match Server::start(brief(port)).await {
+                    Ok(s) => return s,
+                    Err(e) => assert!(since.elapsed() < PATIENCE, "{e:#}"),
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        });
+        hears("they are back", |e| matches!(e, Event::Msg(ServerMsg::Welcome { .. })));
+        assert_eq!((online.status(), online.code()), (HostStatus::Online, Some(code)));
+        let (another, _) = link(&at, &code.to_string());
+        assert!(matches!(next(&another), Event::Msg(ServerMsg::Lobby(_))));
     }
 
     /// Rust programs ignore SIGPIPE and do not notice what it does to Godot, so the test runs once more as a program that does not.
@@ -986,7 +1046,7 @@ mod tests {
             if !lasting {
                 // A friend who does not come back gets another code next time.
                 let since = Instant::now();
-                assert_eq!(ended(&link), said(&Error::HostGone));
+                assert_eq!(ended(&link), said_when_missed());
                 assert!(since.elapsed() < Duration::from_secs(12));
             }
         }

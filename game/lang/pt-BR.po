@@ -16625,8 +16625,8 @@ msgid "That is not a valid code. Codes look like {code}."
 msgstr "Esse código não é válido. Os códigos são assim: {code}."
 
 #: crates/client/src/online.rs
-msgid "No game with that code is online. Check the code, and that your friend's game is still open."
-msgstr "Nenhum jogo com esse código está on-line. Confira o código e se o jogo do seu amigo ainda está aberto."
+msgid "No game with that code is online. Check the code, and ask your friend whether their game is still open and still has the same code."
+msgstr "Nenhum jogo com esse código está on-line. Confira o código e pergunte ao seu amigo se o jogo dele ainda está aberto e com o mesmo código."
 
 #: crates/client/src/online.rs
 msgid "That code belongs to a different game."
@@ -16683,6 +16683,10 @@ msgstr "Seu jogo é mais antigo que o do seu amigo. Atualize-o, e então vocês 
 #: crates/client/src/online.rs
 msgid "Your friend has another version of the game. Both of you need the newest one."
 msgstr "Seu amigo tem outra versão do jogo. Vocês dois precisam da mais nova."
+
+#: crates/client/src/online.rs
+msgid "Your friend's game cannot be found any more. They have closed it, lost their connection or changed the code."
+msgstr "O jogo do seu amigo não foi mais encontrado. Ele fechou o jogo, perdeu a conexão ou mudou o código."
 
 #: crates/client/src/online.rs
 msgid "The online server can't be reached at the moment."
@@ -18091,6 +18095,10 @@ msgstr "Senha errada"
 #: crates/server/src/net.rs
 msgid "Nobody has asked for a signature here"
 msgstr "Ninguém pediu uma assinatura aqui"
+
+#: crates/server/src/net.rs
+msgid "Too many wrong passwords have been tried here. Wait a minute, then join again."
+msgstr "Muitas senhas erradas foram tentadas aqui. Espere um minuto e entre de novo."
 
 #: crates/server/src/net.rs
 msgid "This world could not make sure who you are. Check the code, and join again."
@@ -23391,8 +23399,8 @@ msgid "Nobody is here at the moment."
 msgstr "Não há ninguém aqui no momento."
 
 #: game/ui/hud/online_win.gd
-msgid "Nobody has come in yet."
-msgstr "Ninguém entrou ainda."
+msgid "Nobody has come in yet. If a friend cannot join, their game may be older than yours. Then they have to update it."
+msgstr "Ninguém entrou ainda. Se um amigo não conseguir entrar, o jogo dele pode ser mais antigo que o seu. Nesse caso, ele precisa atualizar."
 
 #: game/ui/hud/online_win.gd
 msgid "{name}, at the door"
@@ -29885,6 +29893,12 @@ msgstr "O escuro tem um esconderijo a menos. As outras ilhas mandam o que podem.
 #: crates/mods/samples/scenarios/lamplighters.toml
 msgid "The boats are back, and there are more of them this time."
 msgstr "Os barcos voltaram, e desta vez são mais."
+
+#~ msgid "No game with that code is online. Check the code, and that your friend's game is still open."
+#~ msgstr "Nenhum jogo com esse código está on-line. Confira o código e se o jogo do seu amigo ainda está aberto."
+
+#~ msgid "Nobody has come in yet."
+#~ msgstr "Ninguém entrou ainda."
 
 #~ msgid ""
 #~ "Hide my IP address (slower)\n"

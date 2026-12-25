@@ -7,6 +7,7 @@ mod away;
 pub mod control;
 mod flow;
 mod game;
+mod guesses;
 mod kept;
 mod net;
 pub mod online;
@@ -131,9 +132,6 @@ impl Default for Tuning {
     }
 }
 
-/// As many as one address has connections by default. With the wait before a refusal that makes about ten guesses a second.
-const GUESSES: usize = 8;
-
 /// How long somebody who is not welcome is remembered if nobody asks. They may have gone by themselves.
 const UNWELCOME: Duration = Duration::from_secs(60);
 
@@ -173,8 +171,7 @@ impl Stats {
 /// What the connection tasks need to know.
 struct Shared {
     password: Option<proof::Password>,
-    /// How many guests may be told at the same time that their password is wrong.
-    guesses: tokio::sync::Semaphore,
+    guesses: guesses::Guesses,
     solo: bool,
     /// Can grow while the server runs, see [`Door`].
     max_players: AtomicU32,
@@ -390,7 +387,7 @@ pub fn spawn_with(cfg: ServerConfig, tuning: Tuning) -> Result<ServerHandle> {
     let stop = CancellationToken::new();
     let shared = Arc::new(Shared {
         password: cfg.password.as_deref().map(proof::Password::new),
-        guesses: tokio::sync::Semaphore::new(GUESSES),
+        guesses: Default::default(),
         solo: cfg.solo,
         max_players: cfg.max_players.into(),
         tuning,

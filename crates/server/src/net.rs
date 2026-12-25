@@ -4,7 +4,7 @@
 use crate::{
     Guests, Shared,
     flow::Flow,
-    proof::{Watchword, has_signed},
+    proof::{Password, Watchword, has_signed},
     save::TokenHash,
     text::Bucket,
 };
@@ -419,20 +419,12 @@ async fn connection(
             r = timeout(left(), next_binary(&mut source)) => r??,
             () = out.kill.cancelled() => return Ok(()),
         };
-        // Every guest may guess as often as they like by coming again, so only so many of them at a time.
-        let turn = match guest && shared.password.is_some() {
-            true => Some(timeout(left(), shared.guesses.acquire()).await??),
-            false => None,
-        };
-        let checked = match (&riddle, &shared.password) {
-            (Some(r), Some(p)) => {
-                let (p, world) = (p.clone(), r.world);
-                // Slow by design, but only the first time.
-                let key = tokio::task::spawn_blocking(move || p.key(&world)).await?;
-                check_hello(&hello, shared, Some((r, Some(&key))))
-            }
-            (r, _) => check_hello(&hello, shared, r.as_ref().map(|r| (r, None))),
-        };
+        let mut checked = check_hello(&hello, shared, riddle.as_ref());
+        if let (Ok((who, hello)), Some(r), Some(p)) = (&checked, &riddle, &shared.password)
+            && let Err(reason) = check_watchword(peer.ip, *who, hello, shared, r, p).await?
+        {
+            checked = Err(reason);
+        }
         let (token, hello) = match checked {
             Ok(x) => x,
             Err(reason) => {
@@ -443,7 +435,6 @@ async fn connection(
                 return Ok(());
             }
         };
-        drop(turn);
         let hello = Greeting {
             token,
             name: hello.name,
@@ -621,14 +612,11 @@ async fn write_loop<S: AsyncRead + AsyncWrite + Unpin>(
     }
 }
 
-/// Whose seat this is, and what they said.
-///
-/// Guests come with a riddle, and with the key that the password of this world makes if it has one.
-fn check_hello(
-    frame: &[u8],
-    shared: &Shared,
-    riddle: Option<(&Riddle, Option<&Watchword>)>,
-) -> Result<(TokenHash, Hello), String> {
+const WANTED: &str = mark!("This server needs a password");
+const WRONG: &str = mark!("Wrong password");
+
+/// Whose seat this is, and what they said. Guests come with a riddle, and their password is still to be checked.
+fn check_hello(frame: &[u8], shared: &Shared, riddle: Option<&Riddle>) -> Result<(TokenHash, Hello), String> {
     // The version leads the message, so it can be read even if the rest has changed shape.
     let version = match postcard::take_from_bytes::<(u32, u32)>(frame) {
         Ok(((0, version), _)) => version,
@@ -647,8 +635,6 @@ fn check_hello(
     let Ok(ClientMsg::Hello(hello)) = decode(frame) else {
         return Err(say!("Your game sent something this server does not understand"));
     };
-    const WANTED: &str = mark!("This server needs a password");
-    const WRONG: &str = mark!("Wrong password");
     let token = match riddle {
         None => {
             match (&shared.password, &hello.password) {
@@ -662,18 +648,36 @@ fn check_hello(
             }
             Sha256::digest(hello.token).into()
         }
-        Some((r, key)) => {
-            let token = r.solved(&hello)?;
-            match (key, &hello.watchword) {
-                (None, _) => {}
-                (Some(key), Some(said)) if r.knows(key, said) => {}
-                (Some(_), None) => return Err(known(WANTED, &[])),
-                (Some(_), Some(_)) => return Err(known(WRONG, &[])),
-            }
-            token
-        }
+        Some(r) => r.solved(&hello)?,
     };
     Ok((token, hello))
+}
+
+/// Whether a guest knows the password. Only after they have shown who they are.
+async fn check_watchword(
+    ip: IpAddr,
+    who: TokenHash,
+    hello: &Hello,
+    shared: &Shared,
+    riddle: &Riddle<'_>,
+    password: &Password,
+) -> anyhow::Result<Result<(), String>> {
+    let Some(said) = &hello.watchword else {
+        return Ok(Err(known(WANTED, &[])));
+    };
+    let Some(turn) = shared.guesses.turn(ip, who).await else {
+        return Ok(Err(say!(
+            "Too many wrong passwords have been tried here. Wait a minute, then join again."
+        )));
+    };
+    let (p, world) = (password.clone(), riddle.world);
+    // Slow by design, but only the first time.
+    let key = tokio::task::spawn_blocking(move || p.key(&world)).await?;
+    if !riddle.knows(&key, said) {
+        return Ok(Err(known(WRONG, &[])));
+    }
+    turn.was_right();
+    Ok(Ok(()))
 }
 
 impl Riddle<'_> {

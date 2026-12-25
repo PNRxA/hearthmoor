@@ -16619,7 +16619,7 @@ msgid "That is not a valid code. Codes look like {code}."
 msgstr ""
 
 #: crates/client/src/online.rs
-msgid "No game with that code is online. Check the code, and that your friend's game is still open."
+msgid "No game with that code is online. Check the code, and ask your friend whether their game is still open and still has the same code."
 msgstr ""
 
 #: crates/client/src/online.rs
@@ -16676,6 +16676,10 @@ msgstr ""
 
 #: crates/client/src/online.rs
 msgid "Your friend has another version of the game. Both of you need the newest one."
+msgstr ""
+
+#: crates/client/src/online.rs
+msgid "Your friend's game cannot be found any more. They have closed it, lost their connection or changed the code."
 msgstr ""
 
 #: crates/client/src/online.rs
@@ -18084,6 +18088,10 @@ msgstr ""
 
 #: crates/server/src/net.rs
 msgid "Nobody has asked for a signature here"
+msgstr ""
+
+#: crates/server/src/net.rs
+msgid "Too many wrong passwords have been tried here. Wait a minute, then join again."
 msgstr ""
 
 #: crates/server/src/net.rs
@@ -23273,7 +23281,7 @@ msgid "Nobody is here at the moment."
 msgstr ""
 
 #: game/ui/hud/online_win.gd
-msgid "Nobody has come in yet."
+msgid "Nobody has come in yet. If a friend cannot join, their game may be older than yours. Then they have to update it."
 msgstr ""
 
 #: game/ui/hud/online_win.gd

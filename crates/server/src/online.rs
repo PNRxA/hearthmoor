@@ -167,10 +167,10 @@ impl GuestDoor {
 /// Shows out whoever takes up a place for nothing: those who have been removed, and those who never come on to the game. Lilypad only
 /// knows that their program is alive.
 ///
-/// When it gets crowded, that goes for others too. A Lilypad server lets one address join about four times a second, so with the usual
-/// patience one program could hold every place. First those go who have been silent for longest, though a slow line gets a few
-/// seconds, and then those who have been at the door for longest. They hear why and may come back. Nobody goes who plays or whose seat
-/// waits for them, and whoever has asked to share a realm gets some time for an answer, once.
+/// When it gets crowded, that goes for others too. A Lilypad server lets one address join 30 times and then every other second, older
+/// ones four times a second, so with the usual patience one program could hold most places. First those go who have been silent for
+/// longest, though a slow line gets a few seconds, and then those who have been at the door for longest. They hear why and may come
+/// back. Nobody goes who plays or whose seat waits for them, and whoever has asked to share a realm gets some time for an answer, once.
 async fn keep_house(hosting: Weak<Hosting>, door: Door, book: Arc<Mutex<Book>>, most: usize) {
     let patience = door.shared.tuning.guest_patience;
     let (silence, dawdling, answer) = (patience / 8, patience / 5, patience / 2);

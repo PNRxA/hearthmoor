@@ -34,8 +34,14 @@ fn ports() -> impl Iterator<Item = u16> {
 }
 
 async fn lily_server() -> Server {
+    lily_server_with(|_| {}).await
+}
+
+async fn lily_server_with(set: impl Fn(&mut lilypad_server::Limits)) -> Server {
     for port in ports() {
-        if let Ok(s) = Server::start(lily_config(port)).await {
+        let mut config = lily_config(port);
+        set(&mut config.limits);
+        if let Ok(s) = Server::start(config).await {
             return s;
         }
     }
@@ -726,10 +732,15 @@ async fn no_key_outlasts_a_removal() {
     }
 }
 
-/// One program that joins again and again, and never calls at the game.
+/// One program that joins again and again, and never calls at the game. The Lilypad server would soon stop it, and everybody else at the
+/// same address, which here is everybody. So it is one that does not, as those before 0.2.0.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_crowd_at_the_door_leaves_room_for_others() {
-    let at = lily_server().await;
+    let at = lily_server_with(|limits| {
+        limits.joins.burst = 1000;
+        limits.network_joins.burst = 1000;
+    })
+    .await;
     let tuning = Tuning {
         guest_patience: Duration::from_secs(6),
         ..quick()
@@ -1180,17 +1191,25 @@ async fn a_password_is_shown_to_be_known_but_not_told() {
         ..config()
     };
     let (_world, code) = Hosted::new(&at, config, quick(), 9).await;
-    let home = friend(&at, code).await;
-    let try_with = async |password| {
+    let mut home = friend(&at, code).await;
+    let try_with = async |home: &Friend, password| {
         let mut c = Client::connect(home.addr).await;
         c.sign_in_with(2, "Bob", &home.host(), password).await;
         c.until(|c, m| c.lobby.is_some() || matches!(m, ServerMsg::Refused { .. }))
             .await
     };
     let refused = |m: &ServerMsg, why: &str| matches!(m, ServerMsg::Refused { reason } if hm_words::english(reason).contains(why));
-    assert!(refused(&try_with(None).await, "needs a password"));
-    assert!(refused(&try_with(Some("fern")).await, "Wrong password"));
-    assert!(matches!(try_with(Some("moss")).await, ServerMsg::Lobby(_)));
+    assert!(refused(&try_with(&home, None).await, "needs a password"));
+    assert!(refused(&try_with(&home, Some("fern")).await, "Wrong password"));
+    // One guess each, also over another connection.
+    assert!(refused(
+        &try_with(&home, Some("moss")).await,
+        "Too many wrong passwords"
+    ));
+    // The game joins again for each try.
+    home = friend(&at, code).await;
+    assert!(matches!(try_with(&home, Some("moss")).await, ServerMsg::Lobby(_)));
+    assert!(matches!(try_with(&home, Some("moss")).await, ServerMsg::Lobby(_)));
 
     // What somebody in between hears is made for their key, and no good at the real door.
     let mut eve = Client::connect(home.addr).await;

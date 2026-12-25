@@ -321,6 +321,7 @@ impl Game {
         };
         sessions.world = Some(seed);
         let _ = shared.world.set(WorldKey::new(&seed));
+        shared.guesses.know(sessions.accounts.keys().copied());
         let mut game = Self {
             packs: pack_up(&loadout),
             world: sim.world_info(),
@@ -1844,7 +1845,7 @@ mod tests {
         };
         let shared = Shared {
             password: None,
-            guesses: tokio::sync::Semaphore::new(1),
+            guesses: Default::default(),
             solo: cfg.solo,
             max_players: max_players.into(),
             tuning: Tuning::default(),

@@ -16624,8 +16624,8 @@ msgid "That is not a valid code. Codes look like {code}."
 msgstr "这不是有效的邀请码。邀请码的样子是{code}。"
 
 #: crates/client/src/online.rs
-msgid "No game with that code is online. Check the code, and that your friend's game is still open."
-msgstr "没有使用这个邀请码的联机游戏。请检查邀请码，并确认朋友的游戏仍在开放。"
+msgid "No game with that code is online. Check the code, and ask your friend whether their game is still open and still has the same code."
+msgstr "没有使用这个邀请码的联机游戏。请检查邀请码，并问问朋友：游戏是否仍在开放，邀请码是否没有变。"
 
 #: crates/client/src/online.rs
 msgid "That code belongs to a different game."
@@ -16682,6 +16682,10 @@ msgstr "你的游戏比朋友的旧。更新后，你们就能一起玩了。"
 #: crates/client/src/online.rs
 msgid "Your friend has another version of the game. Both of you need the newest one."
 msgstr "朋友的游戏版本不同。你们两人都需要最新版本。"
+
+#: crates/client/src/online.rs
+msgid "Your friend's game cannot be found any more. They have closed it, lost their connection or changed the code."
+msgstr "找不到朋友的游戏了。对方关闭了游戏、断开了连接，或者更换了邀请码。"
 
 #: crates/client/src/online.rs
 msgid "The online server can't be reached at the moment."
@@ -18080,6 +18084,10 @@ msgstr "密码错误"
 #: crates/server/src/net.rs
 msgid "Nobody has asked for a signature here"
 msgstr "这里没有人要求过签名"
+
+#: crates/server/src/net.rs
+msgid "Too many wrong passwords have been tried here. Wait a minute, then join again."
+msgstr "这里有太多错误的密码尝试。请等一分钟，然后重新加入。"
 
 #: crates/server/src/net.rs
 msgid "This world could not make sure who you are. Check the code, and join again."
@@ -23358,8 +23366,8 @@ msgid "Nobody is here at the moment."
 msgstr "目前没有客人。"
 
 #: game/ui/hud/online_win.gd
-msgid "Nobody has come in yet."
-msgstr "还没有人进来过。"
+msgid "Nobody has come in yet. If a friend cannot join, their game may be older than yours. Then they have to update it."
+msgstr "还没有人进来过。如果朋友无法加入，对方的游戏版本可能比你的旧，那就需要更新。"
 
 #: game/ui/hud/online_win.gd
 msgid "{name}, at the door"
@@ -29810,6 +29818,12 @@ msgstr "黑暗又少了一个藏身之处。其他岛屿把能省下来的都送
 #: crates/mods/samples/scenarios/lamplighters.toml
 msgid "The boats are back, and there are more of them this time."
 msgstr "那些船又回来了，这一次更多。"
+
+#~ msgid "No game with that code is online. Check the code, and that your friend's game is still open."
+#~ msgstr "没有使用这个邀请码的联机游戏。请检查邀请码，并确认朋友的游戏仍在开放。"
+
+#~ msgid "Nobody has come in yet."
+#~ msgstr "还没有人进来过。"
 
 #~ msgid ""
 #~ "Hide my IP address (slower)\n"

@@ -16624,8 +16624,8 @@ msgid "That is not a valid code. Codes look like {code}."
 msgstr "正しいコードではありません。コードは{code}のような形です。"
 
 #: crates/client/src/online.rs
-msgid "No game with that code is online. Check the code, and that your friend's game is still open."
-msgstr "そのコードで公開中のゲームはありません。コードと、友達のゲームがまだ開いているかを確かめてください。"
+msgid "No game with that code is online. Check the code, and ask your friend whether their game is still open and still has the same code."
+msgstr "そのコードで公開中のゲームはありません。コードを確かめ、ゲームがまだ開いているか、コードが変わっていないかを友達に聞いてください。"
 
 #: crates/client/src/online.rs
 msgid "That code belongs to a different game."
@@ -16682,6 +16682,10 @@ msgstr "あなたのゲームは友達のより古いバージョンです。更
 #: crates/client/src/online.rs
 msgid "Your friend has another version of the game. Both of you need the newest one."
 msgstr "友達のゲームは別のバージョンです。二人とも最新版にする必要があります。"
+
+#: crates/client/src/online.rs
+msgid "Your friend's game cannot be found any more. They have closed it, lost their connection or changed the code."
+msgstr "友達のゲームが見つからなくなりました。ゲームを閉じたか、接続が切れたか、コードが変わったようです。"
 
 #: crates/client/src/online.rs
 msgid "The online server can't be reached at the moment."
@@ -18080,6 +18084,10 @@ msgstr "パスワードが違います"
 #: crates/server/src/net.rs
 msgid "Nobody has asked for a signature here"
 msgstr "ここでは誰も署名を求めていません"
+
+#: crates/server/src/net.rs
+msgid "Too many wrong passwords have been tried here. Wait a minute, then join again."
+msgstr "ここでは間違ったパスワードが何度も試されました。1分ほど待ってから、もう一度参加してください。"
 
 #: crates/server/src/net.rs
 msgid "This world could not make sure who you are. Check the code, and join again."
@@ -23358,8 +23366,8 @@ msgid "Nobody is here at the moment."
 msgstr "今は誰もいません。"
 
 #: game/ui/hud/online_win.gd
-msgid "Nobody has come in yet."
-msgstr "まだ誰も来ていません。"
+msgid "Nobody has come in yet. If a friend cannot join, their game may be older than yours. Then they have to update it."
+msgstr "まだ誰も来ていません。友達が参加できないときは、友達のゲームがあなたのものより古いのかもしれません。その場合は友達に更新してもらう必要があります。"
 
 #: game/ui/hud/online_win.gd
 msgid "{name}, at the door"
@@ -29810,6 +29818,12 @@ msgstr "暗がりの隠れ場所が一つ減りました。ほかの島々が、
 #: crates/mods/samples/scenarios/lamplighters.toml
 msgid "The boats are back, and there are more of them this time."
 msgstr "舟が戻ってきました。今度は、もっと大勢です。"
+
+#~ msgid "No game with that code is online. Check the code, and that your friend's game is still open."
+#~ msgstr "そのコードで公開中のゲームはありません。コードと、友達のゲームがまだ開いているかを確かめてください。"
+
+#~ msgid "Nobody has come in yet."
+#~ msgstr "まだ誰も来ていません。"
 
 #~ msgid ""
 #~ "Hide my IP address (slower)\n"

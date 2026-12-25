@@ -3,7 +3,7 @@
 
 use crate::{
     address::Address,
-    online::{Doubt, Invitation, OPEN_GAME_PLAYERS, said},
+    online::{Doubt, Invitation, OPEN_GAME_PLAYERS, said, said_when_missed},
     packs::{Cargo, Luggage, Next, Progress},
 };
 use futures_util::{SinkExt, StreamExt};
@@ -345,7 +345,7 @@ impl Connection {
             let patience = if passing { FRIEND_GIVE_UP } else { GIVE_UP };
             let (reason, refused) = match end {
                 End::Missing(_) if was_playing && passing && dropped.elapsed() > FRIEND_MISSED => {
-                    return Some(said(&Error::HostGone));
+                    return Some(said_when_missed());
                 }
                 End::Left => return None,
                 End::Final(reason) => return Some(reason),

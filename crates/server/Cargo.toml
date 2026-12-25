@@ -37,7 +37,7 @@ libc = "0.2"
 
 [dev-dependencies]
 iroh-base = "1.7"
-lilypad-server = { git = "https://github.com/PNRxA/lilypad", tag = "v0.1.6" }
+lilypad-server = { git = "https://github.com/PNRxA/lilypad", tag = "v0.2.0" }
 # The last one that cannot hide the addresses of guests. There may still be some of them.
 lilypad-server-old = { package = "lilypad-server", git = "https://github.com/PNRxA/lilypad", tag = "v0.1.4" }
 tempfile = "3"
