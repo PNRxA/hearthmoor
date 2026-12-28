@@ -202,6 +202,9 @@ workflow runs all checks and builds the game and the server for Linux and Window
 that succeeded does it publish the tag and the release `vX.Y.Z` with the files, and the image as
 `ghcr.io/<owner>/hearthmoor-server`. It refuses at the start if that tag or release exists already.
 
+- Say what is new in the box *notes*, in Markdown. The box has only one line, so write `\n` for a new one. For longer notes leave
+  it empty and add them as `docs/releases/X.Y.Z.md` to `main` before. GitHub's link to all changes follows by itself. The summary
+  of the run shows the notes, also in a trial. From a terminal: `gh workflow run release.yml --ref main -f publish=true -F notes=@notes.md`.
 - The Mac holds nobody up, as its runners can take hours to come. Its files and their checksums are added to the same release
   once they have passed the same tests as on Windows. If that fails, the run shows as failed and the release stays as it is.
 - Without *publish* it is a trial, on any branch: everything is built and tested, the files stay with the run for seven days,

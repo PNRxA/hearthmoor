@@ -5,6 +5,10 @@ name: Release
 #   pushes the server image. All in this run, because a tag or release made with the run's own token starts no other
 #   workflow.
 # - Pushing a tag such as v0.2.0: does the same, but leaves the release as a draft.
+#
+# What is new comes from the input "notes", else from docs/releases/<version>.md if there is one. GitHub's link to all changes
+# always follows. The summary of the run shows it, also in a trial.
+#
 # "Run workflow" without "publish" is a trial: it builds and tests the same, keeps the files for a few days and
 # publishes nothing.
 #
@@ -24,6 +28,10 @@ on:
         description: Publish this version if everything succeeds (only on main)
         type: boolean
         default: false
+      notes:
+        description: What is new, in Markdown. The box has one line, so write \n for a new one. If empty, docs/releases/<version>.md is used
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -46,6 +54,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.plan.outputs.publish }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -91,6 +100,12 @@ jobs:
             publish=true
           fi
           echo "publish=$publish" | tee -a "$GITHUB_OUTPUT"
+      - id: notes
+        name: Find out what is new
+        env:
+          NOTES: ${{ inputs.notes }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bash .github/scripts/notes.sh
 
   ci:
     name: Checks
@@ -411,6 +426,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      # Written by people, so it reaches the shell only as a variable.
+      NOTES: ${{ needs.version.outputs.notes }}
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -425,7 +442,7 @@ jobs:
         run: |
           # The release is there already when a failed run is repeated.
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "Hearthmoor ${GITHUB_REF_NAME#v}"
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --notes "$NOTES" --generate-notes --title "Hearthmoor ${GITHUB_REF_NAME#v}"
           # Then files for the Mac may be there too. They stay, so their checksums must.
           mac=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[]
             | select((.name | contains("-macos-")) and .digest != null) | "\(.digest | ltrimstr("sha256:"))  \(.name)"')
@@ -462,7 +479,7 @@ jobs:
           latest=()
           [ "$(printf '%s\n' "$VERSION" "$tags" | sort -V | tail -n 1)" = "$VERSION" ] || latest=(--latest=false)
           # With files, gh makes a draft, uploads them and only then publishes, which also makes the tag.
-          gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes --title "Hearthmoor $VERSION" "${latest[@]}" packages/*
+          gh release create "$TAG" --target "$GITHUB_SHA" --notes "$NOTES" --generate-notes --title "Hearthmoor $VERSION" "${latest[@]}" packages/*
 
   image-names:
     name: Name the server image
