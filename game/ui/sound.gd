@@ -14,7 +14,7 @@ const VOICES := 12
 ## seconds of nothing but the surroundings, and only then is the next one chosen, by what the world is like by that time.
 const REST := Vector2(20.0, 60.0)
 ## Moods that do not wait for the piece that is playing.
-const URGENT: Array[String] = ["title", "naval", "war"]
+const URGENT: Array[String] = ["title", "naval", "war", "disaster"]
 ## How many pieces of one mood may follow each other before the next mood in line gets a turn. One, if not listed.
 const IN_A_ROW := {"naval": 2, "war": 2}
 ## Pieces without an end of their own are led out after about this many seconds. The title goes on for as long as it is up.
@@ -27,7 +27,11 @@ var _decks: Array[AudioStreamPlayer] = []
 var _deck := 0
 var _track := ""  # The id the current piece was chosen for, or the last one during a rest.
 var _file := ""  # That piece.
+var _turn := ""  # The id that a mood in line was last given. Asides do not count.
 var _in_a_row := 0
+var _asides: Dictionary = {}
+var _aside_at: Dictionary = {}  # id -> which calm piece it was last
+var _calm := 0  # Calm pieces so far.
 var _heard: Dictionary = {}  # file -> when it was last chosen, counted in pieces
 var _pieces := 0
 var _urgent := ""
@@ -103,6 +107,11 @@ func has(id: String) -> bool:
 	return _sfx.has(id)
 
 
+## Whether there is music or background sound for this. Some of it exists only as a recording.
+func has_music(id: String) -> bool:
+	return _music.has(id)
+
+
 ## Plays a sound effect. Repeats within a few frames are dropped so that batches do not roar.
 func play(id: String, volume_db := 0.0, at := Vector2.INF) -> void:
 	heard.emit(id, at)
@@ -136,13 +145,17 @@ func _load(file: String, folder: String) -> AudioStream:
 
 
 ## What the music should fit, most important first. Urgent moods change it at once, the others when the piece is over.
-func set_mood(moods: Array[String]) -> void:
+## `asides` are calm pieces for now and then, `{mood: every how many calm pieces}`, those that go first in front. They never follow each other
+## and never change whose turn it is among the moods.
+func set_mood(moods: Array[String], asides: Dictionary = {}) -> void:
+	_asides = asides
 	if moods == _wanted:
 		return
 	_wanted = moods
 	if moods.is_empty():
 		_urgent = ""
 		_track = ""
+		_turn = ""
 		_clock.stop()
 		_fade_out(FADE)
 		return
@@ -153,6 +166,8 @@ func set_mood(moods: Array[String]) -> void:
 			break
 	var before := _urgent
 	_urgent = urgent
+	if urgent == "title":
+		_aside_at.clear()  # Another realm may be next, and it introduces itself.
 	var worse := not urgent.is_empty() and (before.is_empty() or URGENT.find(urgent) < URGENT.find(before))
 	if _track.is_empty() or before == "title" and urgent != before or worse:
 		_in_a_row = 0
@@ -172,11 +187,31 @@ func _ids(mood: String) -> Array[String]:
 	return fits
 
 
-## Starts the next piece: the first mood that has not just had its turn, and in it something not heard for a while.
+## Starts the next piece: an aside if one is due, or else whatever is next in line.
 func _next() -> void:
 	if _stinger.playing:
 		_clock.start(2.0)
 		return
+	var aside := _due()
+	var choice := aside if not aside.is_empty() else _in_line()
+	if choice.is_empty():
+		return
+	var track := _pick(choice)
+	if track.is_empty():
+		return
+	if _urgent.is_empty():
+		_calm += 1
+	if aside.is_empty():
+		_in_a_row = _in_a_row + 1 if choice == _turn else 1
+		_turn = choice
+	else:
+		_aside_at[aside] = _calm
+	_track = choice
+	_begin(track)
+
+
+## The first mood that has not just had its turn, or the first of all if every one has.
+func _in_line() -> String:
 	var choice := ""
 	for mood in _wanted:
 		var fits := _ids(mood)
@@ -185,16 +220,19 @@ func _next() -> void:
 		var id: String = fits.pick_random()
 		if choice.is_empty():
 			choice = id
-		if _track not in fits or _in_a_row < int(IN_A_ROW.get(mood, 1)):
-			choice = id
-			break
-	if choice.is_empty():
-		return
-	var track := _pick(choice)
-	if not track.is_empty():
-		_in_a_row = _in_a_row + 1 if choice == _track else 1
-		_track = choice
-		_begin(track)
+		if _turn not in fits or _in_a_row < int(IN_A_ROW.get(mood, 1)):
+			return id
+	return choice
+
+
+## The aside whose time has come, or "".
+func _due() -> String:
+	if not _urgent.is_empty() or _calm in _aside_at.values():
+		return ""
+	for id: String in _asides:
+		if _music.has(id) and _calm + 1 - int(_aside_at.get(id, -1000)) >= int(_asides[id]):
+			return id
+	return ""
 
 
 ## One of the longest unheard half of an id's recordings, so that they take fair turns in no fixed order.

@@ -414,6 +414,9 @@ func _world() -> void:
 		_check(hud._selection.has_selection(), "%s can be selected" % what[0])
 	hud.view.clear_selection()
 	await _habits(hud)
+	await _music(hud)
+	_surroundings(hud)
+	_recordings(hud)
 	await _research(hud)
 	await _laws(hud)
 	await _late(hud)
@@ -810,6 +813,192 @@ func _habits(hud: Node) -> void:
 	panel.free()
 
 
+## What `Sound` plays when. Every piece is made up, so it does not matter which recordings there are.
+func _music(hud: Node) -> void:
+	var script := GDScript.new()
+	script.source_code = """extends "res://ui/sound.gd"
+var played: Array[String] = []
+func _begin(track: Dictionary) -> void:
+	played.append(_track)
+	super(track)
+"""
+	script.reload()
+	var usual := ["title", "spring", "night", "war", "naval"]
+	var extra := ["people_aldermoor", "journey", "faith", "disaster"]
+	var player := func(ids: Array) -> Node:
+		var s: Node = script.new()
+		root.add_child(s)
+		s._music = {}
+		for id: String in ids:
+			s._music[id] = {"file": "res://assets/audio/music/spring.ogg", "mood": id, "volume_db": -80.0, "loop": true}
+		return s
+	var calm: Array[String] = ["spring"]
+	var dusk: Array[String] = ["night", "spring"]
+	var scape: GDScript = load("res://ui/hud/soundscape.gd")
+	# How often each piece comes in a long time of peace.
+	var share := func(asides: Dictionary, ids: Array, evenings := false) -> Dictionary:
+		var s: Node = player.call(ids)
+		s.set_mood(calm, asides)
+		for i in 359:
+			# Two pieces in five begin at night.
+			s.set_mood(dusk if evenings and i % 5 < 2 else calm, asides)
+			s._next()
+		var beside := false
+		var count := {}
+		for id: String in s.played:
+			count[id] = float(count.get(id, 0.0)) + 1.0 / s.played.size()
+			var now: bool = id.begins_with("people_") or id in ["journey", "faith"]
+			_check(not (now and beside), "pieces of our realm do not follow each other: %s" % id)
+			beside = now
+		s.free()
+		return count
+	var all: Array = usual + extra
+	var people := "people_aldermoor"
+	var got: Dictionary = share.call(scape.asides("aldermoor", false, false), all)
+	_check(is_equal_approx(got[people], 1.0 / 3.0) and is_equal_approx(got.spring, 2.0 / 3.0), "one calm piece in three is that of our people: %s" % got)
+	got = share.call(scape.asides("aldermoor", false, false), all, true)
+	_check(is_equal_approx(got[people], 1.0 / 3.0) and got.night > 0.1 and got.spring > got.night, "the night keeps its turns: %s" % got)
+	got = share.call(scape.asides("aldermoor", false, true), all)
+	_check(got[people] > 0.25 and got.faith > 0.05 and got.faith < 0.13 and got.spring > 0.55, "faith is heard now and then: %s" % got)
+	got = share.call(scape.asides("aldermoor", true, true), all)
+	_check(got[people] > 0.2 and got.journey > 0.1 and got.journey <= 0.2 and got.faith > 0.05 and got.spring >= 0.5, "the season keeps most of the time: %s" % got)
+	got = share.call(scape.asides("aldermoor", true, true), usual)
+	_check(got.size() == 1 and got.has("spring"), "without recordings there is only the season: %s" % got)
+	_check(scape.asides("", false, false).is_empty(), "a realm that nobody knows has no piece")
+
+	# Danger, the worst first. What is less urgent never cuts in, and all of it is led out.
+	var s: Node = player.call(all)
+	var asides: Dictionary = scape.asides("aldermoor", true, true)
+	s.set_mood(calm, asides)
+	_check(s._track == "journey", "the first piece of a quiet day may be an aside")
+	for step: Array in [["disaster", ["disaster", "spring"]], ["war", ["war", "disaster", "spring"]], ["naval", ["naval", "war", "disaster", "spring"]]]:
+		s.set_mood(Array(step[1], TYPE_STRING, "", null), asides)
+		_check(s._track == step[0] and s._urgent == step[0], "%s is heard at once: %s" % [step[0], s.played])
+	var before: int = s.played.size()
+	s.set_mood(["war", "disaster", "spring"] as Array[String], asides)
+	_check(s.played.size() == before and not s._clock.is_stopped(), "after the battle comes quiet, and not at once the next alarm")
+	s._next()
+	_check(s._track == "war", "then what is still going on")
+	s.set_mood(["disaster", "spring"] as Array[String], asides)
+	s._next()
+	_check(s._track == "disaster", "a danger that outlasts the war gets its turn")
+	s._next()
+	_check(s._track == "spring", "one piece about it is enough, and nothing of our realm comes in between: %s" % [s.played])
+	s._next()
+	s.set_mood(calm, asides)
+	_check(s._track == "disaster" and s._clock.time_left >= s.REST.x - 1.0, "a danger that is over is led out")
+	s.free()
+	s = player.call(usual)
+	s.set_mood(calm, asides)
+	s.set_mood(["disaster", "spring"] as Array[String], asides)
+	_check(s.played == ["spring"] and s._urgent.is_empty(), "without a recording no danger disturbs the season")
+	s.set_ambience({"forest": 0.0, "harbour": -3.0})
+	_check(s._layers.is_empty(), "nor is there a layer for what is missing")
+	s.free()
+
+	s = player.call(all)
+	var ours: Dictionary = scape.asides("aldermoor", false, false)
+	s.set_mood(calm, ours)
+	s.set_mood(["title"] as Array[String])
+	s.set_mood(calm, ours)
+	_check(s.played == [people, "title", people], "every game begins with the piece of its people: %s" % [s.played])
+	s.free()
+
+	# When nature counts as a danger.
+	var watch: RefCounted = load("res://ui/wild/wild_watch.gd").new()
+	var flood := {"ours": true, "exposed": 3, "ready": 0, "stage": "omen", "ticks_left": 700}
+	var quiet := watch.CALM_MS as int
+	_check(not watch.notice([flood], 1000), "a warning is not a disaster yet")
+	_check(not watch.notice([flood.merged({"ours": false, "stage": "raging"}, true)], 1000), "nor is the trouble of others")
+	_check(not watch.notice([flood.merged({"exposed": 0, "stage": "raging"}, true)], 1000), "nor what passes us by")
+	_check(watch.notice([flood.merged({"ticks_left": 100}, true)], 1000), "it is once it is about to begin")
+	_check(watch.notice([flood.merged({"stage": "aftermath"}, true)], 1000 + quiet - 1), "it stays for a while, so that nothing flickers")
+	_check(not watch.notice([flood.merged({"stage": "aftermath"}, true)], 1000 + quiet), "and then it is over")
+
+	# What the interface really asks for.
+	var sound: Node = root.get_node("Sound")
+	var wild: GDScript = load("res://ui/wild/wild.gd")
+	wild.pretend = {"wildness": "normal", "hazards": [flood.merged({"stage": "raging"}, true)]}
+	hud._update_asides()
+	hud._update_mood()
+	_check(sound._wanted.has("disaster") and sound._asides.has("people_" + str(hud.civ(game.my_civ()).culture)), "a flood reaches the music: %s" % [sound._wanted])
+	wild.pretend = {}
+	hud._wild_watch = load("res://ui/wild/wild_watch.gd").new()
+	hud._update_mood()
+	_check(not sound._wanted.has("disaster"), "and leaves it again")
+	_check(not scape.devout({"founded": null, "towns": [{"keeps": null}]}) and scape.devout({"founded": null, "towns": [{"keeps": "kept_flame"}]})
+		and scape.devout({"founded": "kept_flame", "towns": []}) and not scape.devout({}), "a faith of ours, or one that a town of ours follows")
+	await _frames(1)
+
+
+## Which background sounds go with what the camera shows.
+func _surroundings(hud: Node) -> void:
+	var scape: GDScript = load("res://ui/hud/soundscape.gd")
+	var every := func(_id: String) -> bool: return true
+	var old := func(id: String) -> bool: return id not in ["forest", "desert", "snowfield", "market", "harbour"]
+	var seen := func(more: Dictionary) -> Dictionary: return {"water": 0.0, "woods": 0.0, "sand": 0.0, "snow": 0.0, "places": {}}.merged(more, true)
+	var day := {"time_of_day": 0.5, "season": "summer", "weather": "clear"}
+	var night := day.merged({"time_of_day": 0.9}, true)
+	var winter := day.merged({"season": "winter"}, true)
+	var got: Dictionary = scape.layers(day, seen.call({}), false, every)
+	_check(got == {"birds_day": 0.0}, "open grassland has only its birds: %s" % got)
+	got = scape.layers(day, seen.call({"woods": 0.8}), false, every)
+	var edge: Dictionary = scape.layers(day, seen.call({"woods": 0.35}), false, every)
+	_check(got.forest > edge.forest and got.has("birds_day"), "woods are louder the more of them there are: %s, %s" % [got, edge])
+	_check(not scape.layers(day, seen.call({"woods": 0.1}), false, every).has("forest"), "a few trees are no forest")
+	got = scape.layers(night, seen.call({"sand": 0.6, "woods": 0.3}), false, every)
+	_check(got.has("desert") and not got.has("forest") and got.crickets_night < -4.0, "there is one kind of land at a time: %s" % got)
+	got = scape.layers(winter, seen.call({"snow": 0.9}), false, every)
+	_check(got.has("snowfield") and got.wind_winter <= -10.0, "two winds do not blow at full strength: %s" % got)
+	got = scape.layers(day, seen.call({"places": {"trading_post": 1.0}}), true, every)
+	_check(got.market > got.town_bustle, "the market is louder than the street: %s" % got)
+	_check(scape.layers(day, seen.call({"places": {"market": 0.1}}), false, every).market < got.market, "and quieter at the edge of the view")
+	_check(not scape.layers(night, seen.call({"places": {"market": 1.0}}), true, every).has("market"), "markets close at night")
+	got = scape.layers(night, seen.call({"water": 0.4, "places": {"dock": 1.0}}), false, every)
+	_check(got.has("harbour") and got.waves < got.harbour, "a harbour is heard at night too: %s" % got)
+	var full: Dictionary = seen.call({"water": 0.3, "woods": 0.5, "places": {"dock": 1.0, "market": 1.0}})
+	got = scape.layers(day, full, true, every)
+	_check(got.size() == scape.MOST and got.has("birds_day") and got.has("harbour") and got.has("market"), "never more than a few at once: %s" % got)
+	got = scape.layers(day, full, true, old)
+	_check(got == {"birds_day": 0.0, "waves": lerpf(-12.0, 0.0, 0.48), "town_bustle": -3.0}, "without recordings all is as it was: %s" % got)
+	var here: Dictionary = hud.view.earshot()
+	_check(here.has_all(["water", "woods", "sand", "snow", "places"]) and here.water + here.woods + here.sand + here.snow <= 1.001, "the view tells what it shows: %s" % here)
+	hud._update_ambience()
+
+
+## The studio recordings, as far as this copy of the game has them, heard in the running game.
+func _recordings(hud: Node) -> void:
+	var sound: Node = root.get_node("Sound")
+	var studio: Dictionary = sound._manifest(sound.STUDIO)
+	for id: String in studio.get("music", {}):
+		_check(sound.has_music(id), "the game knows %s" % id)
+		for track: Dictionary in (sound._music.get(id, {}) as Dictionary).get("tracks", []):
+			_check(sound._stream(track.file, false, 0.0) != null and str(track.file).begins_with(sound.STUDIO), "%s can be played: %s" % [id, track.file])
+	for id: String in studio.get("sfx", {}):
+		for file: String in (studio.sfx[id] as Dictionary).files:
+			_check(sound._load(sound.STUDIO + file, "sfx") != null, "%s can be played: %s" % [id, file])
+	var people := "people_" + str(hud.civ(game.my_civ()).culture)
+	if sound.has_music(people):
+		hud._update_asides()
+		hud._update_mood()
+		sound._aside_at.clear()
+		sound._next()
+		_check(sound._track == people and sound._decks[sound._deck].playing and str(sound._file).begins_with(sound.STUDIO), "the piece of our people starts: %s" % sound._track)
+	if sound.has_music("disaster"):
+		sound.set_mood(["disaster", "spring"] as Array[String])
+		_check(sound._track == "disaster" and sound._decks[sound._deck].playing, "so does the one about disasters")
+	var scape: GDScript = load("res://ui/hud/soundscape.gd")
+	var day := {"time_of_day": 0.5, "season": "summer", "weather": "clear"}
+	var bare := {"water": 0.0, "woods": 0.0, "sand": 0.0, "snow": 0.0, "places": {}}
+	for step: Array in [["forest", {"woods": 0.8}], ["desert", {"sand": 0.8}], ["snowfield", {"snow": 0.8}], ["market", {"places": {"market": 1.0}}], ["harbour", {"places": {"dock": 1.0}}]]:
+		if sound.has_music(step[0]):
+			sound.set_ambience(scape.layers(day, bare.merged(step[1], true), false, sound.has_music))
+			var layer: AudioStreamPlayer = sound._layers.get(step[0])
+			_check(layer != null and layer.playing, "the layer starts: %s" % step[0])
+	hud._update_ambience()
+	hud._update_mood()
+
+
 ## Nobody owns a ship this early, so the parts that show them are given some.
 func _ships(hud: Node) -> void:
 	var orders: Control = load("res://ui/hud/ship_orders.gd").new(hud)
@@ -1147,6 +1336,7 @@ func _heroes(hud: Node) -> void:
 	await _all_heroes(hud, "", func(_what: Control, _where: String) -> void: pass)
 	var other: int = game.civs().filter(func(c: Dictionary) -> bool: return int(c.id) != game.my_civ())[0].id
 	heroes.pretend = _made_up().world(game, other)
+	_check(heroes.travelling(), "heroes of ours are on the road")
 	hud._road.refresh()
 	await _frames(2)
 	_check(hud._windows.size() == 1 and hud._windows[0] == hud._road._scene, "a scene comes up by itself while nothing else is going on")

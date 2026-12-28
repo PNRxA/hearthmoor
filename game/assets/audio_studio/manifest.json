@@ -207,6 +207,61 @@
       "file": "music/ending.ogg",
       "loop": false
     },
+    "people_aldermoor": {
+      "volume_db": -8,
+      "mood": "people_aldermoor",
+      "file": "music/people_aldermoor.ogg",
+      "loop": false
+    },
+    "people_sunhaven": {
+      "volume_db": -8,
+      "mood": "people_sunhaven",
+      "file": "music/people_sunhaven.ogg",
+      "loop": false
+    },
+    "people_frostvale": {
+      "volume_db": -8,
+      "mood": "people_frostvale",
+      "file": "music/people_frostvale.ogg",
+      "loop": false
+    },
+    "people_rivermark": {
+      "volume_db": -8,
+      "mood": "people_rivermark",
+      "file": "music/people_rivermark.ogg",
+      "loop": false
+    },
+    "people_ironhold": {
+      "volume_db": -8,
+      "mood": "people_ironhold",
+      "file": "music/people_ironhold.ogg",
+      "loop": false
+    },
+    "people_starfall": {
+      "volume_db": -8,
+      "mood": "people_starfall",
+      "file": "music/people_starfall.ogg",
+      "loop": false
+    },
+    "journey": {
+      "volume_db": -8,
+      "mood": "journey",
+      "file": "music/journey.ogg",
+      "loop": false
+    },
+    "disaster": {
+      "volume_db": -8,
+      "mood": "disaster",
+      "file": "music/disaster.ogg",
+      "loop": true,
+      "loop_from": 8.76551
+    },
+    "faith": {
+      "volume_db": -8,
+      "mood": "faith",
+      "file": "music/faith.ogg",
+      "loop": false
+    },
     "birds_day": {
       "volume_db": -6,
       "mood": "ambience",
@@ -241,6 +296,36 @@
       "volume_db": -6,
       "mood": "ambience",
       "file": "music/town_bustle.ogg",
+      "loop": true
+    },
+    "forest": {
+      "volume_db": -6,
+      "mood": "ambience",
+      "file": "music/forest.ogg",
+      "loop": true
+    },
+    "desert": {
+      "volume_db": -6,
+      "mood": "ambience",
+      "file": "music/desert.ogg",
+      "loop": true
+    },
+    "snowfield": {
+      "volume_db": -6,
+      "mood": "ambience",
+      "file": "music/snowfield.ogg",
+      "loop": true
+    },
+    "market": {
+      "volume_db": -6,
+      "mood": "ambience",
+      "file": "music/market.ogg",
+      "loop": true
+    },
+    "harbour": {
+      "volume_db": -6,
+      "mood": "ambience",
+      "file": "music/harbour.ogg",
       "loop": true
     }
   },
@@ -469,6 +554,77 @@
         "sfx/torch_2.wav"
       ],
       "volume_db": -14
+    },
+    "wolf_howl": {
+      "files": [
+        "sfx/wolf_howl_1.wav",
+        "sfx/wolf_howl_2.wav",
+        "sfx/wolf_howl_3.wav"
+      ],
+      "volume_db": -13
+    },
+    "wild_wind": {
+      "files": [
+        "sfx/wild_wind_1.wav",
+        "sfx/wild_wind_2.wav"
+      ],
+      "volume_db": -13
+    },
+    "earth_rumble": {
+      "files": [
+        "sfx/earth_rumble_1.wav",
+        "sfx/earth_rumble_2.wav"
+      ],
+      "volume_db": -5
+    },
+    "flood_rush": {
+      "files": [
+        "sfx/flood_rush_1.wav",
+        "sfx/flood_rush_2.wav"
+      ],
+      "volume_db": -13
+    },
+    "locust_hum": {
+      "files": [
+        "sfx/locust_hum_1.wav",
+        "sfx/locust_hum_2.wav"
+      ],
+      "volume_db": -16
+    },
+    "relic_found": {
+      "files": [
+        "sfx/relic_found_1.wav",
+        "sfx/relic_found_2.wav"
+      ],
+      "volume_db": -8
+    },
+    "hero_joins": {
+      "files": [
+        "sfx/hero_joins_1.wav",
+        "sfx/hero_joins_2.wav"
+      ],
+      "volume_db": -11
+    },
+    "road_start": {
+      "files": [
+        "sfx/road_start_1.wav",
+        "sfx/road_start_2.wav"
+      ],
+      "volume_db": -9
+    },
+    "road_home": {
+      "files": [
+        "sfx/road_home_1.wav",
+        "sfx/road_home_2.wav"
+      ],
+      "volume_db": -10
+    },
+    "road_scene": {
+      "files": [
+        "sfx/road_scene_1.wav",
+        "sfx/road_scene_2.wav"
+      ],
+      "volume_db": -9
     }
   }
 }

@@ -36,6 +36,8 @@ QUIET = ["instrumental medieval folk", "game soundtrack", "acoustic, organic, wa
 
 # For pieces with a sound of their own: only what the whole soundtrack shares, no instrument that would lead every one.
 FOLK = ["instrumental medieval folk ensemble", "cosy game soundtrack", "acoustic, organic, warm room sound", "memorable melody", "great production quality"]
+# The peoples bring instruments and scales of their own, so this names no land and no kind of ensemble.
+PEOPLE = ["instrumental folk ensemble of old", "cosy game soundtrack", "acoustic, organic, warm room sound", "memorable melody", "great production quality"]
 BATTLE = ["instrumental medieval folk orchestra", "epic game battle music", "acoustic, organic, powerful", "great production quality"]
 
 
@@ -63,8 +65,19 @@ PLAYLISTS = {
     "raiders": ["raiders"],
     "peace": ["peace"],
     "ending": ["ending"],
+    # From here on there is nothing synthesised underneath: without these the game goes on with the seasons.
+    "people_aldermoor": ["people_aldermoor"],
+    "people_sunhaven": ["people_sunhaven"],
+    "people_frostvale": ["people_frostvale"],
+    "people_rivermark": ["people_rivermark"],
+    "people_ironhold": ["people_ironhold"],
+    "people_starfall": ["people_starfall"],
+    "journey": ["journey"],
+    "disaster": ["disaster"],
+    "faith": ["faith"],
 }
 
+# skip leaves out the first seconds of a recording that takes too long to begin.
 # Pieces without "loop" end by themselves; the rest go round until the game moves on.
 # guide is the part of the title excerpt (seconds) that steers a track, and how strongly; None leaves it to the words.
 # Without one the whole excerpt does, which also hands down its opening recorder phrase.
@@ -176,6 +189,65 @@ MUSIC = {
             part("Broadside", 80, "120 BPM", "6/8 time", "E minor", "sea battle, rolling waves and danger, swashbuckling", "starts at full strength at once", "hurdy-gurdy drone and stomping drums throughout", "clear singable fiddle melody in front", "low whistle answers each phrase", "low cellos surge like waves", "same intensity from beginning to end", avoid=["quiet intro", "breakdown", "sparse", "recorder", "wall of sound", "distortion"]),
         ],
     },
+    "people_aldermoor": {
+        "bpm": 88, "beats": 3, "skip": 7.5, "palette": PEOPLE, "guide": None, "parts": [
+            part("Old oaks", 35, "88 BPM", "3/4 time", "G mixolydian", "deep green woodland, patient, earthy and homely", "opens with a low wooden flute over a warm bagpipe-like drone", "round-bodied cittern picks a rolling pattern"),
+            part("Under the boughs", 35, "two fiddles carry the melody in close harmony", "rolling cittern", "soft bodhran", "unhurried country dance"),
+            part("Hearth supper", 35, "wooden flute and fiddle share the melody over the drone", "rolling cittern keeps going", "same warm full volume", "gentle natural ending"),
+        ],
+    },
+    "people_sunhaven": {
+        "bpm": 96, "beats": 4, "palette": PEOPLE, "guide": None, "parts": [
+            part("Caravan", 35, "96 BPM", "4/4 time", "D hijaz mode", "golden desert trading city, warm, elegant and lively", "opens with a solo oud playing an ornamented melody", "soft frame drum and riq", avoid=["harsh", "battle"]),
+            part("Bazaar", 35, "qanun and oud answer each other", "ney flute joins", "darbuka plays a relaxed maqsum rhythm", "warm unison strings", avoid=["harsh", "battle"]),
+            part("Lamps at evening", 35, "oud melody returns with ney", "percussion softens", "gentle natural ending", avoid=["harsh", "battle"]),
+        ],
+    },
+    "people_frostvale": {
+        "bpm": 76, "beats": 4, "palette": PEOPLE, "guide": None, "parts": [
+            part("Fjord", 35, "76 BPM", "4/4 time", "E dorian", "hardy northern hall, wide cold landscape, quiet strength", "opens at once with a full-bodied hardanger fiddle melody with ringing drone strings", "clear and present from the first second", "low tagelharpa drone", avoid=["battle", "aggressive"]),
+            part("Long table", 35, "nyckelharpa joins the hardanger fiddle", "deep soft frame drum in a slow steady step", "low bowed lyre", "proud and warm", avoid=["battle", "aggressive"]),
+            part("Embers and ice", 35, "hardanger fiddle melody returns alone over the drone", "gentle natural ending", avoid=["battle", "aggressive"]),
+        ],
+    },
+    "people_rivermark": {
+        "bpm": 72, "beats": 4, "palette": PEOPLE, "guide": None, "parts": [
+            part("Terraces", 35, "72 BPM", "4/4 time", "G major pentatonic", "misty terraced river valleys, scholarly, poetic, graceful", "opens with a solo guzheng, flowing like water", "wide calm phrases", avoid=["drums"]),
+            part("A poem by the river", 35, "bamboo dizi flute plays a long lyrical melody", "guzheng ripples underneath", "pipa answers softly", "warm low strings", avoid=["drums"]),
+            part("Ink drying", 35, "erhu takes the melody quietly", "guzheng thins to single notes", "gentle natural ending", avoid=["drums"]),
+        ],
+    },
+    "people_ironhold": {
+        "bpm": 92, "beats": 4, "palette": PEOPLE, "guide": None, "parts": [
+            part("High pass", 35, "92 BPM", "4/4 time", "C minor", "stout mountain smiths, sturdy, good-humoured, resolute", "opens with low bowed cellos and basses in a heavy working rhythm", "single soft anvil strikes on the beat", "deep frame drum", avoid=["battle", "aggressive"]),
+            part("Hammer song", 35, "mellow low brass plays a broad simple work-song melody", "hammered dulcimer doubles it", "anvil and frame drum keep the beat", avoid=["battle", "aggressive"]),
+            part("Forge banked", 35, "cello plays the work-song melody warmly", "anvil falls silent", "gentle natural ending", avoid=["battle", "aggressive"]),
+        ],
+    },
+    "people_starfall": {
+        "bpm": 104, "beats": 2, "palette": PEOPLE, "guide": None, "parts": [
+            part("First lantern", 35, "104 BPM", "6/8 time", "A dorian", "stargazers at a hilltop festival, wonder and joy", "opens with bright marimba and small bells in a twinkling pattern", "clay ocarina melody"),
+            part("Festival", 35, "pan flutes and ocarina in harmony", "charango strums", "shakers and hand drums in a light dance", "joyful"),
+            part("Looking up", 35, "ocarina melody returns over soft marimba", "shakers fall away", "gentle natural ending"),
+        ],
+    },
+    "journey": {
+        "bpm": 100, "beats": 4, "palette": FOLK, "guide": None, "parts": [
+            part("Out of the gate", 47, "100 BPM", "4/4 time", "D mixolydian", "heroes setting out on a long road, brave, curious, open sky", "opens with a walking fingerpicked lute", "light hand drum like footsteps", "warm solo French horn melody"),
+            part("Over the hill", 48, "fiddle takes the melody higher", "strings open up underneath", "walking rhythm continues", "hopeful, a little lonely", "gentle natural ending"),
+        ],
+    },
+    "disaster": {
+        "bpm": 96, "beats": 4, "loop": 40, "palette": BATTLE, "guide": None, "parts": [
+            part("The river is rising", 80, "96 BPM", "4/4 time", "C minor", "nature in uproar, worry and urgency, people working together against flood and fire, no fighting", "starts at once", "restless low string ostinato throughout", "deep rolling frame drums like far thunder", "anxious viola and low whistle melody in distinct phrases", "same intensity from beginning to end", avoid=["quiet intro", "breakdown", "sparse", "recorder", "wall of sound", "distortion", "triumphant", "brass fanfare"]),
+        ],
+    },
+    "faith": {
+        "bpm": 60, "beats": 4, "palette": QUIET, "guide": None, "parts": [
+            part("The door is open", 42, "60 BPM", "4/4 time", "F lydian", "gentle, kind and reverent, light through a high window", "opens with one soft bronze bell and a small portative organ", "slow psaltery notes", avoid=["drums", "percussion", "sombre", "climax"]),
+            part("Everyone welcome", 43, "viola da gamba plays a tender slow melody over the portative organ", "psaltery answers", "warm and hopeful", "gentle natural ending", avoid=["drums", "percussion", "sombre", "climax"]),
+        ],
+    },
     "age_up": {
         "beats": 3, "parts": [
             part("Fanfare", 10, "short triumphant fanfare", "D major", "French horn and strings rise to one glorious final chord", "dulcimer and bells sparkle", "frame drum hit", "starts immediately", "clear ending that rings out"),
@@ -218,7 +290,16 @@ AMBIENCE = {
     "rain": ("Steady gentle rain falling on grass and thatched roofs, soft and even, no thunder", 30, 120),
     "waves": ("Calm sea waves washing slowly onto a pebble beach, soft foam, no birds, no people", 30, 60),
     "town_bustle": ("Medieval market town heard from a distance, unintelligible soft crowd murmur, cart wheels, a far hammer, chickens, no clear words, no music", 30, 90),
+    # By what the camera is over. Nothing synthesised underneath.
+    "forest": ("Deep old woodland, wind moving softly through many leaves, creaking boughs, a far woodpecker and a cuckoo now and then, no people", 30, 90),
+    "desert": ("Empty warm desert, dry light wind over sand dunes, fine sand hissing, very sparse, no whistling, no people", 30, 70),
+    "snowfield": ("Wide frozen snowfield, thin airy wind, drifting snow grains hissing over ice, a faint creak of ice now and then, no people", 30, 90),
+    "market": ("Busy medieval market square up close, soft overlapping crowd chatter without clear words, wooden crates, coins, a handcart, baskets, no music", 30, 110),
+    "harbour": ("Small medieval harbour, water lapping at wooden piers, moored ships creaking, ropes and rigging tapping, a few distant gulls, no voices", 30, 80),
 }
+
+# These rise slowly, so they keep their beginning instead of starting at the first loud moment.
+SWELLING = ["wolf_howl", "wild_wind", "earth_rumble", "flood_rush", "locust_hum"]
 
 # id: (prompt, seconds, variants, low cut in Hz). Each variant is a clip of its own: the model makes one good hit at a time.
 EFFECTS = {
@@ -251,4 +332,14 @@ EFFECTS = {
     "governor_arrives": ("Short noble medieval trumpet fanfare, a small ceremony, two trumpets and one drum hit, ends cleanly", 4, 1, 60),
     "deed": ("A big church bell strikes once, loud and clear, and rings on while a small crowd cheers in the background, no clear words", 4, 2, 100),
     "torch": ("Dry torch lit, quick bright flare of flame and sharp crackling sparks, close", 2, 2, 90),
+    "wolf_howl": ("One lone wolf howls in a far valley at night, long rising and falling howl with natural echo, no other animals", 5, 3, 150),
+    "wild_wind": ("One strong howling gust of storm wind sweeps past, rises quickly and dies away, loose leaves and grit", 5, 2, 60),
+    "earth_rumble": ("Earthquake, the ground shakes with a very deep rumble, stones rattle and clatter, starts at once and dies away", 5, 2, 25),
+    "flood_rush": ("Flood water bursts over a riverbank, a powerful rushing surge of water with foam, starts at once and rolls away", 5, 2, 50),
+    "locust_hum": ("Huge swarm of locusts flies past close, dense dry whirring of thousands of wings, rises and passes", 4, 2, 150),
+    "relic_found": ("Ancient treasure discovered, a short magical shimmer of small bells and a harp glissando ending on one warm ringing note", 3, 2, 100),
+    "hero_joins": ("Short warm heroic medieval flourish, one French horn and a soft drum, two rising notes, ends cleanly", 3, 2, 60),
+    "road_start": ("Travellers set off on a gravel road, a leather pack is shouldered, a walking staff taps, a few firm footsteps, no voices", 3, 2, 80),
+    "road_home": ("A wooden town gate swings open, one friendly handbell rings twice, footsteps arrive, no voices", 3, 2, 80),
+    "road_scene": ("A page of old parchment turns, then one low mysterious plucked lute chord rings out", 3, 2, 70),
 }

@@ -13,6 +13,7 @@
 //! | `street` | the people of the towns, on their real errands |
 //! | `camera`, `input`, `placement`, `preview`, `overlay` | what the player does |
 //! | `advice` | where a building would do well |
+//! | `earshot` | what there is to hear where the camera is |
 //! | `comfort` | reduced motion and flashing, colours for the colour-blind: ask it anywhere |
 
 mod advice;
@@ -21,6 +22,7 @@ mod art;
 mod batch;
 mod camera;
 pub mod comfort;
+mod earshot;
 mod editing;
 mod effects;
 #[cfg(feature = "fixture")]
@@ -50,7 +52,11 @@ mod util;
 mod wardrobe;
 mod wild;
 
-use crate::{dict::shown, game_client::GameClient, mirror::mirror};
+use crate::{
+    dict::{dict_of, shown},
+    game_client::GameClient,
+    mirror::mirror,
+};
 use art::Loader;
 pub use art::terrain_color;
 use godot::{
@@ -284,6 +290,18 @@ impl WorldView {
     fn camera_rect(&self) -> Rect2 {
         let v = self.stage.as_ref().map(|s| s.camera.view()).unwrap_or_default();
         Rect2::new(v.position / T, v.size / T)
+    }
+
+    /// What there is to hear in the visible area, see docs/ARCHITECTURE.md.
+    #[func]
+    fn earshot(&self) -> VarDictionary {
+        let area = self.camera_rect();
+        let e = earshot::listen(&mirror().borrow(), area);
+        let mut places = VarDictionary::new();
+        for (kind, near) in e.places {
+            places.set(kind, near);
+        }
+        dict_of! { "water": e.water, "woods": e.woods, "sand": e.sand, "snow": e.snow, "places": places }
     }
 
     #[func]

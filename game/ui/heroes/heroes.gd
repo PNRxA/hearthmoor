@@ -67,6 +67,15 @@ static func at_home() -> Array[Dictionary]:
 	return out
 
 
+## Whether anybody of ours is away on an expedition, their own or that of friends.
+static func travelling() -> bool:
+	if not on():
+		return false
+	var me: int = Game.my_civ()
+	return (own().get("trips", []) as Array).any(func(t: Dictionary) -> bool:
+		return str(t["stage"]) != "gathering" and (t["party"] as Array).any(func(p: Dictionary) -> bool: return int(p["civ"]) == me))
+
+
 ## Who leads this squad, or nothing.
 static func leader_of(unit: int) -> Dictionary:
 	for h: Dictionary in own().get("heroes", []):

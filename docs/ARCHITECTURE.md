@@ -707,6 +707,8 @@ Methods
 - `focus_tile(tile: Vector2i)`; `focus_home()`; `select_units(ids: PackedInt32Array)`; `select_building(id: int)`; `clear_selection()`
 - `select_person(id: int)`; `person_spot(id: int) -> Vector2` where somebody walks right now, or (-1, -1)
 - `minimap_texture() -> Texture2D` one pixel per tile, kept up to date; `camera_rect() -> Rect2` visible area in tiles
+- `earshot() -> Dictionary` `{water, woods, sand, snow, places:{building kind: nearness}}`: what there is to hear in the visible area. The first four are
+  shares of it, without what is built over. `places` holds finished buildings of anybody in sight, 1 around the middle down to 0 at the edge
 - `set_overlay(name: String)` "" | "fertility" | "service:<id>" | "borders" | "workers" | "faith"
 - `set_option(name: String, value: Variant)` "edge_scroll", "screen_shake", "weather", "grid", "show_health", "tap_drag" (roads, walls
   and boxes take two clicks instead of a drag), "text_size" (of names on the map, 1.0 as usual), those under **Comfort**, and

@@ -40,6 +40,9 @@ var notices: Notices
 var banner: EventBanner
 
 var _sea := SeaWatch.new()
+var _wild_watch := WildWatch.new()
+## Pieces of our realm for now and then, see `Sound.set_mood`.
+var _asides: Dictionary = {}
 var _root: Control
 var _win_root: Control
 ## Above the windows: short messages.
@@ -143,10 +146,12 @@ func _ready() -> void:
 		layout()
 		_make_room())
 	layout()
+	_update_asides()
 	_update_mood()
 	var listen := Timer.new()
 	listen.wait_time = 4.0
 	listen.autostart = true
+	listen.timeout.connect(_update_asides)
 	listen.timeout.connect(_update_ambience)
 	add_child(listen)
 	_desk = TrialDesk.new(self)
@@ -939,51 +944,28 @@ func _update_mood() -> void:
 		moods.append("naval")
 	if Game.civs().any(func(c: Dictionary) -> bool: return str(c["relation"]) == "war" and int(c["id"]) != Game.my_civ()):
 		moods.append("war")
+	if _wild_watch.in_danger():
+		moods.append("disaster")
 	var t := float(Game.world().get("time_of_day", 0.5))
 	var season := str(Game.world().get("season", "spring"))
 	var night := t < 0.2 or t > 0.82
 	if night:
 		moods.append("night")
 	moods.append(season)
-	Sound.set_mood(moods)
+	Sound.set_mood(moods, _asides)
 
 
-## Birds, crickets, weather, surf and street noise, by what the camera is looking at. Checked every few seconds.
+## What our realm has to say in calm times. Nothing here is in a hurry, so it is looked up only every few seconds.
+func _update_asides() -> void:
+	var people := str(civ(Game.my_civ()).get("culture", ""))
+	_asides = Soundscape.asides(people, Heroes.travelling(), Soundscape.devout(Db.own().get("faith", {}) as Dictionary))
+
+
+## Birds, crickets, weather, surf, woods and street noise, by what the camera is looking at. Checked every few seconds.
 func _update_ambience() -> void:
-	var w: Dictionary = Game.world()
-	var t := float(w.get("time_of_day", 0.5))
-	var night := t < 0.22 or t > 0.8
-	var winter := str(w.get("season", "")) == "winter"
-	var layers: Dictionary = {}
-	if str(w.get("weather", "")) in ["rain", "storm"]:
-		layers["rain"] = 0.0
-	elif winter:
-		layers["wind_winter"] = 0.0
-	else:
-		layers["crickets_night" if night else "birds_day"] = 0.0
 	var cam: Rect2 = view.camera_rect()
-	if not night:
-		for id: int in Game.my_buildings("town_center"):
-			if cam.grow(2.0).has_point(Vector2(Game.building(id)["at"] as Vector2i)):
-				layers["town_bustle"] = -3.0
-	var wet := _water_share(cam)
-	if wet > 0.12:
-		layers["waves"] = lerpf(-12.0, 0.0, minf(1.0, wet * 1.6))
-	Sound.set_ambience(layers)
-
-
-## How much of the view is water, judged by the colours of the minimap.
-func _water_share(area: Rect2) -> float:
-	var tex: Texture2D = view.minimap_texture()
-	if tex == null:
-		return 0.0
-	var img := tex.get_image()
-	if img == null or img.is_empty():
-		return 0.0
-	var wet := 0
-	for i in 63:
-		var p := Vector2i(area.position + area.size * Vector2((i % 9 + 0.5) / 9.0, (i / 9 + 0.5) / 7.0))
-		if Rect2i(Vector2i.ZERO, img.get_size()).has_point(p):
-			var c := img.get_pixelv(p)
-			wet += 1 if c.a > 0.5 and c.b > c.r * 1.7 and c.b > 0.2 else 0
-	return wet / 63.0
+	var hall := false
+	for id: int in Game.my_buildings("town_center"):
+		hall = hall or cam.grow(2.0).has_point(Vector2(Game.building(id)["at"] as Vector2i))
+	var seen: Dictionary = view.earshot()
+	Sound.set_ambience(Soundscape.layers(Game.world(), seen, hall, Sound.has_music))

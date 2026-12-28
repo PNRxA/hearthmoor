@@ -11,6 +11,11 @@ The first is complete by itself. The second replaces some of it: each has a `man
 manifest wins over the same id in the base one. If the folder, an id or a file is missing, the synthesised sound plays.
 `game/ui/sound.gd` does the merging. Interface sounds are synthesised only.
 
+Some music and background sound exists only in the studio layer, with nothing synthesised underneath: `people_aldermoor`,
+`people_sunhaven`, `people_frostvale`, `people_rivermark`, `people_ironhold`, `people_starfall`, `journey`, `faith`,
+`disaster`, `forest`, `desert`, `snowfield`, `market` and `harbour`. Without them the game goes on with the seasons and the
+other surroundings.
+
 ## How music is chosen
 
 An id in a manifest has either one `file` or several `tracks`. The studio layer has two pieces or more for every season,
@@ -19,10 +24,39 @@ for night and for war, and `early` and `late`, which join every season in the fi
 A day lasts 90 seconds, so music does not follow every dusk. `sound.gd` lets a calm piece play to its end, leaves 20 to
 60 seconds to the surroundings, and only then picks the next by what the world is like. Night takes one turn at most, and
 war or `naval` two, before another mood gets one. Within an id the pieces heard longest ago are preferred. Only the
-title, `war` and `naval` start at once.
+title, `naval`, `war` and `disaster` start at once, and in this order the first one wins. When its reason is over, the piece
+is led out.
+
+`disaster` is for a danger with something of ours in its path, from 20 seconds before it breaks loose until 30 seconds after
+its end (`wild_watch.gd`). An early warning, or the trouble of a neighbour, does not change the music.
+
+Asides are calm pieces of our own realm, mixed in between the others. `Soundscape.OFTEN` in `game/ui/hud/soundscape.gd` says
+how often:
+
+| Id | When | At most |
+| --- | --- | --- |
+| `people_<culture>` | always | one calm piece in 3 |
+| `journey` | heroes of ours are on an expedition | one in 6 |
+| `faith` | our realm founded a faith, or a town of ours keeps one | one in 9 |
+
+Two asides never follow each other, so season and night always keep at least half of the calm pieces. There are none while
+something urgent goes on.
 
 Pieces with `"loop": false` end by themselves. The others go round, from `loop_from` seconds after the first pass, and are
 led out after two and a half minutes. `ages` limits a piece to a span of ages, counted from 0.
+
+## How the surroundings are chosen
+
+Every four seconds `Soundscape.layers` decides what is heard, from what the camera shows (`WorldView.earshot`). There are four
+layers at most, and they fade.
+
+- Rain, winter wind, birds or crickets are always there.
+- One kind of land: `forest` for woods, `desert` for sand, `snowfield` for snow and tundra. It begins at a
+  quarter of the view and grows with its share. Birds, crickets and the winter wind step back for it.
+- `harbour` for a dock, shipyard or fishery, and `waves` for water. `market` for a market or trading post, and `town_bustle`
+  for a town hall of ours, both by day only. Harbours and markets are quieter towards the edge of the view.
+
+## Short pieces
 
 `Sound.sting(id)` plays a short piece over the music: `age_up`, `wonder`, `defeat`, `raiders`, `peace`, and `ending`, which
 is a whole theme and ends early with `Sound.hush_sting()`. In the synthesised layer `naval`, `peace` and `ending` borrow

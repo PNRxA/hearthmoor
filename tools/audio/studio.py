@@ -32,7 +32,7 @@ import looping
 import verify
 from dsp import SR
 from instruments import HARP
-from studio_prompts import AGES, AMBIENCE, AVOID, EFFECTS, FLOWING, MUSIC, MUSIC_MODEL, NO_ENDING, PALETTE, PLAYLISTS, REFERENCE, SOUND_MODEL, STINGERS, TITLE
+from studio_prompts import AGES, AMBIENCE, AVOID, EFFECTS, FLOWING, MUSIC, MUSIC_MODEL, NO_ENDING, PALETTE, PLAYLISTS, REFERENCE, SOUND_MODEL, STINGERS, SWELLING, TITLE
 from theory import hertz, midi
 
 API = "https://api.elevenlabs.io"
@@ -46,7 +46,8 @@ ZIP = ROOT / "dist" / "hearthmoor_studio_audio.zip"
 CREDITS_PER_SECOND = {"music": 13.75, "upload": 13.75, "sound": 11.5}  # Estimates; the log has the account's own counter.
 MUSIC_LUFS, STINGER_LUFS, AMBIENCE_LUFS = -18.0, -16.5, -28.0
 QUALITY = 5
-SIZE_LIMIT_MB = 45
+LEAN = {"forest", "desert", "snowfield", "market", "harbour", *(n for n in MUSIC if n.startswith("people_")), "journey", "disaster", "faith"}  # Encoded a little smaller: together they are many.
+SIZE_LIMIT_MB = 65
 TITLE_SECONDS = 90
 MUSIC_MINUTES_A_MONTH = 250  # The Creator plan's download limit in ElevenLabs' music terms.
 
@@ -182,13 +183,14 @@ def generate(names, limit, keep, cap):
             path, body = "/v1/music", music_request(name)
         else:
             path, body = "/v1/sound-generation?output_format=mp3_44100_128", sound_request(name)
-        audio = call(path, json.dumps(body).encode())[1]
+        headers, audio = call(path, json.dumps(body).encode())
+        charged = headers.get("character-cost")  # Sent with sounds, not always with music.
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(audio)
         spent += cost
         state = account()
-        note(id=file.stem, seconds=seconds, credits=cost, account_counter=state["character_count"])
-        print(f"{file.stem:20} {seconds:4} s, {cost} credits; account at {state['character_count']}", flush=True)
+        note(id=file.stem, seconds=seconds, credits=cost, charged=charged, account_counter=state["character_count"])
+        print(f"{file.stem:20} {seconds:4} s, {cost} credits (charged {charged}); account at {state['character_count']}", flush=True)
 
 
 LOOP_POINTS = {}  # File to the second its loop goes back to; kept in the manifest.
@@ -230,10 +232,11 @@ def master_music(name):
             x = add_harp(x, entry["harp"])
         x = level(dsp.fade(x, 1.5 if entry.get("blend", 0) > 1 else 0.005, 0), MUSIC_LUFS)
     else:
-        x = dsp.fade(trim(x, -50, 0.02, 0.3), 0.002, min(1.5, x.shape[1] / SR / 6))
+        skip = MUSIC[name].get("skip", 0)
+        x = dsp.fade(trim(x[:, int(skip * SR) :], -50, 0.02, 0.3), 1.2 if skip else 0.002, min(1.5, x.shape[1] / SR / 6))
         x = level(x, STINGER_LUFS if name in STINGERS else MUSIC_LUFS)
         detail = f"{x.shape[1] / SR:.1f} s, ends by itself"
-    dsp.write_ogg(OUT / "music" / f"{name}.ogg", x, QUALITY)
+    dsp.write_ogg(OUT / "music" / f"{name}.ogg", x, QUALITY - (name in LEAN))
     LOOP_POINTS[f"music/{name}.ogg"] = round(back, 6)
     return detail
 
@@ -258,11 +261,11 @@ def master_ambience(name):
     x = stereo(dsp.read_audio(raw_file(name)))
     x, found = looping.close_loop(x)
     x = dsp.apply(x, dsp.highpass(AMBIENCE[name][2]), dsp.highpass(AMBIENCE[name][2]), circular=True)
-    dsp.write_ogg(OUT / "music" / f"{name}.ogg", level(x, AMBIENCE_LUFS, True), QUALITY)
+    dsp.write_ogg(OUT / "music" / f"{name}.ogg", level(x, AMBIENCE_LUFS, True), QUALITY - (name in LEAN))
     return found
 
 
-def one_shot(x, longest, single):
+def one_shot(x, longest, single, swelling=False):
     """From the first attack to where the sound has died away. A `single` hit also stops at its first quiet gap."""
     size = SR // 200
     frames = np.abs(x[: len(x) // size * size]).reshape(-1, size).max(axis=1)
@@ -271,6 +274,8 @@ def one_shot(x, longest, single):
     attack = first = int(np.argmax(envelope > -12))
     while first and attack - first < 6 and envelope[first - 1] > max(floor, -36):  # Keep at most 30 ms of approach.
         first -= 1
+    if swelling:
+        first = int(np.argmax(envelope > max(floor, -36)))
     last = int(np.flatnonzero(envelope > floor)[-1])
     if single:
         peak = int(envelope.argmax())
@@ -295,8 +300,9 @@ def master_effect(name, base):
         if not raw_file(name, take).exists():
             continue
         x = dsp.apply(dsp.read_audio(raw_file(name, take)).mean(axis=0), dsp.highpass(low_cut), dsp.highpass(low_cut))
-        clip = one_shot(x, longest, seconds < 2)
-        clip = dsp.fade(clip, 0.003, min(0.3, len(clip) / SR / 3))
+        swelling = name in SWELLING
+        clip = one_shot(x, longest, seconds < 2, swelling)
+        clip = dsp.fade(clip, 0.12 if swelling else 0.003, min(0.3, len(clip) / SR / 3))
         for _ in range(3):  # Limiting costs a little loudness, so close in on the target.
             clip = dsp.limit((clip * dsp.db(target - dsp.peak_loudness(clip)))[None], window=0.004)[0]
         lengths.append(len(clip) / SR)
@@ -342,7 +348,9 @@ def write_manifest(base):
             tracks.append(track)
         used |= {track["file"] for track in tracks}
         if tracks:
-            entry = {key: base["music"][name][key] for key in ("volume_db", "mood")}
+            # What only this folder has goes by its own name, at the volume of its kind.
+            alone = {"volume_db": -6, "mood": "ambience"} if name in AMBIENCE else {"volume_db": -8, "mood": name}
+            entry = {key: base["music"].get(name, alone)[key] for key in ("volume_db", "mood")}
             music[name] = entry | (tracks[0] if len(tracks) == 1 else {"tracks": tracks})
     for old in OUT.glob("music/*.ogg"):
         if f"music/{old.name}" not in used:
@@ -387,7 +395,7 @@ def check(report):
         _, detail, problems = verify.check_sfx(OUT, file)
         x = dsp.read_audio(OUT / file)[0]
         onset = int(np.argmax(np.abs(x) > 0.2 * np.abs(x).max())) / SR * 1000
-        if onset > 60 and not file.startswith("sfx/fire"):  # Fire crackles from start to end.
+        if onset > 60 and not file.startswith(("sfx/fire", *(f"sfx/{name}" for name in SWELLING))):  # Fire crackles from start to end.
             problems.append("late start")
         failures += bool(problems)
         print(f"{file:30} {detail} onset {onset:3.0f} ms  {', '.join(problems) or 'ok'}")
